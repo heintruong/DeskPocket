@@ -1,0 +1,82 @@
+# DeskPocket: quy ước làm việc cho agent
+
+File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, Cursor… Đọc hết trước khi sửa code. Mâu thuẫn giữa file này và thói quen mặc định của agent thì **file này thắng**. Mâu thuẫn giữa file này và chỉ dẫn trực tiếp của chủ dự án thì **chủ dự án thắng**.
+
+## 1. Dự án đang ở đâu
+
+- DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md).
+- **Giai đoạn hiện tại: prototype giao diện.** Chưa có business logic. Mọi dữ liệu và kịch bản đến từ `src/mock.js`. Chưa gọi Claude thật, chưa đọc devlog, chưa có đăng nhập, chưa lưu bàn làm việc.
+- Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó.
+- **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
+- `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
+
+## 2. Chạy và kiểm tra
+
+```bash
+python3 scripts/serve.py      # http://localhost:5180 (đã tắt cache, sửa code xong chỉ cần tải lại trang)
+node scripts/check.mjs        # kiểm tra mọi bộ nhân vật và theme
+```
+
+- App dùng ES module, **phải mở qua server**, không mở thẳng file được.
+- Cổng 5173 trên máy này đang bị một app khác chiếm. Đừng đổi về 5173.
+- **Không có test tự động cho giao diện.** Một thay đổi chỉ được coi là xong khi:
+  1. `node scripts/check.mjs` báo hợp lệ;
+  2. đã mở app trên trình duyệt và **chạy thử đúng luồng bị ảnh hưởng**, xem console không có lỗi;
+  3. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
+- Khi báo kết quả, nói rõ đã kiểm tra những gì và **chưa** kiểm tra được những gì (âm thanh, thiết bị khác…).
+
+## 3. Ranh giới kiến trúc: không được phá
+
+| Ranh giới | Quy tắc | Tài liệu |
+|---|---|---|
+| Giao diện ↔ backend | Backend (hôm nay là `src/mock.js`) **chỉ** thay đổi bàn làm việc qua `desk` API. Giao diện không biết gì về task, devlog hay Claude | [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 5–6 |
+| Màu sắc, hình khối | CSS **chỉ** dùng biến token (`var(--card)`…). Không viết màu cứng, không viết CSS riêng cho `[data-mode=dark]`. Thêm token thì thêm vào `REQUIRED_TOKENS` trong `scripts/check.mjs` và vào `docs/THEMES.md` | [docs/THEMES.md](docs/THEMES.md) mục 2 |
+| Vòng đời card | Hợp đồng nằm ở `src/life.js`: 4 khoảnh khắc bắt buộc (`appear`, `celebrate`, `charge`, `disappear`) và danh sách trạng thái chung (`defineState`). Mọi hiệu ứng, âm thanh vòng đời và dáng vẻ trạng thái đi qua `life` và **phong cách** đang chọn (`states` của phong cách). Không gắn hiệu ứng hay màu trạng thái thẳng vào card hoặc CSS | [docs/THEMES.md](docs/THEMES.md) mục 4 |
+| Nhân vật | Asset nhân vật là **dữ liệu** trong `assets/characters/`, đúng chuẩn bộ nhân vật (dạng chuỗi hoặc sprite sheet PNG). Card lưu **số ô** (`charSlot`), không lưu nhân vật | [docs/CHARACTERS.md](docs/CHARACTERS.md) |
+| Luật card | Chỉ đọc, mở khóa, đóng cả nhánh, hỏi lại khi hủy… theo đúng spec | [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 3 |
+
+Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trước. Đừng tự làm rồi giải thích sau.
+
+## 4. Quy trình
+
+1. **Tính năng mới hoặc thay đổi hành vi:** brainstorm → viết plan ngắn → chủ dự án duyệt → mới code. Plan nằm trong `docs/plans/<ngay>-<ten>.md` nếu dài hơn vài dòng.
+2. **Sửa lỗi:** tìm nguyên nhân gốc trước. Sửa ở chỗ mọi luồng cùng đi qua, không vá từng chỗ.
+3. **Cập nhật tài liệu trong cùng lần thay đổi.** Đổi hành vi, API, token, chuẩn asset… thì sửa `docs/` ngay, không để "làm sau". Tài liệu trong `docs/` là hợp đồng cho người viết theme, vẽ nhân vật và backend sau này.
+4. **Git:**
+   - Mỗi tính năng hoặc lỗi làm trên một nhánh riêng, không làm thẳng trên `main`.
+   - **Chỉ commit hoặc push khi chủ dự án yêu cầu.**
+   - Không commit khóa API, `.env`, hay file tải về chưa rõ giấy phép.
+5. **Báo cáo:** ngắn gọn, bằng tiếng Việt, nói cái gì đã chạy và đã kiểm tra, cái gì còn giả lập hoặc chưa kiểm tra.
+
+### Về các bộ quy trình cho agent (superpowers, ponytail…)
+
+- **Nên dùng:**
+  - brainstorm và viết plan cho tính năng mới;
+  - "kiểm tra trước khi báo xong";
+  - nhờ review trước khi gộp nhánh.
+- **Không áp dụng lúc này:**
+  - TDD bắt buộc: giao diện được kiểm tra bằng `check.mjs` và trình duyệt như mục 2. Phần logic thuần, ví dụ validate hay parser, thì viết kèm một bài kiểm tra nhỏ chạy được.
+  - Worktree cho mọi việc.
+- **Hình dạng code:** viết ít, đơn giản, dùng thứ có sẵn trước. Không thêm thư viện hay framework khi chưa hỏi. App hiện không có bước build và không có `node_modules`; giữ như vậy trừ khi chủ dự án đồng ý đổi.
+
+## 5. Bản quyền asset
+
+- Nhân vật, hình ảnh, âm thanh phải là **tự làm**, **CC0**, hoặc có giấy phép cho phép dùng trong ứng dụng thương mại. Ghi rõ nguồn và giấy phép khi thêm.
+- **Không** sao chép nhân vật, tên hay hình của game hoặc tác phẩm có sẵn, kể cả "phỏng theo". Lấy cảm hứng từ một thể loại (chibi RPG 16-bit…) thì được.
+- Ảnh do AI tạo: giấy phép của công cụ (ví dụ MIT) **không** áp dụng cho ảnh đầu ra. Quyền với ảnh tùy điều khoản của dịch vụ AI. Không viết prompt nhắc tên nhân vật hay game có sẵn.
+
+## 6. Chưa quyết: không tự quyết
+
+Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ dự án**, hoặc giữ nguyên dạng mock và ghi chú lại:
+
+- Card ↔ session Claude: card là session, lượt hay nhánh fork; gõ vào card cha thì resume hay fork; đóng card thì session ra sao.
+- Devlog là gì: file trong repo, Jira, Linear hay GitHub Issues; card task tạo từ đâu.
+- Nhiều tài khoản: tab tài khoản hoạt động thế nào; mỗi tab là một bàn riêng hay dùng chung.
+- Kiến trúc chạy: daemon local cộng Agent SDK, hay dịch vụ hosted.
+- Lưu trữ: bố cục bàn, lịch sử card, nhiều dự án.
+- Mức tương đương Claude Code ở bản đầu.
+- Các loại card còn thiếu: câu hỏi lựa chọn, plan, terminal, preview, lỗi.
+- Nguồn nhạc cho radio.
+- Nguồn nhân vật chất lượng cao: đặt họa sĩ, mua gói có giấy phép, hay tạo bằng AI (đang cân nhắc `gykim80/perfectpixel-studio`, chưa thử).
+
+Danh sách gốc: [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 7.

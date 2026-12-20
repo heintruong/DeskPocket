@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lucky Desk — prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#F7F3EC; --grid:rgba(140,110,70,.10); --glow:rgba(255,236,210,.9);
+  --card:#FFFFFF; --text:#2B2730; --muted:#8C8592; --line:#DDD5C9; --hair:#EEE8DF;
+  --accent:#6E77EE; --accent-soft:#ECEEFF; --code:#F7F4EF;
+  --peach:#FFC9A8; --peri:#A9B4FF; --mint:#A8E6C4; --butter:#FFE08A; --rose:#FFB3B8;
+  --edge:#C2B6A4; --wait-line:#E3B23C; --peach-t:#B8603A; --peri-t:#4C55C9; --mint-t:#2E8A5C; --butter-t:#8A6A0E; --rose-t:#B23A48;
+  --shadow:0 1px 2px rgba(60,40,20,.06),0 8px 24px rgba(60,40,20,.08);
+  --shadow-hi:0 2px 4px rgba(60,40,20,.08),0 16px 40px rgba(60,40,20,.14);
+  --font:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+[data-theme=dark]{
+  --bg:#15171D; --grid:rgba(255,255,255,.035); --glow:rgba(110,119,238,.10);
+  --card:#1E2129; --text:#E8E6EF; --muted:#8D8B9B; --line:#363A47; --hair:#2A2E39;
+  --accent:#9AA3FF; --accent-soft:#2A2E48; --code:#171A21;
+  --peach:#D9A587; --peri:#8E98E6; --mint:#86C4A3; --butter:#D8BD6E; --rose:#D68D93;
+  --edge:#4D5262; --wait-line:#D8BD6E; --peach-t:#F0B794; --peri-t:#B5BCFF; --mint-t:#97D9B5; --butter-t:#EBD08A; --rose-t:#F0A4AA;
+  --shadow:inset 0 1px 0 rgba(255,255,255,.04),0 8px 24px rgba(0,0,0,.35);
+  --shadow-hi:inset 0 1px 0 rgba(255,255,255,.06),0 18px 44px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea{font:inherit;color:inherit}
+code,.mono{font-family:var(--mono)}
+.sp{flex:1}
+
+/* ---------- top bar ---------- */
+#top{position:fixed;inset:0 0 auto 0;height:52px;display:flex;align-items:center;gap:6px;padding:0 14px;z-index:20;
+  background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--hair)}
+.logo{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:14px;letter-spacing:-.01em}
+.logo i{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,var(--peri),var(--mint));display:block}
+.tab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:9px;border:0;background:none;color:var(--muted);font-weight:500}
+.tab.on{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
+.tab .dot{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#3b3140}
+.tbtn{height:32px;min-width:32px;padding:0 9px;display:flex;align-items:center;gap:6px;border-radius:9px;border:1px solid var(--hair);background:var(--card);font-size:12.5px;font-weight:500}
+.tbtn:hover{border-color:var(--line)}
+.badge{font-size:12px;font-weight:600;padding:4px 9px;border-radius:8px;background:var(--accent-soft);color:var(--peri-t)}
+.ring{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+
+/* ---------- board ---------- */
+#board{position:fixed;inset:52px 0 0 0;overflow:hidden;cursor:grab;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px}
+#board.panning{cursor:grabbing}
+#board::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(60% 55% at 50% 45%,var(--glow),transparent 70%)}
+#world{position:absolute;left:0;top:0;transform-origin:0 0}
+#world.anim{transition:transform .55s cubic-bezier(.2,.8,.2,1)}
+#board.anim{transition:background-position .55s cubic-bezier(.2,.8,.2,1),background-size .55s}
+#edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
+
+/* edges */
+.eg path.edge{fill:none;stroke:var(--edge);stroke-width:1.75;stroke-linecap:round;transition:stroke .3s,opacity .3s}
+.eg .port{fill:var(--card);stroke:var(--edge);stroke-width:1.75;transition:stroke .3s}
+.eg .flow{fill:var(--accent);opacity:0}
+.eg.active path.edge{stroke:var(--accent)}
+.eg.active .port{stroke:var(--accent)}
+.eg.active .flow{opacity:1}
+.eg.dashed path.edge{stroke:var(--wait-line);stroke-dasharray:4 5;animation:march 1s linear infinite;stroke-width:2}
+.eg.dashed .port{stroke:var(--wait-line)}
+.eg.fresh path.edge{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .5s ease-out forwards}
+.eg.fading{opacity:0;transition:opacity .25s}
+.eg.dim{opacity:.35}
+@keyframes march{to{stroke-dashoffset:-18}}
+@keyframes draw{to{stroke-dashoffset:0}}
+
+/* ---------- cards ---------- */
+.card{position:absolute;width:320px;background:var(--card);border-radius:16px;box-shadow:var(--shadow);padding:14px 14px 12px;
+  transition:box-shadow .25s,opacity .25s,filter .25s;--st:var(--line)}
+.card::before{content:"";position:absolute;left:18px;right:18px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--st);transition:background .3s}
+.card:hover{box-shadow:var(--shadow-hi)}
+.card.pop{animation:pop .55s cubic-bezier(.34,1.56,.64,1) both}
+.card.closing{transform:scale(.6) rotate(-5deg);opacity:0;filter:blur(3px);transition:transform .3s ease-in,opacity .3s,filter .3s;pointer-events:none}
+.card.dim{opacity:.4}
+@keyframes pop{0%{transform:scale(.82) translateY(10px);opacity:0}100%{transform:none;opacity:1}}
+.card[data-status=todo]{--st:var(--peach)}
+.card[data-status=working]{--st:var(--peri);animation:alive 2.4s ease-in-out infinite}
+.card[data-status=wait]{--st:var(--butter)}
+.card[data-status=done]{--st:var(--mint)}
+.card.locked{--st:var(--line)}
+.card.pop[data-status=working]{animation:pop .55s cubic-bezier(.34,1.56,.64,1) both,alive 2.4s .55s ease-in-out infinite}
+@keyframes alive{0%,100%{box-shadow:var(--shadow),0 0 0 1.5px color-mix(in srgb,var(--peri) 70%,transparent),0 0 0 6px color-mix(in srgb,var(--peri) 16%,transparent)}
+  50%{box-shadow:var(--shadow),0 0 0 1.5px color-mix(in srgb,var(--peri) 90%,transparent),0 0 0 9px color-mix(in srgb,var(--peri) 24%,transparent)}}
+.card.root{width:270px}
+.card.perm{width:280px}
+.card.action{width:290px}
+.card.note{width:220px;background:#FFF4BF;color:#4A4128;--st:transparent}
+[data-theme=dark] .card.note{background:#4A4430;color:#F3E9C4}
+.note .txt{outline:none;min-height:60px;font-size:14px;white-space:pre-wrap}
+
+.head{display:flex;align-items:center;gap:6px;margin:2px 0 10px;cursor:grab;user-select:none}
+.head.dragging{cursor:grabbing}
+.chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:7px;line-height:18px;white-space:nowrap}
+.chip.id{font-family:var(--mono);font-weight:500;background:var(--code);color:var(--muted);border:1px solid var(--hair)}
+.chip.todo{background:color-mix(in srgb,var(--peach) 30%,transparent);color:var(--peach-t)}
+.chip.working{background:color-mix(in srgb,var(--peri) 28%,transparent);color:var(--peri-t)}
+.chip.wait{background:color-mix(in srgb,var(--butter) 38%,transparent);color:var(--butter-t)}
+.chip.done{background:color-mix(in srgb,var(--mint) 32%,transparent);color:var(--mint-t)}
+.chip.rootc{background:var(--accent-soft);color:var(--peri-t)}
+.chip.working::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px;animation:blinkdot 1s infinite}
+@keyframes blinkdot{50%{opacity:.25}}
+.time{font-size:11.5px;color:var(--muted)}
+.ico{width:24px;height:24px;border:0;border-radius:7px;background:none;display:grid;place-items:center;color:var(--muted);padding:0}
+.ico:hover{background:var(--code);color:var(--text)}
+.ico svg{width:14px;height:14px}
+.title{font-weight:600;font-size:14.5px;letter-spacing:-.005em;margin-bottom:4px}
+.sum{color:var(--muted);font-size:12.5px;line-height:1.5}
+.qtext{font-weight:600;font-size:15px;line-height:1.4}
+.meta{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:10px}
+.meta code{font-size:11px}
+.av{width:20px;height:20px;border-radius:50%;background:var(--c);display:grid;place-items:center;font-size:10px;font-weight:700;color:#3b3140}
+.ubub{margin-top:10px;margin-left:auto;width:fit-content;max-width:90%;background:var(--accent-soft);color:var(--text);padding:6px 10px;border-radius:12px 12px 4px 12px;font-size:12.5px}
+.log{margin-top:10px;background:var(--code);border:1px solid var(--hair);border-radius:10px;padding:8px 10px;font:11.5px/1.6 var(--mono);max-height:132px;overflow:hidden;color:var(--muted)}
+.ll{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:fadein .3s}
+.ll.ok{color:var(--mint-t)} .ll.bad{color:var(--rose-t)}
+.ll:last-child{color:var(--text)}
+@keyframes fadein{from{opacity:0;transform:translateY(3px)}}
+.promptbox{margin-top:12px;display:flex;align-items:center;gap:6px;background:var(--code);border:1px solid var(--hair);border-radius:11px;padding:4px 4px 4px 11px;transition:border-color .2s,box-shadow .2s}
+.promptbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.promptbox input{flex:1;border:0;background:none;outline:none;font-size:12.5px;padding:5px 0;min-width:0}
+.promptbox input::placeholder{color:var(--muted)}
+.promptbox.busy{padding:8px 11px;font-size:12.5px;color:var(--muted);gap:8px}
+.send{width:28px;height:28px;border-radius:8px;border:0;background:var(--accent);color:#fff;display:grid;place-items:center;padding:0;flex:none}
+[data-theme=dark] .send{color:#15171D}
+.send svg{width:14px;height:14px}
+.dots{display:inline-flex;gap:3px}.dots i{width:5px;height:5px;border-radius:50%;background:var(--peri);animation:dot 1s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,80%,100%{transform:translateY(0);opacity:.5}40%{transform:translateY(-4px);opacity:1}}
+.locked-l{margin-top:12px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);padding:8px 10px;border:1px dashed var(--line);border-radius:10px}
+.locked-l svg{width:13px;height:13px}
+.stats{display:flex;align-items:center;gap:8px;font:12px var(--mono);background:var(--code);border:1px solid var(--hair);border-radius:9px;padding:6px 9px;margin-bottom:9px;color:var(--muted)}
+.add{color:var(--mint-t);font-weight:600}.del{color:var(--rose-t);font-weight:600}
+.rt{font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:6px}
+.rt svg{width:14px;height:14px;color:var(--mint-t)}
+.rev{margin-top:9px;padding:8px 10px;border-left:2px solid var(--peri);background:color-mix(in srgb,var(--peri) 9%,transparent);border-radius:0 9px 9px 0;font-size:12.5px;animation:fadein .4s}
+.rev b{font-weight:600}
+.btns{display:flex;gap:6px;margin-top:11px}
+.btn{height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:12.5px;font-weight:600}
+.btn:hover{border-color:var(--muted)}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+[data-theme=dark] .btn.pri{color:#15171D}
+.btn.danger{color:var(--rose-t);background:color-mix(in srgb,var(--rose) 16%,var(--card));border-color:transparent}
+.btn:disabled{opacity:.45;pointer-events:none}
+.cmd{display:block;margin-top:6px;background:var(--code);border:1px solid var(--hair);border-radius:9px;padding:7px 10px;font-size:12.5px}
+.steps{display:flex;flex-direction:column;gap:7px;margin-top:2px}
+.step{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted)}
+.step .s{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;flex:none}
+.step.cur{color:var(--text)}
+.step.cur .s{border-color:var(--peri);border-top-color:transparent;animation:spin .8s linear infinite}
+.step.ok{color:var(--text)}
+.step.ok .s{border-color:var(--mint);background:var(--mint);color:#1d4d35}
+.step.ok .s svg{width:10px;height:10px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.bar{height:5px;border-radius:5px;background:var(--hair);margin-top:11px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--peri),var(--mint));border-radius:5px;transition:width .6s}
+.result{margin-top:10px;font:12px var(--mono);padding:7px 10px;border-radius:9px;background:color-mix(in srgb,var(--mint) 22%,transparent);color:var(--mint-t);animation:fadein .4s}
+
+/* ---------- chibi ---------- */
+.chibi{position:absolute;top:-39px;right:24px;width:42px;height:48px;pointer-events:none;z-index:3;animation:hop .5s cubic-bezier(.34,1.56,.64,1)}
+.card.root .chibi{right:auto;left:22px}
+.chibi svg{width:42px;height:48px;display:block;transform-origin:50% 100%;overflow:visible}
+.chibi .f-up,.chibi .laptop{display:none}
+.chibi .eye{transform-box:fill-box;transform-origin:center;animation:blink 4.5s infinite}
+@keyframes blink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.15)}}
+@keyframes hop{0%{transform:translateY(14px) scale(.6);opacity:0}100%{transform:none;opacity:1}}
+.chibi[data-s=idle] svg{animation:breathe 2.8s ease-in-out infinite}
+@keyframes breathe{50%{transform:translateY(1px)}}
+.chibi[data-s=think] svg{animation:sway 1.4s ease-in-out infinite}
+@keyframes sway{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+.chibi[data-s=type] .laptop{display:block}
+.chibi[data-s=type] svg{animation:bob .32s steps(2) infinite}
+@keyframes bob{50%{transform:translateY(-1.5px)}}
+.chibi[data-s=wait] .f-up{display:block;animation:swapA .7s steps(1) infinite}
+.chibi[data-s=wait] .f-down{animation:swapB .7s steps(1) infinite}
+.chibi[data-s=wait] svg{animation:jump .7s ease-in-out infinite}
+@keyframes swapA{0%{opacity:1}50%{opacity:0}100%{opacity:0}}
+@keyframes swapB{0%{opacity:0}50%{opacity:1}100%{opacity:1}}
+.chibi[data-s=done] .f-up{display:block}.chibi[data-s=done] .f-down{display:none}
+.chibi[data-s=done] svg{animation:jump .45s ease-in-out 4}
+@keyframes jump{0%,100%{transform:translateY(0)}45%{transform:translateY(-9px)}}
+.bubble{position:absolute;right:44px;top:0;white-space:nowrap;font-size:11px;font-weight:600;padding:3px 9px;border-radius:10px 10px 3px 10px;
+  background:var(--card);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--hair);animation:hop .35s cubic-bezier(.34,1.56,.64,1)}
+.card.root .bubble{right:auto;left:44px;border-radius:10px 10px 10px 3px}
+.chibi[data-s=wait] .bubble{background:var(--butter);color:#4a3a06;border-color:transparent}
+body.serious .chibi{display:none}
+
+/* confetti */
+.cf{position:absolute;width:6px;height:9px;border-radius:2px;pointer-events:none;z-index:5;animation:cf 1s cubic-bezier(.2,.7,.3,1) forwards}
+@keyframes cf{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--r));opacity:0}}
+
+/* ---------- overlays ---------- */
+.ui{position:fixed;z-index:15}
+#empty{left:50%;top:50%;transform:translate(-50%,-40%);text-align:center;color:var(--muted);transition:opacity .3s,transform .3s}
+#empty.gone{opacity:0;transform:translate(-50%,-30%) scale(.95);pointer-events:none}
+#empty .big{width:72px;height:72px;border-radius:22px;border:0;background:var(--card);box-shadow:var(--shadow-hi);display:grid;place-items:center;margin:0 auto 16px;color:var(--accent);transition:transform .2s}
+#empty .big:hover{transform:scale(1.06) rotate(90deg)}
+#empty .big svg{width:30px;height:30px}
+#empty h2{margin:0 0 4px;font-size:17px;color:var(--text);font-weight:600}
+#empty p{margin:0;font-size:13px}
+kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var(--line);background:var(--card)}
+
+#composer{left:50%;top:42%;transform:translate(-50%,-50%) scale(.96);width:min(560px,90vw);background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);padding:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.34,1.56,.64,1)}
+#composer.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+#composer textarea{width:100%;border:0;outline:none;background:none;resize:none;font-size:15px;min-height:64px}
+#composer .row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
+
+#toolbar{left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi)}
+#toolbar button{height:34px;padding:0 12px;border:0;border-radius:10px;background:none;display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--muted)}
+#toolbar button:hover{background:var(--code);color:var(--text)}
+#toolbar button.on{background:var(--accent-soft);color:var(--peri-t)}
+#toolbar svg{width:15px;height:15px}
+#toolbar .sep{width:1px;background:var(--hair);margin:6px 2px}
+
+#lofi{right:18px;bottom:18px;display:flex;align-items:center;gap:11px;padding:8px 12px 8px 8px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi)}
+.vinyl{width:36px;height:36px;border-radius:50%;background:radial-gradient(circle,var(--peach) 0 18%,#2b2730 19% 22%,#3a3540 23% 40%,#2b2730 41% 44%,#3a3540 45% 100%);animation:spin 3s linear infinite;animation-play-state:paused}
+#lofi.playing .vinyl{animation-play-state:running}
+#lofi .t{font-size:12px;font-weight:600}
+#lofi .s{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.eq{display:inline-flex;gap:2px;align-items:flex-end;height:10px}
+.eq i{width:2px;height:3px;background:var(--mint-t);border-radius:1px}
+#lofi.playing .eq i{animation:eq .8s ease-in-out infinite}
+.eq i:nth-child(2){animation-delay:.2s!important}.eq i:nth-child(3){animation-delay:.4s!important}
+@keyframes eq{50%{height:10px}}
+
+#zoomlbl{left:18px;bottom:18px;font-size:12px;color:var(--muted);background:var(--card);padding:7px 10px;border-radius:10px;box-shadow:var(--shadow)}
+
+#toast{left:50%;top:66px;transform:translate(-50%,-10px);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:12.5px;opacity:0;transition:.25s;pointer-events:none}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* modal */
+#modal{inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s}
+#modal.on{opacity:1;pointer-events:auto}
+.panel{width:min(1000px,94vw);height:min(640px,86vh);background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);display:grid;grid-template-rows:auto 1fr auto;position:relative;transform:scale(.96);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+#modal.on .panel{transform:none}
+.panel::before{content:"";position:absolute;left:22px;right:22px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--st,var(--peri))}
+.ph{display:flex;align-items:center;gap:8px;padding:16px 18px;border-bottom:1px solid var(--hair)}
+.ph .title{margin:0;font-size:15px}
+.pb{display:grid;grid-template-columns:3fr 2fr;min-height:0}
+.thread{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:12px;border-right:1px solid var(--hair)}
+.tl{display:flex;gap:10px;font-size:13px}
+.tl .who{font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:3px}
+.tl.ro{opacity:.5}
+.tool{display:flex;align-items:center;gap:8px;font:12px var(--mono);padding:6px 10px;border:1px solid var(--hair);border-radius:9px;background:var(--code)}
+.tool .sp+span{color:var(--muted)}
+.side{display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:4px;padding:10px 14px 0}
+.tabs button{border:0;background:none;padding:6px 10px;border-radius:8px;font-size:12.5px;color:var(--muted);font-weight:500}
+.tabs button.on{background:var(--code);color:var(--text)}
+.diff{margin:10px 14px 14px;border:1px solid var(--hair);border-radius:10px;overflow:auto;font:11.5px/1.7 var(--mono);flex:1}
+.diff .fh{padding:6px 10px;border-bottom:1px solid var(--hair);color:var(--muted);background:var(--code)}
+.diff div{padding:0 10px;white-space:pre}
+.diff .a{background:color-mix(in srgb,var(--mint) 22%,transparent)}
+.diff .d{background:color-mix(in srgb,var(--rose) 22%,transparent)}
+.pf{padding:12px 18px;border-top:1px solid var(--hair)}
+.pf .promptbox{margin:0}
+.qa{display:flex;gap:6px;margin-top:8px}
+.qa .btn{height:26px;font-size:12px}
+.rolabel{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
+.rolabel svg{width:12px;height:12px}
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="logo"><i></i>Lucky Desk</div>
+  <button class="tab on"><span class="dot" style="background:var(--peri)">L</span>Lucky-Vibe</button>
+  <button class="tab" data-soon="Chuyển tài khoản"><span class="dot" style="background:var(--mint)">W</span>Worker</button>
+  <button class="tab" data-soon="Thêm tài khoản">+</button>
+  <span class="sp"></span>
+  <span class="badge">Opus 5.5</span>
+  <span class="ring"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg>42%</span>
+  <button class="tbtn" id="serious" title="Ẩn nhân vật">Nghiêm túc</button>
+  <button class="tbtn" id="theme" title="Đổi theme"></button>
+</header>
+
+<main id="board">
+  <div id="world"><svg id="edges"></svg></div>
+</main>
+
+<div id="empty" class="ui">
+  <button class="big" id="bigplus" aria-label="Bắt đầu"></button>
+  <h2>Bàn làm việc đang trống</h2>
+  <p>Nhấn <b>+</b> hoặc <kbd>N</kbd> để hỏi Claude việc đầu tiên trong ngày</p>
+</div>
+
+<div id="composer" class="ui">
+  <textarea id="ctext" placeholder="check devlog xem còn việc gì liên quan tôi không"></textarea>
+  <div class="row"><span class="dot av" style="--c:var(--peri)">L</span>Lucky-Vibe · Opus 5.5<span class="sp"></span><kbd>Enter</kbd> gửi · <kbd>Esc</kbd> đóng
+    <button class="send" id="csend" aria-label="Gửi"></button></div>
+</div>
+
+<nav id="toolbar" class="ui">
+  <button id="tb-new"></button>
+  <button id="tb-note"></button>
+  <span class="sep"></span>
+  <button id="tb-fit"></button>
+</nav>
+
+<div id="lofi" class="ui" title="Bấm để phát/dừng (âm thanh thật thêm sau)">
+  <div class="vinyl"></div>
+  <div><div class="t">Lofi beats to code to</div><div class="s"><span class="eq"><i></i><i></i><i></i></span><span id="lofis">Tạm dừng</span></div></div>
+</div>
+<div id="zoomlbl" class="ui">100%</div>
+<div id="toast" class="ui"></div>
+<div id="modal" class="ui"></div>
+
+<script>
+/* ===== icons ===== */
+const I={
+ plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+ send:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+ close:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+ expand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
+ lock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>',
+ check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
+ note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></svg>',
+ fit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+ sun:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+ moon:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+};
+const $=(s,r=document)=>r.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const NS='http://www.w3.org/2000/svg';
+const board=$('#board'),world=$('#world'),edgesSvg=$('#edges');
+
+/* ===== demo data ===== */
+const TASKS=[
+ {tid:'DEV-142',title:'Fix login redirect loop',sum:'OAuth callback làm mất returnTo khi cookie session refresh trên Safari.',who:'Minh',avc:'var(--peach)',file:'auth/callback.ts',edit:'auth/callback.ts',grep:'returnTo',add:18,del:6,files:2,pal:'peach',rtitle:'Fix redirect loop',rtext:'Giữ returnTo qua lần refresh cookie, thêm test cho Safari ITP.'},
+ {tid:'DEV-150',title:'Add CSV export to reports',sum:'Stream các dòng analytics đã lọc ra CSV chuẩn RFC-4180, có UTF-8 BOM cho Excel.',who:'An',avc:'var(--peri)',file:'src/reports/export.ts',edit:'csvSerializer.ts',grep:'exportReport',add:124,del:8,files:3,pal:'peri',rtitle:'CSV export added',rtext:'Dùng csv-stringify có sẵn, stream không buffer toàn bộ dữ liệu, kèm BOM cho Excel.'},
+ {tid:'DEV-153',title:'Update onboarding copy',sum:'Làm mới tooltip empty-state và checklist chào mừng cho đợt launch Q4.',who:'Huy',avc:'var(--mint)',file:'docs/welcome.md',edit:'onboarding/copy.json',grep:'welcome',add:32,del:27,files:2,pal:'mint',rtitle:'Onboarding copy updated',rtext:'Cập nhật 14 chuỗi copy, giữ nguyên key i18n, đã soát chính tả.'},
+];
+const PAL={peri:{b:'#AEB8FF',h:'#8C97F2'},peach:{b:'#FFCBAA',h:'#F4A57D'},mint:{b:'#ABE7C6',h:'#78CDA0'},butter:{b:'#FFE290',h:'#EEC657'}};
+const ACTIONS={
+ commit:{label:'Commit',steps:['Stage các file thay đổi','Viết commit message','git commit'],result:k=>`a3f9c1e · feat: ${k}`},
+ pr:{label:'Pull request',steps:['Push branch','Tạo pull request','Gắn reviewer'],result:()=>'PR #218 đã mở · chờ review'},
+ deploy:{label:'Deploy',steps:['Build','Chạy test','Ship lên staging'],result:()=>'staging.lucky.dev · live ✓'},
+};
+
+/* ===== chibi (pixel art, mirrored half-rows) ===== */
+const HEAD=['.h.....','.hhhhhh','hhhhhhh','hhsssss','hssssss','hssesss','hssesss','hscsssm','.hsssss'];
+const DOWN=['..bbbbb','.bbbbbb','.sbbwbb','.sbbbbb','..bbbbb','....ll.','....ll.'];
+const UP  =['s.bbbbb','sbbbbbb','..bbwbb','..bbbbb','..bbbbb','....ll.','....ll.'];
+function px(rows,y0,P){let s='';rows.forEach((h,ri)=>{const f=h+[...h].reverse().join('');[...f].forEach((ch,x)=>{if(ch!=='.')s+=`<rect x="${x}" y="${y0+ri}" width="1.02" height="1.02" fill="${P[ch]}"${ch==='e'?' class="eye"':''}/>`})});return s}
+function chibiSVG(p){const P={h:PAL[p].h,b:PAL[p].b,s:'#FFE3CF',e:'#3B3140',c:'#FFAFC0',m:'#D9707F',w:'#FFFFFF',l:'#5B5468'};
+ return `<svg viewBox="0 0 14 16" shape-rendering="crispEdges"><g class="f-down">${px(HEAD,0,P)}${px(DOWN,9,P)}</g><g class="f-up">${px(HEAD,0,P)}${px(UP,9,P)}</g>
+ <g class="laptop"><rect x="2" y="11" width="10" height="4" fill="#C9CCD6"/><rect x="6" y="12" width="2" height="2" fill="#fff" opacity=".8"/><rect x="1" y="15" width="12" height="1" fill="#9EA3B0"/><rect x="2" y="14" width="1" height="1" fill="#FFE3CF"/><rect x="11" y="14" width="1" height="1" fill="#FFE3CF"/></g></svg>`}
+function setChibi(c,state,bubble){
+ if(!state){c.chibi?.remove();c.chibi=null;return}
+ if(!c.chibi){c.chibi=document.createElement('div');c.chibi.className='chibi';c.chibi.innerHTML=chibiSVG(c.pal||'peri')+'<div class="bubble"></div>';c.el.appendChild(c.chibi)}
+ c.chibi.dataset.s=state;
+ const b=c.chibi.querySelector('.bubble');
+ if(bubble){if(b.textContent!==bubble){b.textContent=bubble;b.style.animation='none';b.offsetWidth;b.style.animation=''}b.style.display=''}else b.style.display='none';
+}
+
+/* ===== camera ===== */
+const cam={x:0,y:0,k:1};
+function applyCam(anim){
+ world.classList.toggle('anim',!!anim);board.classList.toggle('anim',!!anim);
+ world.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;
+ board.style.backgroundPosition=`${cam.x}px ${cam.y}px`;
+ board.style.backgroundSize=`${24*cam.k}px ${24*cam.k}px`;
+ $('#zoomlbl').textContent=Math.round(cam.k*100)+'%';
+}
+const toWorld=(sx,sy)=>({x:(sx-cam.x)/cam.k,y:(sy-cam.y)/cam.k});
+// pan (and zoom out if needed) so every card in `list` is on screen
+function ensureVisible(...list){requestAnimationFrame(()=>{
+ list=list.filter(alive);if(!list.length)return;
+ const a=Math.min(...list.map(c=>c.x)),b=Math.min(...list.map(c=>c.y))-50;
+ const r=Math.max(...list.map(c=>c.x+c.el.offsetWidth)),d=Math.max(...list.map(c=>c.y+c.el.offsetHeight));
+ const W=board.clientWidth,H=board.clientHeight,k=Math.max(.35,Math.min(cam.k,(W-80)/(r-a),(H-150)/(d-b)));
+ cam.x+=a*cam.k-a*k;cam.y+=b*cam.k-b*k;cam.k=k; // zoom about the box corner
+ const l=a*k+cam.x,t=b*k+cam.y,w=(r-a)*k,h=(d-b)*k;let dx=0,dy=0;
+ if(l+w>W-40)dx=W-40-(l+w); if(l+dx<40)dx=40-l;
+ if(t+h>H-90)dy=H-90-(t+h); if(t+dy<20)dy=20-t;
+ cam.x+=dx;cam.y+=dy;applyCam(true);
+})}
+function fitView(){
+ if(!cards.size)return;let a=1e9,b=1e9,c=-1e9,d=-1e9;
+ for(const k of cards.values()){a=Math.min(a,k.x);b=Math.min(b,k.y-50);c=Math.max(c,k.x+k.el.offsetWidth);d=Math.max(d,k.y+k.el.offsetHeight)}
+ const W=board.clientWidth,H=board.clientHeight-80;
+ cam.k=Math.min(1.1,Math.max(.35,Math.min((W-120)/(c-a),(H-80)/(d-b))));
+ cam.x=(W-(c-a)*cam.k)/2-a*cam.k;cam.y=(H-(d-b)*cam.k)/2-b*cam.k+10;applyCam(true);
+}
+
+/* ===== cards ===== */
+const cards=new Map();let seq=0;
+function addCard(o){
+ const c=Object.assign({id:'c'+(++seq),events:[],logs:[],revs:[],status:'todo'},o);
+ c.el=document.createElement('div');c.el.className=`card ${c.type} pop`;c.el.dataset.id=c.id;
+ c.inner=document.createElement('div');c.el.appendChild(c.inner);
+ world.appendChild(c.el);cards.set(c.id,c);c.fresh=true;
+ render(c);place(c);
+ setTimeout(()=>c.el.classList.remove('pop'),650);
+ if(!c.quiet)ensureVisible(c);return c;
+}
+function place(c){c.el.style.left=c.x+'px';c.el.style.top=c.y+'px'}
+const kids=c=>[...cards.values()].filter(k=>k.parent===c.id);
+function spawnChild(p,o){
+ const ks=kids(p);const y=ks.length?Math.max(...ks.map(k=>subBottom(k)))+28:p.y;
+ return addCard({...o,parent:p.id,x:p.x+p.el.offsetWidth+110,y,pal:o.pal||p.pal});
+}
+function subBottom(c){return Math.max(c.y+c.el.offsetHeight,...kids(c).map(subBottom))}
+function shift(c,dy){c.y+=dy;place(c);kids(c).forEach(k=>shift(k,dy))}
+function settle(){ // push siblings (with their subtrees) down so nothing overlaps
+ for(const p of cards.values()){const ks=kids(p).sort((a,b)=>a.y-b.y);
+  for(let i=1;i<ks.length;i++){const need=subBottom(ks[i-1])+28-ks[i].y;if(need>0)shift(ks[i],need)}}
+}
+const alive=c=>cards.has(c.id);
+const STATUS={todo:['todo','Todo'],working:['working','Đang làm'],wait:['wait','Chờ duyệt'],done:['done','Xong']};
+const chip=(cls,t)=>`<span class="chip ${cls}">${t}</span>`;
+function foot(c,ph){
+ if(c.locked)return `<div class="locked-l">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`;
+ if(c.status==='working'||c.status==='wait')return `<div class="promptbox busy"><span class="dots"><i></i><i></i><i></i></span>${c.status==='wait'?'Đang chờ bạn duyệt quyền…':'Claude đang làm…'}</div>`;
+ return `<div class="promptbox"><input class="prompt" placeholder="${ph}"><button class="send" data-act="send" aria-label="Gửi">${I.send}</button></div>`;
+}
+const headBtns=(c,closable=true)=>`<span class="sp"></span>${['task','report'].includes(c.type)?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}${closable&&!c.locked?`<button class="ico" data-act="close" title="Đóng">${I.close}</button>`:''}`;
+const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':l[0]==='✕'?'bad':''}">${esc(l)}</div>`;
+function render(c){
+ c.el.dataset.status=c.status;c.el.classList.toggle('locked',!!c.locked);
+ let h='';
+ if(c.type==='root'){
+  h=`<div class="head">${chip('rootc','Câu hỏi gốc')}<span class="sp"></span><span class="time">vừa xong</span></div>
+  <div class="qtext">${esc(c.text)}</div>
+  <div class="meta"><span class="av" style="--c:var(--peri)">L</span>Lucky-Vibe<span class="sp"></span>${c.status==='done'?`${c.count} task`:'đang đọc devlog…'}</div>`;
+ }else if(c.type==='task'){
+  const st=STATUS[c.status];const last=c.events.filter(e=>e.k==='user').slice(-1)[0];
+  h=`<div class="head">${chip('id',c.tid)}${chip(st[0],st[1])}${headBtns(c)}</div>
+  <div class="title">${esc(c.title)}</div><div class="sum">${esc(c.sum)}</div>
+  ${last?`<div class="ubub">${esc(last.t)}</div>`:''}
+  ${c.logs.length?`<div class="log">${c.logs.map(logLine).join('')}</div>`:''}
+  <div class="meta"><span class="av" style="--c:${c.avc}">${c.who[0]}</span>${c.who}<span class="sp"></span><code>${c.file}</code></div>
+  ${foot(c,'Nhờ Claude làm task này…')}`;
+ }else if(c.type==='report'){
+  const busy=c.status==='working'||c.locked;
+  h=`<div class="head">${chip(c.status==='working'?'working':'done',c.status==='working'?'Đang sửa':'Ready')}${headBtns(c)}</div>
+  <div class="rt">${I.check}Xong · ${esc(c.rtitle)}</div>
+  <div class="stats" style="margin-top:8px"><span class="add">+${c.add}</span><span class="del">−${c.del}</span><span class="sp"></span>${c.files} files changed</div>
+  <div class="sum">${esc(c.rtext)}</div>
+  ${c.revs.map(r=>`<div class="rev"><b>Revision #${r.n}</b> <span class="sum">· ${esc(r.t)}</span><div class="sum">Đã cập nhật theo yêu cầu (+${r.add} −${r.del}).</div></div>`).join('')}
+  <div class="btns"><button class="btn pri" data-act="commit" ${busy?'disabled':''}>Commit</button><button class="btn" data-act="pr" ${busy?'disabled':''}>Open PR</button><button class="btn" data-act="deploy" ${busy?'disabled':''}>Deploy</button></div>
+  ${foot(c,'Sửa thêm, commit hay deploy…')}`;
+ }else if(c.type==='perm'){
+  h=`<div class="head">${chip('wait','Xin quyền')}<span class="sp"></span>${chip('id','Bash')}</div>
+  <div class="sum">Claude muốn chạy lệnh:</div><code class="cmd">${esc(c.cmd)}</code>
+  <div class="btns"><button class="btn pri" data-act="allow">Cho phép</button><button class="btn danger" data-act="deny">Từ chối</button></div>`;
+ }else if(c.type==='action'){
+  const A=ACTIONS[c.kind];
+  h=`<div class="head">${chip(c.status==='done'?'done':'working',c.status==='done'?'Xong':'Đang chạy')}${chip('id',A.label)}${headBtns(c)}</div>
+  <div class="steps">${A.steps.map((s,i)=>`<div class="step ${i<c.step?'ok':i===c.step?'cur':''}"><span class="s">${i<c.step?I.check:''}</span>${s}</div>`).join('')}</div>
+  <div class="bar"><i style="width:${Math.round(100*c.step/A.steps.length)}%"></i></div>
+  ${c.status==='done'?`<div class="result">${esc(c.result)}</div>`:''}`;
+ }else if(c.type==='note'){
+  h=`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
+ }
+ c.inner.innerHTML=h;
+ requestAnimationFrame(()=>{settle();drawEdges()});
+}
+function appendLog(c,l){c.logs.push(l);const g=c.el.querySelector('.log');if(g){g.insertAdjacentHTML('beforeend',logLine(l));while(g.children.length>6)g.firstChild.remove()}else render(c)}
+function closeCard(c){
+ const all=[];(function walk(x){all.push(x);kids(x).forEach(walk)})(c);
+ all.forEach(x=>{cards.delete(x.id);x.el.classList.add('closing');edgeEls.get('e-'+x.id)?.classList.add('fading');setTimeout(()=>x.el.remove(),320)});
+ setTimeout(drawEdges,300);
+}
+
+/* ===== edges ===== */
+const edgeEls=new Map();
+function orth(x1,y1,x2,y2){
+ if(Math.abs(y2-y1)<1)return `M${x1} ${y1}H${x2}`;
+ const mx=x1+Math.max(30,(x2-x1)/2),s=y2>y1?1:-1,r=Math.min(14,Math.abs(y2-y1)/2);
+ return `M${x1} ${y1}H${mx-r}Q${mx} ${y1} ${mx} ${y1+s*r}V${y2-s*r}Q${mx} ${y2} ${mx+r} ${y2}H${x2}`;
+}
+function drawEdges(){
+ const seen=new Set();
+ for(const c of cards.values()){
+  const p=cards.get(c.parent);if(!p)continue;const id='e-'+c.id;seen.add(id);
+  let g=edgeEls.get(id);
+  if(!g){g=document.createElementNS(NS,'g');
+   g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+   edgesSvg.appendChild(g);edgeEls.set(id,g);
+   if(c.type!=='perm'){g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}}
+  const x1=p.x+p.el.offsetWidth,y1=p.y+36,x2=c.x,y2=c.y+36;
+  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2));
+  const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
+  const cls=['eg'];if(g.dataset.fresh)cls.push('fresh');
+  if(c.type==='perm')cls.push('dashed');
+  else if(c.status==='working'||(c.type==='task'&&c.status==='wait'))cls.push('active');
+  if(g.classList.contains('fading'))cls.push('fading');
+  g.setAttribute('class',cls.join(' '));
+ }
+ for(const [id,g] of edgeEls)if(!seen.has(id)&&!g.classList.contains('fading')){g.remove();edgeEls.delete(id)}
+ for(const [id,g] of edgeEls)if(!seen.has(id)&&g.classList.contains('fading'))setTimeout(()=>{if(!cards.has(id.slice(2))){g.remove();edgeEls.delete(id)}},300);
+}
+
+/* ===== confetti ===== */
+function confetti(c){
+ const cols=['var(--peri)','var(--mint)','var(--peach)','var(--butter)','var(--rose)'];
+ const x=c.x+c.el.offsetWidth-45,y=c.y-12;
+ for(let i=0;i<22;i++){const s=document.createElement('span');s.className='cf';
+  const a=Math.random()*Math.PI-Math.PI,d=40+Math.random()*70;
+  s.style.cssText=`left:${x}px;top:${y}px;background:${cols[i%5]};--dx:${Math.cos(a)*d}px;--dy:${Math.sin(a)*d+30}px;--r:${Math.random()*540}deg`;
+  world.appendChild(s);setTimeout(()=>s.remove(),1050)}
+}
+
+/* ===== flows ===== */
+async function startRoot(text){
+ $('#empty').classList.add('gone');
+ let x,y;
+ if(!cards.size){const p=toWorld(90,board.clientHeight/2-70);x=p.x;y=p.y}
+ else{x=Math.min(...[...cards.values()].map(k=>k.x));y=Math.max(...[...cards.values()].map(subBottom))+120}
+ const root=addCard({type:'root',text,x,y,status:'working',pal:'peri'});
+ setChibi(root,'think','đọc devlog…');
+ await sleep(1700);if(!alive(root))return;
+ root.status='done';root.count=TASKS.length;render(root);setChibi(root,'done','tìm thấy 3 việc!');
+ const group=[root];
+ TASKS.forEach((t,i)=>setTimeout(()=>{if(!alive(root))return;
+  group.push(addCard({type:'task',...t,parent:root.id,x:root.x+root.el.offsetWidth+110,y:root.y+(i-1)*250,quiet:true}));drawEdges();
+  if(i===TASKS.length-1)ensureVisible(...group)},i*150));
+ setTimeout(()=>alive(root)&&setChibi(root,'idle',null),2600);
+}
+function lockParent(c){const p=cards.get(c.parent);if(p&&p.type==='task'&&!p.locked){p.locked=true;render(p);setChibi(p,null)}}
+const kindOf=t=>/deploy|ship|lên sóng|staging/i.test(t)?'deploy':/\bpr\b|pull request/i.test(t)?'pr':/commit/i.test(t)?'commit':null;
+async function onPrompt(c,text){
+ const kind=kindOf(text);
+ if(c.type==='task'){
+  const rep=kids(c).find(k=>k.type==='report');
+  if(!rep)return runTask(c,text);
+  c.events.push({k:'user',t:text});render(c);
+  if(kind)return runAction(c,kind);
+  return runRevision(rep,text);
+ }
+ if(c.type==='report'){
+  c.events.push({k:'user',t:text});lockParent(c);
+  if(kind)return runAction(c,kind);
+  return runRevision(c,text);
+ }
+}
+async function step(c,ms){await sleep(ms);if(!alive(c))throw 0}
+async function runTask(c,text){
+ try{
+  c.events.push({k:'user',t:text});c.status='working';c.logs=[];render(c);setChibi(c,'type','typing!');
+  for(const l of[`› Read ${c.file}`,`› Grep "${c.grep}" · 6 kết quả`,`› Edit ${c.edit}  +${c.add} −${c.del}`]){await step(c,800);appendLog(c,l)}
+  await step(c,600);
+  c.status='wait';render(c);setChibi(c,'wait','cần bạn duyệt!');
+  const perm=spawnChild(c,{type:'perm',cmd:'npm test',pal:'butter',status:'wait'});
+  const ok=await new Promise(r=>perm.resolve=r);
+  closeCard(perm);if(!alive(c))return;
+  c.status='working';render(c);setChibi(c,'type','chạy test…');
+  if(ok){await step(c,700);appendLog(c,'› Bash npm test');await step(c,1100);appendLog(c,'✓ 42 passed · 0 failed')}
+  else{await step(c,500);appendLog(c,'✕ Bỏ qua test (bạn đã từ chối)')}
+  await step(c,700);
+  c.status='done';render(c);setChibi(c,'done','xong rồi ✨');confetti(c);
+  await step(c,350);
+  const rep=spawnChild(c,{type:'report',status:'done',rtitle:c.rtitle,rtext:c.rtext,add:c.add,del:c.del,files:c.files});
+  setChibi(c,null);setChibi(rep,'done','báo cáo nè!'); // chibi hops over to the new card
+  await sleep(2200);if(alive(rep)&&rep.chibi&&rep.status==='done')setChibi(rep,'idle',null);
+ }catch(e){}
+}
+async function runRevision(r,text){
+ try{
+  r.status='working';render(r);setChibi(r,'type','sửa nè…');
+  await step(r,2300);
+  const add=5+Math.floor(Math.random()*30),del=Math.floor(Math.random()*12);
+  r.add+=add;r.del+=del;r.revs.push({n:r.revs.length+2,t:text,add,del});
+  r.status='done';render(r);setChibi(r,'done','đã cập nhật!');confetti(r);
+  await step(r,2200);if(r.chibi)setChibi(r,'idle',null);
+ }catch(e){}
+}
+async function runAction(from,kind){
+ const a=spawnChild(from,{type:'action',kind,step:0,status:'working'});
+ setChibi(from,null);setChibi(a,'type',kind==='deploy'?'build…':'đang làm…');
+ try{
+  for(let i=0;i<ACTIONS[kind].steps.length;i++){await step(a,1000);a.step=i+1;render(a)}
+  a.status='done';a.result=ACTIONS[kind].result((from.rtitle||from.title||'update').toLowerCase());render(a);
+  setChibi(a,'done',kind==='deploy'?'lên sóng! 🚀':'xong ✨');confetti(a);
+  await step(a,2400);if(a.chibi)setChibi(a,'idle',null);
+ }catch(e){}
+}
+
+/* ===== interactions ===== */
+const cardOf=el=>cards.get(el.closest('.card')?.dataset.id);
+const ACT={
+ send:(c,b)=>{const i=b.closest('.card').querySelector('input.prompt');const v=i.value.trim();if(v)onPrompt(c,v)},
+ close:c=>closeCard(c),
+ expand:c=>openModal(c),
+ allow:c=>c.resolve?.(true),deny:c=>c.resolve?.(false),
+ commit:c=>onPrompt(c,'commit'),pr:c=>onPrompt(c,'mở PR'),deploy:c=>onPrompt(c,'deploy'),
+};
+world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)ACT[b.dataset.act]?.(c,b)});
+world.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input.prompt')){const v=e.target.value.trim();if(v)onPrompt(cardOf(e.target),v)}});
+world.addEventListener('input',e=>{if(e.target.matches('.txt')){const c=cardOf(e.target);c.text=e.target.innerText;requestAnimationFrame(drawEdges)}});
+board.addEventListener('mouseover',e=>hilite(cardOf(e.target)));
+function hilite(c){ // light up the branch root→card, dim the rest
+ const path=new Set();for(let x=c;x;x=cards.get(x.parent))path.add(x.id);
+ if(c)(function down(x){kids(x).forEach(k=>{path.add(k.id);down(k)})})(c);
+ for(const [id,g] of edgeEls)g.classList.toggle('dim',!!c&&!path.has(id.slice(2)));
+}
+
+/* pan / drag */
+let drag=null;
+board.addEventListener('pointerdown',e=>{
+ if(e.button!==0)return;
+ const head=e.target.closest('.head');
+ if(head&&!e.target.closest('button')){const c=cardOf(head);drag={c,sx:e.clientX,sy:e.clientY,ox:c.x,oy:c.y};head.classList.add('dragging');board.setPointerCapture(e.pointerId);return}
+ if(e.target.closest('.card'))return;
+ drag={pan:true,sx:e.clientX,sy:e.clientY,ox:cam.x,oy:cam.y};board.classList.add('panning');board.setPointerCapture(e.pointerId);
+});
+board.addEventListener('pointermove',e=>{
+ if(!drag)return;const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+ if(drag.pan){cam.x=drag.ox+dx;cam.y=drag.oy+dy;applyCam()}
+ else{drag.c.x=drag.ox+dx/cam.k;drag.c.y=drag.oy+dy/cam.k;place(drag.c);drawEdges()}
+});
+board.addEventListener('pointerup',()=>{board.classList.remove('panning');document.querySelectorAll('.head.dragging').forEach(h=>h.classList.remove('dragging'));drag=null});
+board.addEventListener('wheel',e=>{
+ e.preventDefault();const r=board.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
+ if(e.ctrlKey||e.metaKey){const k2=Math.min(1.6,Math.max(.35,cam.k*Math.exp(-e.deltaY*.01)));const w=toWorld(mx,my);cam.k=k2;cam.x=mx-w.x*k2;cam.y=my-w.y*k2}
+ else{cam.x-=e.deltaX;cam.y-=e.deltaY}
+ applyCam();
+},{passive:false});
+
+/* composer */
+const comp=$('#composer'),ctext=$('#ctext');
+function openComposer(){comp.classList.add('on');ctext.value='';setTimeout(()=>ctext.focus(),50)}
+function closeComposer(){comp.classList.remove('on')}
+function submitComposer(){const v=ctext.value.trim()||ctext.placeholder;closeComposer();startRoot(v)}
+ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submitComposer()}});
+$('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
+$('#bigplus').innerHTML=I.plus;$('#bigplus').onclick=openComposer;
+
+/* toolbar & top */
+$('#tb-new').innerHTML=I.plus+'Hỏi Claude';$('#tb-new').onclick=openComposer;
+$('#tb-note').innerHTML=I.note+'Ghi chú';
+$('#tb-note').onclick=()=>{$('#empty').classList.add('gone');const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);const n=addCard({type:'note',x:p.x,y:p.y,text:''});setTimeout(()=>n.el.querySelector('.txt').focus(),60)};
+$('#tb-fit').innerHTML=I.fit+'Vừa màn hình';$('#tb-fit').onclick=fitView;
+function setTheme(t){document.documentElement.dataset.theme=t;localStorage.setItem('ld-theme',t);$('#theme').innerHTML=(t==='dark'?I.sun:I.moon)}
+$('#theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
+setTheme(localStorage.getItem('ld-theme')||'light');
+$('#serious').onclick=e=>{document.body.classList.toggle('serious');e.currentTarget.classList.toggle('on');e.currentTarget.style.background=document.body.classList.contains('serious')?'var(--accent-soft)':''};
+$('#lofi').onclick=()=>{const p=$('#lofi').classList.toggle('playing');$('#lofis').textContent=p?'Đang phát · 84 BPM':'Tạm dừng'};
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),1800)}
+document.querySelectorAll('[data-soon]').forEach(b=>b.onclick=()=>toast(b.dataset.soon+' — có ở bản thật'));
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){closeComposer();closeModal()}
+ if(e.key.toLowerCase()==='n'&&!e.target.closest('input,textarea,[contenteditable]')){e.preventDefault();openComposer()}
+});
+
+/* expanded card */
+const modal=$('#modal');
+function openModal(c){
+ const task=c.type==='report'?cards.get(c.parent):c;const rep=c.type==='report'?c:kids(c).find(k=>k.type==='report');
+ const st={todo:'var(--peach)',working:'var(--peri)',wait:'var(--butter)',done:'var(--mint)'}[c.status];
+ const ro=task?.locked;
+ const items=[];
+ if(task){
+  task.events.forEach(e=>items.push(`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--peri)">L</span><div><div class="who">Lucky-Vibe</div><div class="ubub" style="margin:0">${esc(e.t)}</div></div></div>`));
+  if(task.logs.length)items.push(`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--mint)">C</span><div style="flex:1"><div class="who">Claude · Opus 5.5</div><div style="display:flex;flex-direction:column;gap:6px">${task.logs.map(l=>`<div class="tool">${esc(l)}</div>`).join('')}</div></div></div>`);
+  if(ro)items.push(`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`);
+ }
+ if(rep){items.push(`<div class="tl"><span class="av" style="--c:var(--mint)">C</span><div><div class="who">Claude · báo cáo</div><div>${esc(rep.rtext)}</div></div></div>`);
+  rep.events.forEach(e=>items.push(`<div class="tl"><span class="av" style="--c:var(--peri)">L</span><div><div class="who">Lucky-Vibe</div><div class="ubub" style="margin:0">${esc(e.t)}</div></div></div>`));
+  rep.revs.forEach(r=>items.push(`<div class="rev"><b>Revision #${r.n}</b> · ${esc(r.t)}</div>`));}
+ if(!items.length)items.push(`<div class="sum">Chưa có hội thoại. Gõ prompt bên dưới để Claude bắt đầu.</div>`);
+ const f=task?.edit||'file.ts';
+ modal.innerHTML=`<div class="panel" style="--st:${st}">
+  <div class="ph">${task?chip('id',task.tid):''}<div class="title">${esc(task?.title||'')}</div>${chip(STATUS[c.status]?.[0]||'done',STATUS[c.status]?.[1]||'Xong')}<span class="sp"></span><span class="badge">Opus 5.5</span><button class="ico" id="mclose">${I.close}</button></div>
+  <div class="pb"><div class="thread">${items.join('')}</div>
+   <div class="side"><div class="tabs"><button class="on">Diff</button><button>Files</button><button>Terminal</button></div>
+   <div class="diff"><div class="fh">${esc(f)}  +${rep?.add??0} −${rep?.del??0}</div>
+   <div>@@ -14,9 +14,16 @@</div><div class="d">- return rows.map(r =&gt; Object.values(r).join(','))</div>
+   <div class="a">+ import { stringify } from 'csv-stringify'</div><div class="a">+ const BOM = '\\uFEFF'</div>
+   <div class="a">+ const s = stringify({ header: true, quoted_match: /[",\\n]/ })</div><div>  for (const r of rows) {</div>
+   <div class="a">+   s.write(normalize(r))</div><div>  }</div><div class="a">+ return streamWithPrefix(BOM, s)</div></div></div></div>
+  <div class="pf">${c.locked?`<div class="locked-l" style="margin:0">${I.lock}Card này chỉ đọc. Hãy gõ vào card mới nhất.</div>`:`<div class="promptbox"><input id="minput" placeholder="Nhờ Claude sửa, commit hay deploy…"><button class="send" id="msend">${I.send}</button></div>
+  <div class="qa"><button class="btn" data-q="commit">Commit</button><button class="btn" data-q="mở PR">Open PR</button><button class="btn" data-q="deploy">Deploy</button></div>`}</div></div>`;
+ modal.classList.add('on');
+ $('#mclose').onclick=closeModal;
+ modal.onclick=e=>{if(e.target===modal)closeModal()};
+ const go=v=>{if(!v)return;closeModal();onPrompt(c,v)};
+ $('#msend')&&($('#msend').onclick=()=>go($('#minput').value.trim()));
+ $('#minput')?.addEventListener('keydown',e=>{if(e.key==='Enter')go(e.target.value.trim())});
+ modal.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>go(b.dataset.q));
+}
+function closeModal(){modal.classList.remove('on')}
+
+applyCam();
+</script>
+</body>
+</html>

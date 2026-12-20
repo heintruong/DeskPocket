@@ -1,0 +1,51 @@
+// Look & feel registry: themes + user settings (persisted). Everything visual goes through here.
+//
+// A theme (see src/themes/clean.js) is:
+//   { id, name,
+//     tokens:   { base: {...}, light: {...}, dark: {...} }   → CSS variables (--bg, --card, --radius…)
+//     defaults: { fx, sound, pack } }                        → ids from fx.js (styles) / sfx.js / assets/characters
+// User settings override any theme default ('auto' = use the theme's choice).
+import { styles } from './fx.js';
+import { packs, play } from './sfx.js';
+import { PACKS } from '../assets/characters/index.js';
+
+const KEY = 'deskpocket.settings';
+const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, characters: {} };
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+export const settings = { ...DEFAULTS, ...saved };
+if (Array.isArray(settings.characters) || !settings.characters) settings.characters = {}; // pre-pack format → start fresh
+if (settings.pack !== 'auto' && !PACKS[settings.pack]) settings.pack = 'auto'; // the saved pack was removed → follow the theme
+
+export const themes = {};
+export function defineTheme(t) { themes[t.id] = t; }
+export const theme = () => themes[settings.theme] || Object.values(themes)[0];
+export const pick = k => settings[k] === 'auto' ? theme().defaults[k] : settings[k];
+
+const subs = new Set();
+export const onChange = f => subs.add(f);
+export function set(patch) {
+  Object.assign(settings, patch);
+  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {}
+  apply();
+  subs.forEach(f => f(settings, patch));
+}
+
+export function apply() {
+  const t = theme(), modes = Object.keys(t.tokens).filter(m => m !== 'base');
+  const mode = modes.includes(settings.mode) ? settings.mode : modes[0], root = document.documentElement;
+  root.dataset.theme = t.id; root.dataset.mode = mode; root.style.colorScheme = mode; // native selects, pickers follow the mode
+  for (const [k, v] of Object.entries({ ...t.tokens.base, ...t.tokens[mode] })) root.style.setProperty('--' + k, v);
+}
+
+// the active effect style; every card lifecycle point goes through it (see fx.js)
+export const fx = () => styles[pick('fx')] || styles.pop;
+export const sound = ev => play(pick('sound'), ev, settings.volume);
+
+// Characters: the active pack, and the user's 4-slot roster for it (presets until edited)
+export const pack = () => PACKS[pick('pack')] || Object.values(PACKS)[0];
+export const roster = () => settings.characters[pack().id] || pack().PRESETS;
+export const setRoster = r => set({ characters: { ...settings.characters, [pack().id]: r } });
+export const charAt = slot => { const r = roster(); return r[slot % r.length]; };
+
+export { styles, packs, PACKS };

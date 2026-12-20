@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// Validate DeskPocket assets: character packs (assets/characters/*) and themes (src/themes/*.js).
+//   node scripts/check.mjs                      check everything
+//   node scripts/check.mjs char.json [--pack <id>]   also check a shared character file (default pack: pocket)
+// Exits 1 on the first run that finds problems, so it works in CI.
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const { PACKS } = await import(pathToFileURL(join(root, 'assets/characters/index.js')));
+const { characterProblems } = await import(pathToFileURL(join(root, 'src/validate.js')));
+const errors = [];
+const err = (where, msg) => errors.push(`${where}: ${msg}`);
+
+/* ---------- character packs ---------- */
+const KEYS = new Set('OSsCEWMHhwDTtUuPpBbAaNLG'.split(''));
+const REQUIRED_STATES = ['idle', 'think', 'type', 'wait', 'done'];
+const PARTS = ['BASE', 'HAIR', 'OUTFITS', 'EYES', 'CHEEKS', 'MOUTH', 'ACCESSORIES', 'ARMS', 'PROPS', 'STATES', 'LABELS', 'PRESETS'];
+
+function checkPack(A) {
+  const P = `pack "${A.id}"`;
+  if (!A.id || !A.name) err(P, 'cần "id" và "name"');
+  if (A.kind === 'sheet') return checkSheetPack(A, P);
+  if (!(A.GRID?.w > 0 && A.GRID?.h > 0)) return err(P, 'cần GRID { w, h }');
+  for (const k of PARTS) if (!A[k]) err(P, `thiếu ${k}`);
+  const layer = (where, l) => {
+    if (l === null) return;
+    const parts = Array.isArray(l) ? l : [l];
+    for (const [n, p] of parts.entries()) {
+      const w = `${P} ${where}${parts.length > 1 ? `[${n}]` : ''}`;
+      if (!Number.isInteger(p?.y) || !Array.isArray(p?.rows)) { err(w, 'cần dạng { y: số, rows: [chuỗi] }'); continue; }
+      if (p.y < 0 || p.y + p.rows.length > A.GRID.h) err(w, `vượt lưới: y=${p.y}, ${p.rows.length} dòng, lưới cao ${A.GRID.h}`);
+      p.rows.forEach((r, i) => {
+        if (r.length !== A.GRID.w) err(w, `dòng ${i} dài ${r.length}, phải đúng ${A.GRID.w}`);
+        for (const ch of r) if (ch !== '.' && !KEYS.has(ch)) err(w, `dòng ${i} có ký tự lạ "${ch}"`);
+      });
+    }
+  };
+  layer('BASE', A.BASE); layer('CHEEKS', A.CHEEKS);
+  for (const g of ['HAIR', 'OUTFITS', 'EYES', 'MOUTH', 'ACCESSORIES', 'ARMS', 'PROPS'])
+    for (const [k, v] of Object.entries(A[g] || {})) layer(`${g}.${k}`, v);
+  for (const k of ['open', 'blink']) if (!A.EYES?.[k]) err(P, `EYES cần "${k}"`);
+  if (!A.MOUTH?.smile) err(P, 'MOUTH cần "smile"');
+  if (!A.ARMS?.down) err(P, 'ARMS cần "down"');
+  for (const s of REQUIRED_STATES) if (!A.STATES?.[s]) err(P, `thiếu trạng thái bắt buộc "${s}"`);
+  for (const [s, st] of Object.entries(A.STATES || {})) {
+    const w = `${P} STATES.${s}`;
+    if (!(st.fps > 0)) err(w, 'fps phải > 0');
+    if (!st.frames?.length) err(w, 'cần ít nhất 1 frame');
+    st.frames?.forEach((f, i) => {
+      for (const [k, table] of [['arms', 'ARMS'], ['eyes', 'EYES'], ['mouth', 'MOUTH'], ['prop', 'PROPS']])
+        if (f[k] && !A[table]?.[f[k]]) err(`${w}[${i}]`, `${k} "${f[k]}" không có trong ${table}`);
+    });
+    if (!A.LABELS?.state?.[s]) err(`${P} LABELS.state`, `thiếu nhãn cho "${s}"`);
+  }
+  for (const [field, table] of [['hairStyle', 'HAIR'], ['outfit', 'OUTFITS'], ['accessory', 'ACCESSORIES']])
+    for (const k of Object.keys(A[table] || {})) if (!A.LABELS?.[field]?.[k]) err(`${P} LABELS.${field}`, `thiếu nhãn cho "${k}"`);
+  if (A.PRESETS?.length !== 4) err(P, 'PRESETS cần đúng 4 nhân vật (4 ô)');
+  const ids = new Set();
+  A.PRESETS?.forEach((c, i) => {
+    characterProblems(c, A).forEach(m => err(`${P} PRESETS[${i}]`, m));
+    if (ids.has(c.id)) err(`${P} PRESETS[${i}]`, `id "${c.id}" bị trùng`); ids.add(c.id);
+  });
+}
+// sprite-sheet packs: PNG files exist, are big enough for every state's frames, ramps are valid colors
+function pngSize(file) { const b = readFileSync(file); return b.toString('ascii', 1, 4) === 'PNG' ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20) } : null; }
+function checkSheetPack(A, P) {
+  if (!(A.GRID?.w > 0 && A.GRID?.h > 0)) return err(P, 'cần GRID { w, h } (kích thước một frame)');
+  for (const k of ['SHEETS', 'STATES', 'LABELS', 'PRESETS']) if (!A[k]) return err(P, `thiếu ${k}`);
+  for (const s of REQUIRED_STATES) if (!A.STATES[s]) err(P, `thiếu trạng thái bắt buộc "${s}"`);
+  for (const [s, st] of Object.entries(A.STATES)) {
+    if (!(st.fps > 0) || !Number.isInteger(st.row) || !(st.frames > 0)) err(`${P} STATES.${s}`, 'cần { fps > 0, row: số hàng, frames: số frame > 0 }');
+    if (!A.LABELS.state?.[s]) err(`${P} LABELS.state`, `thiếu nhãn cho "${s}"`);
+  }
+  const HEX6 = /^#[0-9a-fA-F]{6}$/;
+  for (const [id, sh] of Object.entries(A.SHEETS)) {
+    const w = `${P} SHEETS.${id}`, file = sh.src?.startsWith('file:') ? fileURLToPath(sh.src) : null;
+    let size = null;
+    try { size = file && pngSize(file); } catch { /* reported below */ }
+    if (!size) { err(w, `không đọc được PNG ${sh.src}`); continue; }
+    const rows = Math.max(...Object.values(A.STATES).map(s => s.row + 1)), cols = Math.max(...Object.values(A.STATES).map(s => s.frames));
+    if (size.w < cols * A.GRID.w || size.h < rows * A.GRID.h) err(w, `PNG ${size.w}×${size.h}px nhỏ hơn cần thiết ${cols * A.GRID.w}×${rows * A.GRID.h}px`);
+    if (size.w % A.GRID.w || size.h % A.GRID.h) err(w, `kích thước PNG không chia hết cho frame ${A.GRID.w}×${A.GRID.h}`);
+    for (const [f, ramp] of Object.entries(sh.swap || {})) {
+      if (!['skin', 'hair', 'top', 'pants', 'shoes', 'accent'].includes(f)) err(w, `swap "${f}" không phải trường màu hợp lệ`);
+      if (!Array.isArray(ramp) || !ramp.length || !ramp.every(h => HEX6.test(h))) err(w, `swap.${f} phải là mảng màu #RRGGBB, màu gốc đứng đầu`);
+    }
+  }
+  if (A.PRESETS.length !== 4) err(P, 'PRESETS cần đúng 4 nhân vật (4 ô)');
+  A.PRESETS.forEach((c, i) => characterProblems(c, A).forEach(m => err(`${P} PRESETS[${i}]`, m)));
+}
+Object.values(PACKS).forEach(checkPack);
+
+// shared character files: node scripts/check.mjs file.json [--pack <id>]
+const args = process.argv.slice(2), pi = args.indexOf('--pack');
+const target = PACKS[pi >= 0 ? args[pi + 1] : 'pocket'];
+if (!target) err('--pack', `không có bộ nhân vật "${args[pi + 1]}"`);
+for (const f of args.filter((_, i) => pi < 0 || (i !== pi && i !== pi + 1))) {
+  if (!target) break;
+  try { characterProblems(JSON.parse(readFileSync(f, 'utf8')), target).forEach(m => err(f, m)); } catch (e) { err(f, `không đọc được JSON (${e.message})`); }
+}
+
+/* ---------- themes ---------- */
+// Every theme must define these tokens in each of its modes (base counts for all modes).
+export const REQUIRED_TOKENS = ['radius', 'font', 'mono', 'grid-size',
+  'bg', 'grid', 'glow', 'card', 'text', 'muted', 'line', 'hair', 'edge', 'accent', 'accent-soft', 'on-accent', 'code',
+  'peach', 'peri', 'mint', 'butter', 'rose', 'wait-line', 'peach-t', 'peri-t', 'mint-t', 'butter-t', 'rose-t',
+  'note', 'note-text', 'disc', 'shadow', 'shadow-hi'];
+const themes = [];
+globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} } }; // look.js touches the DOM only in apply()
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+const look = await import(pathToFileURL(join(root, 'src/look.js')));
+const fx = await import(pathToFileURL(join(root, 'src/fx.js')));
+const sfx = await import(pathToFileURL(join(root, 'src/sfx.js')));
+const life = await import(pathToFileURL(join(root, 'src/life.js')));
+for (const f of readdirSync(join(root, 'src/themes')).filter(f => f.endsWith('.js'))) await import(pathToFileURL(join(root, 'src/themes', f)));
+for (const t of Object.values(look.themes)) {
+  themes.push(t.id);
+  const where = `theme "${t.id}"`;
+  if (!t.name) err(where, 'thiếu "name"');
+  const modes = Object.keys(t.tokens || {}).filter(m => m !== 'base');
+  if (!modes.length) err(where, 'cần ít nhất một chế độ (light hoặc dark) trong tokens');
+  for (const m of modes) for (const k of REQUIRED_TOKENS)
+    if (!(k in (t.tokens.base || {})) && !(k in t.tokens[m])) err(`${where}.${m}`, `thiếu token "--${k}"`);
+  for (const [k, reg] of [['fx', fx.styles], ['sound', sfx.packs], ['pack', PACKS]])
+    if (!(t.defaults?.[k] in reg)) err(where, `defaults.${k} "${t.defaults?.[k]}" chưa được đăng ký`);
+}
+
+/* ---------- card lifecycle (src/life.js) ---------- */
+for (const [id, st] of Object.entries(life.STATES)) {
+  const where = `trạng thái "${id}"`;
+  if (!st.label) err(where, 'thiếu "label"');
+  for (const k of [st.color, `${st.color}-t`]) if (!REQUIRED_TOKENS.includes(k)) err(where, `màu "${st.color}" cần token bắt buộc "--${k}" (thêm vào REQUIRED_TOKENS và THEMES.md)`);
+}
+for (const [id, s] of Object.entries(fx.styles)) {
+  const where = `phong cách "${id}"`;
+  for (const m of Object.keys(life.MOMENTS)) if (typeof s[m] !== 'function') err(where, `thiếu khoảnh khắc bắt buộc "${m}"`);
+  for (const [k, f] of Object.entries(s.states || {})) {
+    if (!(k in life.STATES)) err(where, `states.${k}: trạng thái chưa đăng ký (defineState trong src/life.js)`);
+    if (typeof f !== 'function') err(where, `states.${k} phải là hàm (el) → hàm dừng`);
+  }
+}
+
+if (errors.length) { console.error(`✕ ${errors.length} lỗi:\n  ` + errors.join('\n  ')); process.exit(1); }
+console.log(`✓ Hợp lệ: bộ nhân vật ${Object.keys(PACKS).join(', ')} · theme ${themes.join(', ')} · phong cách ${Object.keys(fx.styles).join(', ')} · trạng thái ${Object.keys(life.STATES).join(', ')}`);
