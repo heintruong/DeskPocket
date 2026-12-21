@@ -22,8 +22,9 @@ export function defineState(id, { label, color, busy = null, flow = false }) { S
 
 defineState('todo',    { label: 'Todo',      color: 'peach' });
 defineState('working', { label: 'Đang làm',  color: 'peri',   busy: 'Claude đang làm…', flow: true });
-defineState('wait',    { label: 'Chờ duyệt', color: 'butter', busy: 'Đang chờ bạn duyệt quyền…', flow: true });
+defineState('wait',    { label: 'Chờ bạn',   color: 'butter', busy: 'Đang chờ bạn…', flow: true });
 defineState('done',    { label: 'Xong',      color: 'mint' });
+defineState('error',   { label: 'Lỗi',       color: 'rose' });
 
 const warned = new Set();
 export function stateOf(id) { // unknown status from a backend → shown as todo, warned once
@@ -43,7 +44,23 @@ const run = (what, f, ms) => Promise.race([
   new Promise((_, no) => setTimeout(() => no(new Error(`quá ${ms}ms`)), ms)),
 ]).then(() => true, e => { warn(what, e); return false; });
 const LOOK = ['opacity', 'transform', 'translate', 'scale', 'rotate', 'filter', 'visibility'];
-const live = new WeakMap(); // el → { state, style, stop } currently applied
+const live = new WeakMap();
+// default fuse: a spark (tokens --butter / --peach, CSS .spark) eats the edge from parent to child
+function burn(g, ms) {
+  const path = g.querySelector('path.edge'), L = path.getTotalLength(), ports = g.querySelectorAll('.port');
+  const spark = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  spark.setAttribute('r', '5'); spark.setAttribute('class', 'spark'); g.append(spark);
+  path.style.transition = 'none'; path.style.strokeDasharray = `${L} ${L}`; ports[0]?.style.setProperty('opacity', '0');
+  return new Promise(res => {
+    const t0 = performance.now();
+    const f = now => {
+      const p = Math.min(1, (now - t0) / ms), pt = path.getPointAtLength(p * L);
+      spark.setAttribute('cx', pt.x); spark.setAttribute('cy', pt.y); path.style.strokeDashoffset = String(-p * L);
+      if (p < 1) requestAnimationFrame(f); else { spark.remove(); res(); }
+    };
+    requestAnimationFrame(f);
+  });
+} // el → { state, style, stop } currently applied
 
 export const life = {
   appear(el, { silent } = {}) {
@@ -74,6 +91,14 @@ export const life = {
     if (!silent) sound(MOMENTS.disappear.sound);
     const s = style();
     return run('disappear', () => s.disappear(el), LIMIT.disappear);
+  },
+  // A spark runs along an edge (SVG <g> with path.edge) of a branch being closed, burning it. Optional for a style:
+  // a style's own fuse(g, ms) is used when it has one, else the default below. Reduce motion: no spark.
+  fuse(g, ms, { silent } = {}) {
+    if (calm()) return Promise.resolve();
+    if (!silent) sound('fuse');
+    const s = style();
+    return run('fuse', () => (s.fuse || burn)(g, ms), ms + 500);
   },
   // Put el in a state. Cheap to call on every render: does nothing unless the state or the style changed.
   state(el, id) {

@@ -1,4 +1,4 @@
-// Sound packs, synthesized with WebAudio (no audio files). Events: appear, disappear, send, wait, done, crack.
+// Sound packs, synthesized with WebAudio (no audio files). Events: appear, disappear, send, wait, done, crack, fuse.
 let ac;
 const audio = () => ac ??= new AudioContext();
 
@@ -27,14 +27,16 @@ export const packs = {
     send: v => tone(v, { f: 880, d: .05, g: .08 }),
     wait: v => { tone(v, { f: 784, d: .1, g: .12 }); tone(v, { f: 784, at: .16, d: .1, g: .12 }); },
     done: v => { tone(v, { f: 1047, d: .18, g: .12 }); tone(v, { f: 1319, at: .09, d: .3, g: .12 }); },
-    crack: v => noise(v, { d: .07, g: .18, from: 2400, to: 900 }) },
+    crack: v => noise(v, { d: .07, g: .18, from: 2400, to: 900 }),
+    fuse: v => noise(v, { d: .26, g: .07, from: 6500, to: 2600 }) },
   chip: { label: '8-bit',
     appear: v => [523, 659, 784, 1047].forEach((f, i) => tone(v, { f, type: 'square', at: i * .045, d: .06, g: .07 })),
     disappear: v => { noise(v, {}); tone(v, { f: 420, f2: 70, type: 'square', d: .22, g: .08 }); },
     send: v => tone(v, { f: 660, f2: 990, type: 'square', d: .06, g: .06 }),
     wait: v => { tone(v, { f: 988, type: 'square', d: .08, g: .07 }); tone(v, { f: 988, type: 'square', at: .14, d: .08, g: .07 }); },
     done: v => { tone(v, { f: 988, type: 'square', d: .07, g: .08 }); tone(v, { f: 1319, type: 'square', at: .07, d: .3, g: .08 }); },
-    crack: v => { noise(v, { d: .06, g: .25, from: 4000, to: 1200 }); tone(v, { f: 180, f2: 90, type: 'square', d: .06, g: .06 }); } },
+    crack: v => { noise(v, { d: .06, g: .25, from: 4000, to: 1200 }); tone(v, { f: 180, f2: 90, type: 'square', d: .06, g: .06 }); },
+    fuse: v => { noise(v, { d: .2, g: .1, from: 5200, to: 1600 }); tone(v, { f: 240, f2: 120, type: 'square', d: .12, g: .035 }); } },
 };
 
 export function play(pack, event, vol = .6) {

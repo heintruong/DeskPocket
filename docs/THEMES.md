@@ -89,9 +89,9 @@ Mỗi token trở thành một biến CSS `--<tên>`. Giao diện **chỉ** đ�
 | `accent` | Nút chính, đường nối đang chạy, chấm sáng chạy trên đường nối, ô nhập đang focus |
 | `accent-soft` | Nền nhạt đi kèm accent (bong bóng tin nhắn, chip đang chọn) |
 | `on-accent` | Chữ đặt trên nền `accent` |
-| `peach` · `peri` · `mint` · `butter` · `rose` | Màu trạng thái: Todo · Đang làm · Xong · Chờ duyệt · Lỗi/Từ chối (`rose` chưa có trạng thái nào dùng). Trạng thái nào dùng màu nào khai báo trong `src/life.js` (mục 4). Dùng cho dải màu đầu card, chip, confetti |
+| `peach` · `peri` · `mint` · `butter` · `rose` | Màu trạng thái: Todo · Đang làm · Xong · Chờ bạn · Lỗi. Trạng thái nào dùng màu nào khai báo trong `src/life.js` (mục 4). Dùng cho dải màu đầu card, chip, confetti |
 | `peach-t` · `peri-t` · `mint-t` · `butter-t` · `rose-t` | Màu **chữ** đặt trên nền nhạt của màu trạng thái tương ứng. Cần đủ tương phản (khuyến nghị ≥ 4.5:1) |
-| `wait-line` | Đường nối nét đứt tới card xin quyền |
+| `wait-line` | Viền của vùng quyết định trên card (xin quyền, câu hỏi, kế hoạch) |
 
 **Quy tắc khi chọn màu:**
 - Card phải tách được khỏi nền nhờ `card` khác `bg`, hoặc nhờ `shadow`.
@@ -138,9 +138,19 @@ appear ──► [todo ⇄ working ⇄ wait ⇄ done …]  ──► celebrate (
 | **appear** | Card vừa được tạo, đã nằm đúng chỗ trong DOM | `appear(el) → Promise` | `appear` | Kết thúc với card hiển thị bình thường, không để lại `opacity`/`transform`/`visibility` inline |
 | **celebrate** | Một việc trên card vừa xong (`desk.celebrate`) | `celebrate(el)` | `done` | Bắn rồi quên. Không đổi layout card |
 | **charge** | Người dùng đang giữ nút "Giữ để xóa": `p` tăng 0→1, tụt dần nếu buông | `charge(el) → { set(p), end(final) }` | `crack` ở mỗi 1/4 khi `p` tăng | `set(p)` được gọi mỗi khung hình. `end(true)`: card sắp bị hủy, giữ nguyên dáng vẻ hiện tại. `end(false)`: bị hủy thao tác, phải trả card về y nguyên |
-| **disappear** | Card bị xoá (người dùng giữ đủ, hoặc backend đóng) | `disappear(el) → Promise` | `disappear` (một lần cho cả nhánh) | Làm card biến mất; giao diện tự xoá phần tử khi promise xong. Nên dưới 400ms; hiệu ứng dài thì vẽ trên lớp riêng |
+| **disappear** | Card bị xoá (người dùng giữ đủ, hoặc backend đóng). Cả nhánh: lần lượt từ cha tới con theo dây cháy | `disappear(el) → Promise` | `disappear` (một lần mỗi tầng của nhánh) | Làm card biến mất; giao diện tự xoá phần tử khi promise xong. Nên dưới 400ms; hiệu ứng dài thì vẽ trên lớp riêng |
 
 Âm thanh do `life` phát, phong cách **không** tự phát.
+
+### Điểm tùy chọn: `fuse` (dây cháy)
+
+Khi một nhánh bị đóng, card cha chạy `disappear`, rồi một tia lửa chạy dọc từng đường nối tới card con; chạm tới đâu card đó `disappear` tới đó (xem [UI-SPEC.md](UI-SPEC.md) mục 3, luật 4).
+
+| Điểm | Hàm (tùy chọn) | Âm thanh | Hợp đồng |
+|---|---|---|---|
+| **fuse** | `fuse(g, ms) → Promise` | `fuse` (một lần mỗi tầng) | `g` là `<g>` SVG của một đường nối (có `path.edge` và hai `.port`). Chạy trong khoảng `ms` mili giây rồi resolve; giao diện xoá `g` sau đó. Quá `ms + 500` thì giao diện bỏ qua và đi tiếp |
+
+Phong cách không khai báo `fuse` thì dùng cách vẽ mặc định trong `src/life.js`: tia lửa (`.spark`, màu `--butter`, quầng `--peach`) ăn dần đường nối từ cha tới con. Giảm chuyển động: không có tia lửa. `check.mjs` báo lỗi nếu `fuse` có mà không phải hàm.
 
 ### Trạng thái
 
@@ -150,8 +160,9 @@ Danh sách trạng thái là **chung cho cả app** (backend đặt bằng `desk
 |---|---|---|---|---|
 | `todo` | Todo | `peach` | | |
 | `working` | Đang làm | `peri` | "Claude đang làm…" | ✓ |
-| `wait` | Chờ duyệt | `butter` | "Đang chờ bạn duyệt quyền…" | ✓ |
+| `wait` | Chờ bạn | `butter` | "Đang chờ bạn…" | ✓ |
 | `done` | Xong | `mint` | | |
+| `error` | Lỗi | `rose` | | |
 
 Giao diện tự làm cho mọi trạng thái, kể cả trạng thái mới:
 - Dải màu đầu card và chip trạng thái lấy từ token `color` (nền chip pha từ `--<color>`, chữ dùng `--<color>-t`).
@@ -252,9 +263,10 @@ bubble: { label: 'Bong bóng',
 | `appear` | Khoảnh khắc `appear`: card mới xuất hiện |
 | `disappear` | Khoảnh khắc `disappear`: đóng card (một lần cho cả nhánh) |
 | `send` | Người dùng gửi prompt vào card |
-| `wait` | Claude cần người dùng duyệt quyền |
+| `wait` | Claude cần người dùng quyết định (xin quyền, câu hỏi, kế hoạch) |
 | `done` | Khoảnh khắc `celebrate`: một việc hoàn thành |
 | `crack` | Khoảnh khắc `charge`: mỗi 1/4 khi người dùng giữ nút "Giữ để xóa" |
+| `fuse` | Dây cháy khi đóng nhánh: một lần mỗi tầng (tiếng xèo ngắn) |
 
 `tone()` (sóng sine, square…) và `noise()` (tiếng nổ, tiếng vỡ) là hai hàm dựng sẵn trong `sfx.js`. Bạn cũng có thể phát file âm thanh nếu muốn, chỉ cần giữ âm lượng theo tham số `vol`.
 

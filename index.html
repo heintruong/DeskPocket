@@ -50,12 +50,11 @@ code,.mono{font-family:var(--mono)}
 .eg.active path.edge{stroke:var(--accent)}
 .eg.active .port{stroke:var(--accent)}
 .eg.active .flow{opacity:1}
-.eg.dashed path.edge{stroke:var(--wait-line);stroke-dasharray:4 5;animation:march 1s linear infinite;stroke-width:2}
-.eg.dashed .port{stroke:var(--wait-line)}
 .eg.fresh path.edge{stroke-dasharray:1;stroke-dashoffset:1;animation:draw .5s ease-out forwards}
 .eg.fading{opacity:0;transition:opacity .25s}
 .eg.dim{opacity:.35}
-@keyframes march{to{stroke-dashoffset:-18}}
+.eg .spark{fill:var(--butter);stroke:var(--peach);stroke-width:2;filter:drop-shadow(0 0 4px var(--peach)) drop-shadow(0 0 9px var(--butter));animation:flick .12s steps(2) infinite}
+@keyframes flick{50%{r:7px}}
 @keyframes draw{to{stroke-dashoffset:0}}
 
 /* ---------- cards ---------- */
@@ -71,13 +70,14 @@ code,.mono{font-family:var(--mono)}
 @keyframes alive{0%,100%{box-shadow:var(--shadow),0 0 0 1.5px color-mix(in srgb,var(--st) 70%,transparent),0 0 0 6px color-mix(in srgb,var(--st) 16%,transparent)}
   50%{box-shadow:var(--shadow),0 0 0 1.5px color-mix(in srgb,var(--st) 90%,transparent),0 0 0 9px color-mix(in srgb,var(--st) 24%,transparent)}}
 .card.root{width:270px}
-.card.perm{width:280px}
-.card.action{width:290px}
 .card.note{width:220px;background:var(--note);color:var(--note-text);--st:transparent}
 .note .txt{outline:none;min-height:60px;font-size:14px;white-space:pre-wrap}
 
 .head{display:flex;align-items:center;gap:6px;margin:2px 0 10px}
 .card.dragging{cursor:grabbing;box-shadow:var(--shadow-hi)}
+.card.selected{outline:2px solid var(--accent);outline-offset:3px}
+.card.burning{pointer-events:none}
+#marquee{position:absolute;display:none;border:1.5px solid var(--accent);background:color-mix(in srgb,var(--accent-soft) 55%,transparent);border-radius:6px;pointer-events:none;z-index:4}
 .card input,.card [contenteditable]{user-select:text;cursor:text}
 .chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:7px;line-height:18px;white-space:nowrap}
 .chip.id{font-family:var(--mono);font-weight:500;background:var(--code);color:var(--muted);border:1px solid var(--hair)}
@@ -309,8 +309,85 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .diff .d{background:color-mix(in srgb,var(--rose) 22%,transparent)}
 .pf{padding:12px 18px;border-top:1px solid var(--hair)}
 .pf .promptbox{margin:0}
-.qa{display:flex;gap:6px;margin-top:8px}
-.qa .btn{height:26px;font-size:12px}
+/* Claude controls (src/controls.js) */
+#cfgbar{display:flex;gap:4px;margin-right:6px}
+.cfgc{height:28px;display:flex;align-items:center;gap:4px;padding:0 9px;border-radius:8px;border:1px solid var(--hair);background:var(--card);font-size:12px;font-weight:500;color:var(--text)}
+.cfgc.acc{background:var(--accent-soft);color:var(--peri-t);border-color:transparent;font-weight:600}
+.cfgc:hover{border-color:var(--line)}
+.car{font-size:9px;opacity:.6}
+.ring b{font-weight:400}
+.menu{min-width:200px;max-height:min(420px,70vh);overflow:auto;background:var(--card);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow-hi);padding:6px;z-index:40;animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
+.menu .mh{font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:8px 8px 3px}
+.menu .mi{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;border:0;background:none;text-align:left;padding:6px 8px;border-radius:8px;font-size:12.5px}
+.menu .mi:hover,.menu .mi.on{background:var(--code)}
+.menu .mi.on{color:var(--peri-t);font-weight:600}
+.menu .mi small{font-size:11px;color:var(--muted);font-weight:400}
+.menu .mi small.warn{color:var(--rose-t)}
+.menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
+.menu.sugg .mi b{font:500 12px var(--mono)}
+.fchip{display:inline-flex;align-items:center;gap:4px}.fchip svg,.fold svg{width:12px;height:12px;flex:none}
+.fchip.need{border-color:var(--accent);color:var(--peri-t);background:var(--accent-soft)}
+.fold{display:inline-flex;align-items:center;gap:5px;margin-top:8px;max-width:100%;padding:2px 8px;border-radius:7px;background:var(--code);border:1px solid var(--hair);color:var(--muted);font:500 11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mchip{flex:none;height:22px;padding:0 7px;border-radius:7px;border:1px solid var(--hair);background:var(--card);font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap}
+.mchip:hover{border-color:var(--line);color:var(--text)}
+.mchip.own{background:var(--accent-soft);color:var(--peri-t);border-color:transparent;font-weight:600}
+#composer .row .ico svg{width:15px;height:15px}
+.khint{font-size:11.5px;white-space:nowrap}
+#composer{container-type:inline-size}
+@container (max-width:520px){.khint{display:none}} /* never wrap the hint: hide it when the chips need the room */
+#catt{display:flex;flex-wrap:wrap;gap:6px}
+#catt:not(:empty){margin:2px 0 8px}
+.att{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;padding:2px 4px 2px 8px;border-radius:8px;background:var(--code);border:1px solid var(--hair)}
+.att button{border:0;background:none;color:var(--muted);padding:0 4px;font-size:14px;line-height:1}
+
+/* on-card zones: decisions, steps, next step, todo, error (src/app.js) */
+.card.reply{width:320px}
+.decide,.run,.next{margin-top:11px;padding:10px;border-radius:11px;background:var(--code);border:1px solid var(--hair);cursor:default;animation:fadein .3s}
+.decide{border-color:var(--wait-line);background:color-mix(in srgb,var(--butter) 12%,var(--card))}
+.dh{display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.dq{font-weight:600;font-size:13px;margin-bottom:8px}
+.decide .cmd{background:var(--card)}
+.decide .btns,.next .btns{margin-top:9px}
+.btns.wrap{flex-wrap:wrap}
+.opts{display:flex;flex-direction:column;gap:5px}
+.opt{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:12.5px}
+.opt:hover{border-color:var(--accent)}
+.opt.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.opt small{font-size:11.5px;color:var(--muted)}
+.other{display:flex;gap:6px;margin-top:7px}
+.other input{flex:1;min-width:0;height:30px;border:1px solid var(--line);border-radius:9px;background:var(--card);padding:0 9px;font-size:12.5px;outline:none}
+.other input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.planbox{max-height:220px;overflow:auto;background:var(--card);border:1px solid var(--hair);border-radius:9px;padding:8px 10px;user-select:text;cursor:text}
+.run .steps{margin-top:0}
+.next{background:color-mix(in srgb,var(--accent-soft) 60%,var(--card));border-color:transparent}
+.nq{font-size:12.5px;font-weight:600}
+.next .btn{height:28px}
+.todos{margin-top:10px;display:flex;flex-direction:column;gap:5px}
+.td{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.td .s{width:15px;height:15px;border-radius:5px;border:1.5px solid var(--line);display:grid;place-items:center;flex:none}
+.td.ok{color:var(--text)}
+.td.ok .s{background:var(--mint);border-color:var(--mint);color:var(--mint-t)}
+.td .s svg,.todos.all svg{width:10px;height:10px}
+.todos.all{flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--mint-t);font-weight:600}
+.errbox{margin-top:11px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;font-size:12.5px;color:var(--rose-t);background:color-mix(in srgb,var(--rose) 16%,var(--card))}
+.errbox span{flex:1}
+.errbox .btn{height:26px;flex:none}
+.stop{margin-left:auto;display:flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:7px;border:1px solid var(--line);background:var(--card);font-size:11.5px;font-weight:600;color:var(--rose-t)}
+.stop svg{width:9px;height:9px}
+.promptbox.busy .bt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md{font-size:12.5px;line-height:1.55}
+.md h4,.md h5,.md h6{margin:8px 0 3px;font-size:13px}
+.md h4:first-child,.md h5:first-child,.md p:first-child{margin-top:0}
+.md p{margin:0 0 6px}
+.md ul,.md ol{margin:0 0 6px;padding-left:18px}
+.md code{font-size:11.5px;background:var(--code);border:1px solid var(--hair);border-radius:5px;padding:0 4px}
+.md pre{background:var(--code);border:1px solid var(--hair);border-radius:8px;padding:8px 10px;overflow:auto;margin:0 0 6px}
+.md pre code{border:0;padding:0;background:none}
+.thread .md{font-size:13px}
+.rev.ro{opacity:.5}
+.pane{display:flex;flex-direction:column;min-height:0;flex:1}
+.pane[hidden]{display:none}
+.trow.mono .tt{font:11.5px var(--mono)}
 .rolabel{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
 .rolabel svg{width:12px;height:12px}
 </style>
@@ -325,14 +402,15 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
   <button class="tab" data-acct><span class="dot" style="background:var(--mint)">W</span>Worker</button>
   <button class="tab" data-soon="Thêm tài khoản" aria-label="Thêm tài khoản">+</button>
   <span class="sp"></span>
-  <span class="badge">Opus 5.5</span>
-  <span class="ring"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg>42%</span>
+  <div id="cfgbar"></div>
+  <span class="ring" id="ctx" title="Ngữ cảnh đã dùng"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29.2" stroke-linecap="round" transform="rotate(-90 10 10)" class="v"/></svg><b>42%</b></span>
   <button class="tbtn" id="customize" title="Cài đặt: theme, hiệu ứng, âm thanh, nhân vật" aria-label="Cài đặt"></button>
   <button class="tbtn" id="theme" title="Đổi theme"></button>
 </header>
 
 <main id="board">
   <div id="world"><svg id="edges"></svg></div>
+  <div id="marquee"></div>
 </main>
 
 <div id="empty" class="ui">
@@ -342,8 +420,10 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 </div>
 
 <div id="composer" class="ui">
-  <textarea id="ctext" placeholder="check devlog xem còn việc gì liên quan tôi không"></textarea>
-  <div class="row"><span class="dot av" style="--c:var(--peri)">B</span>Bạn · Opus 5.5<span class="sp"></span><kbd>Enter</kbd> gửi · <kbd>Esc</kbd> đóng
+  <textarea id="ctext" placeholder="Hỏi hay nhờ Claude làm gì đó…"></textarea>
+  <div id="catt"></div>
+  <div class="row"><span class="dot av" style="--c:var(--peri)">B</span><button class="mchip fchip" id="cfold"></button><button class="mchip" id="ccfg" title="Model và chế độ cho câu hỏi này"></button><button class="ico" id="cclip" title="Đính kèm ảnh" aria-label="Đính kèm ảnh"></button><input type="file" id="cfile" accept="image/*" multiple hidden>
+    <span class="sp"></span><span class="khint"><kbd>/</kbd> lệnh · <kbd>@</kbd> file</span>
     <button class="send" id="csend" aria-label="Gửi"></button></div>
 </div>
 

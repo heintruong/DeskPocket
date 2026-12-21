@@ -1,0 +1,104 @@
+// Claude controls: model / permission mode / effort chips, their menu, and the `/` `@` suggestions of a prompt input.
+// UI only: values are handed to the backend in `cfg` (see docs/UI-SPEC.md §4, §6).
+import { settings, set } from './look.js';
+
+export const CFG = {
+  model:  [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
+  mode:   [['ask', 'Hỏi từng lần'], ['edits', 'Tự nhận sửa file'], ['plan', 'Plan mode'], ['bypass', 'Bỏ qua quyền']],
+  effort: [['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao'], ['max', 'Rất cao']],
+};
+const HEAD = { model: 'Model', mode: 'Chế độ quyền', effort: 'Mức suy nghĩ' };
+export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* one floating menu at a time, closed by a click outside or Esc */
+let open = null;
+const outside = e => { if (open && !open.contains(e.target)) closeMenu(); };
+const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); } };
+export function closeMenu() {
+  open?.remove(); open = null;
+  document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true);
+}
+function show(menu, anchor, below = true) {
+  if (!menu.isConnected) document.body.append(menu); // re-appending would replay the menu's entrance animation
+  const r = anchor.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
+  const x = Math.max(8, Math.min(r.left, innerWidth - w - 8));
+  const y = below && r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+  menu.style.left = x + 'px'; menu.style.top = y + 'px';
+}
+
+// the three settings in one menu; onPick gets a one-field patch
+export function cfgMenu(anchor, cfg, onPick) {
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu ui';
+  m.innerHTML = Object.entries(CFG).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
+    `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${l}${v === 'bypass' ? '<small class="warn">Claude chạy mọi lệnh, không hỏi</small>' : ''}</button>`).join('')).join('');
+  m.onclick = e => { const b = e.target.closest('.mi'); if (b) { onPick({ [b.dataset.k]: b.dataset.v }); closeMenu(); } };
+  show(m, anchor); open = m;
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+}
+
+// Work folder of a root card: one folder per root, its whole branch works there (cfg.folder).
+// null = no folder (Claude only talks, reads and edits no files); undefined = not chosen yet.
+export const folderName = f => f === null ? 'Không thư mục' : f ? f.split('/').filter(Boolean).at(-1) : 'Chọn thư mục';
+export function folderMenu(anchor, current, folders, onPick, onBrowse) {
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu ui';
+  m.innerHTML = `<div class="mh">Thư mục làm việc</div>` +
+    folders.map((f, i) => `<button class="mi${current === f ? ' on' : ''}" data-i="${i}">${esc(folderName(f))}<small>${esc(f)}</small></button>`).join('') +
+    `<button class="mi${current === null ? ' on' : ''}" data-none>Không thư mục<small>Chỉ trò chuyện, Claude không đọc hay sửa file</small></button>` +
+    `<button class="mi" data-browse>Chọn thư mục khác…</button>`;
+  m.onclick = e => {
+    const b = e.target.closest('.mi'); if (!b) return; closeMenu();
+    if ('browse' in b.dataset) onBrowse?.(); else onPick('none' in b.dataset ? null : folders[+b.dataset.i]);
+  };
+  show(m, anchor); open = m;
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+}
+
+// top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
+export function initTopBar(el) {
+  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${HEAD[k]} mặc định cho card mới">${label(k, c[k])}<span class="car">▾</span></button>`).join(''); };
+  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }); };
+  draw();
+  return draw;
+}
+
+// `/` at the start of the input lists commands, `@` lists files. ↑ ↓ Enter/Tab pick, Esc closes.
+// commands: [{name:'/plan', hint}] · files: ['src/app.js'] · onCommand(name) when a command is picked
+export function attachInput(input, { commands = [], files = [], onCommand }) {
+  let menu = null, items = [], idx = 0, at = 0, kind = null;
+  const close = () => { menu?.remove(); menu = null; kind = null; };
+  const draw = () => {
+    menu ??= Object.assign(document.createElement('div'), { className: 'menu sugg ui' });
+    menu.innerHTML = items.map((it, i) => `<button class="mi${i === idx ? ' on' : ''}" data-i="${i}"><b>${esc(it.name)}</b>${it.hint ? `<small>${esc(it.hint)}</small>` : ''}</button>`).join('');
+    menu.onpointerdown = e => { e.preventDefault(); const b = e.target.closest('.mi'); if (b) pick(+b.dataset.i); }; // keep focus in the input
+    show(menu, input, false);
+    menu.querySelector('.mi.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  const update = () => {
+    const before = input.value.slice(0, input.selectionStart);
+    let m;
+    if ((m = before.match(/^\/(\S*)$/))) { kind = '/'; items = commands.filter(c => c.name.startsWith('/' + m[1].toLowerCase())); }
+    else if ((m = before.match(/(?:^|\s)@(\S*)$/))) { kind = '@'; at = before.length - m[1].length - 1; items = files.filter(f => f.toLowerCase().includes(m[1].toLowerCase())).slice(0, 8).map(f => ({ name: '@' + f })); }
+    else return close();
+    if (!items.length) return close();
+    idx = Math.min(idx, items.length - 1); draw();
+  };
+  const pick = i => {
+    const it = items[i]; if (!it) return;
+    if (kind === '/') { input.value = ''; close(); onCommand?.(it.name); return; }
+    const v = input.value, pos = input.selectionStart;
+    input.value = v.slice(0, at) + it.name + ' ' + v.slice(pos); close(); input.focus();
+  };
+  input.addEventListener('input', () => { idx = 0; update(); });
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  // capture: runs before the input's own Enter/Esc handlers, so picking never also sends or closes the composer
+  input.addEventListener('keydown', e => {
+    if (!menu) return;
+    const nav = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (nav) { e.preventDefault(); idx = (idx + nav + items.length) % items.length; draw(); }
+    else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(idx); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
+  }, true);
+}

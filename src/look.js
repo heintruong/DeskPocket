@@ -10,11 +10,13 @@ import { packs, play } from './sfx.js';
 import { PACKS } from '../assets/characters/index.js';
 
 const KEY = 'deskpocket.settings';
-const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, characters: {} };
+const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, characters: {},
+  claude: { model: 'opus', mode: 'ask', effort: 'high' } }; // defaults for cards made by hand (top bar, src/controls.js)
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 export const settings = { ...DEFAULTS, ...saved };
 if (Array.isArray(settings.characters) || !settings.characters) settings.characters = {}; // pre-pack format → start fresh
+settings.claude = { ...DEFAULTS.claude, ...settings.claude };
 if (settings.pack !== 'auto' && !PACKS[settings.pack]) settings.pack = 'auto'; // the saved pack was removed → follow the theme
 
 export const themes = {};

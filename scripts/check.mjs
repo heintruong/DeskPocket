@@ -136,6 +136,7 @@ for (const [id, st] of Object.entries(life.STATES)) {
 for (const [id, s] of Object.entries(fx.styles)) {
   const where = `phong cách "${id}"`;
   for (const m of Object.keys(life.MOMENTS)) if (typeof s[m] !== 'function') err(where, `thiếu khoảnh khắc bắt buộc "${m}"`);
+  if ('fuse' in s && typeof s.fuse !== 'function') err(where, 'fuse (tùy chọn) phải là hàm (g, ms) → Promise');
   for (const [k, f] of Object.entries(s.states || {})) {
     if (!(k in life.STATES)) err(where, `states.${k}: trạng thái chưa đăng ký (defineState trong src/life.js)`);
     if (typeof f !== 'function') err(where, `states.${k} phải là hàm (el) → hàm dừng`);
