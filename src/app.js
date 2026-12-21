@@ -110,15 +110,18 @@ function foot(c,ph){
  if(busy)return `<div class="promptbox busy"><span class="dots"><i></i><i></i><i></i></span>${busy}</div>`;
  return `<div class="promptbox"><input class="prompt" placeholder="${ph}"><button class="send" data-act="send" aria-label="Gửi">${I.send}</button></div>`;
 }
-const headBtns=(c,closable=true)=>`<span class="sp"></span>${['task','report'].includes(c.type)?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}${closable&&!c.locked?`<button class="ico" data-act="close" title="Đóng">${I.close}</button>`:''}`;
+const headBtns=(c,closable=true)=>`<span class="sp"></span>${['root','task','report'].includes(c.type)?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}${closable&&!c.locked?`<button class="ico" data-act="close" title="Đóng">${I.close}</button>`:''}`;
 const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':l[0]==='✕'?'bad':''}">${esc(l)}</div>`;
 function render(c){
  c.el.dataset.status=c.status;c.el.classList.toggle('locked',!!c.locked);life.state(c.el,c.status);
  let h='';
  if(c.type==='root'){
-  h=`<div class="head">${chip('rootc','Câu hỏi gốc')}<span class="sp"></span><span class="time">vừa xong</span><button class="ico" data-act="close" title="Đóng">${I.close}</button></div>
+  const last=c.events.filter(e=>e.k==='user').at(-1),rev=c.revisions?.at(-1); // the original question always stays on top
+  h=`<div class="head">${chip('rootc','Câu hỏi gốc')}<span class="time">vừa xong</span>${headBtns(c)}</div>
   <div class="qtext">${esc(c.text)}</div>
-  <div class="meta"><span class="av" style="--c:var(--peri)">L</span>Lucky-Vibe<span class="sp"></span>${c.status==='done'?`${c.count} task`:'đang đọc devlog…'}</div>`;
+  ${last?`<div class="ubub">${esc(last.t)}</div>`:''}
+  <div class="meta"><span class="av" style="--c:var(--peri)">B</span>Bạn<span class="sp"></span>${c.status==='done'?`${c.count} task${rev?.added?` <b class="added">+${rev.added}</b>`:''}`:'đang đọc devlog…'}</div>
+  ${foot(c,'Sửa hoặc thu hẹp câu hỏi…')}`;
  }else if(c.type==='task'){
   const last=c.events.filter(e=>e.k==='user').slice(-1)[0];
   h=`<div class="head">${chip('id',esc(c.ref))}${stChip(c.status)}${headBtns(c)}</div>
@@ -253,7 +256,7 @@ function askClose(c){
 
 /* user typed into a card: record it, apply the read-only rule, hand it to the backend */
 function onPrompt(c,text){
- sound('send');c.events.push({k:'user',t:text});
+ sound('send');c.events.push({k:'user',t:text,at:c.logs.length}); // at: where this turn starts in the log
  const p=cards.get(c.parent);
  if(p&&p.type!=='root'&&!p.locked){p.locked=true;render(p);setChibi(p,null)} // continuing here freezes the previous card
  render(c);
@@ -345,6 +348,8 @@ $('#rplay').onclick=()=>{playing=!playing;syncRadio()};
 syncRadio();
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),1800)}
 document.querySelectorAll('[data-soon]').forEach(b=>b.onclick=()=>toast(b.dataset.soon+' — có ở bản thật'));
+// account tabs are a mockup: switching only moves the highlight, every tab shows the same desk
+document.querySelectorAll('[data-acct]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-acct]').forEach(x=>x.classList.toggle('on',x===b));toast('Mockup: tab tài khoản chưa có bàn riêng')});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){closeComposer();closeModal()}
  if(e.key.toLowerCase()==='n'&&!e.target.closest('input,textarea,[contenteditable]')){e.preventDefault();openComposer()}
@@ -352,28 +357,43 @@ document.addEventListener('keydown',e=>{
 
 /* expanded card */
 const modal=$('#modal');
+const tl=(who,color,body,ro)=>`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--${color})">${who[0]}</span><div style="flex:1"><div class="who">${who}</div>${body}</div></div>`;
+const userMsg=t=>`<div class="ubub" style="margin:0">${esc(t)}</div>`;
+const toolLines=ls=>`<div style="display:flex;flex-direction:column;gap:6px">${ls.map(l=>`<div class="tool">${esc(l)}</div>`).join('')}</div>`;
 function openModal(c){
- const task=c.type==='report'?cards.get(c.parent):c;const rep=c.type==='report'?c:kids(c).find(k=>k.type==='report');
- const st=`var(--${stateOf(c.status).color})`;
- const ro=task?.locked;
- const items=[];
- if(task){
-  task.events.forEach(e=>items.push(`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--peri)">L</span><div><div class="who">Lucky-Vibe</div><div class="ubub" style="margin:0">${esc(e.t)}</div></div></div>`));
-  if(task.logs.length)items.push(`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--mint)">C</span><div style="flex:1"><div class="who">Claude · Opus 5.5</div><div style="display:flex;flex-direction:column;gap:6px">${task.logs.map(l=>`<div class="tool">${esc(l)}</div>`).join('')}</div></div></div>`);
-  if(ro)items.push(`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`);
+ const st=`var(--${stateOf(c.status).color})`,items=[];let head,side,ph='Nhờ Claude sửa, commit hay deploy…',quick=true;
+ if(c.type==='root'){ // the question, how Claude got the list, each refinement; side: the tasks it found
+  head=`${chip('rootc','Câu hỏi gốc')}<div class="title wrap">${esc(c.text)}</div>`;
+  const ev=c.events.filter(e=>e.k==='user'),cut=[0,...ev.map(e=>e.at),c.logs.length]; // turn i owns logs cut[i]..cut[i+1]
+  for(let i=0;i<=ev.length;i++){
+   items.push(tl('Bạn','peri',userMsg(i?ev[i-1].t:c.text)));
+   const ls=c.logs.slice(cut[i],cut[i+1]);if(ls.length)items.push(tl('Claude · Opus 5.5','mint',toolLines(ls)));
+   const r=i&&c.revisions?.[i-1];if(r)items.push(`<div class="rev"><b>Bản sửa #${r.n}</b> · ${r.added?`+${r.added} task mới, nối vào cuối danh sách`:'không có việc mới'}</div>`);
+  }
+  const ks=kids(c);
+  side=`<div class="tabs"><button class="on">Task (${ks.length})</button></div><div class="tlist">${ks.map(k=>`<button class="trow" data-go="${k.id}">${k.ref?chip('id',esc(k.ref)):''}<span class="tt">${esc(k.title||k.label||k.type)}</span>${stChip(k.status)}</button>`).join('')||'<div class="sum" style="padding:10px">Chưa có task nào</div>'}</div>`;
+  ph='Sửa hoặc thu hẹp câu hỏi…';quick=false;
+ }else{
+  const task=c.type==='report'?cards.get(c.parent):c;const rep=c.type==='report'?c:kids(c).find(k=>k.type==='report');
+  const ro=task?.locked;
+  head=`${task?chip('id',esc(task.ref)):''}<div class="title">${esc(task?.title||'')}</div>`;
+  if(task){
+   task.events.forEach(e=>items.push(tl('Bạn','peri',userMsg(e.t),ro)));
+   if(task.logs.length)items.push(tl('Claude · Opus 5.5','mint',toolLines(task.logs),ro));
+   if(ro)items.push(`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`);
+  }
+  if(rep){items.push(tl('Claude · báo cáo','mint',`<div>${esc(rep.summary)}</div>`));
+   rep.events.forEach(e=>items.push(tl('Bạn','peri',userMsg(e.t))));
+   rep.revisions.forEach(r=>items.push(`<div class="rev"><b>Revision #${r.n}</b> · ${esc(r.text)}</div>`));}
+  const diff=rep?.diff?.length?`<div class="fh">${esc(rep.file||'')}  +${rep.add} −${rep.del}</div>`+rep.diff.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${esc(l.t)}</div>`).join(''):'<div class="fh">Chưa có thay đổi</div>';
+  side=`<div class="tabs"><button class="on">Diff</button><button>Files</button><button>Terminal</button></div><div class="diff">${diff}</div>`;
  }
- if(rep){items.push(`<div class="tl"><span class="av" style="--c:var(--mint)">C</span><div><div class="who">Claude · báo cáo</div><div>${esc(rep.summary)}</div></div></div>`);
-  rep.events.forEach(e=>items.push(`<div class="tl"><span class="av" style="--c:var(--peri)">L</span><div><div class="who">Lucky-Vibe</div><div class="ubub" style="margin:0">${esc(e.t)}</div></div></div>`));
-  rep.revisions.forEach(r=>items.push(`<div class="rev"><b>Revision #${r.n}</b> · ${esc(r.text)}</div>`));}
  if(!items.length)items.push(`<div class="sum">Chưa có hội thoại. Gõ prompt bên dưới để Claude bắt đầu.</div>`);
- const diff=rep?.diff?.length?`<div class="fh">${esc(rep.file||'')}  +${rep.add} −${rep.del}</div>`+rep.diff.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${esc(l.t)}</div>`).join(''):'<div class="fh">Chưa có thay đổi</div>';
  modal.innerHTML=`<div class="panel" style="--st:${st}">
-  <div class="ph">${task?chip('id',esc(task.ref)):''}<div class="title">${esc(task?.title||'')}</div>${stChip(c.status)}<span class="sp"></span><span class="badge">Opus 5.5</span><button class="ico" id="mclose">${I.close}</button></div>
-  <div class="pb"><div class="thread">${items.join('')}</div>
-   <div class="side"><div class="tabs"><button class="on">Diff</button><button>Files</button><button>Terminal</button></div>
-   <div class="diff">${diff}</div></div></div>
-  <div class="pf">${c.locked?`<div class="locked-l" style="margin:0">${I.lock}Card này chỉ đọc. Hãy gõ vào card mới nhất.</div>`:`<div class="promptbox"><input id="minput" placeholder="Nhờ Claude sửa, commit hay deploy…"><button class="send" id="msend">${I.send}</button></div>
-  <div class="qa"><button class="btn" data-q="commit">Commit</button><button class="btn" data-q="mở PR">Open PR</button><button class="btn" data-q="deploy">Deploy</button></div>`}</div></div>`;
+  <div class="ph">${head}${stChip(c.status)}<span class="sp"></span><span class="badge">Opus 5.5</span><button class="ico" id="mclose">${I.close}</button></div>
+  <div class="pb"><div class="thread">${items.join('')}</div><div class="side">${side}</div></div>
+  <div class="pf">${c.locked?`<div class="locked-l" style="margin:0">${I.lock}Card này chỉ đọc. Hãy gõ vào card mới nhất.</div>`:`<div class="promptbox"><input id="minput" placeholder="${ph}"><button class="send" id="msend">${I.send}</button></div>
+  ${quick?`<div class="qa"><button class="btn" data-q="commit">Commit</button><button class="btn" data-q="mở PR">Open PR</button><button class="btn" data-q="deploy">Deploy</button></div>`:''}`}</div></div>`;
  modal.classList.add('on');
  $('#mclose').onclick=closeModal;
  modal.onclick=e=>{if(e.target===modal)closeModal()};
@@ -381,6 +401,7 @@ function openModal(c){
  $('#msend')&&($('#msend').onclick=()=>go($('#minput').value.trim()));
  $('#minput')?.addEventListener('keydown',e=>{if(e.key==='Enter')go(e.target.value.trim())});
  modal.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>go(b.dataset.q));
+ modal.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const k=cards.get(b.dataset.go);closeModal();if(k)ensureVisible(k)});
 }
 function closeModal(){modal.classList.remove('on')}
 

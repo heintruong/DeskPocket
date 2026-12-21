@@ -21,7 +21,7 @@ code,.mono{font-family:var(--mono)}
 #top{position:fixed;inset:0 0 auto 0;height:52px;display:flex;align-items:center;gap:6px;padding:0 14px;z-index:20;
   background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--hair)}
 .logo{display:flex;align-items:center;gap:8px;font-weight:700;margin-right:14px;letter-spacing:-.01em}
-.logo img{image-rendering:pixelated;display:block}
+.logo img{display:block}
 .tab{display:flex;align-items:center;gap:7px;padding:6px 12px;border-radius:9px;border:0;background:none;color:var(--muted);font-weight:500}
 .tab.on{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
 .tab .dot{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:9px;font-weight:700;color:#3b3140}
@@ -279,6 +279,12 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .tabs{display:flex;gap:4px;padding:10px 14px 0}
 .tabs button{border:0;background:none;padding:6px 10px;border-radius:8px;font-size:12.5px;color:var(--muted);font-weight:500}
 .tabs button.on{background:var(--code);color:var(--text)}
+.ph .title.wrap{font-weight:600;line-height:1.35;max-height:2.7em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tlist{margin:10px 14px 14px;border:1px solid var(--hair);border-radius:10px;overflow:auto;flex:1;display:flex;flex-direction:column}
+.trow{display:flex;align-items:center;gap:8px;padding:9px 10px;border:0;border-bottom:1px solid var(--hair);background:none;text-align:left;font:inherit;color:var(--text);cursor:pointer;flex:none}
+.trow:hover{background:var(--code)}
+.trow .tt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:500}
+.meta .added{color:var(--mint-t);font-weight:600}
 .diff{margin:10px 14px 14px;border:1px solid var(--hair);border-radius:10px;overflow:auto;font:11.5px/1.7 var(--mono);flex:1}
 .diff .fh{padding:6px 10px;border-bottom:1px solid var(--hair);color:var(--muted);background:var(--code)}
 .diff div{padding:0 10px;white-space:pre}
@@ -295,9 +301,10 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 <body>
 <header id="top">
   <div class="logo"><img src="assets/icon.svg" alt="" width="24" height="24">DeskPocket</div>
-  <button class="tab on"><span class="dot" style="background:var(--peri)">L</span>Lucky-Vibe</button>
-  <button class="tab" data-soon="Chuyển tài khoản"><span class="dot" style="background:var(--mint)">W</span>Worker</button>
-  <button class="tab" data-soon="Thêm tài khoản">+</button>
+  <!-- account tabs: mockup only (no desk per tab yet, see docs/UI-SPEC.md §7) -->
+  <button class="tab on" data-acct><span class="dot" style="background:var(--peri)">C</span>Cá nhân</button>
+  <button class="tab" data-acct><span class="dot" style="background:var(--mint)">W</span>Worker</button>
+  <button class="tab" data-soon="Thêm tài khoản" aria-label="Thêm tài khoản">+</button>
   <span class="sp"></span>
   <span class="badge">Opus 5.5</span>
   <span class="ring"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29" stroke-linecap="round" transform="rotate(-90 10 10)"/></svg>42%</span>
@@ -317,7 +324,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 
 <div id="composer" class="ui">
   <textarea id="ctext" placeholder="check devlog xem còn việc gì liên quan tôi không"></textarea>
-  <div class="row"><span class="dot av" style="--c:var(--peri)">L</span>Lucky-Vibe · Opus 5.5<span class="sp"></span><kbd>Enter</kbd> gửi · <kbd>Esc</kbd> đóng
+  <div class="row"><span class="dot av" style="--c:var(--peri)">B</span>Bạn · Opus 5.5<span class="sp"></span><kbd>Enter</kbd> gửi · <kbd>Esc</kbd> đóng
     <button class="send" id="csend" aria-label="Gửi"></button></div>
 </div>
 

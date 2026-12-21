@@ -22,7 +22,7 @@ Mọi card có các trường chung do giao diện quản lý: `id`, `type`, `pa
 
 | Loại | Dùng cho | Dữ liệu riêng (backend cung cấp) | Người dùng làm được |
 |---|---|---|---|
-| `root` | Câu hỏi gốc người dùng gõ ở ô soạn | `text`, `count` (số card con tìm được) | Đóng |
+| `root` | Câu hỏi gốc người dùng gõ ở ô soạn | `text`, `count` (số card con tìm được), `revisions [{n, text, added}]` | Gõ prompt (sửa hoặc thu hẹp câu hỏi), mở rộng, đóng |
 | `task` | Một việc cần làm (ví dụ ticket từ devlog) | `ref`, `title`, `summary`, `assignee {name, color}`, `file` | Gõ prompt, mở rộng, đóng |
 | `report` | Báo cáo kết quả của một task | `title`, `summary`, `add`, `del`, `files`, `diff [{k:'+'│'-'│' ', t}]`, `file`, `revisions [{n, text, add, del}]` | Gõ prompt (sửa thêm), Commit, Open PR, Deploy, mở rộng, đóng |
 | `perm` | Claude xin quyền dùng công cụ | `tool`, `command` | Cho phép, Từ chối |
@@ -61,6 +61,7 @@ Danh sách trạng thái là **chung cho cả app** và chỉ khai báo ở `src
 5. **Gõ vào card trước:** khi card con chưa bị gõ vào, người dùng vẫn gõ được vào card cha. Backend quyết định nên tạo nhánh mới hay cập nhật card con.
 6. **Nhân vật:** card lưu **số ô** (`charSlot`), không lưu nhân vật. Card `root` dùng ô 1 (nhân vật của tài khoản). Con trực tiếp của `root` lần lượt dùng ô 2, 3, 4 rồi quay vòng. Card sâu hơn dùng ô của card cha. Đổi bộ nhân vật thì mọi card đổi theo ngay.
 7. **Bản sửa:** sửa một báo cáo là **thêm** một `revision`, không thay nội dung cũ.
+   **Sửa câu hỏi gốc** cũng vậy: câu hỏi đầu tiên luôn giữ nguyên trên card, mỗi lần gõ vào card gốc thêm một `revision`. Task tìm thêm được **nối vào cuối danh sách** con của card gốc; task đã từng tìm ra thì không tạo lại; card đang làm dở không bị đụng tới. Card gốc vẫn không bao giờ bị khóa. Card gốc hiện lời sửa mới nhất và số task, kèm `+N` của lần sửa gần nhất.
 8. **Camera:** card mới nằm ngoài màn hình thì camera tự trượt tới, và thu nhỏ nếu cần để thấy cả nhóm.
 9. **Kéo:** kéo được card từ bất kỳ đâu trên card, trừ ô nhập, nút bấm và vùng sửa chữ.
 
@@ -71,10 +72,11 @@ Danh sách trạng thái là **chung cho cả app** và chỉ khai báo ở `src
 | Hỏi Claude | Nút `+` giữa màn hình, nút "Hỏi Claude", hoặc phím `N` → ô soạn → `Enter` |
 | Ghi chú | Nút "Ghi chú" |
 | Thấy toàn bộ bàn | Nút "Vừa màn hình" |
-| Mở rộng card | Nút ⤢ trên card `task` / `report`: timeline hội thoại, diff, ô gõ, nút nhanh |
+| Mở rộng card | Nút ⤢ trên card `root` / `task` / `report`. `task`, `report`: timeline hội thoại, diff, ô gõ, nút nhanh. `root`: câu hỏi và từng lần sửa theo thứ tự, việc Claude đã làm ở mỗi lượt, danh sách task tìm được (bấm một dòng để đóng khung và trượt tới card đó), ô gõ |
 | Đóng ô soạn / card mở rộng | `Esc` |
 | Rê chuột lên card | Sáng nhánh của card (cha, ông… và con cháu), làm mờ phần còn lại |
 | Cài đặt (⚙ trên thanh trên cùng) | Tab Giao diện: theme, sáng/tối, hiệu ứng, âm thanh. Tab Nhân vật: bộ nhân vật, hiện/ẩn nhân vật trên card, sửa 4 ô. Tự đóng khi bấm ra ngoài, khi focus rời khỏi bảng, hoặc khi nhấn `Esc`. Xem [THEMES.md](THEMES.md), [CHARACTERS.md](CHARACTERS.md) |
+| Tab tài khoản (thanh trên cùng) | **Mockup:** bấm một tab thì tab đó sáng lên, bàn làm việc không đổi. Nút `+` chỉ báo "có ở bản thật". Cách tab hoạt động thật nằm ở mục 7 |
 | Sáng/tối (☾ ☀) | Đổi nhanh chế độ |
 | Radio (góc phải dưới) | Dải gọn: đĩa nhạc (quay khi phát) + tên kênh (dài quá thì cắt bằng `…`, rê chuột để xem đủ) + kênh trước / phát–tạm dừng / kênh sau. **Chưa phát âm thanh thật**: danh sách kênh mới là giao diện, nguồn nhạc chưa chọn |
 
@@ -118,9 +120,9 @@ Hai hàm chạy bất đồng bộ; giao diện không chờ kết quả. Backen
 
 Những điểm sau **chưa** được thiết kế. Mock chỉ giả lập cho có:
 
-- **Card ↔ session Claude:** mỗi card là một session, một lượt, hay một nhánh fork? Gõ vào card cha thì resume hay fork? Đóng card thì session ra sao?
+- **Card ↔ session Claude:** mỗi card là một session, một lượt, hay một nhánh fork? Gõ vào card cha thì resume hay fork? Sửa câu hỏi gốc thì chạy tiếp cùng session hay mở session mới (mock chỉ giả lập "nối thêm task")? Đóng card thì session ra sao?
 - **Devlog là gì:** file trong repo, Jira, Linear hay GitHub Issues? Card `task` được tạo từ đâu?
-- **Nhiều tài khoản:** tab tài khoản (Lucky-Vibe, Worker) hoạt động thế nào; mỗi tab là một bàn riêng hay dùng chung?
+- **Nhiều tài khoản:** tab tài khoản hoạt động thế nào; mỗi tab là một bàn riêng hay dùng chung? Hiện tab chỉ là **mockup**: bấm thì đổi tab đang sáng, mọi tab dùng chung một bàn.
 - **Kiến trúc chạy:** daemon local cộng Agent SDK, hay dịch vụ hosted?
 - **Lưu trữ:** bố cục bàn, lịch sử card, nhiều dự án; mở lại app thì thấy gì.
 - **Mức tương đương Claude Code ở bản đầu:** plan mode, slash command, MCP, dừng giữa chừng, đổi model…
