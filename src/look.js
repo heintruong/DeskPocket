@@ -10,7 +10,7 @@ import { packs, play } from './sfx.js';
 import { PACKS } from '../assets/characters/index.js';
 
 const KEY = 'deskpocket.settings';
-const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, characters: {},
+const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: false, characters: {},
   claude: { model: 'opus', mode: 'ask', effort: 'high' } }; // defaults for cards made by hand (top bar, src/controls.js)
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}

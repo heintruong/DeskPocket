@@ -17,6 +17,7 @@ export function initPanel(h) {
     else if ('close' in d) togglePanel(false);
     else if (d.mode) { set({ mode: d.mode }); render(); }
     else if (d.chars) { set({ showChars: d.chars === 'on' }); render(); }
+    else if (d.pin) { set({ autoPin: d.pin === 'on' }); render(); }
     else if ('try' in d) hooks.preview();
     else if (d.sel) { sel = +d.sel; render(); }
     else if (d.pose) { pose = d.pose; big?.set(pose); el.querySelectorAll('[data-pose]').forEach(x => x.classList.toggle('on', x === b)); }
@@ -80,6 +81,8 @@ function render() {
   const look = `
     <label class="fld"><span>Theme</span><select data-set="theme">${Object.values(themes).map(x => opt(x.id, x.name, settings.theme)).join('')}</select></label>
     <div class="fld"><span>Chế độ</span>${seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode)}</div>
+    <div class="fld"><span>Tự ghim</span>${seg('pin', [['on', 'Bật'], ['off', 'Tắt']], settings.autoPin ? 'on' : 'off')}</div>
+    <p class="hint">Bật: tài liệu, kế hoạch, trang HTML và danh sách file thay đổi tự ra bàn cạnh card đã làm ra nó. Bỏ ghim một cái thì nó không tự ra lại.</p>
     <label class="fld"><span>Hiệu ứng</span><select data-set="fx">${choices('fx', styles)}</select></label>
     <label class="fld"><span>Âm thanh</span><select data-set="sound">${choices('sound', packs)}</select></label>
     <label class="fld"><span>Âm lượng</span><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume"></label>

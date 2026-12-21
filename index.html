@@ -187,6 +187,14 @@ body.fx-quake #world{animation:quake .26s steps(3)}
 #empty .big svg{width:30px;height:30px}
 #empty h2{margin:0 0 4px;font-size:17px;color:var(--text);font-weight:600}
 #empty p{margin:0;font-size:13px}
+.samples{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.samples:empty{display:none}
+.samples .sl{font-size:11.5px;color:var(--muted);margin-right:2px}
+.samples button{height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:12px;font-weight:600}
+.samples button:hover{border-color:var(--accent);color:var(--accent)}
+#empty .samples{justify-content:center;margin-top:16px}
+#csamp{margin:0 0 10px}
+#composer.typed #csamp{display:none}
 kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var(--line);background:var(--card)}
 
 #composer{left:50%;top:42%;transform:translate(-50%,-50%) scale(.96);width:min(560px,90vw);background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);padding:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.34,1.56,.64,1)}
@@ -391,16 +399,69 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .rhead{display:flex;align-items:center;gap:6px;margin:16px 0 8px;font-weight:600;font-size:13px;color:var(--mint-t)}
 .rhead svg{width:13px;height:13px}
 .pb .decide,.pb .run,.pb .next{margin-top:0}
-.mdiff{margin-top:10px}
-.mdiff summary,.proc summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--muted);user-select:none}
-.mdiff summary:hover,.proc summary:hover{color:var(--text)}
-.mdiff code{font:11.5px var(--mono)}
+.proc summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--muted);user-select:none}
+.proc summary:hover{color:var(--text)}
+/* a report's changed files: one row each, in the panel and in the diff viewer */
+.chg{margin-top:12px;border:1px solid var(--hair);border-radius:10px;overflow:hidden}
+.chh{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--code)}
+.chh .btn{height:26px}
+.cf{border-top:1px solid var(--hair)}
+.cf>summary,.cfh{display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12px;cursor:pointer;list-style:none;user-select:none}
+.cfh{cursor:default}
+.cf>summary::-webkit-details-marker{display:none}
+.cf>summary::before{content:"";flex:none;width:5px;height:5px;margin:0 2px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+.cf[open]>summary::before{transform:rotate(45deg)}
+.cfh::before{content:"";flex:none;width:9px}
+.cf>summary:hover{background:var(--code)}
+.cf code,.dvh code,.flist code{font:11.5px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cf .add,.cf .del,.dvl .add,.dvl .del,.flist .add,.flist .del{font:600 11px var(--mono)}
+.cf .add,.dvl .add,.flist .add{color:var(--mint-t)}
+.cf .del,.dvl .del,.flist .del{color:var(--rose-t)}
+.cf .diff{margin:0;border:0;border-top:1px solid var(--hair);border-radius:0}
+.fst{flex:none;width:17px;height:17px;border-radius:5px;display:grid;place-items:center;font:700 10px var(--mono);color:var(--muted);background:var(--code)}
+.fst.added{color:var(--mint-t);background:color-mix(in srgb,var(--mint) 22%,transparent)}
+.fst.deleted{color:var(--rose-t);background:color-mix(in srgb,var(--rose) 22%,transparent)}
+.fst.renamed{color:var(--peri-t);background:color-mix(in srgb,var(--peri) 22%,transparent)}
+.dv{display:grid;grid-template-columns:210px 1fr;gap:12px;align-items:start}
+.dvl{display:flex;flex-direction:column;gap:2px;position:sticky;top:0}
+.dvl button{display:flex;align-items:center;gap:6px;height:30px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--text);font-size:12px;text-align:left}
+.dvl button span:not(.fst):not(.add):not(.del){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dvl button:hover{background:var(--code)}
+.dvl button.on{background:var(--code);box-shadow:inset 2px 0 0 var(--accent)}
+.dvr{min-width:0}
+.dvh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.dvr .diff{margin:0;max-height:none}
+.flist{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.flist div{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
 .kids{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .kids .kl{font-size:11.5px;color:var(--muted);margin-right:2px}
 .kids button{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:12px;color:var(--text);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kids button:hover{border-color:var(--accent)}
 .kids i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
 .proc{border-top:1px solid var(--hair);padding-top:12px}
+/* artifacts: chips on cards, the viewer in the panel, a pinned one on the desk */
+.arts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.art{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:100%;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:12px;font-weight:600}
+.art:hover{border-color:var(--accent)}
+.art svg{width:14px;height:14px;flex:none;color:var(--accent)}
+.art span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.art small{font:600 10.5px var(--mono);color:var(--muted)}
+.vbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.vbar code{font:11.5px var(--mono);color:var(--muted)}
+.vers{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.vers button{height:28px;padding:0 10px;border:0;background:var(--card);font:600 12px var(--mono);color:var(--muted)}
+.vers button+button{border-left:1px solid var(--line)}
+.vers button.on{background:var(--code);color:var(--text)}
+.btn.on{border-color:var(--accent);color:var(--accent)}
+.diff.cmp{max-height:none;margin-top:0}
+.diff.cmp div{white-space:pre-wrap}
+.frame{display:block;width:100%;height:min(60vh,560px);border:1px solid var(--hair);border-radius:10px;background:var(--card)}
+.card.doc{width:300px;--st:var(--line)}
+.card.doc .title{display:flex;align-items:center;gap:6px}
+.card.doc .title svg{width:15px;height:15px;flex:none;color:var(--accent)}
+.docbox{max-height:260px;margin-top:8px}
+.thumb{margin-top:8px;height:180px;border:1px solid var(--hair);border-radius:9px;overflow:hidden}
+.thumbf{width:300%;height:300%;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}
 #mquote{position:absolute;transform:translateX(-50%);z-index:2;height:28px;box-shadow:var(--shadow-hi);animation:fadein .15s}
 #mquote[hidden]{display:none}
 /* "Việc của bạn" strip (src/app.js drawAgenda): piles by state group, list drops down */
@@ -452,10 +513,12 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
   <button class="big" id="bigplus" aria-label="Bắt đầu"></button>
   <h2>Bàn làm việc đang trống</h2>
   <p>Nhấn <b>+</b> hoặc <kbd>N</kbd> để hỏi Claude việc đầu tiên trong ngày</p>
+  <div id="esamp" class="samples"></div>
 </div>
 
 <div id="composer" class="ui">
   <textarea id="ctext" placeholder="Hỏi hay nhờ Claude làm gì đó…"></textarea>
+  <div id="csamp" class="samples"></div>
   <div id="catt"></div>
   <div class="row"><span class="dot av" style="--c:var(--peri)">B</span><button class="mchip fchip" id="cfold"></button><button class="mchip" id="ccfg" title="Model và chế độ cho câu hỏi này"></button><button class="ico" id="cclip" title="Đính kèm ảnh" aria-label="Đính kèm ảnh"></button><input type="file" id="cfile" accept="image/*" multiple hidden>
     <span class="sp"></span><span class="khint"><kbd>/</kbd> lệnh · <kbd>@</kbd> file</span>

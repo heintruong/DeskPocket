@@ -16,6 +16,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 python3 scripts/serve.py      # http://localhost:5180 (đã tắt cache, sửa code xong chỉ cần tải lại trang)
 node scripts/check.mjs        # kiểm tra mọi bộ nhân vật và theme
 node scripts/md-test.mjs      # kiểm tra bộ hiển thị markdown
+node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sandbox
 ```
 
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.

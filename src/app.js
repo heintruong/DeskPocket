@@ -7,6 +7,7 @@ import { mount } from './sprite.js';
 import { initPanel, togglePanel } from './panel.js';
 import { backend } from './mock.js';
 import { md } from './md.js';
+import { KINDS, lineDiff, frameDoc } from './artifact.js';
 import { CFG, label, cfgMenu, initTopBar, attachInput, folderMenu, folderName } from './controls.js';
 apply();
 
@@ -29,6 +30,9 @@ const I={
  pause:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>',
  prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 6v12L9.5 12zM6 6h2.2v12H6z"/></svg>',
  next:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6v12l8.5-6zM15.8 6H18v12h-2.2z"/></svg>',
+ doc:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></svg>',
+ web:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/><circle cx="6.5" cy="6.5" r=".6" fill="currentColor"/></svg>',
+ back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
  moon:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
 };
 const $=(s,r=document)=>r.querySelector(s);
@@ -132,6 +136,7 @@ function todos(c){
  if(n===t.length)return `<div class="todos all">${I.check}${n}/${n} việc</div>`;
  return `<div class="todos">${t.map(x=>`<div class="td${x.done?' ok':''}"><span class="s">${x.done?I.check:''}</span>${esc(x.t)}</div>`).join('')}</div>`;
 }
+const planBtns=`<button class="btn pri" data-act="approve" data-mode="edits">Duyệt · tự nhận sửa file</button><button class="btn" data-act="approve" data-mode="ask">Duyệt · hỏi từng lần</button>`;
 // what waits on the user, what runs in steps, what Claude suggests next: all on the card itself (docs/UI-SPEC.md §3)
 function decideBox(c){
  const d=c.decide;if(!d)return '';
@@ -142,7 +147,7 @@ function decideBox(c){
   <div class="opts">${d.options.map((o,i)=>`<button class="opt${d.sel?.has(i)?' on':''}" data-act="pick" data-i="${i}"><b>${esc(o.label)}</b>${o.hint?`<small>${esc(o.hint)}</small>`:''}</button>`).join('')}</div>
   <div class="other"><input class="other-in" placeholder="Khác… (gõ rồi Enter)">${d.multi?`<button class="btn pri" data-act="pickgo" ${d.sel?.size?'':'disabled'}>Gửi</button>`:''}</div></div>`;
  if(d.kind==='plan')return `<div class="decide"><div class="dh">${stChip('wait','Kế hoạch')}</div><div class="planbox md">${md(d.plan)}</div>
-  ${d.editing?`<div class="other"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`:`<div class="btns wrap"><button class="btn pri" data-act="approve" data-mode="edits">Duyệt · tự nhận sửa file</button><button class="btn" data-act="approve" data-mode="ask">Duyệt · hỏi từng lần</button><button class="btn" data-act="planedit">Sửa</button></div>`}</div>`;
+  ${d.editing?`<div class="other"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`:`<div class="btns wrap">${planBtns}<button class="btn" data-act="planedit">Sửa</button></div>`}</div>`;
  return '';
 }
 function runBox(c){
@@ -155,6 +160,19 @@ function nextBox(c){
  return `<div class="next">${n.ask?`<div class="nq">${esc(n.ask)}</div>`:''}<div class="btns wrap">${n.actions.map((a,i)=>`<button class="btn${i?'':' pri'}" data-act="next" data-i="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
 }
 const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
+// what the agent made (desk.attach): one chip each, opens the viewer in the expanded card
+const AICON={md:I.doc,html:I.web,diff:I.doc},AKIND={md:'Tài liệu',html:'HTML',diff:'Thay đổi'};
+const artChips=c=>c.artifacts?.length?`<div class="arts">${c.artifacts.map(a=>`<button class="art" data-act="art" data-a="${esc(a.id)}" title="${esc(a.path||a.title)}">${AICON[a.kind]}<span>${esc(a.title)}</span>${a.versions.length>1?`<small>v${a.versions.length}</small>`:''}</button>`).join('')}</div>`:'';
+// a card's artifact by id; 'changes' is a report's changed files, shown in the same viewer (no versions)
+const artOf=(c,id)=>id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
+const docArt=d=>artOf(cards.get(d.src),d.art);
+// a report's changed files: [{path, from?, status, lines, add?, del?}] (docs/UI-SPEC.md §2)
+const FST={modified:['M','Sửa'],added:['A','Thêm'],deleted:['D','Xóa'],renamed:['R','Đổi tên']};
+const fAdd=f=>f.add??f.lines?.filter(l=>l.k==='+').length??0,fDel=f=>f.del??f.lines?.filter(l=>l.k==='-').length??0;
+const fStat=f=>{const [k,t]=FST[f.status]||FST.modified;return `<span class="fst ${f.status||'modified'}" title="${t}">${k}</span>`};
+const fPath=f=>f.from?`${esc(f.from)} → ${esc(f.path)}`:esc(f.path);
+const fNums=f=>f.status==='renamed'&&!f.lines?.length?'':`<span class="add">+${fAdd(f)}</span><span class="del">−${fDel(f)}</span>`; // a pure rename has no numbers to show
+const frame=(cls,a,v)=>`<iframe class="${cls}" sandbox="allow-scripts" title="${esc(a.title)}" srcdoc="${esc(frameDoc(v.content))}"${cls==='thumbf'?' tabindex="-1"':''}></iframe>`;
 // cards whose "done" is news to you: the "Mới xong" pile of the strip. Cleared when you open, type into or jump to the card.
 const NEWS=['reply','report']; // a root's news is the cards it opens, already on the desk
 function render(c){
@@ -171,7 +189,7 @@ function render(c){
   ${last?`<div class="ubub">${esc(last.t)}</div>`:''}
   <div class="meta"><span class="av" style="--c:var(--peri)">B</span>Bạn<span class="sp"></span>${c.count!=null&&c.status==='done'?`${c.count} task${rev?.added?` <b class="added">+${rev.added}</b>`:''}`:esc(c.meta||'')}</div>
   ${busy&&c.logs.length?`<div class="log">${c.logs.slice(-6).map(logLine).join('')}</div>`:c.count==null?lastNote(c):''}
-  ${zones(c)}${foot(c,'Hỏi thêm từ câu gốc…')}`;
+  ${artChips(c)}${zones(c)}${foot(c,'Hỏi thêm từ câu gốc…')}`;
  }else if(c.type==='reply'){
   const last=lastUser(c),tools=c.logs.filter(l=>l[0]==='›').length;
   h=`<div class="head">${stChip(c.status)}${c.cfg.model!==c.baseModel?chip('id',label('model',c.cfg.model)):''}${headBtns(c)}</div>
@@ -179,7 +197,7 @@ function render(c){
   ${todos(c)}
   ${busy&&c.logs.length?`<div class="log">${c.logs.slice(-6).map(logLine).join('')}</div>`:`${lastNote(c)}${tools?`<div class="meta">${chip('id',`🔧 ${tools} tool`)}</div>`:''}`}
   ${last?`<div class="ubub">${esc(last.t)}</div>`:''}
-  ${zones(c)}${foot(c,'Hỏi tiếp…')}`;
+  ${artChips(c)}${zones(c)}${foot(c,'Hỏi tiếp…')}`;
  }else if(c.type==='task'){
   const last=lastUser(c);
   h=`<div class="head">${c.ref?chip('id',esc(c.ref)):''}${stChip(c.status)}${headBtns(c)}</div>
@@ -187,7 +205,7 @@ function render(c){
   ${last?`<div class="ubub">${esc(last.t)}</div>`:''}
   ${todos(c)}${c.logs.length?`<div class="log">${c.logs.slice(-6).map(logLine).join('')}</div>`:''}
   ${c.assignee||c.file?`<div class="meta">${c.assignee?`<span class="av" style="--c:${c.assignee.color}">${esc(c.assignee.name[0])}</span>${esc(c.assignee.name)}`:''}<span class="sp"></span>${c.file?`<code>${esc(c.file)}</code>`:''}</div>`:''}
-  ${zones(c)}${foot(c,'Nhờ Claude làm task này…')}`;
+  ${artChips(c)}${zones(c)}${foot(c,'Nhờ Claude làm task này…')}`;
  }else if(c.type==='report'){
   h=`<div class="head">${c.status==='working'?stChip('working','Đang làm'):stChip(c.status,c.status==='done'?'Ready':undefined)}${headBtns(c)}</div>
   <div class="rt">${I.check}Xong · ${esc(c.title)}</div>
@@ -195,13 +213,21 @@ function render(c){
   <div class="sum">${esc(c.summary)}</div>
   ${stateOf(c.status).busy?'':lastNote(c)}
   ${(c.revisions||[]).map(r=>`<div class="rev"><b>Revision #${r.n}</b> <span class="sum">· ${esc(r.text)}</span><div class="sum">Đã cập nhật theo yêu cầu (+${r.add} −${r.del}).</div></div>`).join('')}
-  ${zones(c)}${foot(c,'Sửa thêm, commit hay deploy…')}`;
+  ${artChips(c)}${zones(c)}${foot(c,'Sửa thêm, commit hay deploy…')}`;
+ }else if(c.type==='doc'){ // a pinned artifact: always its latest version
+  const a=docArt(c),v=a?.versions.at(-1);
+  h=a?.kind==='diff'?`<div class="head">${chip('id',AKIND.diff)}<span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
+  <div class="title">${esc(cards.get(c.src)?.title||'Kết quả')}</div><div class="flist">${a.changes.map(f=>`<div>${fStat(f)}<code>${fPath(f)}</code><span class="sp"></span>${fNums(f)}</div>`).join('')}</div>`
+  :a?`<div class="head">${chip('id',AKIND[a.kind])}${a.versions.length>1?`<span class="time">v${a.versions.length}</span>`:''}<span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
+  <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path?`<div class="fold">${esc(a.path)}</div>`:''}
+  ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
  }else if(c.type==='note'){
   h=`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
  }
  c.inner.innerHTML=h;
  const inp=c.inner.querySelector('input.prompt');if(inp)attachInput(inp,{commands:commands(),files:backend.files||[],onCommand:n=>runCommand(n,c)});
  requestAnimationFrame(()=>{settle();drawEdges()});
+ if(settings.autoPin&&(c.artifacts?.length||c.changes?.length))requestAnimationFrame(()=>autoPin(c));
 }
 function appendLog(c,l){c.logs.push(l);const g=c.el.querySelector('.log');if(g){g.insertAdjacentHTML('beforeend',logLine(l));while(g.children.length>6)g.firstChild.remove()}else render(c)}
 function closeCard(c){
@@ -227,10 +253,24 @@ function closeCard(c){
 
 /* ===== edges ===== */
 const edgeEls=new Map();
-function orth(x1,y1,x2,y2){
- if(Math.abs(y2-y1)<1)return `M${x1} ${y1}H${x2}`;
- const mx=x1+Math.max(30,(x2-x1)/2),s=y2>y1?1:-1,r=Math.min(14,Math.abs(y2-y1)/2);
- return `M${x1} ${y1}H${mx-r}Q${mx} ${y1} ${mx} ${y1+s*r}V${y2-s*r}Q${mx} ${y2} ${mx+r} ${y2}H${x2}`;
+// a path through these points, straight lines with rounded corners
+function rounded(p){
+ let d=`M${p[0][0]} ${p[0][1]}`;
+ for(let i=1;i<p.length-1;i++){
+  const [ax,ay]=p[i-1],[bx,by]=p[i],[cx,cy]=p[i+1],r=Math.min(14,Math.hypot(bx-ax,by-ay)/2,Math.hypot(cx-bx,cy-by)/2);
+  d+=`L${bx-Math.sign(bx-ax)*r} ${by-Math.sign(by-ay)*r}Q${bx} ${by} ${bx+Math.sign(cx-bx)*r} ${by+Math.sign(cy-by)*r}`;
+ }
+ return d+`L${p.at(-1)[0]} ${p.at(-1)[1]}`;
+}
+// parent's right port (x1,y1) → child's left port (x2,y2); top/bot: the child card's edges
+function orth(x1,y1,x2,y2,top,bot){
+ if(x2-x1>=60){ // the usual case: the child sits to the right
+  if(Math.abs(y2-y1)<1)return `M${x1} ${y1}H${x2}`;
+  const mx=x1+Math.max(30,(x2-x1)/2);return rounded([[x1,y1],[mx,y1],[mx,y2],[x2,y2]]);
+ }
+ // the child was dragged left of (or right up to) its parent: leave to the right, pass above or below the child, come in from its left
+ const ym=y2>=y1?top-24:bot+24,ax=x1+24,bx=x2-24;
+ return rounded([[x1,y1],[ax,y1],[ax,ym],[bx,ym],[bx,y2],[x2,y2]]);
 }
 function drawEdges(){
  const seen=new Set();
@@ -242,7 +282,7 @@ function drawEdges(){
    edgesSvg.appendChild(g);edgeEls.set(id,g);
    g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}
   const x1=p.x+p.el.offsetWidth,y1=p.y+36,x2=c.x,y2=c.y+36;
-  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2));
+  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+c.el.offsetHeight));
   const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
   const cls=['eg'];if(g.dataset.fresh)cls.push('fresh');
   if(stateOf(c.status).flow)cls.push('active');
@@ -270,7 +310,8 @@ const desk={
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
  permission:(c,{tool,command})=>openDecision(c,'perm',{tool,command},false),
  choose:(c,{question,options,multi=false})=>openDecision(c,'choice',{question,options,multi,sel:new Set()},null),
- approve:(c,{plan})=>openDecision(c,'plan',{plan},{ok:false}),
+ approve:(c,{plan})=>{if(alive(c))attach(c,{id:'plan',kind:'md',title:'Kế hoạch',content:plan});return openDecision(c,'plan',{plan},{ok:false})}, // a plan is also an artifact: its versions stay
+ attach:(c,a)=>alive(c)?attach(c,a):null,
  run(c,{label,steps}){ // steps shown on the card; returns null if the card is gone
   if(!alive(c))return null;c.run={label,steps,step:0,result:null};c.status='working';render(c);
   const ok=()=>alive(c)&&c.run?.label===label;
@@ -282,6 +323,30 @@ const desk={
  focus:(...cs)=>ensureVisible(...cs),
 };
 
+// something the agent made, on the card that made it; the same id again is a new version of it
+let aseq=0;const odd=new Set();
+function attach(c,{id,kind,title,content,path}){
+ if(!KINDS.includes(kind)){if(!odd.has(kind)){odd.add(kind);console.warn(`[desk.attach] loại "${kind}" chưa có trình xem, bỏ qua`)}return null}
+ const list=c.artifacts??=[];let a=id!=null&&list.find(x=>x.id===String(id));
+ if(!a)list.push(a={id:String(id??'a'+(++aseq)),kind,title:title||'Không tên',path,versions:[]});
+ else Object.assign(a,{kind,title:title||a.title,path:path??a.path});
+ if(a.versions.at(-1)?.content!==String(content??''))a.versions.push({content:String(content??''),at:Date.now()});
+ render(c);
+ const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
+ return a.id;
+}
+// setting "Tự ghim sản phẩm": everything a card can pin goes to the desk by itself, once; one you unpin stays off
+function autoPin(c){
+ if(!settings.autoPin||!alive(c)||c.type==='doc')return;
+ const ids=[...(c.artifacts||[]).map(a=>a.id),...(c.changes?.length?['changes']:[])],pins=c.pins??={};
+ for(const id of ids)if(!(id in pins))pins[id]=spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true}).id;
+}
+onChange(()=>cards.forEach(autoPin)); // turning it on pins what is already on the desk
+function pin(c,id){ // put an artifact on the desk, next to its card; once only
+ if(!artOf(c,id))return;closeModal();
+ const had=cards.get(c.pins?.[id]);if(had)return goTo(had);
+ (c.pins??={})[id]=spawnChild(c,{type:'doc',src:c.id,art:id}).id;
+}
 // one open decision per card: the card waits (status 'wait'); an answer puts it back to work, a cancel just resolves
 function openDecision(c,kind,data,cancel){
  if(!alive(c))return Promise.resolve(cancel);
@@ -349,7 +414,8 @@ const cfgOf=(c,text='',images=[])=>({...c.cfg,files:text.match(/@[\w./-]+/g)||[]
 const cardOf=el=>cards.get(el.closest('.card')?.dataset.id);
 const ACT={
  send:(c,b)=>{const i=b.closest('.card').querySelector('input.prompt');const v=i.value.trim();if(v)onPrompt(c,v)},
- close:c=>askClose(c), // user ✕ asks first; desk.close (backend) does not
+ close:c=>c.type==='doc'?closeCard(c):askClose(c), // user ✕ asks first (a pinned artifact runs nothing: it just goes); desk.close (backend) does not
+ art:(c,b)=>openModal(c,b.dataset.a),
  expand:c=>openModal(c),
  allow:c=>c.decide?.settle(true,`Bạn đã cho phép: ${c.decide.command}`),
  deny:c=>c.decide?.settle(false,`Bạn đã từ chối: ${c.decide.command}`),
@@ -430,7 +496,7 @@ const syncComposer=()=>{
  const f=settings.claude.folder;$('#cfold').innerHTML=I.folder+esc(folderName(f));$('#cfold').title=f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
  $('#catt').innerHTML=images.map((n,i)=>`<span class="att">🖼 ${esc(n)}<button data-i="${i}" aria-label="Gỡ ảnh">×</button></span>`).join('');
 };
-function openComposer(){comp.classList.add('on');ctext.value='';images=[];syncComposer();setTimeout(()=>ctext.focus(),50)}
+function openComposer(){comp.classList.add('on');ctext.value='';comp.classList.remove('typed');images=[];syncComposer();setTimeout(()=>ctext.focus(),50)}
 function closeComposer(){comp.classList.remove('on')}
 const pickFolder=then=>folderMenu($('#cfold'),settings.claude.folder,backend.folders||[],f=>{set({claude:{...settings.claude,folder:f}});syncComposer();then?.()},()=>toast('Chọn thư mục — có ở bản thật'));
 function submitComposer(){const v=ctext.value.trim();if(!v)return ctext.focus();
@@ -444,6 +510,12 @@ $('#cclip').innerHTML=I.clip;$('#cclip').onclick=()=>$('#cfile').click();
 $('#cfile').onchange=e=>{images.push(...[...e.target.files].map(f=>f.name));e.target.value='';syncComposer();ctext.focus()};
 $('#catt').onclick=e=>{const b=e.target.closest('button');if(b){images.splice(+b.dataset.i,1);syncComposer()}};
 attachInput(ctext,{commands:commands(),files:backend.files||[],onCommand:n=>runCommand(n,null)});
+// ready-made questions (backend.samples): on the empty desk and in the composer until you type; a click sends one
+const samples=backend.samples||[];
+for(const el of [$('#csamp'),$('#esamp')])if(samples.length){el.innerHTML=`<span class="sl">Thử nhanh</span>`+samples.map((x,i)=>`<button data-s="${i}" title="${esc(x.text)}">${esc(x.label)}</button>`).join('');
+ el.onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;if(!comp.classList.contains('on'))openComposer();ctext.value=samples[+b.dataset.s].text;syncTyped();submitComposer()}}
+const syncTyped=()=>comp.classList.toggle('typed',!!ctext.value.trim());
+ctext.addEventListener('input',syncTyped);
 
 /* slash commands: the desk handles these itself; a backend command (a skill) is sent as a prompt */
 function commands(){return [
@@ -507,8 +579,10 @@ document.querySelectorAll('[data-soon]').forEach(b=>b.onclick=()=>toast(b.datase
 // account tabs are a mockup: switching only moves the highlight, every tab shows the same desk
 document.querySelectorAll('[data-acct]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-acct]').forEach(x=>x.classList.toggle('on',x===b));toast('Mockup: tab tài khoản chưa có bàn riêng')});
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){closeComposer();closeModal();select([])}
+ if(e.key==='Escape'){if(mArt&&mcard)return openModal(mcard,null); // first Esc: from the artifact back to its card
+  closeComposer();closeModal();select([])}
  if(e.target.closest?.('input,textarea,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey)return;
+ if(mArt?.id==='changes'&&mcard&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const n=mcard.changes.length;mArt.f=((mArt.f||0)+(e.key==='ArrowDown'?1:n-1))%n;return openModal(mcard)}
  if(e.key.toLowerCase()==='n'){e.preventDefault();openComposer()}
  if(e.key.toLowerCase()==='g'){e.preventDefault();nextNeedingYou()}
 });
@@ -529,9 +603,10 @@ function drawAgenda(){cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
   :`<div class="ag-row">${PILES.map(([g,l])=>`<button class="ag${p[g].length?'':' zero'}${agOpen===g?' on':''}" data-g="${g}" style="--c:${pileColor(g)}"><i></i>${l}<b>${p[g].length}</b></button>`).join('')}</div>`
   +(agOpen?`<div class="ag-list">${p[agOpen].map(c=>`<button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span><span class="sub">${esc(cardSub(c))}</span></button>`).join('')}</div>`:'');
 })}
+function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
 function goTo(c){
  if(!alive(c))return;agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
- c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200);
+ ping(c);
 }
 agenda.addEventListener('click',e=>{
  const g=e.target.closest('[data-g]'),go=e.target.closest('[data-go]');
@@ -545,7 +620,8 @@ function nextNeedingYou(){ // G: the next card that needs you, round and round
 }
 
 /* expanded card: result first, then what you can do, then where it leads, then how Claude got there (folded) */
-const modal=$('#modal');let mcard=null,mQ=0;
+const modal=$('#modal');let mcard=null,mQ=0,mArt=null; // mArt: the artifact on show {id, v: version index or null for the latest, cmp}
+const viewKey=()=>mArt?`${mArt.id}:${mArt.v}:${mArt.cmp}`:'';
 const tl=(who,color,body,ro)=>`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--${color})">${who[0]}</span><div style="flex:1;min-width:0"><div class="who">${who}</div>${body}</div></div>`;
 const userMsg=t=>`<div class="ubub" style="margin:0">${esc(t)}</div>`;
 const toolLines=ls=>`<div style="display:flex;flex-direction:column;gap:6px">${ls.map(l=>`<div class="tool">${esc(l)}</div>`).join('')}</div>`;
@@ -557,17 +633,41 @@ const askBody=e=>`<div class="dh" style="margin-bottom:6px">${chip('id',ASKED[e.
 const evItem=(e,ro,c)=>e.k==='decide'?`<div class="rev${ro?' ro':''}">${esc(e.t)}</div>`:e.k==='ask'?tl(claude(c),'mint',askBody(e),ro):tl('Bạn','peri',userMsg(e.t),ro);
 const claude=c=>`Claude · ${label('model',c.cfg.model)}`;
 const roLabel=`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`;
-const crumbName=c=>c.type==='root'?'Câu hỏi gốc':c.type==='report'?'Kết quả':c.ref||c.title||'Trả lời';
+const crumbName=c=>c.type==='doc'?docArt(c)?.title||'Bản ghim':c.type==='root'?'Câu hỏi gốc':c.type==='report'?'Kết quả':c.ref||c.title||'Trả lời';
 const forCard=(c,h)=>h?`<div data-card="${c.id}">${h}</div>`:''; // actions in the panel run on this card through ACT
+const diffRows=ls=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${esc(l.t)}</div>`).join('');
+// one row per changed file; a few files open by themselves, many stay folded
+const fileRow=(f,open)=>f.lines?.length?`<details class="cf" data-path="${esc(f.path)}"${open?' open':''}><summary>${fStat(f)}<code>${fPath(f)}</code><span class="sp"></span>${fNums(f)}</summary><div class="diff">${diffRows(f.lines)}</div></details>`
+ :`<div class="cf" data-path="${esc(f.path)}"><div class="cfh">${fStat(f)}<code>${fPath(f)}</code><span class="sp"></span>${f.status==='renamed'?'<span class="sum">giữ nội dung</span>':fNums(f)}</div></div>`;
 function reportBlock(r){
- const diff=r.diff?.length?`<details class="mdiff"><summary>Xem diff · <code>${esc(r.file||'')}</code></summary><div class="diff">${r.diff.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${esc(l.t)}</div>`).join('')}</div></details>`:'';
+ const fs=r.changes||[],diff=fs.length?`<div class="chg"><div class="chh">Thay đổi · ${fs.length} file<span class="sp"></span><button class="btn" data-diff="${r.id}">Xem toàn bộ</button></div>${fs.map(f=>fileRow(f,fs.length<=3)).join('')}</div>`:'';
  return `<div class="stats"><span class="add">+${r.add}</span><span class="del">−${r.del}</span><span class="sp"></span>${r.files} files changed</div>
   <div class="md"><p>${esc(r.summary||'')}</p></div>
   ${(r.revisions||[]).map(v=>`<div class="rev"><b>Revision #${v.n}</b> · ${esc(v.text)}<div class="sum">Đã cập nhật theo yêu cầu (+${v.add} −${v.del}).</div></div>`).join('')}${diff}`;
 }
-function openModal(c){
+// an artifact in the panel: versions, compare with the one before, pin to the desk
+function diffView(a){ // file list on the left, the chosen file's diff on the right; ↑ ↓ moves between files
+ const fs=a.changes,i=Math.min(mArt.f||0,fs.length-1),f=fs[i];
+ return `<div class="dv"><div class="dvl">${fs.map((x,j)=>`<button data-f="${j}"${j===i?' class="on"':''} title="${fPath(x)}">${fStat(x)}<span>${esc(x.path.split('/').pop())}</span>${fNums(x)}</button>`).join('')}</div>
+  <div class="dvr" data-path="${esc(f.path)}"><div class="dvh">${fStat(f)}<code>${fPath(f)}</code></div>${f.lines?.length?`<div class="diff">${diffRows(f.lines)}</div>`:`<div class="sum">${f.status==='renamed'?'Chỉ đổi tên, nội dung giữ nguyên.':'Không có dòng nào để hiện.'}</div>`}</div></div>`;
+}
+function artView(a){
+ const n=a.versions.length,vi=mArt.v??n-1,v=a.versions[vi],cmp=mArt.cmp&&vi>0;
+ return `<div class="vbar"><button class="ico" id="mback" title="Về card (Esc)">${I.back}</button>${a.path?`<code>${esc(a.path)}</code>`:''}<span class="sp"></span>
+  ${n>1?`<div class="vers">${a.versions.map((_,i)=>`<button data-v="${i}"${i===vi?' class="on"':''}>v${i+1}</button>`).join('')}</div>`:''}
+  ${a.kind==='md'&&vi>0?`<button class="btn${cmp?' on':''}" id="mcmp">So với v${vi}</button>`:''}
+  ${a.kind==='html'?`<button class="btn" id="mfull">Toàn màn hình</button>`:''}
+  <button class="btn" id="mpin">${cards.get(mcard.pins?.[a.id])?'Tới bản ghim':'Ghim ra bàn'}</button></div>`
+  +(a.kind==='diff'?diffView(a):a.kind==='html'?frame('frame',a,v):cmp?`<div class="diff cmp">${diffRows(lineDiff(a.versions[vi-1].content,v.content))}</div>`:`<div class="md">${md(v.content)}</div>`);
+}
+// art: an artifact id to show it, null for the card itself, undefined to stay as you were
+function openModal(c,art){
  if(!alive(c))return closeModal();
- const keep=mcard===c&&modal.classList.contains('on')?{v:$('#minput')?.value,top:modal.querySelector('.pb')?.scrollTop}:null;
+ if(c.type==='doc'){const s=cards.get(c.src);return s?openModal(s,c.art):closeModal()}
+ const was=mcard===c&&modal.classList.contains('on')?{v:$('#minput')?.value,pn:modal.querySelector('.pf input.pnote')?.value,top:modal.querySelector('.pb')?.scrollTop,view:viewKey()}:null;
+ if(art!==undefined)mArt=art?{id:art,v:null,cmp:false}:null;else if(mcard!==c)mArt=null;
+ const A=mArt&&artOf(c,mArt.id);if(!A)mArt=null;
+ const keep=was&&{v:was.v,pn:was.pn,top:was.view===viewKey()?was.top:0};
  mcard=c;c.fresh=false;
  const task=c.type==='report'?cards.get(c.parent):c.type==='task'?c:null;
  const rep=c.type==='report'?c:c.type==='task'?kids(c).find(k=>k.type==='report'):null;
@@ -602,6 +702,7 @@ function openModal(c){
    if(task.locked)proc.push(roLabel);}
   if(rep)rep.events.forEach(e=>proc.push(evItem(e,false,rep)));
  }
+ result+=[...new Set([c,task,rep].filter(Boolean))].map(x=>forCard(x,artChips(x))).join('');
  // what you can do now: the card's own decisions, steps and next step; on a task, its report's too
  const acts=forCard(c,zones(c))+(rep&&rep!==c?forCard(rep,zones(rep)):'');
  const ks=kids(c).filter(k=>k!==rep);
@@ -609,20 +710,23 @@ function openModal(c){
  const users=count(x=>x.events.filter(e=>e.k==='user').length)+asked;
  const tools=count(x=>x.logs.filter(l=>l[0]==='›').length),decides=count(x=>x.events.filter(e=>e.k==='decide').length);
  const sum=[users&&`${users} lượt`,tools&&`${tools} tool`,decides&&`${decides} quyết định`].filter(Boolean).join(' · ')||'chưa có gì';
+ const noting=A?.id==='plan'&&c.decide?.kind==='plan'; // the plan waits on you: the box below takes notes on it
  modal.innerHTML=`<div class="panel" style="--st:var(--${stateOf(c.status).color})">
-  <div class="ph"><div class="phm">${chain.length?`<div class="crumbs">${chain.map(x=>`<button data-go="${x.id}">${esc(crumbName(x))}</button><span>›</span>`).join('')}</div>`:''}
-   <div class="pht">${c.ref||task?.ref?chip('id',esc(c.ref||task.ref)):''}<div class="title">${esc(c.type==='root'?'Câu hỏi gốc':c.type==='report'?(task?.title||c.title||'Kết quả'):(c.title||'Câu trả lời'))}</div>${stChip(c.status)}</div></div>
+  <div class="ph"><div class="phm">${chain.length||A?`<div class="crumbs">${(A?[...chain,c]:chain).map(x=>`<button data-go="${x.id}">${esc(crumbName(x))}</button><span>›</span>`).join('')}</div>`:''}
+   <div class="pht">${A?`${chip('id',AKIND[A.kind])}<div class="title">${esc(A.title)}</div>`:`${c.ref||task?.ref?chip('id',esc(c.ref||task.ref)):''}<div class="title">${esc(c.type==='root'?'Câu hỏi gốc':c.type==='report'?(task?.title||c.title||'Kết quả'):(c.title||'Câu trả lời'))}</div>${stChip(c.status)}`}</div></div>
    <span class="sp"></span>${c.cfg.folder!==undefined?`<span class="badge" title="${esc(c.cfg.folder??'Không thư mục')}">${esc(folderName(c.cfg.folder))}</span>`:''}<span class="badge">${label('model',c.cfg.model)}</span><button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>
-  <div class="pb"><section class="mres">${result}</section>${acts}
+  <div class="pb">${A?`<section class="mres view">${artView(A)}</section>${noting?forCard(c,`<div class="btns wrap">${planBtns}</div>`):''}`:`<section class="mres">${result}</section>${acts}
    ${ks.length?`<div class="kids"><span class="kl">Card con</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}${k.type==='task'&&k.title?` · ${esc(k.title)}`:''}</button>`).join('')}</div>`:''}
-   <details class="proc"${c.procOpen??busy?' open':''}><summary>Quá trình · ${sum}</summary><div class="thread">${proc.join('')||'<div class="sum">Chưa có hội thoại.</div>'}</div></details></div>
+   <details class="proc"${c.procOpen??busy?' open':''}><summary>Quá trình · ${sum}</summary><div class="thread">${proc.join('')||'<div class="sum">Chưa có hội thoại.</div>'}</div></details>`}</div>
   <div class="pf">${c.locked?`<div class="locked-l" style="margin:0">${I.lock}Card này chỉ đọc. Hãy gõ vào card mới nhất.</div>`
+   :noting?forCard(c,`<div class="promptbox"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`)
    :busy?forCard(c,`<div class="promptbox busy"><span class="bt">${c.decide?'Đang chờ bạn trả lời ở trên':esc(c.busy||stateOf(c.status).busy)}</span><button class="stop" data-act="stop">${I.stop}Dừng</button></div>`)
    :`<div class="promptbox"><input id="minput" placeholder="${ph}"><button class="send" id="msend" aria-label="Gửi">${I.send}</button></div>`}</div>
   <button class="btn" id="mquote" hidden>Hỏi về đoạn này</button></div>`;
  modal.classList.add('on');
  const mi=$('#minput');
  if(mi){attachInput(mi,{commands:commands(),files:backend.files||[],onCommand:n=>{closeModal();runCommand(n,c)}});if(keep?.v)mi.value=keep.v}
+ const pn=modal.querySelector('.pf input.pnote');if(pn&&keep?.pn)pn.value=keep.pn;
  if(keep?.top)modal.querySelector('.pb').scrollTop=keep.top;
 }
 // the card on show changed (a decision, a new state, a new child): draw the panel again, once per frame
@@ -635,9 +739,16 @@ const mSend=()=>{const v=$('#minput')?.value.trim(),c=mcard;if(!v||!c)return;clo
 modal.addEventListener('click',e=>{
  if(e.target===modal||e.target.closest('#mclose'))return closeModal();
  if(e.target.closest('#msend'))return mSend();
- const q=e.target.closest('#mquote');if(q){const i=$('#minput');i.value=`> "${q.dataset.t}" · `;q.hidden=true;getSelection().removeAllRanges();i.focus();return}
+ if(e.target.closest('#mback'))return openModal(mcard,null);
+ const fb=e.target.closest('[data-f]');if(fb&&mArt){mArt.f=+fb.dataset.f;return openModal(mcard)}
+ const db=e.target.closest('[data-diff]');if(db){const r=cards.get(db.dataset.diff);if(r)openModal(r,'changes');return}
+ const vb=e.target.closest('[data-v]');if(vb&&mArt){const i=+vb.dataset.v,n=artOf(mcard,mArt.id).versions.length;mArt.v=i===n-1?null:i;mArt.cmp=false;return openModal(mcard)} // the latest keeps following new versions
+ if(e.target.closest('#mcmp')&&mArt){mArt.cmp=!mArt.cmp;return openModal(mcard)}
+ if(e.target.closest('#mfull'))return modal.querySelector('iframe.frame')?.requestFullscreen?.();
+ if(e.target.closest('#mpin')&&mArt)return pin(mcard,mArt.id);
+ const q=e.target.closest('#mquote');if(q){const i=quoteTo();i.value=`> ${q.dataset.file?q.dataset.file+': ':''}"${q.dataset.t}" · `;q.hidden=true;getSelection().removeAllRanges();i.focus();return}
  const sm=e.target.closest('.proc>summary');if(sm&&mcard){mcard.procOpen=!sm.parentElement.open;return} // your choice wins over "open while running"
- const go=e.target.closest('[data-go]');if(go){const k=cards.get(go.dataset.go);if(k)openModal(k);return}
+ const go=e.target.closest('[data-go]');if(go){const k=cards.get(go.dataset.go);if(k)openModal(k,null);return}
  const b=e.target.closest('[data-act]'),c=b&&cards.get(b.closest('[data-card]')?.dataset.card);if(!c)return;
  if(b.dataset.act==='next'||b.dataset.act==='stop')closeModal(); // a new turn starts: watch it on the desk
  ACT[b.dataset.act]?.(c,b);
@@ -646,16 +757,20 @@ modal.addEventListener('click',e=>{
 modal.addEventListener('keydown',e=>{
  if(e.key!=='Enter'||e.isComposing)return;
  if(e.target.id==='minput')return mSend();
- const c=cards.get(e.target.closest('[data-card]')?.dataset.card),v=e.target.value?.trim();if(c&&v)zoneKey(e.target,c,v);
+ const c=cards.get(e.target.closest('[data-card]')?.dataset.card),v=e.target.value?.trim();if(c&&v){zoneKey(e.target,c,v);e.target.value=''}
 });
-// select words in the result: offer to ask about just that part (the box only takes one line, so the quote goes inline)
+// select words in the result: offer to ask about just that part (the box only takes one line, so the quote goes inline);
+// on a plan that waits on you, the quote goes to the note box instead
+const quoteTo=()=>$('#minput')||modal.querySelector('.pf input.pnote');
 modal.addEventListener('mousedown',e=>{if(e.target.id==='mquote')e.preventDefault()}); // keep the selection while clicking
 modal.addEventListener('mouseup',()=>setTimeout(()=>{
  const q=$('#mquote'),sel=getSelection(),t=sel.toString().replace(/\s+/g,' ').trim(),res=modal.querySelector('.mres');if(!q)return;
- if(!t||!res?.contains(sel.anchorNode)||!$('#minput'))return void(q.hidden=true);
+ if(!t||!res?.contains(sel.anchorNode)||!quoteTo())return void(q.hidden=true);
+ q.textContent=quoteTo().id==='minput'?'Hỏi về đoạn này':'Góp ý đoạn này';
+ q.dataset.file=sel.anchorNode.parentElement?.closest('[data-path]')?.dataset.path||''; // a line of a diff: say which file
  const r=sel.getRangeAt(0).getBoundingClientRect(),p=q.parentElement.getBoundingClientRect();
  q.style.left=`${r.left+r.width/2-p.left}px`;q.style.top=`${r.top-p.top-36}px`;q.dataset.t=t.length>200?t.slice(0,200)+'…':t;q.hidden=false;
 }));
-function closeModal(){modal.classList.remove('on');mcard=null}
+function closeModal(){modal.classList.remove('on');mcard=null;mArt=null}
 
 applyCam();

@@ -6,7 +6,8 @@
 //   backend.stop(card, desk)              user pressed Stop
 //   backend.retry(card, desk, cfg)        user pressed Retry on a card in error
 //   backend.commands / backend.files      what the `/` and `@` menus list (data only)
-// cfg = { model, mode, effort, files, images }. Scenario picked from the words: devlog · plan · files · plain Q&A.
+//   backend.samples                       ready-made questions the composer offers (data only; the mock lists one per scenario)
+// cfg = { model, mode, effort, files, images }. Scenario picked from the words: devlog · plan · mockup · doc · files · plain Q&A.
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -26,6 +27,7 @@ const TASKS = [
 - res.clearCookie('returnTo')
 + res.clearCookie('returnTo', { sameSite: 'lax' })
   return res.redirect(returnTo)`), edit: 'auth/callback.ts', add: 18, del: 6, files: 2,
+            more: [{ path: 'auth/callback.test.ts', status: 'added', add: 13, del: 0 }],
             report: { title: 'Fix redirect loop', summary: 'Giữ returnTo qua lần refresh cookie, thêm test cho Safari ITP.' } } },
   { card: { ref: 'DEV-150', title: 'Add CSV export to reports', summary: 'Stream các dòng analytics đã lọc ra CSV chuẩn RFC-4180, có UTF-8 BOM cho Excel.',
             assignee: { name: 'An', color: 'var(--peri)' }, file: 'src/reports/export.ts' },
@@ -38,6 +40,7 @@ const TASKS = [
 +   s.write(normalize(r))
   }
 + return streamWithPrefix(BOM, s)`), edit: 'csvSerializer.ts', add: 124, del: 8, files: 3,
+            more: [{ path: 'src/reports/export.ts', status: 'modified', add: 61, del: 6 }, { path: 'src/reports/export.test.ts', status: 'added', add: 56, del: 0 }],
             report: { title: 'CSV export added', summary: 'Dùng csv-stringify có sẵn, stream không buffer toàn bộ dữ liệu, kèm BOM cho Excel.' } } },
   { card: { ref: 'DEV-153', title: 'Update onboarding copy', summary: 'Làm mới tooltip empty-state và checklist chào mừng cho đợt launch Q4.',
             file: 'docs/welcome.md' }, // nobody assigned: a task card does not need an owner
@@ -49,6 +52,7 @@ const TASKS = [
     "checklist.title": "Welcome!",
 -   "checklist.step1": "Set up profile",
 +   "checklist.step1": "Hoàn thiện hồ sơ",`), edit: 'onboarding/copy.json', add: 32, del: 27, files: 2,
+            more: [{ path: 'onboarding/copy.en.json', status: 'modified', add: 30, del: 25 }],
             report: { title: 'Onboarding copy updated', summary: 'Cập nhật 14 chuỗi copy, giữ nguyên key i18n, đã soát chính tả.' } } },
 ];
 // what a refined question can still turn up; a task already found for this question is never created again
@@ -61,6 +65,7 @@ const MORE = [
 +   if (n > 3) throw new HttpError(429, { retryAfter: counter.ttl(\`reset:\${email}\`) })
     const user = await findUser(email)
     await sendResetEmail(user)`), edit: 'auth/reset.ts', add: 41, del: 3, files: 2,
+            more: [{ path: 'auth/reset.test.ts', status: 'added', add: 34, del: 0 }],
             report: { title: 'Reset rate-limited', summary: 'Thêm bộ đếm theo tài khoản, trả 429 kèm thời gian chờ, có test.' } } },
   { card: { ref: 'DEV-161', title: 'Dark mode cho email', summary: 'Template email bị trắng xoá trên Apple Mail chế độ tối.',
             assignee: { name: 'Huy', color: 'var(--mint)' }, file: 'emails/base.mjml' },
@@ -98,12 +103,22 @@ const again = new WeakMap();  // card in error → how to run it again (Retry)
 const pick = (text, cfg) =>
   /devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
   : cfg?.mode === 'plan' || /kế hoạch|\bplan\b/i.test(text) ? 'plan'
+  : /mockup|html|trang web|landing/i.test(text) ? 'mockup'
+  : /tài liệu|viết doc|readme|hướng dẫn/i.test(text) ? 'doc'
   : /tạo|dời|di chuyển|sửa|đổi tên|\bmove\b|rename/i.test(text) ? 'files'
   : 'chat';
 const short = t => { t = t.replace(/\s+/g, ' ').trim(); return (t[0]?.toUpperCase() + t.slice(1)).slice(0, 46) + (t.length > 46 ? '…' : ''); };
 
 export const backend = {
   commands: [{ name: '/review', hint: 'Review thay đổi hiện tại' }, { name: '/security-review', hint: 'Soát lỗi bảo mật' }, { name: '/init', hint: 'Viết CLAUDE.md cho repo' }],
+  samples: [
+    { label: 'Hỏi đáp', text: 'nên làm canvas hay sidebar? phân tích giúp' },
+    { label: 'Kế hoạch', text: 'lên kế hoạch dời file ghi chú vào desk/' },
+    { label: 'Sửa nhiều file', text: 'tạo thư mục desk/ và dời các file ghi chú vào đó' },
+    { label: 'Tài liệu', text: 'viết tài liệu hướng dẫn cho người mới' },
+    { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
+    { label: 'Việc devlog', text: 'xem devlog, việc của tôi hôm nay' },
+  ],
   folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'], // recent work folders for the composer (mock)
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
 
@@ -153,7 +168,7 @@ async function step(desk, c, ms) { const t = current.get(c); await sleep(ms); if
 function reply(from, kind, text, desk, cfg) {
   const r = desk.child(from, { type: 'reply', status: 'working', busy: 'đang đọc…', title: short(text) });
   if (!r) return;
-  const f = { plan: () => plan(r, text, desk), files: () => files(r, desk, cfg?.mode), chat: () => chat(r, text, desk) }[kind === 'devlog' ? 'chat' : kind];
+  const f = { plan: () => plan(r, text, desk), files: () => files(r, desk, cfg?.mode), doc: () => doc(r, desk), mockup: () => mockup(r, desk), chat: () => chat(r, text, desk) }[kind === 'devlog' ? 'chat' : kind];
   return play(r, desk, f);
 }
 
@@ -184,6 +199,56 @@ async function chat(r, text, desk) {
   desk.celebrate(r);
   await step(desk, r, 2200);
   desk.mood(r, 'idle');
+}
+
+// A document in two versions: shows artifacts, versions and compare (desk.attach with the same id)
+const ONBOARD = v => `# Bắt đầu với DeskPocket
+
+## Chạy app
+1. \`python3 scripts/serve.py\`
+2. Mở http://localhost:5180
+
+## Làm việc
+- Bấm **Hỏi Claude** (phím N) để mở một câu hỏi
+- Mỗi câu trả lời là một card, nối với card trước
+- Việc cần bạn hiện ở dải **Việc của bạn** (phím G)
+${v > 1 ? '- Bôi đen một đoạn trong kết quả để hỏi riêng về đoạn đó\n' : ''}
+## Kiểm tra
+\`node scripts/check.mjs\`${v > 1 ? '\n\n## Gặp lỗi?\nXem console của trình duyệt trước, rồi chạy lại \`check.mjs\`.' : ''}`;
+async function doc(r, desk) {
+  const art = v => ({ id: 'onboarding', kind: 'md', title: 'Hướng dẫn bắt đầu', path: 'docs/onboarding.md', content: ONBOARD(v) });
+  desk.mood(r, 'think', 'đọc nè…');
+  for (const l of ['› Read README.md', '› Read AGENTS.md']) { await step(desk, r, 700); desk.log(r, l); }
+  desk.update(r, { busy: 'đang viết…' }); desk.mood(r, 'type', 'viết nè…');
+  await step(desk, r, 900); desk.log(r, '› Write docs/onboarding.md'); desk.attach(r, art(1));
+  await step(desk, r, 1500); desk.log(r, '› Edit docs/onboarding.md · thêm mục lỗi'); desk.attach(r, art(2));
+  await step(desk, r, 500);
+  desk.update(r, { status: 'done', busy: null, summary: 'Đã viết docs/onboarding.md: chạy app, làm việc trên bàn, kiểm tra và khi gặp lỗi.',
+    next: { ask: 'Thêm gì nữa?', actions: [{ label: 'Viết bản tiếng Anh', prompt: 'viết bản tiếng Anh của tài liệu' }] } });
+  desk.mood(r, 'done', 'xong ✨'); desk.celebrate(r);
+  await step(desk, r, 2200); desk.mood(r, 'idle');
+}
+
+// A small page with a script: shows an HTML artifact running in the sandbox. Its colors are the page's own, not the desk's.
+const MOCKUP = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#f6f3ff;color:#2a2540}
+.hero{padding:44px 32px 28px;text-align:center}h1{font-size:30px;margin:0 0 8px}p{color:#6a6385;margin:0 0 18px}
+button{font:inherit;font-weight:600;padding:10px 22px;border:0;border-radius:999px;background:#7c6cf0;color:#fff;cursor:pointer}
+.row{display:flex;gap:12px;justify-content:center;padding:0 32px 40px}.c{background:#fff;border-radius:14px;padding:16px;width:170px;box-shadow:0 2px 10px #0001}
+</style></head><body>
+<div class="hero"><h1>Bàn làm việc của bạn</h1><p>Mỗi việc là một card. Claude làm, bạn duyệt.</p><button id="b">Thử ngay</button><p id="n" style="margin-top:12px"></p></div>
+<div class="row"><div class="c"><b>Hỏi</b><br>Một câu hỏi, một card.</div><div class="c"><b>Duyệt</b><br>Quyền và kế hoạch ngay trên card.</div><div class="c"><b>Xong</b><br>Kết quả, diff, bước tiếp.</div></div>
+<script>let k=0;b.onclick=()=>{n.textContent='Đã bấm '+(++k)+' lần'}</script></body></html>`;
+async function mockup(r, desk) {
+  desk.mood(r, 'think', 'phác nè…');
+  for (const l of ['› Read docs/UI-SPEC.md', '› Read assets/icon.svg']) { await step(desk, r, 700); desk.log(r, l); }
+  desk.update(r, { busy: 'đang dựng trang…' }); desk.mood(r, 'type', 'dựng nè…');
+  await step(desk, r, 1200); desk.log(r, '› Write mockup/landing.html');
+  desk.attach(r, { id: 'landing', kind: 'html', title: 'Trang giới thiệu', path: 'mockup/landing.html', content: MOCKUP });
+  desk.update(r, { status: 'done', busy: null, summary: 'Đã dựng mockup trang giới thiệu: tiêu đề, nút "Thử ngay" và ba thẻ tính năng.',
+    next: { ask: 'Chỉnh tiếp?', actions: [{ label: 'Thêm phần bảng giá', prompt: 'thêm phần bảng giá vào mockup' }] } });
+  desk.mood(r, 'done', 'xong ✨'); desk.celebrate(r);
+  await step(desk, r, 2200); desk.mood(r, 'idle');
 }
 
 const PLAN = (n, note) => `## Kế hoạch${n > 1 ? ` (bản #${n})` : ''}\n1. Thêm loại card \`reply\` vào \`src/app.js\`\n2. Đưa xin quyền lên ngay trên card\n3. Viết kịch bản mock cho hỏi đáp thường\n${n > 1 ? `4. Theo góp ý: ${note}\n` : ''}\n**Không đụng:** theme, nhân vật.`;
@@ -231,8 +296,22 @@ async function files(r, desk, mode) {
   desk.mood(r, 'done', 'xong rồi ✨');
   desk.celebrate(r);
   await step(desk, r, 350);
-  const rep = desk.child(r, { type: 'report', status: 'done', title: 'Dời 6 file vào desk/', summary: 'Đổi chỗ 6 file, sửa 2 đường dẫn import.', add: 2, del: 2, files: 6, file: 'desk/', revisions: [],
-    diff: [{ k: ' ', t: 'rename notes/desk-idea.md → desk/desk-idea.md' }, { k: ' ', t: 'rename sessions/desk-01.jsonl → desk/desk-01.jsonl' }, { k: '-', t: "import plan from '../notes/desk-plan.md'" }, { k: '+', t: "import plan from '../desk/desk-plan.md'" }],
+  const rep = desk.child(r, { type: 'report', status: 'done', title: 'Dời 6 file vào desk/', summary: 'Đổi chỗ 6 file, sửa 2 đường dẫn import.', add: 2, del: 2, files: 6, revisions: [],
+    changes: [
+      { path: 'desk/desk-idea.md', from: 'notes/desk-idea.md', status: 'renamed' },
+      { path: 'desk/desk-plan.md', from: 'notes/desk-plan.md', status: 'renamed' },
+      { path: 'desk/sessions/desk-01.jsonl', from: 'sessions/desk-01.jsonl', status: 'renamed' },
+      { path: 'desk/sessions/desk-02.jsonl', from: 'sessions/desk-02.jsonl', status: 'renamed' },
+      { path: 'src/app.js', status: 'modified', lines: D(`  @@ -2,4 +2,4 @@
+  import { render } from './render.js'
+- import plan from '../notes/desk-plan.md'
++ import plan from '../desk/desk-plan.md'
+  import { mount } from './sprite.js'`) },
+      { path: 'README.md', status: 'modified', lines: D(`  @@ -18,3 +18,3 @@
+  ## Ghi chú
+- Ý tưởng ban đầu: [notes/desk-idea.md](notes/desk-idea.md)
++ Ý tưởng ban đầu: [desk/desk-idea.md](desk/desk-idea.md)`) },
+    ],
     next: { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] } });
   desk.mood(r, null);
   desk.mood(rep, 'done', 'báo cáo nè!');
@@ -280,7 +359,7 @@ async function runTask(c, desk) {
   desk.mood(c, 'done', 'xong rồi ✨');
   desk.celebrate(c);
   await step(desk, c, 350);
-  const rep = desk.child(c, { type: 'report', status: 'done', ...w.report, add: w.add, del: w.del, files: w.files, diff: w.diff, file: w.edit, revisions: [],
+  const rep = desk.child(c, { type: 'report', status: 'done', ...w.report, add: w.add, del: w.del, files: w.files, changes: [{ path: w.edit, status: 'modified', lines: w.diff }, ...(w.more || [])], revisions: [],
     next: { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] } });
   desk.mood(c, null);
   desk.mood(rep, 'done', 'báo cáo nè!'); // the character hops over to the new card

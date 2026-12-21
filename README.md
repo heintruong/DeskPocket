@@ -20,6 +20,7 @@ src/app.js              canvas, card, đường nối, camera, và `desk` API
 src/mock.js             backend giả: kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
 src/md.js               markdown nhỏ cho câu trả lời (escape trước khi định dạng)
+src/artifact.js         sản phẩm của agent: diff theo dòng, khung HTML sandbox
 src/look.js             đăng ký theme, bộ nhân vật đang dùng, lưu cài đặt người dùng
 src/themes/clean.js     theme mặc định (mẫu để viết theme mới)
 src/life.js             hợp đồng vòng đời card: khoảnh khắc, trạng thái, lưới an toàn
@@ -32,6 +33,7 @@ assets/characters/      bộ nhân vật: pocket.js (văn phòng), index.js (đ�
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/check.mjs       kiểm tra asset nhân vật và theme
 scripts/md-test.mjs     kiểm tra src/md.js
+scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/serve.py        server dev (tắt cache)
 scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (mẫu cho họa sĩ)
 ```
@@ -47,5 +49,6 @@ scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (m�
 ```bash
 node scripts/check.mjs                 # asset nhân vật + mọi theme
 node scripts/md-test.mjs               # bộ hiển thị markdown (src/md.js)
+node scripts/artifact-test.mjs         # diff theo dòng, khung HTML sandbox (src/artifact.js)
 node scripts/check.mjs nhan-vat.json [--pack <id-bộ>]   # kiểm tra thêm một file nhân vật
 ```
