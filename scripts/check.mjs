@@ -131,6 +131,7 @@ for (const t of Object.values(look.themes)) {
 for (const [id, st] of Object.entries(life.STATES)) {
   const where = `trạng thái "${id}"`;
   if (!st.label) err(where, 'thiếu "label"');
+  if (st.group != null && !life.GROUPS.includes(st.group)) err(where, `group "${st.group}" phải là một trong ${life.GROUPS.join(', ')} hoặc bỏ trống`);
   for (const k of [st.color, `${st.color}-t`]) if (!REQUIRED_TOKENS.includes(k)) err(where, `màu "${st.color}" cần token bắt buộc "--${k}" (thêm vào REQUIRED_TOKENS và THEMES.md)`);
 }
 for (const [id, s] of Object.entries(fx.styles)) {

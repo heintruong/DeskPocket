@@ -17,14 +17,16 @@ export const MOMENTS = {
 
 // label: chip text · color: a status token (needs `<color>` and `<color>-t`, see THEMES.md §2)
 // busy: text replacing the prompt box while in this state · flow: the edge into the card glows and carries a dot
+// group: which pile of the "Việc của bạn" strip counts the card — 'you' (needs you) · 'run' (running) · 'done' (just done) · none
+export const GROUPS = ['you', 'run', 'done'];
 export const STATES = {};
-export function defineState(id, { label, color, busy = null, flow = false }) { STATES[id] = { id, label, color, busy, flow }; }
+export function defineState(id, { label, color, busy = null, flow = false, group = null }) { STATES[id] = { id, label, color, busy, flow, group }; }
 
 defineState('todo',    { label: 'Todo',      color: 'peach' });
-defineState('working', { label: 'Đang làm',  color: 'peri',   busy: 'Claude đang làm…', flow: true });
-defineState('wait',    { label: 'Chờ bạn',   color: 'butter', busy: 'Đang chờ bạn…', flow: true });
-defineState('done',    { label: 'Xong',      color: 'mint' });
-defineState('error',   { label: 'Lỗi',       color: 'rose' });
+defineState('working', { label: 'Đang làm',  color: 'peri',   busy: 'Claude đang làm…', flow: true, group: 'run' });
+defineState('wait',    { label: 'Chờ bạn',   color: 'butter', busy: 'Đang chờ bạn…', flow: true, group: 'you' });
+defineState('done',    { label: 'Xong',      color: 'mint',   group: 'done' });
+defineState('error',   { label: 'Lỗi',       color: 'rose',   group: 'you' });
 
 const warned = new Set();
 export function stateOf(id) { // unknown status from a backend → shown as todo, warned once

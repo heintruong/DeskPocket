@@ -156,30 +156,31 @@ Phong cách không khai báo `fuse` thì dùng cách vẽ mặc định trong `s
 
 Danh sách trạng thái là **chung cho cả app** (backend đặt bằng `desk.update(card, { status })`). Theme và phong cách chỉ quyết định trạng thái **trông và chuyển động** ra sao.
 
-| Trạng thái | Nhãn | Màu (token) | Đang bận (khóa ô gõ) | Đường nối sáng |
-|---|---|---|---|---|
-| `todo` | Todo | `peach` | | |
-| `working` | Đang làm | `peri` | "Claude đang làm…" | ✓ |
-| `wait` | Chờ bạn | `butter` | "Đang chờ bạn…" | ✓ |
-| `done` | Xong | `mint` | | |
-| `error` | Lỗi | `rose` | | |
+| Trạng thái | Nhãn | Màu (token) | Đang bận (khóa ô gõ) | Đường nối sáng | Nhóm trên dải "Việc của bạn" |
+|---|---|---|---|---|---|
+| `todo` | Todo | `peach` | | | |
+| `working` | Đang làm | `peri` | "Claude đang làm…" | ✓ | `run` (Đang chạy) |
+| `wait` | Chờ bạn | `butter` | "Đang chờ bạn…" | ✓ | `you` (Cần bạn) |
+| `done` | Xong | `mint` | | | `done` (Mới xong) |
+| `error` | Lỗi | `rose` | | | `you` (Cần bạn) |
 
 Giao diện tự làm cho mọi trạng thái, kể cả trạng thái mới:
 - Dải màu đầu card và chip trạng thái lấy từ token `color` (nền chip pha từ `--<color>`, chữ dùng `--<color>-t`).
 - Ô gõ bị thay bằng chữ `busy` nếu trạng thái có `busy`.
 - Đường nối vào card sáng lên, có chấm chạy, nếu trạng thái có `flow`.
+- Card được đếm vào nhóm `group` trên dải "Việc của bạn" (`you` · `run` · `done`; bỏ trống thì không đếm). Chấm màu của nhóm lấy `color` của trạng thái **đầu tiên** khai báo nhóm đó. Nhóm `done` chỉ đếm card **mới xong** (xem [UI-SPEC.md](UI-SPEC.md) mục 4).
 
 Cờ **khóa** (chỉ đọc) không phải trạng thái: nó xếp chồng lên trạng thái và đổi dải màu sang `--line`.
 
 **Thêm trạng thái mới** (một dòng trong `src/life.js`):
 
 ```js
-defineState('review', { label: 'Chờ review', color: 'rose', busy: null, flow: false });
+defineState('review', { label: 'Chờ review', color: 'rose', busy: null, flow: false, group: 'you' });
 ```
 
 - `color` phải là token đã bắt buộc, có cả bản `-t` (xem mục 2). Cần màu mới thì thêm token theo mục 2 trước.
 - Không phải sửa `app.js` hay CSS. Nút **Xem thử hiệu ứng** tự chạy qua trạng thái mới.
-- `node scripts/check.mjs` báo lỗi nếu thiếu nhãn hoặc màu không phải token bắt buộc.
+- `node scripts/check.mjs` báo lỗi nếu thiếu nhãn, màu không phải token bắt buộc, hoặc `group` không phải `you`, `run`, `done`.
 
 ### Phong cách: chuyển động cho trạng thái
 

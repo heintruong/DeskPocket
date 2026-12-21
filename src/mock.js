@@ -10,46 +10,78 @@
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
+// diff lines as text: first char is the kind ('+', '-', ' '), the rest after one space is the code
+const D = s => s.split('\n').map(l => ({ k: l[0], t: l.slice(2) }));
 
 const TASKS = [
   { card: { ref: 'DEV-142', title: 'Fix login redirect loop', summary: 'OAuth callback làm mất returnTo khi cookie session refresh trên Safari.',
             assignee: { name: 'Minh', color: 'var(--peach)' }, file: 'auth/callback.ts' },
-    work: { grep: 'returnTo', edit: 'auth/callback.ts', add: 18, del: 6, files: 2,
+    work: { grep: 'returnTo', diff: D(`  @@ -31,7 +31,12 @@
+- const returnTo = req.cookies.returnTo
++ // Safari ITP refreshes the session cookie mid-flow: carry returnTo in OAuth state
++ const returnTo = decodeState(req.query.state).returnTo
++   ?? req.cookies.returnTo
++   ?? '/'
+  if (!isSafeRedirect(returnTo)) return res.redirect('/')
+- res.clearCookie('returnTo')
++ res.clearCookie('returnTo', { sameSite: 'lax' })
+  return res.redirect(returnTo)`), edit: 'auth/callback.ts', add: 18, del: 6, files: 2,
             report: { title: 'Fix redirect loop', summary: 'Giữ returnTo qua lần refresh cookie, thêm test cho Safari ITP.' } } },
   { card: { ref: 'DEV-150', title: 'Add CSV export to reports', summary: 'Stream các dòng analytics đã lọc ra CSV chuẩn RFC-4180, có UTF-8 BOM cho Excel.',
             assignee: { name: 'An', color: 'var(--peri)' }, file: 'src/reports/export.ts' },
-    work: { grep: 'exportReport', edit: 'csvSerializer.ts', add: 124, del: 8, files: 3,
+    work: { grep: 'exportReport', diff: D(`  @@ -14,9 +14,16 @@
+- return rows.map(r => Object.values(r).join(','))
++ import { stringify } from 'csv-stringify'
++ const BOM = '\\uFEFF'
++ const s = stringify({ header: true, quoted_match: /[",\\n]/ })
+  for (const r of rows) {
++   s.write(normalize(r))
+  }
++ return streamWithPrefix(BOM, s)`), edit: 'csvSerializer.ts', add: 124, del: 8, files: 3,
             report: { title: 'CSV export added', summary: 'Dùng csv-stringify có sẵn, stream không buffer toàn bộ dữ liệu, kèm BOM cho Excel.' } } },
   { card: { ref: 'DEV-153', title: 'Update onboarding copy', summary: 'Làm mới tooltip empty-state và checklist chào mừng cho đợt launch Q4.',
             file: 'docs/welcome.md' }, // nobody assigned: a task card does not need an owner
-    work: { grep: 'welcome', edit: 'onboarding/copy.json', add: 32, del: 27, files: 2,
+    work: { grep: 'welcome', diff: D(`  @@ -3,6 +3,6 @@
+-   "empty.title": "No data yet",
++   "empty.title": "Bắt đầu với dự án đầu tiên",
+-   "empty.body": "Create something to get started.",
++   "empty.body": "Tạo dự án, mời đồng đội, xong trong 2 phút.",
+    "checklist.title": "Welcome!",
+-   "checklist.step1": "Set up profile",
++   "checklist.step1": "Hoàn thiện hồ sơ",`), edit: 'onboarding/copy.json', add: 32, del: 27, files: 2,
             report: { title: 'Onboarding copy updated', summary: 'Cập nhật 14 chuỗi copy, giữ nguyên key i18n, đã soát chính tả.' } } },
 ];
 // what a refined question can still turn up; a task already found for this question is never created again
 const MORE = [
   { card: { ref: 'DEV-158', title: 'Rate-limit password reset', summary: 'Chặn spam email reset: tối đa 3 lần mỗi giờ cho một tài khoản.',
             assignee: { name: 'Minh', color: 'var(--peach)' }, file: 'auth/reset.ts' },
-    work: { grep: 'sendResetEmail', edit: 'auth/reset.ts', add: 41, del: 3, files: 2,
+    work: { grep: 'sendResetEmail', diff: D(`  @@ -8,4 +8,11 @@
+  export async function requestReset(email) {
++   const n = await counter.hit(\`reset:\${email}\`, { windowSec: 3600 })
++   if (n > 3) throw new HttpError(429, { retryAfter: counter.ttl(\`reset:\${email}\`) })
+    const user = await findUser(email)
+    await sendResetEmail(user)`), edit: 'auth/reset.ts', add: 41, del: 3, files: 2,
             report: { title: 'Reset rate-limited', summary: 'Thêm bộ đếm theo tài khoản, trả 429 kèm thời gian chờ, có test.' } } },
   { card: { ref: 'DEV-161', title: 'Dark mode cho email', summary: 'Template email bị trắng xoá trên Apple Mail chế độ tối.',
             assignee: { name: 'Huy', color: 'var(--mint)' }, file: 'emails/base.mjml' },
-    work: { grep: 'prefers-color-scheme', edit: 'emails/base.mjml', add: 27, del: 9, files: 1,
+    work: { grep: 'prefers-color-scheme', diff: D(`  @@ -12,3 +12,8 @@
+  <mj-attributes>
++   <mj-style>
++     @media (prefers-color-scheme: dark) { .bg { background: #1c1b22 !important } }
++   </mj-style>
+-   <mj-image src="logo-white-bg.png" />
++   <mj-image src="logo-transparent.png" />`), edit: 'emails/base.mjml', add: 27, del: 9, files: 1,
             report: { title: 'Email dark mode', summary: 'Thêm màu cho chế độ tối, logo có nền trong suốt.' } } },
   { card: { ref: 'DEV-164', title: 'Flaky test checkout', summary: 'Test thanh toán fail ngẫu nhiên trên CI do chờ webhook.',
             assignee: { name: 'An', color: 'var(--peri)' }, file: 'tests/checkout.spec.ts' },
-    work: { grep: 'waitForWebhook', edit: 'tests/checkout.spec.ts', add: 12, del: 15, files: 1,
+    work: { grep: 'waitForWebhook', diff: D(`  @@ -40,6 +40,4 @@
+    await page.click('#pay')
+-   await page.waitForTimeout(3000)
+-   // webhook usually arrived by now
+-   expect(await order.status()).toBe('paid')
++   await waitForWebhook('payment.succeeded', { timeout: 15000 })
++   await expect.poll(() => order.status()).toBe('paid')`), edit: 'tests/checkout.spec.ts', add: 12, del: 15, files: 1,
             report: { title: 'Checkout test ổn định', summary: 'Thay sleep cố định bằng chờ sự kiện, chạy 50 lần không fail.' } } },
-];
-const DIFF = [
-  { k: ' ', t: '@@ -14,9 +14,16 @@' },
-  { k: '-', t: "return rows.map(r => Object.values(r).join(','))" },
-  { k: '+', t: "import { stringify } from 'csv-stringify'" },
-  { k: '+', t: "const BOM = '\\uFEFF'" },
-  { k: '+', t: 'const s = stringify({ header: true, quoted_match: /[",\\n]/ })' },
-  { k: ' ', t: 'for (const r of rows) {' },
-  { k: '+', t: '  s.write(normalize(r))' },
-  { k: ' ', t: '}' },
-  { k: '+', t: 'return streamWithPrefix(BOM, s)' },
 ];
 const ACTIONS = {
   commit: { label: 'Commit', steps: ['Stage các file thay đổi', 'Viết commit message', 'git commit'], result: t => `a3f9c1e · feat: ${t}` },
@@ -248,7 +280,7 @@ async function runTask(c, desk) {
   desk.mood(c, 'done', 'xong rồi ✨');
   desk.celebrate(c);
   await step(desk, c, 350);
-  const rep = desk.child(c, { type: 'report', status: 'done', ...w.report, add: w.add, del: w.del, files: w.files, diff: DIFF, file: w.edit, revisions: [],
+  const rep = desk.child(c, { type: 'report', status: 'done', ...w.report, add: w.add, del: w.del, files: w.files, diff: w.diff, file: w.edit, revisions: [],
     next: { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] } });
   desk.mood(c, null);
   desk.mood(rep, 'done', 'báo cáo nè!'); // the character hops over to the new card

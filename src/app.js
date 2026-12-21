@@ -88,7 +88,7 @@ function addCard(o){
  c.cfg={...(o.cfg??par?.cfg??settings.claude)};c.baseModel=par?par.cfg.model:settings.claude.model;
  c.el=document.createElement('div');c.el.className=`card ${c.type}`;c.el.dataset.id=c.id;
  c.inner=document.createElement('div');c.el.appendChild(c.inner);
- world.appendChild(c.el);cards.set(c.id,c);c.fresh=true;$('#empty').classList.add('gone'); // the desk has work on it now
+ world.appendChild(c.el);cards.set(c.id,c);$('#empty').classList.add('gone'); // the desk has work on it now
  render(c);place(c);
  life.appear(c.el,{silent:c.silent});
  if(!c.quiet)ensureVisible(c);return c;
@@ -155,7 +155,11 @@ function nextBox(c){
  return `<div class="next">${n.ask?`<div class="nq">${esc(n.ask)}</div>`:''}<div class="btns wrap">${n.actions.map((a,i)=>`<button class="btn${i?'':' pri'}" data-act="next" data-i="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
 }
 const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
+// cards whose "done" is news to you: the "Mới xong" pile of the strip. Cleared when you open, type into or jump to the card.
+const NEWS=['reply','report']; // a root's news is the cards it opens, already on the desk
 function render(c){
+ if(c.status!==c.was){if(c.status==='done')c.fresh=NEWS.includes(c.type);else c.fresh=false;c.was=c.status}
+ drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;c.el.classList.toggle('locked',!!c.locked);life.state(c.el,c.status);
  const busy=!!stateOf(c.status).busy;
  let h='';
@@ -205,6 +209,7 @@ function closeCard(c){
  // the whole branch leaves the desk now (backend sees it gone, decisions resolve); only the picture takes its time
  for(const x of all){x.confirm?.cancel();cards.delete(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');
   const g=edgeEls.get('e-'+x.id);if(g){g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
+ drawAgenda();if(mcard&&!alive(mcard))closeModal();
  const own=edgeEls.get('e-'+c.id);if(own){own.classList.replace('burning','fading');setTimeout(()=>{own.remove();edgeEls.delete('e-'+c.id)},300)}
  // a card is read-only only because work continued in a child; with no children left it is the last card again
  const p=cards.get(c.parent);if(p?.locked&&!kids(p).length){p.locked=false;render(p)}
@@ -331,7 +336,7 @@ function askClose(c){
 /* user typed into a card: record it, apply the read-only rule, hand it to the backend */
 function onPrompt(c,text){
  if(!alive(c)||c.locked||stateOf(c.status).busy)return;
- sound('send');c.events.push({k:'user',t:text,at:c.logs.length}); // at: where this turn starts in the log
+ c.fresh=false;sound('send');c.events.push({k:'user',t:text,at:c.logs.length}); // at: where this turn starts in the log
  c.next=null;c.run=null;c.error=null; // a new turn: the old suggestions, steps and error are done with
  const p=cards.get(c.parent);
  if(p&&p.type!=='root'&&!p.locked){p.locked=true;render(p);setChibi(p,null)} // continuing here freezes the previous card
@@ -362,10 +367,12 @@ const ACT={
 world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)ACT[b.dataset.act]?.(c,b)});
 world.addEventListener('keydown',e=>{
  if(e.key!=='Enter'||e.isComposing)return;const t=e.target,v=t.value?.trim(),c=cardOf(t);if(!v||!c)return;
- if(t.matches('input.prompt'))onPrompt(c,v);
- else if(t.matches('input.other-in'))c.decide?.settle(v,`Bạn trả lời: ${v}`);
- else if(t.matches('input.pnote'))c.decide?.settle({ok:false,note:v},`Bạn góp ý kế hoạch: ${v}`);
+ if(t.matches('input.prompt'))onPrompt(c,v);else zoneKey(t,c,v);
 });
+function zoneKey(t,c,v){ // Enter in a decision's text box, on the card or in the expanded panel
+ if(t.matches('input.other-in'))c.decide?.settle(v,`Bạn trả lời: ${v}`);
+ else if(t.matches('input.pnote'))c.decide?.settle({ok:false,note:v},`Bạn góp ý kế hoạch: ${v}`);
+}
 world.addEventListener('input',e=>{if(e.target.matches('.txt')){const c=cardOf(e.target);c.text=e.target.innerText;requestAnimationFrame(drawEdges)}});
 board.addEventListener('mouseover',e=>hilite(cardOf(e.target)));
 function hilite(c){ // light up the branch root→card, dim the rest
@@ -501,12 +508,45 @@ document.querySelectorAll('[data-soon]').forEach(b=>b.onclick=()=>toast(b.datase
 document.querySelectorAll('[data-acct]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-acct]').forEach(x=>x.classList.toggle('on',x===b));toast('Mockup: tab tài khoản chưa có bàn riêng')});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){closeComposer();closeModal();select([])}
- if(e.key.toLowerCase()==='n'&&!e.target.closest('input,textarea,[contenteditable]')){e.preventDefault();openComposer()}
+ if(e.target.closest?.('input,textarea,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey)return;
+ if(e.key.toLowerCase()==='n'){e.preventDefault();openComposer()}
+ if(e.key.toLowerCase()==='g'){e.preventDefault();nextNeedingYou()}
 });
 
-/* expanded card */
-const modal=$('#modal');
-const tl=(who,color,body,ro)=>`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--${color})">${who[0]}</span><div style="flex:1"><div class="who">${who}</div>${body}</div></div>`;
+/* "Việc của bạn" strip: counts cards by the `group` their state declares (src/life.js), jumps to them */
+const agenda=$('#agenda'),TITLE=document.title,PILES=[['you','Cần bạn'],['run','Đang chạy'],['done','Mới xong']];
+let agOpen=null,agQ=0,agNext=-1;
+const pileOf=c=>{const g=stateOf(c.status).group;return g==='done'&&!c.fresh?null:g};
+function piles(){const p={you:[],run:[],done:[]};for(const c of cards.values()){const g=pileOf(c);if(g)p[g].push(c)}return p}
+const pileColor=g=>`var(--${Object.values(STATES).find(s=>s.group===g)?.color||'line'})`;
+const cardName=c=>c.ref?`${c.ref} · ${c.title||''}`:c.title||c.text||(c.type==='report'?'Kết quả':'Card');
+const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s.label:s.busy?(c.decide?'Đang chờ bạn…':c.busy||s.busy):s.label};
+function drawAgenda(){cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
+ const p=piles();document.title=(p.you.length?`(${p.you.length}) `:'')+TITLE;
+ agenda.classList.toggle('on',cards.size>0);
+ if(agOpen&&!p[agOpen].length)agOpen=null;
+ agenda.innerHTML=!PILES.some(([g])=>p[g].length)?`<span class="ag-calm">${I.check}Bàn yên tĩnh</span>`
+  :`<div class="ag-row">${PILES.map(([g,l])=>`<button class="ag${p[g].length?'':' zero'}${agOpen===g?' on':''}" data-g="${g}" style="--c:${pileColor(g)}"><i></i>${l}<b>${p[g].length}</b></button>`).join('')}</div>`
+  +(agOpen?`<div class="ag-list">${p[agOpen].map(c=>`<button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span><span class="sub">${esc(cardSub(c))}</span></button>`).join('')}</div>`:'');
+})}
+function goTo(c){
+ if(!alive(c))return;agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
+ c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200);
+}
+agenda.addEventListener('click',e=>{
+ const g=e.target.closest('[data-g]'),go=e.target.closest('[data-go]');
+ if(g){agOpen=agOpen===g.dataset.g?null:g.dataset.g;drawAgenda()}
+ else if(go)goTo(cards.get(go.dataset.go));
+});
+document.addEventListener('pointerdown',e=>{if(agOpen&&!agenda.contains(e.target)){agOpen=null;drawAgenda()}},true);
+function nextNeedingYou(){ // G: the next card that needs you, round and round
+ const l=piles().you;if(!l.length)return toast('Không có việc nào cần bạn');
+ agNext=(agNext+1)%l.length;goTo(l[agNext]);
+}
+
+/* expanded card: result first, then what you can do, then where it leads, then how Claude got there (folded) */
+const modal=$('#modal');let mcard=null,mQ=0;
+const tl=(who,color,body,ro)=>`<div class="tl ${ro?'ro':''}"><span class="av" style="--c:var(--${color})">${who[0]}</span><div style="flex:1;min-width:0"><div class="who">${who}</div>${body}</div></div>`;
 const userMsg=t=>`<div class="ubub" style="margin:0">${esc(t)}</div>`;
 const toolLines=ls=>`<div style="display:flex;flex-direction:column;gap:6px">${ls.map(l=>`<div class="tool">${esc(l)}</div>`).join('')}</div>`;
 const ASKED={plan:'Kế hoạch',choice:'Câu hỏi',perm:'Xin quyền'};
@@ -516,69 +556,106 @@ const askBody=e=>`<div class="dh" style="margin-bottom:6px">${chip('id',ASKED[e.
  :`<div class="sum">Claude muốn chạy lệnh:</div><code class="cmd">${esc(e.command)}</code>`);
 const evItem=(e,ro,c)=>e.k==='decide'?`<div class="rev${ro?' ro':''}">${esc(e.t)}</div>`:e.k==='ask'?tl(claude(c),'mint',askBody(e),ro):tl('Bạn','peri',userMsg(e.t),ro);
 const claude=c=>`Claude · ${label('model',c.cfg.model)}`;
+const roLabel=`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`;
+const crumbName=c=>c.type==='root'?'Câu hỏi gốc':c.type==='report'?'Kết quả':c.ref||c.title||'Trả lời';
+const forCard=(c,h)=>h?`<div data-card="${c.id}">${h}</div>`:''; // actions in the panel run on this card through ACT
+function reportBlock(r){
+ const diff=r.diff?.length?`<details class="mdiff"><summary>Xem diff · <code>${esc(r.file||'')}</code></summary><div class="diff">${r.diff.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${esc(l.t)}</div>`).join('')}</div></details>`:'';
+ return `<div class="stats"><span class="add">+${r.add}</span><span class="del">−${r.del}</span><span class="sp"></span>${r.files} files changed</div>
+  <div class="md"><p>${esc(r.summary||'')}</p></div>
+  ${(r.revisions||[]).map(v=>`<div class="rev"><b>Revision #${v.n}</b> · ${esc(v.text)}<div class="sum">Đã cập nhật theo yêu cầu (+${v.add} −${v.del}).</div></div>`).join('')}${diff}`;
+}
 function openModal(c){
- const st=`var(--${stateOf(c.status).color})`,items=[];let head,side,ph='Nhờ Claude làm tiếp…';
- if(c.type==='root'){ // the question, how Claude got there, each follow-up; side: the cards it led to
-  head=`${chip('rootc','Câu hỏi gốc')}<div class="title wrap">${esc(c.text)}</div>`;
+ if(!alive(c))return closeModal();
+ const keep=mcard===c&&modal.classList.contains('on')?{v:$('#minput')?.value,top:modal.querySelector('.pb')?.scrollTop}:null;
+ mcard=c;c.fresh=false;
+ const task=c.type==='report'?cards.get(c.parent):c.type==='task'?c:null;
+ const rep=c.type==='report'?c:c.type==='task'?kids(c).find(k=>k.type==='report'):null;
+ if(rep)rep.fresh=false;drawAgenda();
+ const chain=[];for(let x=cards.get(c.parent);x;x=cards.get(x.parent))chain.unshift(x);
+ const busy=!!stateOf(c.status).busy;
+ let result='',proc=[],ph='Nhờ Claude làm tiếp…',asked=c.type==='root'?1:0; // asked: the first question, kept outside events
+ if(c.type==='root'){
+  const rev=c.revisions?.at(-1);
+  result=`<div class="qtext">${esc(c.text)}</div>${rev?`<div class="rev"><b>Bản sửa #${rev.n}</b> · ${esc(rev.text)}</div>`:''}${c.meta?`<div class="sum" style="margin-top:8px">${esc(c.meta)}</div>`:''}`;
   const ev=c.events.filter(e=>e.k==='user'),cut=[0,...ev.map(e=>e.at),c.logs.length]; // turn i owns logs cut[i]..cut[i+1]
   for(let i=0;i<=ev.length;i++){
-   items.push(tl('Bạn','peri',userMsg(i?ev[i-1].t:c.text)));
-   const ls=c.logs.slice(cut[i],cut[i+1]);if(ls.length)items.push(tl(claude(c),'mint',toolLines(ls)));
-   const r=i&&c.revisions?.[i-1];if(r)items.push(`<div class="rev"><b>Bản sửa #${r.n}</b> · ${r.added?`+${r.added} task mới, nối vào cuối danh sách`:'không có việc mới'}</div>`);
+   proc.push(tl('Bạn','peri',userMsg(i?ev[i-1].t:c.text)));
+   const ls=c.logs.slice(cut[i],cut[i+1]);if(ls.length)proc.push(tl(claude(c),'mint',toolLines(ls)));
+   const r=i&&c.revisions?.[i-1];if(r)proc.push(`<div class="rev"><b>Bản sửa #${r.n}</b> · ${r.added?`+${r.added} task mới, nối vào cuối danh sách`:'không có việc mới'}</div>`);
   }
-  const ks=kids(c);
-  side=`<div class="tabs"><button class="on">Card con (${ks.length})</button></div><div class="tlist">${ks.map(k=>`<button class="trow" data-go="${k.id}">${k.ref?chip('id',esc(k.ref)):''}<span class="tt">${esc(k.title||k.label||k.type)}</span>${stChip(k.status)}</button>`).join('')||'<div class="sum" style="padding:10px">Chưa có card con</div>'}</div>`;
   ph='Hỏi thêm từ câu gốc…';
- }else if(c.type==='reply'){ // what was asked, the full answer, the tools, every decision; side: todo and tools
+ }else if(c.type==='reply'){
   const p=cards.get(c.parent),ask=p?.type==='root'&&!lastUser(p)?p.text:p&&lastUser(p)?.t;
-  head=`<div class="title wrap">${esc(c.title||'Câu trả lời')}</div>`;
-  if(ask)items.push(tl('Bạn','peri',userMsg(ask),c.locked));
-  // Claude's answer goes after what it asked (plan, question, permission): the result follows your decision.
-  // With nothing asked yet it stays first, as "replying…" while there is no text.
-  const asked=c.events.some(e=>e.k==='ask'),ans=c.body||c.summary||!asked?tl(claude(c),'mint',c.body?`<div class="md">${md(c.body)}</div>`:`<div class="sum">${esc(c.summary||'Claude đang trả lời…')}</div>`,c.locked):'';
-  if(!asked)items.push(ans);
-  c.events.forEach(e=>items.push(evItem(e,c.locked,c)));
-  if(asked&&ans)items.push(ans);
-  if(c.locked)items.push(`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`);
-  const t=c.todos||[];
-  side=`<div class="tabs"><button class="on" data-tab="td">Todo (${t.length})</button><button data-tab="tool">Tool (${c.logs.length})</button></div>
-   <div class="pane" data-pane="td"><div class="tlist">${t.map(x=>`<div class="trow"><span class="tt">${x.done?'✓ ':'○ '}${esc(x.t)}</span></div>`).join('')||'<div class="sum" style="padding:10px">Không có todo</div>'}</div></div>
-   <div class="pane" data-pane="tool" hidden><div class="tlist">${c.logs.map(l=>`<div class="trow mono"><span class="tt">${esc(l)}</span></div>`).join('')||'<div class="sum" style="padding:10px">Chưa dùng tool nào</div>'}</div></div>`;
- }else{
-  const task=c.type==='report'?cards.get(c.parent):c;const rep=c.type==='report'?c:kids(c).find(k=>k.type==='report');
-  const ro=task?.locked;
-  head=`${task?.ref?chip('id',esc(task.ref)):''}<div class="title">${esc(task?.title||c.title||'')}</div>`;
-  if(task){
-   task.events.forEach(e=>items.push(evItem(e,ro,task)));
-   if(task.logs.length)items.push(tl(claude(task),'mint',toolLines(task.logs),ro));
-   if(ro)items.push(`<div class="rolabel">${I.lock}Chỉ đọc · đã tiếp tục ở card sau</div>`);
-  }
-  if(rep){items.push(tl('Claude · báo cáo','mint',`<div>${esc(rep.summary)}</div>`));
-   rep.events.forEach(e=>items.push(evItem(e,false,rep)));
-   (rep.revisions||[]).forEach(r=>items.push(`<div class="rev"><b>Revision #${r.n}</b> · ${esc(r.text)}</div>`));}
-  const diff=rep?.diff?.length?`<div class="fh">${esc(rep.file||'')}  +${rep.add} −${rep.del}</div>`+rep.diff.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${esc(l.t)}</div>`).join(''):'<div class="fh">Chưa có thay đổi</div>';
-  side=`<div class="tabs"><button class="on">Diff</button></div><div class="diff">${diff}</div>`;
+  result=c.body?`<div class="md">${md(c.body)}</div>`:`<div class="md"><p>${esc(c.summary||'Claude đang trả lời…')}</p></div>`;
+  result+=todos(c);
+  if(ask){proc.push(tl('Bạn','peri',userMsg(ask),c.locked));asked=1}
+  c.events.forEach(e=>proc.push(evItem(e,c.locked,c)));
+  if(c.logs.length)proc.push(tl(claude(c),'mint',toolLines(c.logs),c.locked));
+  if(c.locked)proc.push(roLabel);
+ }else{ // task, report: the ticket, then what came of it
+  const t=task||c;
+  result=`<div class="md"><p>${esc(t.summary||'')}</p></div>`+(t.assignee||t.file?`<div class="meta">${t.assignee?`<span class="av" style="--c:${t.assignee.color}">${esc(t.assignee.name[0])}</span>${esc(t.assignee.name)}`:''}<span class="sp"></span>${t.file?`<code>${esc(t.file)}</code>`:''}</div>`:'')+todos(t);
+  if(rep)result+=`<div class="rhead">${I.check}Kết quả · ${esc(rep.title||'')}</div>${reportBlock(rep)}`;
+  if(task){task.events.forEach(e=>proc.push(evItem(e,task.locked,task)));
+   if(task.logs.length)proc.push(tl(claude(task),'mint',toolLines(task.logs),task.locked));
+   if(task.locked)proc.push(roLabel);}
+  if(rep)rep.events.forEach(e=>proc.push(evItem(e,false,rep)));
  }
- if(!items.length)items.push(`<div class="sum">Chưa có hội thoại. Gõ prompt bên dưới để Claude bắt đầu.</div>`);
- const busy=stateOf(c.status).busy;
- modal.innerHTML=`<div class="panel" style="--st:${st}">
-  <div class="ph">${head}${stChip(c.status)}<span class="sp"></span>${c.cfg.folder!==undefined?`<span class="badge" title="${esc(c.cfg.folder??'Không thư mục')}">${esc(folderName(c.cfg.folder))}</span>`:''}<span class="badge">${label('model',c.cfg.model)}</span><button class="ico" id="mclose">${I.close}</button></div>
-  <div class="pb"><div class="thread">${items.join('')}</div><div class="side">${side}</div></div>
+ // what you can do now: the card's own decisions, steps and next step; on a task, its report's too
+ const acts=forCard(c,zones(c))+(rep&&rep!==c?forCard(rep,zones(rep)):'');
+ const ks=kids(c).filter(k=>k!==rep);
+ const mine=[...new Set([c,task,rep].filter(Boolean))],count=f=>mine.reduce((n,x)=>n+f(x),0);
+ const users=count(x=>x.events.filter(e=>e.k==='user').length)+asked;
+ const tools=count(x=>x.logs.filter(l=>l[0]==='›').length),decides=count(x=>x.events.filter(e=>e.k==='decide').length);
+ const sum=[users&&`${users} lượt`,tools&&`${tools} tool`,decides&&`${decides} quyết định`].filter(Boolean).join(' · ')||'chưa có gì';
+ modal.innerHTML=`<div class="panel" style="--st:var(--${stateOf(c.status).color})">
+  <div class="ph"><div class="phm">${chain.length?`<div class="crumbs">${chain.map(x=>`<button data-go="${x.id}">${esc(crumbName(x))}</button><span>›</span>`).join('')}</div>`:''}
+   <div class="pht">${c.ref||task?.ref?chip('id',esc(c.ref||task.ref)):''}<div class="title">${esc(c.type==='root'?'Câu hỏi gốc':c.type==='report'?(task?.title||c.title||'Kết quả'):(c.title||'Câu trả lời'))}</div>${stChip(c.status)}</div></div>
+   <span class="sp"></span>${c.cfg.folder!==undefined?`<span class="badge" title="${esc(c.cfg.folder??'Không thư mục')}">${esc(folderName(c.cfg.folder))}</span>`:''}<span class="badge">${label('model',c.cfg.model)}</span><button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>
+  <div class="pb"><section class="mres">${result}</section>${acts}
+   ${ks.length?`<div class="kids"><span class="kl">Card con</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}${k.type==='task'&&k.title?` · ${esc(k.title)}`:''}</button>`).join('')}</div>`:''}
+   <details class="proc"${c.procOpen??busy?' open':''}><summary>Quá trình · ${sum}</summary><div class="thread">${proc.join('')||'<div class="sum">Chưa có hội thoại.</div>'}</div></details></div>
   <div class="pf">${c.locked?`<div class="locked-l" style="margin:0">${I.lock}Card này chỉ đọc. Hãy gõ vào card mới nhất.</div>`
-   :busy?`<div class="locked-l" style="margin:0">${c.decide?'Đang chờ bạn trả lời trên card.<span class="sp"></span><button class="btn" id="mgo">Tới card để trả lời</button>':'Claude đang làm… gõ được khi xong.'}</div>`
-   :`<div class="promptbox"><input id="minput" placeholder="${ph}"><button class="send" id="msend">${I.send}</button></div>`}</div></div>`;
+   :busy?forCard(c,`<div class="promptbox busy"><span class="bt">${c.decide?'Đang chờ bạn trả lời ở trên':esc(c.busy||stateOf(c.status).busy)}</span><button class="stop" data-act="stop">${I.stop}Dừng</button></div>`)
+   :`<div class="promptbox"><input id="minput" placeholder="${ph}"><button class="send" id="msend" aria-label="Gửi">${I.send}</button></div>`}</div>
+  <button class="btn" id="mquote" hidden>Hỏi về đoạn này</button></div>`;
  modal.classList.add('on');
- $('#mclose').onclick=closeModal;
- $('#mgo')&&($('#mgo').onclick=()=>{closeModal();ensureVisible(c)});
- modal.onclick=e=>{if(e.target===modal)closeModal()};
- const go=v=>{if(!v)return;closeModal();onPrompt(c,v)};
- $('#msend')&&($('#msend').onclick=()=>go($('#minput').value.trim()));
  const mi=$('#minput');
- if(mi){attachInput(mi,{commands:commands(),files:backend.files||[],onCommand:n=>{closeModal();runCommand(n,c)}});
-  mi.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)go(e.target.value.trim())})}
- modal.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{modal.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));modal.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.tab)});
- modal.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{const k=cards.get(b.dataset.go);closeModal();if(k)ensureVisible(k)});
+ if(mi){attachInput(mi,{commands:commands(),files:backend.files||[],onCommand:n=>{closeModal();runCommand(n,c)}});if(keep?.v)mi.value=keep.v}
+ if(keep?.top)modal.querySelector('.pb').scrollTop=keep.top;
 }
-function closeModal(){modal.classList.remove('on')}
+// the card on show changed (a decision, a new state, a new child): draw the panel again, once per frame
+function refreshModal(c){
+ if(!mcard||!modal.classList.contains('on'))return;
+ if(c!==mcard&&c.parent!==mcard.id&&c.id!==mcard.parent)return;
+ cancelAnimationFrame(mQ);mQ=requestAnimationFrame(()=>openModal(mcard));
+}
+const mSend=()=>{const v=$('#minput')?.value.trim(),c=mcard;if(!v||!c)return;closeModal();onPrompt(c,v)};
+modal.addEventListener('click',e=>{
+ if(e.target===modal||e.target.closest('#mclose'))return closeModal();
+ if(e.target.closest('#msend'))return mSend();
+ const q=e.target.closest('#mquote');if(q){const i=$('#minput');i.value=`> "${q.dataset.t}" · `;q.hidden=true;getSelection().removeAllRanges();i.focus();return}
+ const sm=e.target.closest('.proc>summary');if(sm&&mcard){mcard.procOpen=!sm.parentElement.open;return} // your choice wins over "open while running"
+ const go=e.target.closest('[data-go]');if(go){const k=cards.get(go.dataset.go);if(k)openModal(k);return}
+ const b=e.target.closest('[data-act]'),c=b&&cards.get(b.closest('[data-card]')?.dataset.card);if(!c)return;
+ if(b.dataset.act==='next'||b.dataset.act==='stop')closeModal(); // a new turn starts: watch it on the desk
+ ACT[b.dataset.act]?.(c,b);
+ if(b.dataset.act==='planedit')requestAnimationFrame(()=>requestAnimationFrame(()=>modal.querySelector('input.pnote')?.focus()));
+});
+modal.addEventListener('keydown',e=>{
+ if(e.key!=='Enter'||e.isComposing)return;
+ if(e.target.id==='minput')return mSend();
+ const c=cards.get(e.target.closest('[data-card]')?.dataset.card),v=e.target.value?.trim();if(c&&v)zoneKey(e.target,c,v);
+});
+// select words in the result: offer to ask about just that part (the box only takes one line, so the quote goes inline)
+modal.addEventListener('mousedown',e=>{if(e.target.id==='mquote')e.preventDefault()}); // keep the selection while clicking
+modal.addEventListener('mouseup',()=>setTimeout(()=>{
+ const q=$('#mquote'),sel=getSelection(),t=sel.toString().replace(/\s+/g,' ').trim(),res=modal.querySelector('.mres');if(!q)return;
+ if(!t||!res?.contains(sel.anchorNode)||!$('#minput'))return void(q.hidden=true);
+ const r=sel.getRangeAt(0).getBoundingClientRect(),p=q.parentElement.getBoundingClientRect();
+ q.style.left=`${r.left+r.width/2-p.left}px`;q.style.top=`${r.top-p.top-36}px`;q.dataset.t=t.length>200?t.slice(0,200)+'…':t;q.hidden=false;
+}));
+function closeModal(){modal.classList.remove('on');mcard=null}
 
 applyCam();
