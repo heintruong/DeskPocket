@@ -335,6 +335,15 @@ initPanel({button:$('#customize'),toast:t=>toast(t),preview:async()=>{ // the wh
 }});
 // a new style or theme may animate states differently: re-apply them (life.state is a no-op when nothing changed)
 onChange(()=>cards.forEach(c=>life.state(c.el,c.status)));
+// Loading screen (#splash in index.html): shown for at least SPLASH ms after the page starts loading, then the
+// cards sink back into the pocket and it fades. ponytail: the prototype has nothing to wait for; a real backend
+// should call hideSplash() once it is connected.
+const SPLASH=1100;
+function hideSplash(){
+ const s=$('#splash');if(!s)return;const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ setTimeout(()=>{s.classList.add('out');setTimeout(()=>{s.classList.add('gone');setTimeout(()=>s.remove(),320)},calm?0:440)},Math.max(0,SPLASH-performance.now()));
+}
+hideSplash();
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
 /* radio: UI only for now — stations have no audio source yet (to be chosen) */

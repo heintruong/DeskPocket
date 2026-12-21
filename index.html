@@ -261,6 +261,23 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .row2{display:flex;gap:8px}.row2 .btn{flex:1}
 
 /* modal */
+/* loading screen: the logo's cards rise out of the pocket, bob while loading, sink back when the desk is ready */
+#splash{position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--bg,Canvas);color:var(--muted,GrayText);font-size:13px;transition:opacity .3s}
+#splash .mark{width:112px;height:112px}
+#splash .mark svg{display:block;width:100%;height:100%}
+#splash .card{animation:dp-rise .6s cubic-bezier(.34,1.56,.64,1) both,dp-bob 1.4s .75s ease-in-out infinite}
+#splash .card:nth-child(2){animation-delay:.07s,.82s}
+#splash .card:nth-child(3){animation-delay:.16s,.91s}
+#splash .pocket{transform-box:fill-box;transform-origin:50% 100%;animation:dp-squash .5s ease-out both}
+#splash.out .card{animation:dp-sink .28s ease-in both}
+#splash.out .card:nth-child(1){animation-delay:.1s}#splash.out .card:nth-child(2){animation-delay:.06s}
+#splash.out .pocket{animation:dp-squash .4s .14s ease-out both}
+#splash.gone{opacity:0;pointer-events:none}
+@keyframes dp-rise{from{transform:translateY(42px)}}
+@keyframes dp-bob{50%{transform:translateY(-2.5px)}}
+@keyframes dp-sink{to{transform:translateY(42px)}}
+@keyframes dp-squash{0%{transform:scale(.94)}40%{transform:scale(1.04,.95)}100%{transform:none}}
+@media (prefers-reduced-motion:reduce){#splash .card,#splash .pocket{animation:none!important}}
 #modal{inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s}
 #modal.on{opacity:1;pointer-events:auto}
 .panel{width:min(1000px,94vw);height:min(640px,86vh);background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);display:grid;grid-template-rows:auto 1fr auto;position:relative;transform:scale(.96);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
@@ -299,6 +316,8 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 </style>
 </head>
 <body>
+<div id="splash" role="status"><div class="mark" aria-hidden="true"></div>Đang mở bàn làm việc…</div>
+<script>fetch('assets/icon.svg').then(r=>r.text()).then(t=>{document.querySelector('#splash .mark').innerHTML=t}).catch(()=>{})</script>
 <header id="top">
   <div class="logo"><img src="assets/icon.svg" alt="" width="24" height="24">DeskPocket</div>
   <!-- account tabs: mockup only (no desk per tab yet, see docs/UI-SPEC.md §7) -->

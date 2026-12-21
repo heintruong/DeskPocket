@@ -27,7 +27,7 @@ src/sprite.js           vẽ nhân vật pixel từ bộ nhân vật
 src/validate.js         luật hợp lệ của nhân vật (dùng chung app và script)
 src/panel.js            bảng Cài đặt
 assets/characters/      bộ nhân vật: pocket.js (văn phòng), index.js (đăng ký)
-assets/icon.svg         logo app (túi đựng card)
+assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/check.mjs       kiểm tra asset nhân vật và theme
 scripts/serve.py        server dev (tắt cache)
 scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (mẫu cho họa sĩ)

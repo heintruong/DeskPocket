@@ -69,6 +69,7 @@ Danh sách trạng thái là **chung cho cả app** và chỉ khai báo ở `src
 
 | Thao tác | Cách làm |
 |---|---|
+| Mở app | Màn hình tải: card trong logo trồi lên khỏi túi, nhún nhẹ, rồi chìm lại và mờ dần ra bàn làm việc. Hiện tối thiểu ~1,1 giây; giảm chuyển động thì logo đứng yên. Logo lấy từ `assets/icon.svg` (các lớp `card`, `pocket` là phần được chuyển động). Backend thật sau này nên ẩn màn hình này khi đã kết nối xong (`hideSplash` trong `src/app.js`, chưa có trong `desk` API) |
 | Hỏi Claude | Nút `+` giữa màn hình, nút "Hỏi Claude", hoặc phím `N` → ô soạn → `Enter` |
 | Ghi chú | Nút "Ghi chú" |
 | Thấy toàn bộ bàn | Nút "Vừa màn hình" |
