@@ -1,0 +1,152 @@
+# Thiết kế DeskPocket
+
+Tài liệu này nói DeskPocket **trông, chuyển động và nói chuyện ra sao**, và vì sao. Thế mạnh của sản phẩm là giao diện, nên mọi thay đổi về giao diện phải khớp với tài liệu này. Muốn làm khác thì sửa tài liệu trước.
+
+| Tài liệu | Lo phần nào |
+|---|---|
+| **DESIGN.md** (file này) | Tinh thần thiết kế, bố cục, thành phần, chữ, khoảng cách, chuyển động, lời văn, trợ năng |
+| [THEMES.md](THEMES.md) | Danh sách token màu và hình khối, viết theme, hiệu ứng, âm thanh |
+| [UI-SPEC.md](UI-SPEC.md) | Card nào làm gì, luật card, thao tác chi tiết |
+| [CHARACTERS.md](CHARACTERS.md) | Chuẩn vẽ nhân vật |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Công nghệ, ranh giới giữa giao diện và backend |
+
+Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Những chỗ code đang lệch khỏi tài liệu ghi ở mục 11.
+
+## 1. Tinh thần thiết kế
+
+1. **Dễ thương nhưng chuyên nghiệp.** Màu pastel ấm, bo góc mềm, nhân vật pixel, hiệu ứng có hồn. Nhưng chữ rõ, bố cục gọn, không màu mè trên nội dung chính. Người dùng phải thấy vui khi làm việc, không thấy đang chơi game.
+2. **Một bàn làm việc, không phải khung chat.** Việc nằm thành card trên canvas, nối thành cây. Nhìn bàn là biết đang có những việc gì và chúng liên quan ra sao.
+3. **Kết quả trước, quá trình sau.** Card và khung chi tiết đưa câu trả lời, thay đổi, sản phẩm lên trên. Log, tool, lượt trò chuyện thu gọn bên dưới.
+4. **Việc cần bạn luôn thấy, làm bằng một cú bấm.** Quyết định (xin quyền, lựa chọn, kế hoạch) nằm ngay trên card. Dải "Việc của bạn" và phím `G` đưa bạn tới đúng chỗ. Tiêu đề tab đếm số việc chờ.
+5. **Chuyển động và nhân vật có ý nghĩa, không cản việc.** Mỗi hiệu ứng kể một chuyện thật: card mới tới, việc xong, card bị đóng. Không trang trí suông. Không hiệu ứng nào che hay làm chậm nội dung.
+6. **Theo theme, không viết cứng.** Màu, hình khối, hiệu ứng, âm thanh, nhân vật đều đổi được bằng theme hoặc cài đặt. Giao diện chỉ đọc token.
+
+## 2. Bố cục màn hình
+
+```
+┌ thanh trên cùng ─────────────────────────────────────────────────────┐
+│ logo · tab tài khoản          model · chế độ · effort · ngữ cảnh · ⚙ ☾│
+├──────────────────────────────────────────────────────────────────────┤
+│                    ( Cần bạn 1 · Đang chạy 0 · Mới xong 0 )          │ ← dải "Việc của bạn"
+│                                                                      │
+│      canvas lưới: card nối với nhau, kéo để dời bàn, ⌘/Ctrl+cuộn zoom │
+│                                                                      │
+│ 100%            ( + Hỏi Claude · Ghi chú · Vừa màn hình )   (♪ radio) │ ← thanh công cụ, radio
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+- **Lớp nổi** (ô soạn, khung chi tiết, bảng Cài đặt, menu, thông báo nhanh) nằm trên canvas, bóng `shadow-hi`, không che thanh trên cùng.
+- **Bàn trống:** nút `+` lớn giữa màn hình, một câu mời, hàng "Thử nhanh". Không để màn hình trắng.
+- **Viên thuốc nổi** (dải, thanh công cụ, radio) cùng một kiểu: nền `card`, bo tròn, bóng `shadow-hi`.
+- Card đặt từ trái sang phải theo cây: card con nằm bên phải card cha, anh em xếp dọc, giao diện tự đẩy để không chồng nhau.
+
+## 3. Card
+
+Card là thành phần quan trọng nhất. Rộng cố định **320px**, bo góc `var(--radius)`, nền `card`, bóng `shadow`. Từ trên xuống:
+
+| Vùng | Nội dung | Ghi chú |
+|---|---|---|
+| Dải màu trạng thái | Dải mỏng ở mép trên | Màu do trạng thái khai báo trong `src/life.js`, không viết trong CSS |
+| Đầu card | Chip trạng thái hoặc loại, chip phụ (model riêng, mã task), nút ⤢ và ✕ ở bên phải | Nút đầu card là icon 15px, không chữ |
+| Tiêu đề, tóm tắt | Tiêu đề đậm 600, tóm tắt màu `muted` | Tóm tắt ngắn; câu trả lời đầy đủ nằm trong khung chi tiết |
+| Thân | Todo, log (6 dòng cuối, chữ `mono`), chip sản phẩm | Log chỉ hiện khi card đang chạy |
+| Vùng hành động | Quyết định → các bước chạy → bước tiếp theo | Viền `wait-line` cho vùng quyết định. Mỗi vùng tối đa **một** nút chính |
+| Chân card | Ô gõ có chip model và nút gửi; khi bận thì thành dòng "đang làm…" có nút **Dừng** | Card chỉ đọc thì chân card là nhãn khóa |
+
+- **Nhân vật** ngồi ở góc trên phải, đè lên mép card, bong bóng chữ phía trên. Không bao giờ che nút.
+- **Card ghi chú** (vàng `note`) và **card sản phẩm ghim** là hai kiểu riêng, không có trạng thái.
+- **Card mới** hiện bằng khoảnh khắc `appear`; card đóng thì cả nhánh cháy dọc đường nối (`fuse`).
+
+## 4. Màu
+
+Toàn bộ danh sách token ở [THEMES.md](THEMES.md) mục 2. Luật dùng màu:
+
+- **Ý nghĩa màu cố định trong mọi theme và cả hai chế độ:** `peach` Todo · `peri` Đang làm · `mint` Xong · `butter` Chờ bạn · `rose` Lỗi. Không dùng màu trạng thái để trang trí.
+- **Chữ trên nền nhạt của màu trạng thái** dùng biến thể `-t` (ví dụ `mint-t`). Không đặt chữ `text` lên nền pastel.
+- **`accent`** chỉ dành cho: nút chính, ô đang focus, đường nối đang chạy, thứ đang được chọn. Một vùng không có hai nút accent.
+- **Hành động nguy hiểm** (Từ chối, đóng hẳn) dùng `rose`/`rose-t` nhạt, không dùng đỏ đậm toàn khối. Riêng nút giữ để phá card dùng viền `rose-t` đậm hơn.
+- Nền lồng bên trong card (log, ô gõ, code) dùng `code`; đường kẻ mảnh dùng `hair`; viền nút và ô nhập dùng `line`.
+- **Không viết màu cứng** trong CSS hay trong template JS. Cần màu mới thì thêm token (theo [AGENTS.md](../AGENTS.md) mục 3).
+
+## 5. Chữ
+
+- Phông: token `font` (Inter) cho giao diện, `mono` (JetBrains Mono) cho code, log, lệnh, đường dẫn file, mã ticket.
+- Độ đậm: 500 cho chữ nút và nhãn thường, **600 cho tiêu đề, nút, chip**, 700 chỉ cho chữ rất nhỏ cần nổi (chữ cái trong chấm tài khoản). Không dùng 300.
+- **Thang cỡ chữ** dùng cho mọi chỗ mới:
+
+| Cỡ | Dùng cho |
+|---|---|
+| 11px | Nhãn rất phụ, chữ trong chip nhỏ, đếm số |
+| 11.5px | Dòng phụ, log, đường dẫn, dòng thứ hai trong danh sách |
+| 12–12.5px | Chữ thân trong card, nút, chip, ô gõ |
+| 13–14px | Chữ chính trong khung chi tiết, tiêu đề card |
+| 15–17px | Tiêu đề khung, câu hỏi gốc, tiêu đề bàn trống |
+
+  Code hiện có còn vài cỡ lẻ ngoài thang (mục 11). Chỗ mới không thêm cỡ mới.
+- Câu dài trong khung chi tiết giới hạn khoảng 760px chiều rộng để dễ đọc.
+
+## 6. Hình khối và khoảng cách
+
+- **Bo góc:** card và bảng lớn dùng `var(--radius)` (Clean: 16px). Bên trong card, nút và ô gõ bo **9–10px**, chip và ô nhỏ bo **6–8px**. Viên thuốc nổi bo tròn hoặc 13px.
+- **Chiều cao điều khiển:** 26px (nút nhỏ trong danh sách), 28–30px (nút và chip thường), 34px (nút lớn, ô soạn).
+- **Khoảng cách:** bội của 2px, thường gặp 6, 8, 10, 12, 14px. Đệm card 14px. Khoảng giữa các nút cạnh nhau 6px.
+- **Bóng:** chỉ hai mức, `shadow` (nằm yên) và `shadow-hi` (nổi lên: hover, kéo, lớp nổi). Không tự viết bóng khác.
+
+## 7. Thành phần dùng chung
+
+Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `index.html`:
+
+| Thành phần | Lớp CSS | Khi nào dùng |
+|---|---|---|
+| Nút | `.btn`, `.btn.pri`, `.btn.danger`, `.btn.hold` | Thường · chính · nguy hiểm · giữ để xác nhận phá card |
+| Nhóm nút | `.btns` (`.wrap` để xuống dòng) | Mọi hàng nút |
+| Chip | `.chip` (`.st` theo trạng thái, `.id` cho mã và tool) | Nhãn ngắn, không bấm được |
+| Chip bấm được | `.mchip`, `.art`, `.fold` | Đổi cấu hình, mở sản phẩm, thư mục |
+| Ô gõ | `.promptbox` | Ô gõ ở chân card và trong khung chi tiết |
+| Vùng quyết định | `.decide`, `.run`, `.next` | Xin quyền, lựa chọn, kế hoạch · các bước chạy · bước tiếp theo |
+| Lệnh | `.cmd` | Lệnh shell, luôn chữ `mono` |
+| Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |
+| Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
+| Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
+
+Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/app.js`, cỡ 12–15px, dùng `currentColor`. Không trộn bộ icon khác.
+
+## 8. Chuyển động và âm thanh
+
+- Mọi hiệu ứng vòng đời card đi qua `life` và **phong cách hiệu ứng** đang chọn (`pop`, `fade`, `pixel`), theo [THEMES.md](THEMES.md) mục 4. Không gắn animation thẳng vào card.
+- **Thời lượng:** phản hồi tức thì 150–200ms (hover, mở danh sách); chuyển cảnh 250–600ms; ăn mừng có thể dài hơn nhưng không chặn thao tác.
+- **Chuyển động liên tục** chỉ cho thứ đang chạy thật: chấm sáng trên đường nối của card đang làm, đĩa radio khi phát, nhân vật đang làm việc. Card nằm yên thì đứng yên.
+- **Giảm chuyển động** (`prefers-reduced-motion`) là bắt buộc. Hiệu ứng thay bằng đổi màu hoặc viền tĩnh, logo màn hình tải đứng yên. `life.js` đã có lưới an toàn; thành phần mới phải tự tôn trọng nếu có animation riêng.
+- **Âm thanh** chỉ cho khoảnh khắc vòng đời và việc cần bạn (`appear`, `done`, `wait`, `send`, `disappear`, `fuse`). Có lựa chọn tắt. Mặc định là gói `soft`, nhẹ, không làm giật mình.
+
+## 9. Lời văn
+
+- **Tiếng Việt, ngắn, thân thiện, rõ.** Ưu tiên động từ: "Cho phép", "Thử lại", "Ghim ra bàn".
+- **Nhãn nút** 1–3 chữ. Nhãn trạng thái dùng đúng bộ: Todo, Đang làm, Chờ bạn, Xong, Lỗi.
+- **Báo lỗi** nói chuyện gì đã xảy ra và làm gì được tiếp: "Không dời được file: bạn đã từ chối lệnh." kèm nút **Thử lại**.
+- **Tính năng chưa có** báo thật thà bằng thông báo nhanh ("có ở bản thật"), không giả vờ chạy.
+- **Bong bóng nhân vật** được phép tinh nghịch, rất ngắn, viết thường: "đọc nè…", "cần bạn duyệt!", "xong ✨". Chỉ ở bong bóng; nút, nhãn và lỗi giữ giọng nghiêm túc.
+- Giữ thuật ngữ quen thuộc của Claude Code khi người dùng đã biết (Plan mode, `/compact`, `@file`), không dịch gượng.
+
+## 10. Tương tác và trợ năng
+
+- **Bàn phím:** `N` hỏi Claude, `G` tới việc cần bạn, `Esc` đóng lớp nổi (từng lớp một), `↑ ↓ Enter Tab` trong menu và trình xem diff. Danh sách đầy đủ ở [UI-SPEC.md](UI-SPEC.md) mục 4.
+- **Hành động khó hoàn tác** phải hỏi lại: đóng card đang làm thì nhân vật hỏi, giữ nút để phá. Bấm đúp không được kích hoạt hai hành động liên tiếp.
+- **Rê chuột lên card** làm sáng cả nhánh, làm mờ phần còn lại, để thấy quan hệ.
+- **Không dựng lại phần đang được thao tác** (ô đang gõ, chữ đang bôi đen, nút đang bấm). Cập nhật đúng chỗ đổi.
+- **Tương phản:** chữ `-t` trên nền pastel đạt khoảng 4.5:1. Chữ `muted` chỉ cho thông tin phụ.
+- **Nút chỉ có icon** phải có `aria-label` hoặc `title`. Vùng nổi chính có `aria-label`.
+- Mọi thay đổi hình ảnh phải xem ở **cả chế độ sáng và tối** trước khi coi là xong ([AGENTS.md](../AGENTS.md) mục 2).
+
+## 11. Nợ thiết kế đã biết
+
+Các chỗ code đang lệch khỏi tài liệu. Sửa dần khi chạm tới, không cần làm riêng một đợt:
+
+| Nợ | Chi tiết | Hướng sửa |
+|---|---|---|
+| Cỡ chữ lẻ | `index.html` dùng 12 cỡ chữ khác nhau (9, 13.5, 14.5px…) | Gom về thang ở mục 5. Nếu cần theme đổi được thì thêm token cỡ chữ |
+| Bo góc và khoảng cách chưa thành token | 8 giá trị bo góc (5–18px) và khoảng cách viết tay | Gom về mục 6; token hóa khi có theme thứ hai cần đổi |
+| Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
+| Còn màu cứng | `html{background:#F7F3EC}` (để tránh nháy trắng trước khi nạp theme) và chữ trong chấm tài khoản `#3b3140` | Giữ cái đầu có ghi chú; cái sau chuyển sang token |
+| Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js` | Chuyển sang lớp CSS khi sửa tới card đó |
+| Chưa thiết kế cho màn hình cảm ứng và màn hình nhỏ | Canvas, kéo, rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |

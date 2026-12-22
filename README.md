@@ -40,6 +40,8 @@ scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (m�
 
 ## Tài liệu
 
+- [docs/DESIGN.md](docs/DESIGN.md): tinh thần thiết kế, bố cục, card, màu, chữ, khoảng cách, thành phần dùng chung, chuyển động, lời văn, trợ năng, nợ thiết kế.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): kiến trúc hệ thống (trình duyệt, daemon local, Agent SDK), các quyết định đã chốt, giao thức, bảo mật, kết quả rà kiến trúc, lộ trình.
 - [docs/UI-SPEC.md](docs/UI-SPEC.md): loại card, luật hoạt động, `desk` API giữa giao diện và backend, các điểm chưa quyết cho PRD.
 - [docs/THEMES.md](docs/THEMES.md): viết theme, danh sách token, viết hiệu ứng và gói âm thanh.
 - [docs/CHARACTERS.md](docs/CHARACTERS.md): bộ nhân vật, chuẩn asset, JSON nhân vật, vẽ bộ phận, tư thế và cả bộ mới.

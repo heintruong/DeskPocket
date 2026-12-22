@@ -161,14 +161,15 @@ Các hàm chạy bất đồng bộ; giao diện không chờ kết quả. Lện
 
 Những điểm sau **chưa** được thiết kế. Mock chỉ giả lập cho có:
 
-- **Card ↔ session Claude:** mỗi card là một session, một lượt, hay một nhánh fork? Gõ vào card cha thì resume hay fork? Sửa câu hỏi gốc thì chạy tiếp cùng session hay mở session mới (mock chỉ giả lập "nối thêm task")? Đóng card thì session ra sao?
+- **Card ↔ session Claude:** đã chốt nguyên tắc mỗi nhánh một session ([ARCHITECTURE.md](ARCHITECTURE.md) mục 2); plan tích hợp trả lời các câu hỏi còn lại: Gõ vào card cha thì resume hay fork? Sửa câu hỏi gốc thì chạy tiếp cùng session hay mở session mới (mock chỉ giả lập "nối thêm task")? Đóng card thì session ra sao?
 - **Devlog là gì:** file trong repo, Jira, Linear hay GitHub Issues? Card `task` được tạo từ đâu?
 - **Thư mục và bàn làm việc:** mỗi thư mục là một bàn riêng, hay nhiều thư mục chung một bàn như hiện nay? "Chọn thư mục khác…" mở hộp chọn của hệ điều hành ra sao (app web hay app desktop)? Danh sách thư mục gần đây lấy từ đâu?
 - **Nhiều tài khoản:** tab tài khoản hoạt động thế nào; mỗi tab là một bàn riêng hay dùng chung? Hiện tab chỉ là **mockup**: bấm thì đổi tab đang sáng, mọi tab dùng chung một bàn.
-- **Kiến trúc chạy:** daemon local cộng Agent SDK, hay dịch vụ hosted?
+- **Kiến trúc chạy:** đã chốt local trước, daemon Node cộng Agent SDK. Xem [ARCHITECTURE.md](ARCHITECTURE.md). Dịch vụ hosted chưa quyết.
 - **Lưu trữ:** bố cục bàn, lịch sử card, nhiều dự án; mở lại app thì thấy gì.
 - **Mức tương đương Claude Code ở bản đầu:** giao diện đã có model, chế độ quyền, effort, plan mode, Dừng, `/`, `@`, ảnh đính kèm, câu hỏi lựa chọn, todo (tất cả là mock). Chưa quyết: MCP, `/clear` và `/rewind` làm gì với session (phụ thuộc card ↔ session), ảnh gửi đi thế nào.
 - **Loại card còn thiếu:** terminal, preview, trình duyệt của agent. (Câu hỏi lựa chọn, kế hoạch, lỗi đã có, dưới dạng vùng trên card.)
 - **Sản phẩm của agent:** là file trong repo hay chỉ nằm trên bàn? Phiên bản lưu ở đâu, giữ bao lâu? Trang HTML có được gọi mạng (CDN, font) không; hiện chặn hết. Ảnh và các loại khác chưa có trình xem.
+- **Nhiều người cùng làm việc** (ý tưởng của chủ dự án, 22/12): nhiều người cùng xem và thao tác một bàn, dùng chung một tài khoản AI. Cần quyết đồng bộ thời gian thực, ai được duyệt quyền hay đóng card, hiện ai đang làm gì. Dùng chung tài khoản AI phải theo điều khoản của Anthropic (gói cho nhóm hoặc API key của tổ chức, không chia sẻ tài khoản cá nhân). Hệ quả cho giao diện hiện nay: mọi thay đổi bàn nên đi qua một chỗ (như `desk` API) để sau này phát được cho người khác.
 - **Nhiều agent có vai riêng:** mỗi nhân vật một bộ skill, tự phân việc. Để sau; hiện chỉ có một agent.
 - **Nguồn nhạc cho radio:** nhúng YouTube, stream radio có giấy phép, hay file tự host.

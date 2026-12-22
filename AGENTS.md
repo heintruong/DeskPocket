@@ -4,9 +4,9 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 
 ## 1. Dự án đang ở đâu
 
-- DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md).
-- **Giai đoạn hiện tại: prototype giao diện.** Chưa có business logic. Mọi dữ liệu và kịch bản đến từ `src/mock.js`. Chưa gọi Claude thật, chưa đọc devlog, chưa có đăng nhập, chưa lưu bàn làm việc.
-- Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó.
+- DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Giai đoạn hiện tại: prototype giao diện, chuẩn bị tích hợp agent** (chạy local, Claude Agent SDK; xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Chưa có business logic. Mọi dữ liệu và kịch bản đến từ `src/mock.js`. Chưa gọi Claude thật, chưa đọc devlog, chưa có đăng nhập, chưa lưu bàn làm việc.
+- Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
 - **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
 - `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
 
@@ -36,6 +36,7 @@ node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sand
 | Vòng đời card | Hợp đồng nằm ở `src/life.js`: 4 khoảnh khắc bắt buộc (`appear`, `celebrate`, `charge`, `disappear`) và danh sách trạng thái chung (`defineState`). Mọi hiệu ứng, âm thanh vòng đời và dáng vẻ trạng thái đi qua `life` và **phong cách** đang chọn (`states` của phong cách). Không gắn hiệu ứng hay màu trạng thái thẳng vào card hoặc CSS | [docs/THEMES.md](docs/THEMES.md) mục 4 |
 | Nhân vật | Asset nhân vật là **dữ liệu** trong `assets/characters/`, đúng chuẩn bộ nhân vật (dạng chuỗi hoặc sprite sheet PNG). Card lưu **số ô** (`charSlot`), không lưu nhân vật | [docs/CHARACTERS.md](docs/CHARACTERS.md) |
 | Luật card | Chỉ đọc, mở khóa, đóng cả nhánh, hỏi lại khi hủy… theo đúng spec | [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 3 |
+| Trình duyệt ↔ daemon | Daemon không biết giao diện, giao diện không biết SDK. Giữa hai bên chỉ có JSON gọi card bằng id. Daemon bắt buộc có các lớp bảo mật localhost | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 4–7 |
 
 Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trước. Đừng tự làm rồi giải thích sau.
 
@@ -59,7 +60,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 - **Không áp dụng lúc này:**
   - TDD bắt buộc: giao diện được kiểm tra bằng `check.mjs` và trình duyệt như mục 2. Phần logic thuần, ví dụ validate hay parser, thì viết kèm một bài kiểm tra nhỏ chạy được.
   - Worktree cho mọi việc.
-- **Hình dạng code:** viết ít, đơn giản, dùng thứ có sẵn trước. Không thêm thư viện hay framework khi chưa hỏi. App hiện không có bước build và không có `node_modules`; giữ như vậy trừ khi chủ dự án đồng ý đổi.
+- **Hình dạng code:** viết ít, đơn giản, dùng thứ có sẵn trước. Không thêm thư viện hay framework khi chưa hỏi. Giao diện không có bước build và không có `node_modules`; giữ như vậy trừ khi chủ dự án đồng ý đổi. Riêng tiến trình nền trong `daemon/` (Node) được có `node_modules` (chủ dự án đồng ý 22/12).
 
 ## 5. Bản quyền asset
 
@@ -71,10 +72,10 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 
 Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ dự án**, hoặc giữ nguyên dạng mock và ghi chú lại:
 
-- Card ↔ session Claude: card là session, lượt hay nhánh fork; gõ vào card cha thì resume hay fork; đóng card thì session ra sao.
+- Card ↔ session Claude: **đã chốt nguyên tắc** mỗi nhánh một session ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 2). Chi tiết từng loại card, và đóng card thì session ra sao, nằm trong plan tích hợp.
 - Devlog là gì: file trong repo, Jira, Linear hay GitHub Issues; card task tạo từ đâu.
 - Nhiều tài khoản: tab tài khoản hoạt động thế nào; mỗi tab là một bàn riêng hay dùng chung.
-- Kiến trúc chạy: daemon local cộng Agent SDK, hay dịch vụ hosted.
+- Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết.
 - Lưu trữ: bố cục bàn, lịch sử card, nhiều dự án.
 - Mức tương đương Claude Code ở bản đầu.
 - Các loại card còn thiếu: câu hỏi lựa chọn, plan, terminal, preview, lỗi.
