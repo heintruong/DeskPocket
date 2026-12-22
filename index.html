@@ -477,8 +477,10 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .ag.zero{color:var(--muted);opacity:.55}
 .ag.zero b{background:var(--code)}
 .ag-list{width:340px;max-height:50vh;overflow:auto;padding:4px;background:var(--card);border-radius:13px;box-shadow:var(--shadow-hi);display:flex;flex-direction:column;animation:fadein .2s}
-.ag-list button{display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;padding:7px 9px;border:0;border-radius:9px;background:none;font:inherit;color:var(--text)}
-.ag-list button:hover{background:var(--code)}
+.ag-list [data-go]{width:100%;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;padding:7px 9px;border:0;border-radius:9px;background:none;font:inherit;color:var(--text)}
+.ag-list [data-go]:hover{background:var(--code)}
+.ag-it .btns{margin:0 9px 7px 25px}
+.ag-it .btn{height:26px;padding:0 10px;font-size:12px}
 .ag-list i{width:8px;height:8px;border-radius:50%;background:var(--c);grid-row:span 2}
 .ag-list .tt,.ag-list .sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-list .tt{font-size:12.5px;font-weight:500}

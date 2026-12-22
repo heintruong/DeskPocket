@@ -595,13 +595,17 @@ function piles(){const p={you:[],run:[],done:[]};for(const c of cards.values()){
 const pileColor=g=>`var(--${Object.values(STATES).find(s=>s.group===g)?.color||'line'})`;
 const cardName=c=>c.ref?`${c.ref} · ${c.title||''}`:c.title||c.text||(c.type==='report'?'Kết quả':'Card');
 const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s.label:s.busy?(c.decide?'Đang chờ bạn…':c.busy||s.busy):s.label};
+// a permission request is answered right in the list (same ACT as on the card); bigger decisions still go to the card
+const agRow=c=>{const perm=c.decide?.kind==='perm';
+ return `<div class="ag-it"><button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span>${perm?`<code class="sub" title="${esc(c.decide.command)}">${esc(c.decide.command)}</code>`:`<span class="sub">${esc(cardSub(c))}</span>`}</button>`
+  +(perm?`<div class="btns"><button class="btn pri" data-act="allow" data-id="${c.id}">Cho phép</button><button class="btn danger" data-act="deny" data-id="${c.id}">Từ chối</button></div>`:'')+`</div>`};
 function drawAgenda(){cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
  const p=piles();document.title=(p.you.length?`(${p.you.length}) `:'')+TITLE;
  agenda.classList.toggle('on',cards.size>0);
  if(agOpen&&!p[agOpen].length)agOpen=null;
  agenda.innerHTML=!PILES.some(([g])=>p[g].length)?`<span class="ag-calm">${I.check}Bàn yên tĩnh</span>`
   :`<div class="ag-row">${PILES.map(([g,l])=>`<button class="ag${p[g].length?'':' zero'}${agOpen===g?' on':''}" data-g="${g}" style="--c:${pileColor(g)}"><i></i>${l}<b>${p[g].length}</b></button>`).join('')}</div>`
-  +(agOpen?`<div class="ag-list">${p[agOpen].map(c=>`<button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span><span class="sub">${esc(cardSub(c))}</span></button>`).join('')}</div>`:'');
+  +(agOpen?`<div class="ag-list">${p[agOpen].map(agRow).join('')}</div>`:'');
 })}
 function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
 function goTo(c){
@@ -609,8 +613,9 @@ function goTo(c){
  ping(c);
 }
 agenda.addEventListener('click',e=>{
- const g=e.target.closest('[data-g]'),go=e.target.closest('[data-go]');
- if(g){agOpen=agOpen===g.dataset.g?null:g.dataset.g;drawAgenda()}
+ const g=e.target.closest('[data-g]'),go=e.target.closest('[data-go]'),a=e.target.closest('[data-act]');
+ if(a){const c=cards.get(a.dataset.id);if(alive(c))ACT[a.dataset.act](c,a)}
+ else if(g){agOpen=agOpen===g.dataset.g?null:g.dataset.g;drawAgenda()}
  else if(go)goTo(cards.get(go.dataset.go));
 });
 document.addEventListener('pointerdown',e=>{if(agOpen&&!agenda.contains(e.target)){agOpen=null;drawAgenda()}},true);

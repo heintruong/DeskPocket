@@ -121,8 +121,8 @@ Vị trí: viên thuốc nổi giữa mép trên của bàn, ngay dưới thanh 
 ## Ngoài phạm vi (để sau)
 
 - Zoom canvas vào card thay cho modal (hướng B trong buổi đánh giá).
-- Nhân vật trong khung chi tiết, màn ăn mừng lớn hơn, mỗi nhánh một nhân vật (hướng C).
-- Duyệt quyền ngay trong danh sách của dải, không cần tới card.
+- Nhân vật trong khung chi tiết, màn ăn mừng lớn hơn, mỗi nhánh một nhân vật (hướng C). **Chủ dự án chọn đưa vào hàng chờ (22/12).**
+- ~~Duyệt quyền ngay trong danh sách của dải, không cần tới card.~~ Đã làm 22/12 (nhánh `feat/duyet-o-dai`): chỉ cho xin quyền; lựa chọn và kế hoạch vẫn tới card.
 - Tổng kết cuối ngày.
 
 ## Cần chủ dự án quyết
