@@ -4,9 +4,11 @@ Nhân vật là các bé pixel ngồi trên mép card và đổi tư thế theo 
 
 | Bộ | Phong cách |
 |---|---|
-| `pocket` (Pocket · văn phòng) | Chibi văn phòng: hoodie, tai mèo, tai nghe, gõ laptop |
+| `pocket` (Pocket · văn phòng) | Chibi văn phòng: hoodie, tai mèo, tai nghe, gõ laptop. Bộ mặc định |
+| `office` (Dân văn phòng) | Pixel 32×32 đầu to: lập trình viên, sếp, kế toán, nhân viên thiếu ngủ |
+| `workers` (Công nhân) | Pixel 32×32 đầu to, đội mũ bảo hộ: thợ xây, kỹ sư công trình, thợ hàn, thợ mỏ |
 
-Hiện chỉ có một bộ. Cả hai dạng bộ (vẽ bằng chuỗi ký tự ở mục 2–6, và sprite sheet PNG ở mục 7) đều được hỗ trợ. Nguồn nhân vật chất lượng cao vẫn chưa chốt (xem [AGENTS.md](../AGENTS.md) mục 6).
+`office` và `workers` tự vẽ cho DeskPocket, là sprite sheet PNG sinh bởi `scripts/draw-people.py` (mục 7). Cả hai dạng bộ (vẽ bằng chuỗi ký tự ở mục 2–6, và sprite sheet PNG ở mục 7) đều được hỗ trợ. Nguồn nhân vật chất lượng cao vẫn chưa chốt (xem [AGENTS.md](../AGENTS.md) mục 6).
 
 Có **ba cấp** tùy chỉnh:
 
@@ -311,6 +313,19 @@ export default { id: 'my-heroes', name: 'Anh hùng của tôi', kind: 'sheet', S
 | `SHEETS` | Mỗi mục là một nhân vật gốc: `label`, `src` (đường dẫn PNG), `swap` (tùy chọn) |
 | `STATES` | `fps`, `row` (hàng trong sheet, đếm từ 0), `frames` (số frame của hàng đó) |
 | `PRESETS` | 4 nhân vật mẫu: `id`, `name`, `sheet` (khoá trong `SHEETS`), và màu cho từng trường có trong `swap` của sheet đó |
+
+### Hai bộ vẽ bằng script: `office` và `workers`
+
+`scripts/draw-people.py` (chỉ cần Python 3, không cần thư viện) vẽ hai bộ này rồi ghi đè `assets/characters/{office,workers}/*.png` và hai file `.js` cùng tên. **Muốn đổi hình thì sửa script rồi chạy lại**, đừng sửa tay file sinh ra:
+
+```bash
+python3 scripts/draw-people.py                       # xuất lại hai bộ
+python3 scripts/draw-people.py --preview xem.png     # kèm một ảnh gom các frame chính để xem nhanh
+```
+
+- Mỗi nhân vật là một hàm (`builder`, `dev`…) và một bảng màu `pal(tóc hoặc mũ, áo, điểm nhấn, giày, quần)`. Mặt, tóc, mũ, tay và các dấu hiệu chung (biển "!", ngôi sao, bóng đèn, mồ hôi) là hàm dùng lại.
+- Tư thế `type` là đồ nghề riêng của từng người: gõ code, đóng dấu, giở giấy, ghi chép, đóng đinh, vẽ bản vẽ, hàn, cuốc đá. Tư thế `wait` luôn giơ biển đỏ "!" để nhìn xa vẫn biết card đang cần bạn.
+- `swap` do script tự tính từ màu có thật trong hình. Với bộ công nhân, trường `hair` là **màu mũ**.
 
 ### Đổi màu: hoán đổi bảng màu (palette swap)
 

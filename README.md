@@ -41,7 +41,7 @@ daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quy
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
 daemon/test/            kiểm tra daemon (`node --test daemon/`)
-assets/characters/      bộ nhân vật: pocket.js (văn phòng), index.js (đăng ký)
+assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/check.mjs       kiểm tra asset nhân vật và theme
 scripts/md-test.mjs     kiểm tra src/md.js
@@ -49,6 +49,7 @@ scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/wire-test.mjs   kiểm tra src/wire.js
 scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/serve.py        server dev (tắt cache)
+scripts/draw-people.py  vẽ hai bộ office và workers, xuất sprite sheet PNG
 scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (mẫu cho họa sĩ)
 ```
 
