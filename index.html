@@ -30,6 +30,7 @@ code,.mono{font-family:var(--mono)}
 .tbtn.on{background:var(--accent-soft);color:var(--peri-t);border-color:transparent}
 #customize svg{transition:transform .4s}#customize.on svg{transform:rotate(60deg)}
 .badge{font-size:12px;font-weight:600;padding:4px 9px;border-radius:8px;background:var(--accent-soft);color:var(--peri-t)}
+#conn{width:9px;height:9px;border-radius:50%;background:var(--c,var(--butter));margin:0 4px 0 6px;flex:none}
 .ring{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 
 /* ---------- board ---------- */
@@ -91,6 +92,8 @@ code,.mono{font-family:var(--mono)}
 .ico svg{width:14px;height:14px}
 .title{font-weight:600;font-size:14.5px;letter-spacing:-.005em;margin-bottom:4px}
 .sum{color:var(--muted);font-size:12.5px;line-height:1.5}
+/* the answer as it streams (desk.stream): the last 5 lines on the card, all of it in the expanded card */
+.stream{color:var(--text);font-size:12.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:7.5em;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
 .qtext{font-weight:600;font-size:15px;line-height:1.4}
 .meta{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:10px}
 .meta code{font-size:11px}
@@ -107,6 +110,7 @@ code,.mono{font-family:var(--mono)}
 .promptbox input::placeholder{color:var(--muted)}
 .promptbox.busy{padding:8px 11px;font-size:12.5px;color:var(--muted);gap:8px}
 .send{width:28px;height:28px;border-radius:8px;border:0;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;padding:0;flex:none}
+.send:disabled{opacity:.45;pointer-events:none}
 .send svg{width:14px;height:14px}
 .dots{display:inline-flex;gap:3px}.dots i{width:5px;height:5px;border-radius:50%;background:var(--peri);animation:dot 1s infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
@@ -118,6 +122,8 @@ code,.mono{font-family:var(--mono)}
 .rt{font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:6px}
 .rt svg{width:14px;height:14px;color:var(--mint-t)}
 .rev{margin-top:9px;padding:8px 10px;border-left:2px solid var(--peri);background:color-mix(in srgb,var(--peri) 9%,transparent);border-radius:0 9px 9px 0;font-size:12.5px;animation:fadein .4s}
+.title,.qtext{overflow-wrap:anywhere}
+.rev,.ubub{white-space:pre-wrap;overflow-wrap:anywhere}
 .rev b{font-weight:600}
 .btns{display:flex;gap:6px;margin-top:11px}
 .btn{height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:12.5px;font-weight:600}
@@ -125,6 +131,10 @@ code,.mono{font-family:var(--mono)}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 .btn.danger{color:var(--rose-t);background:color-mix(in srgb,var(--rose) 16%,var(--card));border-color:transparent}
 .btn:disabled{opacity:.45;pointer-events:none}
+/* left to right in the order the bytes run, also for Hebrew or Arabic letters: they must not reorder a command on screen */
+.ask,.ask *,.ltr,.ltr *{direction:ltr;unicode-bidi:bidi-override}
+.cmd>span{display:block}
+.cmd,.diff.ask{font-variant-ligatures:none;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;user-select:text;cursor:text} /* what you approve: every line shown as it is, long ones scroll */
 .cmd{display:block;margin-top:6px;background:var(--code);border:1px solid var(--hair);border-radius:9px;padding:7px 10px;font-size:12.5px}
 .steps{display:flex;flex-direction:column;gap:7px;margin-top:2px}
 .step{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--muted)}
@@ -234,7 +244,11 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 
 #zoomlbl{left:18px;bottom:18px;font-size:12px;color:var(--muted);background:var(--card);padding:7px 10px;border-radius:10px;box-shadow:var(--shadow)}
 
-#toast{left:50%;top:110px;transform:translate(-50%,-10px);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:12.5px;opacity:0;transition:.25s;pointer-events:none}
+#toast{z-index:40;left:50%;top:110px;transform:translate(-50%,-10px);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:12.5px;opacity:0;transition:.25s;pointer-events:none}
+#notice{left:50%;top:114px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;min-height:30px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi);font-size:12.5px;font-weight:500}
+#notice[hidden]{display:none}
+#notice span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--rose)}
+#notice:not([hidden])~#toast{top:166px}
 #toast.on{opacity:1;transform:translate(-50%,0)}
 
 /* customize drawer */
@@ -288,7 +302,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 @media (prefers-reduced-motion:reduce){#splash .card,#splash .pocket{animation:none!important}}
 #modal{inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s}
 #modal.on{opacity:1;pointer-events:auto}
-.panel{width:min(760px,94vw);max-height:86vh;background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);display:grid;grid-template-rows:auto 1fr auto;position:relative;transform:scale(.96);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+.panel{width:min(760px,94vw);max-height:86vh;background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);display:grid;grid-template:auto 1fr auto/minmax(0,1fr);position:relative;transform:scale(.96);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
 #modal.on .panel{transform:none}
 .panel::before{content:"";position:absolute;left:22px;right:22px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--st,var(--peri))}
 .ph{display:flex;align-items:center;gap:8px;padding:16px 18px;border-bottom:1px solid var(--hair)}
@@ -304,6 +318,10 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .meta .added{color:var(--mint-t);font-weight:600}
 .diff{margin-top:8px;border:1px solid var(--hair);border-radius:10px;overflow:auto;font:11.5px/1.7 var(--mono);max-height:320px}
 .diff div{padding:0 10px;white-space:pre}
+.diff.ask{margin-top:6px;background:var(--card)}
+.diff.ask div{white-space:pre-wrap;min-height:1.7em}.diff.ask>div{padding:0}
+.cut{margin-top:6px;font-size:11.5px;font-weight:600;color:var(--rose-t)}
+.uc{padding:0 3px;border-radius:4px;background:color-mix(in srgb,var(--rose) 30%,transparent);color:var(--rose-t);font-size:.9em} /* an invisible character, spelled out (src/md.js reveal) */
 .diff .a{background:color-mix(in srgb,var(--mint) 22%,transparent)}
 .diff .d{background:color-mix(in srgb,var(--rose) 22%,transparent)}
 .pf{padding:12px 18px;border-top:1px solid var(--hair)}
@@ -394,6 +412,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .crumbs button{border:0;background:none;padding:1px 4px;margin:0 -2px;border-radius:5px;font:inherit;color:inherit;white-space:nowrap}
 .crumbs button:hover{background:var(--code);color:var(--text)}
 .mres .md{font-size:13.5px;line-height:1.6}
+.mres .stream{display:block;max-height:none;overflow:visible;font-size:13.5px;line-height:1.6}
 .mres .qtext{font-size:16px}
 .mres .meta{margin-top:6px}
 .rhead{display:flex;align-items:center;gap:6px;margin:16px 0 8px;font-weight:600;font-size:13px;color:var(--mint-t)}
@@ -479,7 +498,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .ag-list{width:340px;max-height:50vh;overflow:auto;padding:4px;background:var(--card);border-radius:13px;box-shadow:var(--shadow-hi);display:flex;flex-direction:column;animation:fadein .2s}
 .ag-list [data-go]{width:100%;display:grid;grid-template-columns:auto 1fr;column-gap:8px;align-items:center;text-align:left;padding:7px 9px;border:0;border-radius:9px;background:none;font:inherit;color:var(--text)}
 .ag-list [data-go]:hover{background:var(--code)}
-.ag-list code.full{white-space:pre-wrap;word-break:break-all;overflow:visible} /* the whole command: you approve what you can read */
+.ag-perm{margin:0 9px 8px 25px}.ag-perm .cmd{font-size:11.5px}
 .ag-it .btns{margin:0 9px 7px 25px}
 .ag-it .btn{height:26px;padding:0 10px;font-size:12px}
 .ag-list i{width:8px;height:8px;border-radius:50%;background:var(--c);grid-row:span 2}
@@ -493,7 +512,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 </head>
 <body>
 <div id="splash" role="status"><div class="mark" aria-hidden="true"></div>Đang mở bàn làm việc…</div>
-<script>fetch('assets/icon.svg').then(r=>r.text()).then(t=>{document.querySelector('#splash .mark').innerHTML=t}).catch(()=>{})</script>
+<script src="src/splash.js"></script>
 <header id="top">
   <div class="logo"><img src="assets/icon.svg" alt="" width="24" height="24">DeskPocket</div>
   <!-- account tabs: mockup only (no desk per tab yet, see docs/UI-SPEC.md §7) -->
@@ -502,7 +521,8 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
   <button class="tab" data-soon="Thêm tài khoản" aria-label="Thêm tài khoản">+</button>
   <span class="sp"></span>
   <div id="cfgbar"></div>
-  <span class="ring" id="ctx" title="Ngữ cảnh đã dùng"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29.2" stroke-linecap="round" transform="rotate(-90 10 10)" class="v"/></svg><b>42%</b></span>
+  <span id="conn" role="img" hidden></span>
+  <span class="ring" id="ctx" title="Ngữ cảnh đã dùng (card cập nhật gần nhất)"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29.2" stroke-linecap="round" transform="rotate(-90 10 10)" class="v"/></svg><b>42%</b></span>
   <button class="tbtn" id="customize" title="Cài đặt: theme, hiệu ứng, âm thanh, nhân vật" aria-label="Cài đặt"></button>
   <button class="tbtn" id="theme" title="Đổi theme"></button>
 </header>
@@ -541,7 +561,8 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 </div>
 <div id="zoomlbl" class="ui">100%</div>
 <div id="agenda" class="ui" aria-label="Việc của bạn"></div>
-<div id="toast" class="ui"></div>
+<div id="notice" class="ui" role="status" hidden><span></span><button class="btn"></button></div>
+<div id="toast" class="ui" role="status"></div>
 <div id="modal" class="ui"></div>
 <aside id="panel" class="ui"></aside>
 

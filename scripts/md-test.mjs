@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the tiny markdown renderer (src/md.js): node scripts/md-test.mjs
 import assert from 'node:assert/strict';
-import { md } from '../src/md.js';
+import { md, reveal } from '../src/md.js';
 
 assert.equal(md('# A'), '<h4>A</h4>');
 assert.equal(md('## A\n### B'), '<h5>A</h5><h6>B</h6>');
@@ -16,4 +16,10 @@ assert.equal(md('a\nb\n\nc'), '<p>a<br>b</p><p>c</p>');
 assert.equal(md('văn\n- x'), '<p>văn</p><ul><li>x</li></ul>');
 assert.equal(md(''), '');
 assert.equal(md(null), '');
+// chữ để duyệt: giữ xuống dòng, ký tự ẩn hay đảo chiều hiện thành mã, emoji giữ nguyên
+const uc = h => `<span class="uc">U+${h}</span>`;
+assert.equal(reveal('echo ok #\nrm\t-rf <a>'), 'echo ok #\nrm\t-rf &lt;a&gt;');
+for (const [c, h] of [['\u202e', '202E'], ['\u2066', '2066'], ['\u200b', '200B'], ['\u200d', '200D'], ['\ufeff', 'FEFF'], ['\r', '000D'], ['\x1b', '001B'], ['\u00a0', '00A0'], ['\u2028', '2028'],
+  ['\u3164', '3164'], ['\ufe0f', 'FE0F'], ['\u{e0041}', 'E0041'], ['\u{e0100}', 'E0100']]) assert.equal(reveal(`a${c}b`), `a${uc(h)}b`);
+for (const s of ['tiếng Việt: ừ ẫ', 'tie\u0302\u0301ng', '👨‍👩‍👧 ⚠️ ❤️‍🔥 👍🏽', '日本語 العربية']) assert.equal(reveal(s), s);
 console.log('md: ok');

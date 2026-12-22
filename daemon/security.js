@@ -1,0 +1,44 @@
+// @ts-check
+// Các lớp bảo mật localhost: docs/ARCHITECTURE.md mục 7.
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/** @param {string|undefined} host @param {number} port */
+export const checkHost = (host, port) => host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+
+/** @param {string|undefined} origin @param {number} port */
+export const checkOrigin = (origin, port) => origin === `http://127.0.0.1:${port}` || origin === `http://localhost:${port}`;
+
+export const newToken = () => crypto.randomBytes(32).toString('hex');
+
+/** Đường dẫn tuyệt đối của file tĩnh được phép phục vụ, hoặc null. @param {string} root @param {string} urlPath */
+export function staticPath(root, urlPath) {
+  let p;
+  try { p = decodeURIComponent(urlPath.split('?')[0]); } catch { return null; }
+  if (p.includes('\0')) return null;
+  if (p === '/') p = '/index.html';
+  let abs = path.resolve(root, '.' + p);
+  /** @param {string} f */
+  const real = (f) => { try { return realpathSync(f); } catch (e) { if (/** @type {any} */ (e).code === 'ENOENT') return f; throw e; } };
+  let r;
+  try { r = real(root); abs = real(abs); } catch { return null; } // theo symlink rồi mới so danh sách cho phép
+  if (abs === path.join(r, 'index.html')) return abs;
+  for (const dir of ['src', 'assets']) if (abs.startsWith(path.join(r, dir) + path.sep)) return abs;
+  return null;
+}
+
+/** @param {string|null} input @returns {Promise<{cwd: string|null, error?: string}>} */
+export async function resolveFolder(input) {
+  if (input === null) return { cwd: null };
+  try {
+    const p = input === '~' || input.startsWith('~/') ? path.join(os.homedir(), input.slice(1)) : input;
+    const cwd = await fs.realpath(p);
+    if (!(await fs.stat(cwd)).isDirectory()) return { cwd: null, error: 'Đây không phải thư mục.' };
+    return { cwd };
+  } catch {
+    return { cwd: null, error: 'Không tìm thấy thư mục này.' };
+  }
+}

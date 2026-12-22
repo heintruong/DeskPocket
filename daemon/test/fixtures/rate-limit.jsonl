@@ -1,0 +1,4 @@
+{"type":"system","subtype":"init","session_id":"rl-session","cwd":"/tmp/work"}
+{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1797933600,"rateLimitType":"five_hour"},"uuid":"rl-1","session_id":"rl-session"}
+{"type":"assistant","error":"rate_limit","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your limit"}]},"parent_tool_use_id":null,"uuid":"rl-2","session_id":"rl-session"}
+{"type":"result","subtype":"success","is_error":true,"result":"You've hit your limit","terminal_reason":"api_error","session_id":"rl-session","uuid":"rl-3"}

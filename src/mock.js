@@ -16,7 +16,7 @@ const D = s => s.split('\n').map(l => ({ k: l[0], t: l.slice(2) }));
 
 const TASKS = [
   { card: { ref: 'DEV-142', title: 'Fix login redirect loop', summary: 'OAuth callback làm mất returnTo khi cookie session refresh trên Safari.',
-            assignee: { name: 'Minh', color: 'var(--peach)' }, file: 'auth/callback.ts' },
+            assignee: { name: 'Minh', color: 'peach' }, file: 'auth/callback.ts' },
     work: { grep: 'returnTo', diff: D(`  @@ -31,7 +31,12 @@
 - const returnTo = req.cookies.returnTo
 + // Safari ITP refreshes the session cookie mid-flow: carry returnTo in OAuth state
@@ -30,7 +30,7 @@ const TASKS = [
             more: [{ path: 'auth/callback.test.ts', status: 'added', add: 13, del: 0 }],
             report: { title: 'Fix redirect loop', summary: 'Giữ returnTo qua lần refresh cookie, thêm test cho Safari ITP.' } } },
   { card: { ref: 'DEV-150', title: 'Add CSV export to reports', summary: 'Stream các dòng analytics đã lọc ra CSV chuẩn RFC-4180, có UTF-8 BOM cho Excel.',
-            assignee: { name: 'An', color: 'var(--peri)' }, file: 'src/reports/export.ts' },
+            assignee: { name: 'An', color: 'peri' }, file: 'src/reports/export.ts' },
     work: { grep: 'exportReport', diff: D(`  @@ -14,9 +14,16 @@
 - return rows.map(r => Object.values(r).join(','))
 + import { stringify } from 'csv-stringify'
@@ -58,7 +58,7 @@ const TASKS = [
 // what a refined question can still turn up; a task already found for this question is never created again
 const MORE = [
   { card: { ref: 'DEV-158', title: 'Rate-limit password reset', summary: 'Chặn spam email reset: tối đa 3 lần mỗi giờ cho một tài khoản.',
-            assignee: { name: 'Minh', color: 'var(--peach)' }, file: 'auth/reset.ts' },
+            assignee: { name: 'Minh', color: 'peach' }, file: 'auth/reset.ts' },
     work: { grep: 'sendResetEmail', diff: D(`  @@ -8,4 +8,11 @@
   export async function requestReset(email) {
 +   const n = await counter.hit(\`reset:\${email}\`, { windowSec: 3600 })
@@ -68,7 +68,7 @@ const MORE = [
             more: [{ path: 'auth/reset.test.ts', status: 'added', add: 34, del: 0 }],
             report: { title: 'Reset rate-limited', summary: 'Thêm bộ đếm theo tài khoản, trả 429 kèm thời gian chờ, có test.' } } },
   { card: { ref: 'DEV-161', title: 'Dark mode cho email', summary: 'Template email bị trắng xoá trên Apple Mail chế độ tối.',
-            assignee: { name: 'Huy', color: 'var(--mint)' }, file: 'emails/base.mjml' },
+            assignee: { name: 'Huy', color: 'mint' }, file: 'emails/base.mjml' },
     work: { grep: 'prefers-color-scheme', diff: D(`  @@ -12,3 +12,8 @@
   <mj-attributes>
 +   <mj-style>
@@ -78,7 +78,7 @@ const MORE = [
 +   <mj-image src="logo-transparent.png" />`), edit: 'emails/base.mjml', add: 27, del: 9, files: 1,
             report: { title: 'Email dark mode', summary: 'Thêm màu cho chế độ tối, logo có nền trong suốt.' } } },
   { card: { ref: 'DEV-164', title: 'Flaky test checkout', summary: 'Test thanh toán fail ngẫu nhiên trên CI do chờ webhook.',
-            assignee: { name: 'An', color: 'var(--peri)' }, file: 'tests/checkout.spec.ts' },
+            assignee: { name: 'An', color: 'peri' }, file: 'tests/checkout.spec.ts' },
     work: { grep: 'waitForWebhook', diff: D(`  @@ -40,6 +40,4 @@
     await page.click('#pay')
 -   await page.waitForTimeout(3000)
@@ -187,12 +187,13 @@ async function chat(r, text, desk) {
   desk.update(r, { busy: 'đang viết…' });
   desk.mood(r, 'type', 'viết nè…');
   await step(desk, r, 600); desk.log(r, '› Read docs/UI-SPEC.md');
-  await step(desk, r, 1100);
+  await step(desk, r, 600);
   const pickd = choice || 'Canvas + card';
+  const body = `## Tóm tắt\nĐi theo hướng **${pickd}**.\n\n## Vì sao\n- Thấy được nhiều mạch làm việc cùng lúc\n- Mỗi card là một bước, nối với nhau thành cây\n- Quyết định nằm ngay trên card, không lạc trong khung chat\n\n## Rủi ro\n1. Cây dài khi việc nhiều\n2. Cần cách quay lại card cũ nhanh\n\n## Bước tiếp\nLên kế hoạch chi tiết cho \`src/app.js\` và \`src/mock.js\`.`;
+  for (const w of body.match(/\S+\s*/g)) { await step(desk, r, 40); desk.stream(r, w); } // the answer comes word by word, like a real stream
   desk.update(r, {
-    status: 'done', busy: null,
+    status: 'done', busy: null, body,
     summary: `Đề xuất đi theo hướng ${pickd}: hợp với làm nhiều việc cùng lúc. Rủi ro chính là bàn dài khi việc nhiều.`,
-    body: `## Tóm tắt\nĐi theo hướng **${pickd}**.\n\n## Vì sao\n- Thấy được nhiều mạch làm việc cùng lúc\n- Mỗi card là một bước, nối với nhau thành cây\n- Quyết định nằm ngay trên card, không lạc trong khung chat\n\n## Rủi ro\n1. Cây dài khi việc nhiều\n2. Cần cách quay lại card cũ nhanh\n\n## Bước tiếp\nLên kế hoạch chi tiết cho \`src/app.js\` và \`src/mock.js\`.`,
     next: { ask: 'Lên kế hoạch luôn?', actions: [{ label: 'Lên kế hoạch', prompt: 'lên kế hoạch cho hướng này' }] },
   });
   desk.mood(r, 'done', 'xong ✨');
@@ -346,7 +347,15 @@ async function runTask(c, desk) {
   const w = work.get(c);
   desk.update(c, { status: 'working', logs: [] });
   desk.mood(c, 'type', 'typing!');
-  for (const l of [`› Read ${c.file}`, `› Grep "${w.grep}" · 6 kết quả`, `› Edit ${w.edit}  +${w.add} −${w.del}`]) { await step(desk, c, 800); desk.log(c, l); }
+  for (const l of [`› Read ${c.file}`, `› Grep "${w.grep}" · 6 kết quả`]) { await step(desk, c, 800); desk.log(c, l); }
+  const side = k => ({ text: w.diff.filter(l => (l.k === ' ' && !l.t.startsWith('@@')) || l.k === k).map(l => l.t).join('\n'), more: 0 });
+  const auto = ['edits', 'bypass'].includes(c.cfg?.mode); // these modes edit without asking
+  if (!auto) desk.mood(c, 'wait', 'cần bạn duyệt!');
+  const edit = auto || await desk.permission(c, { tool: 'Edit', command: w.edit, change: { old: side('-'), new: side('+') } });
+  check(desk, c);
+  if (!edit) { again.set(c, () => runTask(c, desk)); desk.update(c, { status: 'error', error: 'Chưa sửa được file: bạn đã từ chối.' }); desk.mood(c, null); return; }
+  desk.mood(c, 'type', 'typing!');
+  desk.log(c, `› Edit ${w.edit}  +${w.add} −${w.del}`);
   await step(desk, c, 600);
   desk.mood(c, 'wait', 'cần bạn duyệt!');
   const ok = await desk.permission(c, { tool: 'Bash', command: 'npm test' });

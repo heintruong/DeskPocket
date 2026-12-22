@@ -1,5 +1,10 @@
 // Tiny markdown for card text (headings, lists, bold/italic, code). Everything is escaped first,
 // so text from a backend can never inject HTML. Checked by scripts/md-test.mjs.
+// Text the user is asked to approve, as HTML: characters you cannot see (or that reorder the line) are spelled out, so what
+// you read is what runs. Emoji keep their own joiners.
+const HIDDEN = /(?<![\p{ExtPict}\p{EMod}\ufe0f])[\u200d\ufe0f]|(?![\u200d\ufe0f])(?:[\p{C}\p{Z}\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0]|[\u{e0100}-\u{e01ef}])/gu;
+export const reveal = s => esc(String(s ?? '')).replace(HIDDEN, c => ' \n\t'.includes(c) ? c
+  : `<span class="uc">U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}</span>`);
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function inline(s) {

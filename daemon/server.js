@@ -1,0 +1,156 @@
+// @ts-check
+// Daemon DeskPocket: phục vụ giao diện và nhận tin qua SSE + POST. Bảo mật: docs/ARCHITECTURE.md mục 6–7.
+import http from 'node:http';
+import fs, { realpathSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { VERSION, FROM_UI, check } from '../src/wire.js';
+import { query } from '@anthropic-ai/claude-agent-sdk';
+import { checkHost, checkOrigin, newToken, staticPath } from './security.js';
+import { createSessions, probeAccount, MODELS } from './sessions.js';
+
+const args = process.argv.slice(2);
+const portAt = args.indexOf('--port');
+const PORT = portAt >= 0 ? Number(args[portAt + 1]) : 5180;
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) { console.error('--port phải là số nguyên từ 1 đến 65535.'); process.exit(1); }
+const ALLOW_BYPASS = args.includes('--allow-bypass');
+const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png' };
+const TOKEN = newToken();
+const MAX_BODY = 1024 * 1024;
+/**
+ * CSP của app: script chỉ từ chính daemon, không gửi được gì ra ngoài. Style viết thẳng còn nhiều nên phải cho 'unsafe-inline';
+ * phông lấy từ Google Fonts. Sản phẩm HTML của agent chạy trong src/frame.html, có CSP riêng, không dùng chung quyền của trang.
+ */
+const APP = {
+  'Content-Security-Policy': ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com',
+    "img-src 'self' data:", "connect-src 'self'", "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
+  'X-Frame-Options': 'DENY',
+};
+const FRAME = {
+  'Content-Security-Policy': ['sandbox allow-scripts', "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'", 'img-src data:', 'font-src data:',
+    "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'"].join('; '),
+  'X-Frame-Options': 'SAMEORIGIN',
+};
+
+/** @type {import('node:http').ServerResponse|null} */
+let sse = null;
+/** @param {import('node:http').ServerResponse} res @param {object} msg */
+const send = (res, msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`);
+/** Gửi tới kết nối đang hoạt động; không có thì bỏ. @param {object} msg */
+const emit = (msg) => { if (sse) send(sse, msg); };
+
+const sessions = createSessions({ query, emit, allowBypass: ALLOW_BYPASS });
+/** null: chưa đăng nhập; undefined: đang hỏi. @type {{email: string|null, subscriptionType: string|null}|null|undefined} */
+let account;
+/** Hỏi lúc khởi động, và hỏi lại mỗi lần trang nối vào mà lần trước chưa đăng nhập. */
+function askAccount() {
+  account = undefined;
+  probeAccount(query).then((a) => { account = a; emit({ t: 'status', auth: !!a, limits: null, queue: null }); });
+}
+askAccount();
+
+/** Trang ở cổng khác trên localhost vẫn gửi được cookie (SameSite không xét cổng). @param {import('node:http').IncomingMessage} req */
+const fromOtherSite = (req) => (req.headers.origin !== undefined && !checkOrigin(req.headers.origin, PORT)) ||
+  (req.headers['sec-fetch-site'] !== undefined && req.headers['sec-fetch-site'] !== 'same-origin');
+
+/** @param {import('node:http').IncomingMessage} req */
+const hasCookie = (req) => (req.headers.cookie ?? '').split(/;\s*/).includes(`dp=${TOKEN}`);
+
+/** @param {import('node:http').ServerResponse} res @param {number} code @param {object} [body] */
+function json(res, code, body) {
+  if (res.headersSent) return;
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(body ? JSON.stringify(body) : undefined);
+}
+
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
+function events(req, res) {
+  if (sse) { send(sse, { t: 'bye', reason: 'other-tab' }); sse.end(); sessions.disconnectAll(); }
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+  sse = res;
+  send(res, { t: 'welcome', version: VERSION, models: MODELS, account: account ?? null, limits: null, folders: sessions.folders() });
+  if (account === null) askAccount(); // có thể vừa đăng nhập trong terminal
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  res.on('close', () => {
+    clearInterval(ping);
+    if (sse === res) { sse = null; sessions.disconnectAll(); } // kết nối đã bị thay thì không đụng session của tab mới
+  });
+}
+
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
+function msg(req, res) {
+  if (!checkOrigin(req.headers.origin, PORT)) return json(res, 403);
+  const mine = sse; // trang đang nối lúc tin tới
+  let size = 0, chunks = [], dead = false;
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > MAX_BODY) { if (!dead) { dead = true; chunks = []; json(res.setHeader('Connection', 'close'), 413); } return; } // đọc bỏ phần còn lại để bên gửi nhận được mã lỗi
+    chunks.push(c);
+  });
+  req.on('end', () => {
+    if (dead) return;
+    let m;
+    try { m = JSON.parse(Buffer.concat(chunks).toString()); } catch { return json(res, 400, { t: 'err', req: null, message: 'Tin không phải JSON' }); }
+    const error = check(FROM_UI, m);
+    if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
+    // không trang nào đang xem (hoặc trang khác vừa chiếm) thì không chạy gì: sẽ không có ai duyệt hay dừng nó
+    if (!sse || sse !== mine) return json(res, 409, { t: 'err', req: m.req, message: 'Trang này chưa nối với DeskPocket. Hãy thử lại.' });
+    /** @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string}>>} */
+    const fns = sessions;
+    fns[m.t](m).then(
+      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req } : { t: 'err', req: m.req, message: r.message }),
+      (e) => { console.error(e); json(res, 500, { t: 'err', req: m.req, message: 'Daemon gặp lỗi.' }); },
+    );
+  });
+}
+
+/** Đang được nạp làm khung hay đối tượng nhúng trong trang khác. @param {import('node:http').IncomingMessage} req */
+const framed = (req) => ['iframe', 'frame', 'embed', 'object', 'fencedframe'].includes(String(req.headers['sec-fetch-dest']));
+
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
+function handle(req, res) {
+  if (!checkHost(req.headers.host, PORT)) return json(res, 403);
+  const url = (req.url ?? '/').split('?')[0]; // không dùng `new URL`: đường dẫn như `//` làm nó ném lỗi
+  if (req.method === 'GET' && url === '/events') return !hasCookie(req) ? json(res, 401) : fromOtherSite(req) ? json(res, 403) : events(req, res);
+  if (req.method === 'POST' && url === '/msg') return hasCookie(req) ? msg(req, res) : json(res, 401);
+  if (req.method !== 'GET') return json(res, 404);
+  const file = staticPath(ROOT, url);
+  if (!file) return json(res, 404);
+  const frame = file === path.join(ROOT, 'src', 'frame.html');
+  if (!frame && framed(req)) return json(res, 403);
+  fs.readFile(file, (err, data) => {
+    if (err) return json(res, 404);
+    /** @type {Record<string, string>} */
+    const headers = { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(frame ? FRAME : APP) };
+    if (file === path.join(ROOT, 'index.html')) headers['Set-Cookie'] = `dp=${TOKEN}; HttpOnly; SameSite=Strict; Path=/`;
+    res.writeHead(200, headers);
+    res.end(data);
+  });
+}
+
+const server = http.createServer((req, res) => {
+  // không yêu cầu nào được làm chết daemon: bên kia bỏ đi giữa chừng, hay lỗi chưa lường tới
+  req.on('error', () => {});
+  res.on('error', () => {});
+  try { handle(req, res); } catch (e) { console.error(e); try { json(res, 500); } catch { res.destroy(); } }
+});
+
+let closing = false;
+/** Tắt: dừng mọi lượt, ngừng nhận kết nối, chờ Claude Code thoát (tối đa 4 giây). Tín hiệu thứ hai thì thoát ngay. */
+async function shutdown() {
+  if (closing) process.exit(1);
+  closing = true;
+  server.close();
+  sessions.disconnectAll();
+  server.closeAllConnections();
+  await Promise.race([sessions.idle(), new Promise((r) => setTimeout(r, 4000))]);
+  process.exit(0);
+}
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, shutdown);
+
+server.on('error', (e) => {
+  console.error(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e));
+  process.exit(1);
+});
+server.listen(PORT, '127.0.0.1', () => console.log(`DeskPocket: http://localhost:${PORT}${ALLOW_BYPASS ? ' (cho phép bỏ qua quyền)' : ''}`));

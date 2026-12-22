@@ -1,0 +1,158 @@
+// @ts-check
+// Hàng đợi thuần logic: khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card.
+
+/** @param {AbortSignal} [signal] */
+const abortError = (signal) =>
+  signal?.reason ?? new DOMException('Đã hủy', 'AbortError');
+
+/** Semaphore FIFO; chờ có thể hủy bằng signal. */
+class Semaphore {
+  /** @param {number} max */
+  constructor(max) {
+    this.free = max;
+    /** @type {Array<() => void>} */
+    this.q = [];
+  }
+
+  get waiting() { return this.q.length; }
+
+  /** @param {AbortSignal} [signal] @returns {Promise<() => void>} */
+  acquire(signal) {
+    if (signal?.aborted) return Promise.reject(abortError(signal));
+    if (this.free > 0) { this.free--; return Promise.resolve(this.#releaser()); }
+    return new Promise((resolve, reject) => {
+      const grant = () => { signal?.removeEventListener('abort', onAbort); resolve(this.#releaser()); };
+      const onAbort = () => {
+        const i = this.q.indexOf(grant);
+        if (i >= 0) this.q.splice(i, 1);
+        reject(abortError(signal));
+      };
+      this.q.push(grant);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  #releaser() {
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      const next = this.q.shift();
+      if (next) next(); // chuyển thẳng chỗ cho người chờ kế tiếp
+      else this.free++;
+    };
+  }
+}
+
+/**
+ * Mỗi thư mục một người giữ; FIFO.
+ * ponytail: khóa theo đúng một đường dẫn (realpath). Nhánh làm ở `repo` và nhánh làm ở `repo/src` không chờ nhau; cần thì khóa theo
+ * quan hệ cha con, hoặc cho mỗi nhánh một git worktree.
+ */
+export class FolderLock {
+  constructor() {
+    /** @type {Map<string, Semaphore>} */
+    this.locks = new Map();
+  }
+
+  /** @param {string} folder @param {AbortSignal} [signal] @returns {Promise<() => void>} */
+  async acquire(folder, signal) {
+    let s = this.locks.get(folder);
+    if (!s) this.locks.set(folder, (s = new Semaphore(1)));
+    const release = await s.acquire(signal);
+    // ponytail: Map không dọn thư mục cũ; chỉ vài thư mục mỗi phiên.
+    return release;
+  }
+}
+
+/** Tối đa `max` việc chạy cùng lúc. */
+export class Limiter {
+  /** @param {number} max */
+  constructor(max) { this.sem = new Semaphore(max); }
+
+  get waiting() { return this.sem.waiting; }
+
+  /** @template T @param {() => Promise<T>} fn @param {AbortSignal} [signal] @returns {Promise<T>} */
+  async run(fn, signal) {
+    const release = await this.sem.acquire(signal);
+    try { return await fn(); } finally { release(); }
+  }
+}
+
+/**
+ * @typedef {{ask: string, card: string, kind: string, data: object}} Ask
+ */
+
+/** Mỗi card chỉ một quyết định mở; cái sau chờ cái trước được trả lời. */
+export class DecisionQueue {
+  constructor() {
+    this.n = 0;
+    /** @type {Map<string, {open: Ask|null, waiting: Array<{ask: Ask, resolve: (v: any) => void}>}>} */
+    this.cards = new Map();
+    /** @type {Map<string, (v: any) => void>} ask id đang mở -> resolve */
+    this.opened = new Map();
+    /** @type {(ask: Ask) => void} */
+    this.handler = () => {};
+  }
+
+  /** @param {(ask: Ask) => void} fn */
+  onOpen(fn) { this.handler = fn; }
+
+  /** Card đang có quyết định chờ người dùng không. @param {string} card */
+  has(card) { return !!this.cards.get(card)?.open; }
+
+  /** `signal` hủy thì chỉ quyết định này trả `false`, cái khác của card vẫn chờ.
+   * @param {string} card @param {string} kind @param {object} data @param {AbortSignal} [signal] @returns {Promise<any>} */
+  open(card, kind, data, signal) {
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((res) => {
+      const onAbort = () => {
+        const w = this.cards.get(card)?.waiting ?? [], i = w.findIndex((x) => x.ask === ask);
+        if (i >= 0) { w.splice(i, 1); resolve(false); } else this.answer(ask.ask, false);
+      };
+      const resolve = (/** @type {any} */ v) => { signal?.removeEventListener('abort', onAbort); res(v); };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      let c = this.cards.get(card);
+      if (!c) this.cards.set(card, (c = { open: null, waiting: [] }));
+      const ask = { ask: 'a' + ++this.n, card, kind, data };
+      if (c.open) c.waiting.push({ ask, resolve });
+      else this.#start(c, ask, resolve);
+    });
+  }
+
+  /** @param {{open: Ask|null}} c @param {Ask} ask @param {(v: any) => void} resolve */
+  #start(c, ask, resolve) {
+    c.open = ask;
+    this.opened.set(ask.ask, resolve);
+    this.handler(ask);
+  }
+
+  /** @param {string} askId @param {any} value */
+  answer(askId, value) {
+    const resolve = this.opened.get(askId);
+    if (!resolve) return false;
+    this.opened.delete(askId);
+    const card = [...this.cards.values()].find((c) => c.open?.ask === askId);
+    resolve(value);
+    if (card) {
+      const next = card.waiting.shift();
+      card.open = null;
+      if (next) this.#start(card, next.ask, next.resolve);
+    }
+    return true;
+  }
+
+  /** @param {string} card @param {any} value */
+  cancelCard(card, value) {
+    const c = this.cards.get(card);
+    if (!c) return;
+    this.cards.delete(card);
+    if (c.open) { this.opened.get(c.open.ask)?.(value); this.opened.delete(c.open.ask); }
+    for (const w of c.waiting) w.resolve(value);
+  }
+
+  /** @param {any} value */
+  cancelAll(value) {
+    for (const card of [...this.cards.keys()]) this.cancelCard(card, value);
+  }
+}

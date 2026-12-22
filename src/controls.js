@@ -1,12 +1,18 @@
 // Claude controls: model / permission mode / effort chips, their menu, and the `/` `@` suggestions of a prompt input.
 // UI only: values are handed to the backend in `cfg` (see docs/UI-SPEC.md §4, §6).
-import { settings, set } from './look.js';
+import { settings, set, DEFAULTS } from './look.js';
 
 export const CFG = {
   model:  [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
   mode:   [['ask', 'Hỏi từng lần'], ['edits', 'Tự nhận sửa file'], ['plan', 'Plan mode'], ['bypass', 'Bỏ qua quyền']],
   effort: [['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao'], ['max', 'Rất cao']],
 };
+// the daemon refuses anything outside these lists: a value saved by another version falls back to the default
+for (const k in CFG) if (!CFG[k].some(o => o[0] === settings.claude[k])) settings.claude[k] = DEFAULTS.claude[k];
+if (![null, undefined].includes(settings.claude.folder) && typeof settings.claude.folder !== 'string') delete settings.claude.folder;
+// what a mode does without asking, said where it is picked and in the title of the chips that show it
+const RISK = { edits: 'Claude tự sửa và xóa file trong thư mục, không hỏi', bypass: 'Claude chạy mọi lệnh, không hỏi' };
+export const modeTitle = (t, mode) => RISK[mode] ? `${t} · ${RISK[mode]}` : t;
 const HEAD = { model: 'Model', mode: 'Chế độ quyền', effort: 'Mức suy nghĩ' };
 export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,7 +38,7 @@ export function cfgMenu(anchor, cfg, onPick) {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui';
   m.innerHTML = Object.entries(CFG).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
-    `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${l}${v === 'bypass' ? '<small class="warn">Claude chạy mọi lệnh, không hỏi</small>' : ''}</button>`).join('')).join('');
+    `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${l}${RISK[v] ? `<small${v === 'bypass' ? ' class="warn"' : ''}>${RISK[v]}</small>` : ''}</button>`).join('')).join('');
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { onPick({ [b.dataset.k]: b.dataset.v }); closeMenu(); } };
   show(m, anchor); open = m;
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
@@ -58,15 +64,17 @@ export function folderMenu(anchor, current, folders, onPick, onBrowse) {
 
 // top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
 export function initTopBar(el) {
-  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${HEAD[k]} mặc định cho card mới">${label(k, c[k])}<span class="car">▾</span></button>`).join(''); };
+  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${label(k, c[k])}<span class="car">▾</span></button>`).join(''); };
   el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }); };
   draw();
   return draw;
 }
 
 // `/` at the start of the input lists commands, `@` lists files. ↑ ↓ Enter/Tab pick, Esc closes.
-// commands: [{name:'/plan', hint}] · files: ['src/app.js'] · onCommand(name) when a command is picked
-export function attachInput(input, { commands = [], files = [], onCommand }) {
+// commands() → [{name:'/plan', hint}] · files() → ['src/app.js']: functions, because an input is wired once but both lists
+// change later (files arrive from the backend, per folder); they are read on every keystroke. onCommand(name): a command was picked.
+// A `files` event on the input means a list just arrived: an `@` being typed gets its menu without another key.
+export function attachInput(input, { commands, files, onCommand }) {
   let menu = null, items = [], idx = 0, at = 0, kind = null;
   const close = () => { menu?.remove(); menu = null; kind = null; };
   const draw = () => {
@@ -79,8 +87,8 @@ export function attachInput(input, { commands = [], files = [], onCommand }) {
   const update = () => {
     const before = input.value.slice(0, input.selectionStart);
     let m;
-    if ((m = before.match(/^\/(\S*)$/))) { kind = '/'; items = commands.filter(c => c.name.startsWith('/' + m[1].toLowerCase())); }
-    else if ((m = before.match(/(?:^|\s)@(\S*)$/))) { kind = '@'; at = before.length - m[1].length - 1; items = files.filter(f => f.toLowerCase().includes(m[1].toLowerCase())).slice(0, 8).map(f => ({ name: '@' + f })); }
+    if ((m = before.match(/^\/(\S*)$/))) { kind = '/'; items = commands().filter(c => c.name.startsWith('/' + m[1].toLowerCase())); }
+    else if ((m = before.match(/(?:^|\s)@(\S*)$/))) { kind = '@'; at = before.length - m[1].length - 1; items = files().filter(f => f.toLowerCase().includes(m[1].toLowerCase())).slice(0, 8).map(f => ({ name: '@' + f })); }
     else return close();
     if (!items.length) return close();
     idx = Math.min(idx, items.length - 1); draw();
@@ -92,6 +100,7 @@ export function attachInput(input, { commands = [], files = [], onCommand }) {
     input.value = v.slice(0, at) + it.name + ' ' + v.slice(pos); close(); input.focus();
   };
   input.addEventListener('input', () => { idx = 0; update(); });
+  input.addEventListener('files', update);
   input.addEventListener('blur', () => setTimeout(close, 120));
   // capture: runs before the input's own Enter/Esc handlers, so picking never also sends or closes the composer
   input.addEventListener('keydown', e => {

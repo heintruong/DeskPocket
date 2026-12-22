@@ -25,7 +25,7 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 
 ```
 ┌ thanh trên cùng ─────────────────────────────────────────────────────┐
-│ logo · tab tài khoản          model · chế độ · effort · ngữ cảnh · ⚙ ☾│
+│ logo · tab tài khoản          model · chế độ · effort ● ngữ cảnh · ⚙ ☾│
 ├──────────────────────────────────────────────────────────────────────┤
 │                    ( Cần bạn 1 · Đang chạy 0 · Mới xong 0 )          │ ← dải "Việc của bạn"
 │                                                                      │
@@ -37,7 +37,8 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 
 - **Lớp nổi** (ô soạn, khung chi tiết, bảng Cài đặt, menu, thông báo nhanh) nằm trên canvas, bóng `shadow-hi`, không che thanh trên cùng.
 - **Bàn trống:** nút `+` lớn giữa màn hình, một câu mời, hàng "Thử nhanh". Không để màn hình trắng.
-- **Viên thuốc nổi** (dải, thanh công cụ, radio) cùng một kiểu: nền `card`, bo tròn, bóng `shadow-hi`.
+- **Chỉ báo kết nối:** chấm `●` ngay trước vòng ngữ cảnh, `mint` / `butter` / `rose`. Mất kết nối hoặc chưa đăng nhập thì thêm một viên thuốc giữa phía trên, ngay dưới dải "Việc của bạn": chấm `rose`, một câu, tối đa một nút.
+- **Viên thuốc nổi** (dải, báo mất kết nối, thanh công cụ, radio) cùng một kiểu: nền `card`, bo tròn, bóng `shadow-hi`.
 - Card đặt từ trái sang phải theo cây: card con nằm bên phải card cha, anh em xếp dọc, giao diện tự đẩy để không chồng nhau.
 
 ## 3. Card
@@ -104,7 +105,9 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Chip bấm được | `.mchip`, `.art`, `.fold` | Đổi cấu hình, mở sản phẩm, thư mục |
 | Ô gõ | `.promptbox` | Ô gõ ở chân card và trong khung chi tiết |
 | Vùng quyết định | `.decide`, `.run`, `.next` | Xin quyền, lựa chọn, kế hoạch · các bước chạy · bước tiếp theo |
-| Lệnh | `.cmd` | Lệnh shell, luôn chữ `mono` |
+| Lệnh | `.cmd` | Lệnh shell, đường dẫn xin quyền. Luôn chữ `mono`, giữ xuống dòng, không ghép chữ (ligature), cao tối đa 220px rồi cuộn |
+| Nội dung sẽ ghi | `.diff.ask`, `.cut`, `.uc` | Trong vùng xin quyền: dòng cũ/mới · cảnh báo (còn phần chưa hiện, bị cắt, ngoài thư mục) · ký tự ẩn hiện thành mã |
+| Chữ đang chạy | `.stream` | Câu trả lời đang chạy ra (`desk.stream`), hoặc phần đã chạy được khi lượt bị dừng: trên card `reply` thay cho tóm tắt, chữ `text` 12.5px, tối đa 5 dòng, giữ phần cuối; trong khung chi tiết hiện đủ, 13.5px |
 | Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |

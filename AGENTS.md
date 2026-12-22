@@ -5,7 +5,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 ## 1. Dự án đang ở đâu
 
 - DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Giai đoạn hiện tại: prototype giao diện, chuẩn bị tích hợp agent** (chạy local, Claude Agent SDK; xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Chưa có business logic. Mọi dữ liệu và kịch bản đến từ `src/mock.js`. Chưa gọi Claude thật, chưa đọc devlog, chưa có đăng nhập, chưa lưu bàn làm việc.
+- **Giai đoạn hiện tại: đã nối Claude thật (lát 1), đã làm xong, chờ chủ dự án đồng ý gộp vào `main`.** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Chưa có: lưu bàn làm việc, devlog, nhiều tài khoản, các việc của lát 2 (câu hỏi lựa chọn, plan mode, sản phẩm của agent…).
 - Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
 - **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
 - `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
@@ -13,10 +13,15 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 ## 2. Chạy và kiểm tra
 
 ```bash
-python3 scripts/serve.py      # http://localhost:5180 (đã tắt cache, sửa code xong chỉ cần tải lại trang)
+cd daemon && npm install      # một lần
+node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N, --allow-bypass)
+python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
 node scripts/check.mjs        # kiểm tra mọi bộ nhân vật và theme
 node scripts/md-test.mjs      # kiểm tra bộ hiển thị markdown
 node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sandbox
+node scripts/wire-test.mjs    # kiểm tra hợp đồng tin src/wire.js
+node scripts/bridge-test.mjs  # kiểm tra cầu nối src/bridge.js với daemon giả
+node --test daemon/           # kiểm tra daemon (bảo mật, không gọi Claude thật)
 ```
 
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.
@@ -31,7 +36,7 @@ node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sand
 
 | Ranh giới | Quy tắc | Tài liệu |
 |---|---|---|
-| Giao diện ↔ backend | Backend (hôm nay là `src/mock.js`) **chỉ** thay đổi bàn làm việc qua `desk` API. Giao diện không biết gì về task, devlog hay Claude | [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 5–6 |
+| Giao diện ↔ backend | Backend (`src/bridge.js` nối daemon; `src/mock.js` khi mở `?mock`) **chỉ** thay đổi bàn làm việc qua `desk` API. Giao diện không biết gì về task, devlog hay Claude | [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 5–6 |
 | Màu sắc, hình khối | CSS **chỉ** dùng biến token (`var(--card)`…). Không viết màu cứng, không viết CSS riêng cho `[data-mode=dark]`. Thêm token thì thêm vào `REQUIRED_TOKENS` trong `scripts/check.mjs` và vào `docs/THEMES.md` | [docs/THEMES.md](docs/THEMES.md) mục 2 |
 | Vòng đời card | Hợp đồng nằm ở `src/life.js`: 4 khoảnh khắc bắt buộc (`appear`, `celebrate`, `charge`, `disappear`) và danh sách trạng thái chung (`defineState`). Mọi hiệu ứng, âm thanh vòng đời và dáng vẻ trạng thái đi qua `life` và **phong cách** đang chọn (`states` của phong cách). Không gắn hiệu ứng hay màu trạng thái thẳng vào card hoặc CSS | [docs/THEMES.md](docs/THEMES.md) mục 4 |
 | Nhân vật | Asset nhân vật là **dữ liệu** trong `assets/characters/`, đúng chuẩn bộ nhân vật (dạng chuỗi hoặc sprite sheet PNG). Card lưu **số ô** (`charSlot`), không lưu nhân vật | [docs/CHARACTERS.md](docs/CHARACTERS.md) |

@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<!-- Khung chạy HTML của agent (src/app.js, `frame`): xin nội dung từ trang app rồi tự thay bằng nội dung đó. Daemon phục vụ file này với CSP riêng. -->
+<script>
+addEventListener('message', e => {
+  if (e.source !== parent || parent === window) return;
+  document.open(); document.write(e.data); document.close();
+});
+parent.postMessage('dp-frame', '*');
+</script>
