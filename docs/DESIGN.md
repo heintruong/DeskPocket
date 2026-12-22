@@ -16,7 +16,7 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 
 1. **Dễ thương nhưng chuyên nghiệp.** Màu pastel ấm, bo góc mềm, nhân vật pixel, hiệu ứng có hồn. Nhưng chữ rõ, bố cục gọn, không màu mè trên nội dung chính. Người dùng phải thấy vui khi làm việc, không thấy đang chơi game.
 2. **Một bàn làm việc, không phải khung chat.** Việc nằm thành card trên canvas, nối thành cây. Nhìn bàn là biết đang có những việc gì và chúng liên quan ra sao.
-3. **Kết quả trước, quá trình sau.** Card và khung chi tiết đưa câu trả lời, thay đổi, sản phẩm lên trên. Log, tool, lượt trò chuyện thu gọn bên dưới.
+3. **Kết quả trước, quá trình sau.** Card và khung chi tiết đưa câu trả lời, thay đổi, sản phẩm lên trên. Log và tool của lượt đã xong gập lại thành một dòng.
 4. **Việc cần bạn luôn thấy, làm bằng một cú bấm.** Quyết định (xin quyền, lựa chọn, kế hoạch) nằm ngay trên card. Dải "Việc của bạn" và phím `G` đưa bạn tới đúng chỗ. Tiêu đề tab đếm số việc chờ.
 5. **Chuyển động và nhân vật có ý nghĩa, không cản việc.** Mỗi hiệu ứng kể một chuyện thật: card mới tới, việc xong, card bị đóng. Không trang trí suông. Không hiệu ứng nào che hay làm chậm nội dung.
 6. **Theo theme, không viết cứng.** Màu, hình khối, hiệu ứng, âm thanh, nhân vật đều đổi được bằng theme hoặc cài đặt. Giao diện chỉ đọc token.
@@ -43,19 +43,21 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 
 ## 3. Card
 
-Card là thành phần quan trọng nhất. Rộng cố định **320px**, bo góc `var(--radius)`, nền `card`, bóng `shadow`. Từ trên xuống:
+Card là thành phần quan trọng nhất. Card làm việc rộng **380px**, kéo góc để đổi từ 320 tới 720px (card sản phẩm ghim và ghi chú có cỡ riêng). Bo góc `var(--radius)`, nền `card`, bóng `shadow`. Từ trên xuống:
 
 | Vùng | Nội dung | Ghi chú |
 |---|---|---|
 | Dải màu trạng thái | Dải mỏng ở mép trên | Màu do trạng thái khai báo trong `src/life.js`, không viết trong CSS |
-| Đầu card | Chip trạng thái hoặc loại, chip phụ (model riêng, mã task), nút ⤢ và ✕ ở bên phải | Nút đầu card là icon 15px, không chữ |
-| Tiêu đề, tóm tắt | Tiêu đề đậm 600, tóm tắt màu `muted` | Tóm tắt ngắn; câu trả lời đầy đủ nằm trong khung chi tiết |
-| Thân | Todo, log (6 dòng cuối, chữ `mono`), chip sản phẩm | Log chỉ hiện khi card đang chạy |
+| Đầu card | Chip trạng thái, mã việc, chip thư mục, nút ⤢ và ✕ ở bên phải | Nút đầu card là icon 15px, không chữ. Kéo card bằng vùng này |
+| Tiêu đề | Tên việc đậm 600, tối đa 2 dòng; card nhánh có thêm dòng "Nhánh từ: …" màu `muted` | Card chưa bắt đầu hiện **đủ** tên, không cắt |
+| Mô tả việc | Chỉ ở card chưa bắt đầu (tách từ danh sách): chi tiết nguyên văn trong khung cuộn được, dòng nhắc khi còn phần chưa hiện, nút **Bắt đầu** | Thay chỗ khung chat tới khi có lượt đầu |
+| Khung chat | Các lượt: câu của bạn là bong bóng bên phải, thao tác gập một dòng, câu trả lời markdown 13px. Cao tối đa 420px rồi cuộn; ngăn với phần trên và dưới bằng viền `hair` | Lượt đang chạy hiện 6 dòng log cuối, chữ `mono`. Câu chờ Claude đọc thì mờ |
+| Dưới khung chat | Todo, chip sản phẩm | Không cuộn theo khung chat |
 | Vùng hành động | Quyết định → các bước chạy → bước tiếp theo | Viền `wait-line` cho vùng quyết định. Mỗi vùng tối đa **một** nút chính |
-| Chân card | Ô gõ có chip model và nút gửi; khi bận thì thành dòng "đang làm…" có nút **Dừng** | Card chỉ đọc thì chân card là nhãn khóa |
+| Chân card | Ô gõ có chip model và nút gửi; khi bận thì thêm dòng "đang làm…" phía trên và nút **Dừng** cạnh nút gửi | Ô gõ luôn mở |
 
 - **Nhân vật** ngồi ở góc trên phải, đè lên mép card, bong bóng chữ phía trên. Không bao giờ che nút.
-- **Card ghi chú** (vàng `note`) và **card sản phẩm ghim** là hai kiểu riêng, không có trạng thái.
+- **Card ghi chú** (vàng `note`) và **card để xem** (tài liệu, Thành quả) là hai kiểu riêng, không có trạng thái. Card để xem nối với card nguồn bằng **nét đứt**: nét liền là việc, nét đứt là thứ để xem.
 - **Card mới** hiện bằng khoảnh khắc `appear`; card đóng thì cả nhánh cháy dọc đường nối (`fuse`).
 
 ## 4. Màu
@@ -107,9 +109,13 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Vùng quyết định | `.decide`, `.run`, `.next` | Xin quyền, lựa chọn, kế hoạch · các bước chạy · bước tiếp theo |
 | Lệnh | `.cmd` | Lệnh shell, đường dẫn xin quyền. Luôn chữ `mono`, giữ xuống dòng, không ghép chữ (ligature), cao tối đa 220px rồi cuộn |
 | Nội dung sẽ ghi | `.diff.ask`, `.cut`, `.uc` | Trong vùng xin quyền: dòng cũ/mới · cảnh báo (còn phần chưa hiện, bị cắt, ngoài thư mục) · ký tự ẩn hiện thành mã |
-| Chữ đang chạy | `.stream` | Câu trả lời đang chạy ra (`desk.stream`), hoặc phần đã chạy được khi lượt bị dừng: trên card `reply` thay cho tóm tắt, chữ `text` 12.5px, tối đa 5 dòng, giữ phần cuối; trong khung chi tiết hiện đủ, 13.5px |
+| Khung chat | `.thread`, `.turn` | Dùng chung cho card và khung chi tiết. Nút **Rẽ nhánh từ đây** hiện khi rê chuột, chỗ của nó luôn được chừa để chữ không nhảy |
+| Danh sách việc | `.wl`, `.wr`, `.wsel`, `.wgo` | Trong một lượt: mỗi dòng có ô chọn, mã, tên, chi tiết thu gọn hai dòng, nút **Tách ra**; đã tách thì thay bằng chip trạng thái của card đó |
+| Thanh bôi đen | `#qbar` | Nổi cạnh đoạn đang bôi: Hỏi về đoạn này · Tách thành việc riêng |
+| Chữ đang chạy | `.stream` | Đoạn Claude đang viết dở, chữ thô 13px (khung chi tiết 13.5px). Đoạn đã xong thành markdown ngay và không vẽ lại nữa |
 | Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
+| Hộp chọn thư mục | `.fpick` | `<dialog>` giữa màn hình, cùng nền mờ với khung chi tiết. Một nút chính, ghi tên thứ sẽ được chọn |
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
 
 Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/app.js`, cỡ 12–15px, dùng `currentColor`. Không trộn bộ icon khác.

@@ -2,22 +2,28 @@
 
 export const KINDS = ['md', 'html'];
 
-// Line diff between two texts (LCS): [{k:' '|'+'|'-', t}], old lines before new ones where they differ.
-// ponytail: O(n·m) table, fine for documents of a few hundred lines; Myers diff if they get long.
-export function lineDiff(a, b) {
-  a = String(a ?? '').split('\n'); b = String(b ?? '').split('\n');
-  const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
-  const out = []; let i = 0, j = 0;
+// Line diff between two lists of lines (LCS): [{k:' '|'+'|'-', t}], old lines before new ones where they differ. The shared start and
+// end are cut off first; null when what is left is too much to compare (`max` table cells: memory grows with n·m).
+export function diffLines(a, b, max = 4e6) {
+  let s = 0, e = 0;
+  while (s < a.length && s < b.length && a[s] === b[s]) s++;
+  while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+  const same = t => ({ k: ' ', t }), n = a.length - s - e, m = b.length - s - e, w = m + 1;
+  if ((n + 1) * w > max && n && m) return null;
+  const x = a.slice(s, s + n), y = b.slice(s, s + m), out = a.slice(0, s).map(same), L = n && m ? new Uint32Array((n + 1) * w) : null;
+  if (L) for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i * w + j] = x[i] === y[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+  let i = 0, j = 0;
   while (i < n && j < m) {
-    if (a[i] === b[j]) { out.push({ k: ' ', t: a[i] }); i++; j++; }
-    else if (L[i + 1][j] >= L[i][j + 1]) out.push({ k: '-', t: a[i++] });
-    else out.push({ k: '+', t: b[j++] });
+    if (x[i] === y[j]) { out.push(same(x[i])); i++; j++; }
+    else if (L[(i + 1) * w + j] >= L[i * w + j + 1]) out.push({ k: '-', t: x[i++] });
+    else out.push({ k: '+', t: y[j++] });
   }
-  while (i < n) out.push({ k: '-', t: a[i++] });
-  while (j < m) out.push({ k: '+', t: b[j++] });
+  while (i < n) out.push({ k: '-', t: x[i++] });
+  while (j < m) out.push({ k: '+', t: y[j++] });
+  for (const t of a.slice(a.length - e)) out.push(same(t));
   return out;
 }
+export const lineDiff = (a, b) => diffLines(String(a ?? '').split('\n'), String(b ?? '').split('\n'));
 
 // An agent's HTML for an <iframe sandbox="allow-scripts" srcdoc>: no network at all (CSP), and the browser's
 // own light page defaults underneath, so unstyled HTML stays readable on a dark desk. Goes after the doctype,

@@ -1,8 +1,8 @@
 # DeskPocket
 
-Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi câu hỏi, câu trả lời, kết quả là một card nối với nhau thành cây, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
+Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
 
-> Trạng thái: **đã nối Claude thật (lát 1)**, chạy local, chờ chủ dự án đồng ý gộp vào `main`. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, gõ tiếp vào card. Chưa có: lưu bàn (tải lại trang là mất), plan mode, câu hỏi lựa chọn, sản phẩm của agent, gửi ảnh, devlog, nhiều tài khoản.
+> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng. Chưa có: lưu bàn (tải lại trang là mất), gửi ảnh, devlog, nhiều tài khoản.
 
 ## Chạy
 
@@ -21,6 +21,7 @@ src/app.js              canvas, card, đường nối, camera, và `desk` API
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
 src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
+src/folders.js          hộp chọn thư mục làm việc
 src/md.js               markdown nhỏ cho câu trả lời (escape trước khi định dạng)
 src/artifact.js         sản phẩm của agent: diff theo dòng, khung HTML sandbox
 src/frame.html          khung chạy HTML của agent, tách khỏi quyền của app
@@ -39,6 +40,9 @@ daemon/server.js        daemon local: phục vụ giao diện, SSE + POST
 daemon/security.js      kiểm tra Host, Origin, token, đường dẫn file, thư mục
 daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
+daemon/desk-tools.js    công cụ `document` và `list` để Claude đưa tài liệu, danh sách việc lên bàn
+daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
+daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
 daemon/test/            kiểm tra daemon (`node --test daemon/`)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)

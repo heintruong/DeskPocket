@@ -1,13 +1,15 @@
-// Fake backend. Everything here is scripted demo data; the real one (Agent SDK) will implement the same
-// methods and talk to the canvas only through the `desk` API (see docs/UI-SPEC.md §5–6).
+// Fake backend. Everything here is scripted demo data; the real one (src/bridge.js) has the same methods and talks to
+// the canvas only through the `desk` API (see docs/UI-SPEC.md §5–6).
 //
-//   backend.ask(text, desk, cfg)          user asked a new question from the composer
-//   backend.prompt(card, text, desk, cfg) user typed into a card, or pressed a suggested next step
-//   backend.stop(card, desk)              user pressed Stop
-//   backend.retry(card, desk, cfg)        user pressed Retry on a card in error
-//   backend.commands / backend.files      what the `/` and `@` menus list (data only)
-//   backend.samples                       ready-made questions the composer offers (data only; the mock lists one per scenario)
-// cfg = { model, mode, effort, files, images }. Scenario picked from the words: devlog · plan · mockup · doc · files · plain Q&A.
+//   backend.ask(text, desk, cfg)               user asked a new question from the composer: a new card
+//   backend.prompt(card, text, desk, cfg, id)  user typed into a card (busy or not), or pressed a suggested next step
+//   backend.split(card, {turn, items}, desk)   user branched from a turn (items empty), or made cards out of rows of a list
+//   backend.stop(card, desk)                   user pressed Stop
+//   backend.retry(card, desk, cfg)             user pressed Retry on a card in error
+//   backend.commands / backend.files           what the `/` and `@` menus list (data only)
+//   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
+// cfg = { model, mode, effort, files, images }. Every scenario runs inside one card, one turn per question. It is picked from
+// the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · files · plain Q&A.
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -55,59 +57,28 @@ const TASKS = [
             more: [{ path: 'onboarding/copy.en.json', status: 'modified', add: 30, del: 25 }],
             report: { title: 'Onboarding copy updated', summary: 'Cập nhật 14 chuỗi copy, giữ nguyên key i18n, đã soát chính tả.' } } },
 ];
-// what a refined question can still turn up; a task already found for this question is never created again
-const MORE = [
-  { card: { ref: 'DEV-158', title: 'Rate-limit password reset', summary: 'Chặn spam email reset: tối đa 3 lần mỗi giờ cho một tài khoản.',
-            assignee: { name: 'Minh', color: 'peach' }, file: 'auth/reset.ts' },
-    work: { grep: 'sendResetEmail', diff: D(`  @@ -8,4 +8,11 @@
-  export async function requestReset(email) {
-+   const n = await counter.hit(\`reset:\${email}\`, { windowSec: 3600 })
-+   if (n > 3) throw new HttpError(429, { retryAfter: counter.ttl(\`reset:\${email}\`) })
-    const user = await findUser(email)
-    await sendResetEmail(user)`), edit: 'auth/reset.ts', add: 41, del: 3, files: 2,
-            more: [{ path: 'auth/reset.test.ts', status: 'added', add: 34, del: 0 }],
-            report: { title: 'Reset rate-limited', summary: 'Thêm bộ đếm theo tài khoản, trả 429 kèm thời gian chờ, có test.' } } },
-  { card: { ref: 'DEV-161', title: 'Dark mode cho email', summary: 'Template email bị trắng xoá trên Apple Mail chế độ tối.',
-            assignee: { name: 'Huy', color: 'mint' }, file: 'emails/base.mjml' },
-    work: { grep: 'prefers-color-scheme', diff: D(`  @@ -12,3 +12,8 @@
-  <mj-attributes>
-+   <mj-style>
-+     @media (prefers-color-scheme: dark) { .bg { background: #1c1b22 !important } }
-+   </mj-style>
--   <mj-image src="logo-white-bg.png" />
-+   <mj-image src="logo-transparent.png" />`), edit: 'emails/base.mjml', add: 27, del: 9, files: 1,
-            report: { title: 'Email dark mode', summary: 'Thêm màu cho chế độ tối, logo có nền trong suốt.' } } },
-  { card: { ref: 'DEV-164', title: 'Flaky test checkout', summary: 'Test thanh toán fail ngẫu nhiên trên CI do chờ webhook.',
-            assignee: { name: 'An', color: 'peri' }, file: 'tests/checkout.spec.ts' },
-    work: { grep: 'waitForWebhook', diff: D(`  @@ -40,6 +40,4 @@
-    await page.click('#pay')
--   await page.waitForTimeout(3000)
--   // webhook usually arrived by now
--   expect(await order.status()).toBe('paid')
-+   await waitForWebhook('payment.succeeded', { timeout: 15000 })
-+   await expect.poll(() => order.status()).toBe('paid')`), edit: 'tests/checkout.spec.ts', add: 12, del: 15, files: 1,
-            report: { title: 'Checkout test ổn định', summary: 'Thay sleep cố định bằng chờ sự kiện, chạy 50 lần không fail.' } } },
-];
 const ACTIONS = {
-  commit: { label: 'Commit', steps: ['Stage các file thay đổi', 'Viết commit message', 'git commit'], result: t => `a3f9c1e · feat: ${t}` },
-  pr:     { label: 'Pull request', steps: ['Push branch', 'Tạo pull request', 'Gắn reviewer'], result: () => 'PR #218 đã mở · chờ review' },
-  deploy: { label: 'Deploy', steps: ['Build', 'Chạy test', 'Ship lên staging'], result: () => 'staging.example.dev · live ✓' },
+  commit: { label: 'Commit', steps: ['Stage các file thay đổi', 'Viết commit message', 'git commit'], result: 'a3f9c1e · đã commit' },
+  pr:     { label: 'Pull request', steps: ['Push branch', 'Tạo pull request', 'Gắn reviewer'], result: 'PR #218 đã mở · chờ review' },
+  deploy: { label: 'Deploy', steps: ['Build', 'Chạy test', 'Ship lên staging'], result: 'staging.example.dev · live ✓' },
 };
-const kindOf = t => /deploy|ship|lên sóng|staging/i.test(t) ? 'deploy' : /\bpr\b|pull request/i.test(t) ? 'pr' : /commit/i.test(t) ? 'commit' : null;
-const work = new WeakMap();   // task card → its script data
-const found = new WeakMap();  // devlog root → refs of every task it ever produced
-const stopped = new WeakSet(); // cards the user pressed Stop on
-const current = new WeakMap(); // card → token of the script running on it; a newer run supersedes the old one
-const again = new WeakMap();  // card in error → how to run it again (Retry)
+const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] };
 
 const pick = (text, cfg) =>
-  /devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
+  /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
+  : /DEV-\d+/i.test(text) ? 'task'
+  : /devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
   : cfg?.mode === 'plan' || /kế hoạch|\bplan\b/i.test(text) ? 'plan'
   : /mockup|html|trang web|landing/i.test(text) ? 'mockup'
   : /tài liệu|viết doc|readme|hướng dẫn/i.test(text) ? 'doc'
   : /tạo|dời|di chuyển|sửa|đổi tên|\bmove\b|rename/i.test(text) ? 'files'
   : 'chat';
 const short = t => { t = t.replace(/\s+/g, ' ').trim(); return (t[0]?.toUpperCase() + t.slice(1)).slice(0, 46) + (t.length > 46 ? '…' : ''); };
+
+const queues = new WeakMap(); // card → what the user said and Claude has not read yet: [{id, text, cfg}]
+const running = new WeakMap(); // card → token of the run on it; Stop takes it away
+const seeds = new WeakMap(); // card made from a row → the work itself, sent in front of the first text
+const lastSaid = new WeakMap(); // card → its last {id, text, cfg} (Retry)
 
 export const backend = {
   commands: [{ name: '/review', hint: 'Review thay đổi hiện tại' }, { name: '/security-review', hint: 'Soát lỗi bảo mật' }, { name: '/init', hint: 'Viết CLAUDE.md cho repo' }],
@@ -123,83 +94,75 @@ export const backend = {
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
 
   async ask(text, desk, cfg) {
-    const kind = pick(text, cfg);
-    if (kind === 'devlog') return devlog(text, desk);
-    const root = desk.root({ text, status: 'working', busy: 'đang nghĩ…' });
-    return play(root, desk, async () => {
-      desk.mood(root, 'think', 'để xem nào…');
-      await step(desk, root, 900);
-      desk.update(root, { status: 'done', busy: null, meta: 'đã trả lời' });
-      desk.mood(root, null);
-      reply(root, kind, text, desk, cfg);
-    });
+    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' });
+    say(c, { id: crypto.randomUUID(), text, cfg }, desk);
   },
-
-  async prompt(card, text, desk, cfg) {
-    if (card.type === 'root') return found.has(card) ? play(card, desk, () => refine(card, text, desk)) : reply(card, pick(text, cfg), text, desk, cfg); // a new branch
-    if (card.type === 'reply') { desk.mood(card, null); return reply(card, pick(text, cfg), text, desk, cfg); }
-    const kind = kindOf(text);
-    if (card.type === 'task') {
-      const rep = desk.children(card).find(k => k.type === 'report');
-      if (!rep) return play(card, desk, () => runTask(card, desk));
-      return kind ? play(card, desk, () => runAction(card, kind, desk)) : play(rep, desk, () => revise(rep, text, desk));
-    }
-    if (card.type === 'report') return play(card, desk, () => kind ? runAction(card, kind, desk) : revise(card, text, desk));
+  async prompt(card, text, desk, cfg, id) {
+    if (seeds.has(card)) { text = [seeds.get(card), text].filter(Boolean).join('\n\n'); seeds.delete(card); }
+    if (!card.title) desk.update(card, { title: short(text) }); // a branch is named after its first question
+    say(card, { id, text, cfg }, desk);
   },
-
-  stop(card) { stopped.add(card); },
-  retry(card, desk) { const f = again.get(card); if (f) play(card, desk, f); },
+  async split(card, { turn, items }, desk) {
+    for (const { title, detail, ref } of items) seeds.set(desk.child(card, { type: 'work', status: 'todo', title, summary: detail, ref }), `Việc: ${ref ? ref + ' ' : ''}${title}${detail ? '\n' + detail : ''}`);
+    if (!items.length) desk.child(card, { type: 'work', status: 'todo', meta: 'Nhánh từ: ' + short(card.turns.find(t => t.id === turn).text) });
+  },
+  stop(card, desk) {
+    if (!running.delete(card)) return;
+    queues.set(card, []);
+    desk.unsent(card);
+    desk.update(card, { status: 'done', busy: null }); desk.log(card, '✕ Đã dừng'); desk.mood(card, null);
+  },
+  async retry(card, desk, cfg) { say(card, { ...lastSaid.get(card), cfg }, desk); },
 };
 
-// Run a script on a card. Closing the card ends it quietly; Stop ends it with a "stopped" line.
-// One script per card: starting a new one quietly ends the old one (its next step throws).
-async function play(c, desk, f) {
-  const token = {}; current.set(c, token); stopped.delete(c);
-  try { await f(token); } catch (e) {
-    if (e !== STOP) throw e;
-    if (current.get(c) === token && desk.alive(c) && stopped.has(c)) { desk.update(c, { status: 'done', busy: null }); desk.log(c, '✕ Đã dừng'); desk.mood(c, null); }
-  }
-  if (current.get(c) === token) { current.delete(c); stopped.delete(c); }
+// One run per card. What is typed while it works waits here, and each text becomes the next turn when the one before is over.
+async function say(c, item, desk) {
+  const q = queues.get(c) ?? []; queues.set(c, q); q.push(item);
+  if (running.has(c)) return;
+  const run = {}; running.set(c, run);
+  const go = { check() { if (!desk.alive(c) || running.get(c) !== run) throw STOP; }, async step(ms) { await sleep(ms); this.check(); }, more: () => q.length > 0 };
+  try {
+    while (q.length) {
+      const it = q.shift(); lastSaid.set(c, it);
+      desk.update(c, { status: 'working', busy: 'đang nghĩ…' }); desk.turn(c, it);
+      const kind = pick(it.text, it.cfg);
+      await (ACTIONS[kind] ? action : SCENES[kind])(c, desk, go, it, kind);
+    }
+  } catch (e) { if (e !== STOP) throw e; }
+  if (running.get(c) === run) running.delete(c);
 }
-const check = (desk, c) => { if (!desk.alive(c) || stopped.has(c)) throw STOP; };
-async function step(desk, c, ms) { const t = current.get(c); await sleep(ms); if (current.get(c) !== t) throw STOP; check(desk, c); }
-
-// A reply card under `from`, running one scenario.
-function reply(from, kind, text, desk, cfg) {
-  const r = desk.child(from, { type: 'reply', status: 'working', busy: 'đang đọc…', title: short(text) });
-  if (!r) return;
-  const f = { plan: () => plan(r, text, desk), files: () => files(r, desk, cfg?.mode), doc: () => doc(r, desk), mockup: () => mockup(r, desk), chat: () => chat(r, text, desk) }[kind === 'devlog' ? 'chat' : kind];
-  return play(r, desk, f);
+// The answer, word by word like a real stream. The card is done, and celebrates, only when nothing else is waiting.
+async function finish(c, desk, go, body, patch = {}, bubble = 'xong ✨') {
+  for (const w of body.match(/\S+\s*/g)) { await go.step(30); desk.stream(c, w); }
+  await go.step(60);
+  if (go.more()) return desk.update(c, { ...patch, next: null, body, busy: 'đang nghĩ…' });
+  running.delete(c);
+  desk.update(c, { ...patch, status: 'done', busy: null, body });
+  desk.mood(c, 'done', bubble); desk.celebrate(c);
+  sleep(2200).then(() => { if (desk.alive(c) && !running.has(c)) desk.mood(c, 'idle'); });
 }
+const failed = (c, desk, error) => { running.delete(c); desk.unsent(c); queues.set(c, []); desk.update(c, { status: 'error', busy: null, error }); desk.mood(c, null); };
+const read = async (c, desk, go, ...lines) => { for (const l of lines) { await go.step(700); desk.log(c, l); } };
 
-async function chat(r, text, desk) {
-  desk.mood(r, 'think', 'đọc nè…');
-  for (const l of ['› Read README.md', '› Glob docs/**/*.md · 4 file']) { await step(desk, r, 700); desk.log(r, l); }
+async function chat(c, desk, go, { text }) {
+  desk.mood(c, 'think', 'đọc nè…');
+  await read(c, desk, go, '› Read README.md', '› Glob docs/**/*.md · 4 file');
   let choice = null;
   if (/phân tích|ý tưởng|so sánh|\bnên\b|hướng/i.test(text)) { // an idea to weigh: ask which way before writing
-    desk.mood(r, 'wait', 'hỏi bạn nè!');
-    choice = await desk.choose(r, { question: 'Bạn ưu tiên hướng nào?', options: [
+    desk.mood(c, 'wait', 'hỏi bạn nè!');
+    choice = await desk.choose(c, { at: '1/2', question: 'Bạn ưu tiên hướng nào?', options: [
       { label: 'Canvas + card', hint: 'thấy được nhiều mạch việc song song' },
       { label: 'Sidebar session', hint: 'quen thuộc, ít khác biệt' },
       { label: 'Kanban', hint: 'nghiêng về quản lý task' }] });
-    check(desk, r);
+    go.check();
+    desk.mood(c, 'wait', 'hỏi thêm nè!');
+    await desk.choose(c, { at: '2/2', multi: true, question: 'Bản tóm tắt cần có gì?', options: [{ label: 'Rủi ro' }, { label: 'Bước tiếp' }, { label: 'So sánh chi phí' }] });
+    go.check();
   }
-  desk.update(r, { busy: 'đang viết…' });
-  desk.mood(r, 'type', 'viết nè…');
-  await step(desk, r, 600); desk.log(r, '› Read docs/UI-SPEC.md');
-  await step(desk, r, 600);
-  const pickd = choice || 'Canvas + card';
-  const body = `## Tóm tắt\nĐi theo hướng **${pickd}**.\n\n## Vì sao\n- Thấy được nhiều mạch làm việc cùng lúc\n- Mỗi card là một bước, nối với nhau thành cây\n- Quyết định nằm ngay trên card, không lạc trong khung chat\n\n## Rủi ro\n1. Cây dài khi việc nhiều\n2. Cần cách quay lại card cũ nhanh\n\n## Bước tiếp\nLên kế hoạch chi tiết cho \`src/app.js\` và \`src/mock.js\`.`;
-  for (const w of body.match(/\S+\s*/g)) { await step(desk, r, 40); desk.stream(r, w); } // the answer comes word by word, like a real stream
-  desk.update(r, {
-    status: 'done', busy: null, body,
-    summary: `Đề xuất đi theo hướng ${pickd}: hợp với làm nhiều việc cùng lúc. Rủi ro chính là bàn dài khi việc nhiều.`,
-    next: { ask: 'Lên kế hoạch luôn?', actions: [{ label: 'Lên kế hoạch', prompt: 'lên kế hoạch cho hướng này' }] },
-  });
-  desk.mood(r, 'done', 'xong ✨');
-  desk.celebrate(r);
-  await step(desk, r, 2200);
-  desk.mood(r, 'idle');
+  desk.update(c, { busy: 'đang viết…' }); desk.mood(c, 'type', 'viết nè…');
+  await read(c, desk, go, '› Read docs/UI-SPEC.md');
+  await finish(c, desk, go, `## Tóm tắt\nĐi theo hướng **${choice || 'Canvas + card'}**.\n\n## Vì sao\n- Thấy được nhiều mạch làm việc cùng lúc\n- Mỗi card là một việc, hỏi tiếp ở ngay trong card\n- Quyết định nằm ngay trên card, không lạc trong khung chat\n\n## Rủi ro\n1. Bàn chật khi việc nhiều\n2. Cần cách quay lại card cũ nhanh\n\n## Bước tiếp\nLên kế hoạch chi tiết cho \`src/app.js\` và \`src/mock.js\`.`,
+    { next: { ask: 'Lên kế hoạch luôn?', actions: [{ label: 'Lên kế hoạch', prompt: 'lên kế hoạch cho hướng này' }] } });
 }
 
 // A document in two versions: shows artifacts, versions and compare (desk.attach with the same id)
@@ -211,23 +174,20 @@ const ONBOARD = v => `# Bắt đầu với DeskPocket
 
 ## Làm việc
 - Bấm **Hỏi Claude** (phím N) để mở một câu hỏi
-- Mỗi câu trả lời là một card, nối với card trước
+- Mỗi card là một việc, hỏi tiếp ngay trong card
 - Việc cần bạn hiện ở dải **Việc của bạn** (phím G)
 ${v > 1 ? '- Bôi đen một đoạn trong kết quả để hỏi riêng về đoạn đó\n' : ''}
 ## Kiểm tra
 \`node scripts/check.mjs\`${v > 1 ? '\n\n## Gặp lỗi?\nXem console của trình duyệt trước, rồi chạy lại \`check.mjs\`.' : ''}`;
-async function doc(r, desk) {
+async function doc(c, desk, go) {
   const art = v => ({ id: 'onboarding', kind: 'md', title: 'Hướng dẫn bắt đầu', path: 'docs/onboarding.md', content: ONBOARD(v) });
-  desk.mood(r, 'think', 'đọc nè…');
-  for (const l of ['› Read README.md', '› Read AGENTS.md']) { await step(desk, r, 700); desk.log(r, l); }
-  desk.update(r, { busy: 'đang viết…' }); desk.mood(r, 'type', 'viết nè…');
-  await step(desk, r, 900); desk.log(r, '› Write docs/onboarding.md'); desk.attach(r, art(1));
-  await step(desk, r, 1500); desk.log(r, '› Edit docs/onboarding.md · thêm mục lỗi'); desk.attach(r, art(2));
-  await step(desk, r, 500);
-  desk.update(r, { status: 'done', busy: null, summary: 'Đã viết docs/onboarding.md: chạy app, làm việc trên bàn, kiểm tra và khi gặp lỗi.',
-    next: { ask: 'Thêm gì nữa?', actions: [{ label: 'Viết bản tiếng Anh', prompt: 'viết bản tiếng Anh của tài liệu' }] } });
-  desk.mood(r, 'done', 'xong ✨'); desk.celebrate(r);
-  await step(desk, r, 2200); desk.mood(r, 'idle');
+  desk.mood(c, 'think', 'đọc nè…');
+  await read(c, desk, go, '› Read README.md', '› Read AGENTS.md');
+  desk.update(c, { busy: 'đang viết…' }); desk.mood(c, 'type', 'viết nè…');
+  await read(c, desk, go, '› Write docs/onboarding.md'); desk.attach(c, art(1));
+  await read(c, desk, go, '› Edit docs/onboarding.md · thêm mục lỗi'); desk.attach(c, art(2));
+  await finish(c, desk, go, 'Đã viết `docs/onboarding.md`: chạy app, làm việc trên bàn, kiểm tra và khi gặp lỗi.',
+    { next: { ask: 'Thêm gì nữa?', actions: [{ label: 'Viết bản tiếng Anh', prompt: 'viết bản tiếng Anh của tài liệu' }] } });
 }
 
 // A small page with a script: shows an HTML artifact running in the sandbox. Its colors are the page's own, not the desk's.
@@ -240,65 +200,46 @@ button{font:inherit;font-weight:600;padding:10px 22px;border:0;border-radius:999
 <div class="hero"><h1>Bàn làm việc của bạn</h1><p>Mỗi việc là một card. Claude làm, bạn duyệt.</p><button id="b">Thử ngay</button><p id="n" style="margin-top:12px"></p></div>
 <div class="row"><div class="c"><b>Hỏi</b><br>Một câu hỏi, một card.</div><div class="c"><b>Duyệt</b><br>Quyền và kế hoạch ngay trên card.</div><div class="c"><b>Xong</b><br>Kết quả, diff, bước tiếp.</div></div>
 <script>let k=0;b.onclick=()=>{n.textContent='Đã bấm '+(++k)+' lần'}</script></body></html>`;
-async function mockup(r, desk) {
-  desk.mood(r, 'think', 'phác nè…');
-  for (const l of ['› Read docs/UI-SPEC.md', '› Read assets/icon.svg']) { await step(desk, r, 700); desk.log(r, l); }
-  desk.update(r, { busy: 'đang dựng trang…' }); desk.mood(r, 'type', 'dựng nè…');
-  await step(desk, r, 1200); desk.log(r, '› Write mockup/landing.html');
-  desk.attach(r, { id: 'landing', kind: 'html', title: 'Trang giới thiệu', path: 'mockup/landing.html', content: MOCKUP });
-  desk.update(r, { status: 'done', busy: null, summary: 'Đã dựng mockup trang giới thiệu: tiêu đề, nút "Thử ngay" và ba thẻ tính năng.',
-    next: { ask: 'Chỉnh tiếp?', actions: [{ label: 'Thêm phần bảng giá', prompt: 'thêm phần bảng giá vào mockup' }] } });
-  desk.mood(r, 'done', 'xong ✨'); desk.celebrate(r);
-  await step(desk, r, 2200); desk.mood(r, 'idle');
+async function mockup(c, desk, go) {
+  desk.mood(c, 'think', 'phác nè…');
+  await read(c, desk, go, '› Read docs/UI-SPEC.md', '› Read assets/icon.svg');
+  desk.update(c, { busy: 'đang dựng trang…' }); desk.mood(c, 'type', 'dựng nè…');
+  await read(c, desk, go, '› Write mockup/landing.html');
+  desk.attach(c, { id: 'landing', kind: 'html', title: 'Trang giới thiệu', path: 'mockup/landing.html', content: MOCKUP });
+  await finish(c, desk, go, 'Đã dựng mockup trang giới thiệu: tiêu đề, nút "Thử ngay" và ba thẻ tính năng.',
+    { next: { ask: 'Chỉnh tiếp?', actions: [{ label: 'Thêm phần bảng giá', prompt: 'thêm phần bảng giá vào mockup' }] } });
 }
 
-const PLAN = (n, note) => `## Kế hoạch${n > 1 ? ` (bản #${n})` : ''}\n1. Thêm loại card \`reply\` vào \`src/app.js\`\n2. Đưa xin quyền lên ngay trên card\n3. Viết kịch bản mock cho hỏi đáp thường\n${n > 1 ? `4. Theo góp ý: ${note}\n` : ''}\n**Không đụng:** theme, nhân vật.`;
-async function plan(r, text, desk) {
-  desk.update(r, { busy: 'lên kế hoạch…', title: /kế hoạch|plan/i.test(text) ? 'Kế hoạch' : 'Kế hoạch: ' + short(text) });
-  desk.mood(r, 'think', 'nghĩ nè…');
-  for (const l of ['› Read src/app.js', '› Grep "desk." · 18 kết quả']) { await step(desk, r, 700); desk.log(r, l); }
-  let n = 1, note = '';
-  for (;;) {
-    desk.mood(r, 'wait', 'duyệt giúp nha!');
-    const res = await desk.approve(r, { plan: PLAN(n, note) });
-    check(desk, r);
-    if (res.ok) { desk.update(r, { summary: 'Kế hoạch đã duyệt, đang làm.' }); return files(r, desk, res.mode); }
-    if (!res.note) return; // cancelled
-    n++; note = res.note;
-    desk.update(r, { busy: 'sửa kế hoạch…' }); desk.mood(r, 'type', 'sửa nè…');
-    await step(desk, r, 1200); desk.log(r, `↻ Bản #${n}`);
+const PLAN = (n, note) => `## Kế hoạch${n > 1 ? ` (bản #${n})` : ''}\n1. Thêm khung chat vào card trong \`src/app.js\`\n2. Đưa xin quyền lên ngay trên card\n3. Viết kịch bản mock cho hỏi đáp thường\n${n > 1 ? `4. Theo góp ý: ${note}\n` : ''}\n**Không đụng:** theme, nhân vật.`;
+async function plan(c, desk, go, it) {
+  desk.update(c, { busy: 'lên kế hoạch…' }); desk.mood(c, 'think', 'nghĩ nè…');
+  await read(c, desk, go, '› Read src/app.js', '› Grep "desk." · 18 kết quả');
+  for (let n = 1, note = ''; ; n++) {
+    desk.mood(c, 'wait', 'duyệt giúp nha!');
+    const res = await desk.approve(c, { plan: PLAN(n, note) });
+    go.check();
+    if (res.ok) return files(c, desk, go, { ...it, cfg: { ...it.cfg, mode: res.mode } });
+    note = res.note ?? '';
+    desk.update(c, { busy: 'sửa kế hoạch…' }); desk.mood(c, 'type', 'sửa nè…');
+    await go.step(1200); desk.log(c, `↻ Bản #${n + 1}`);
   }
 }
 
-async function files(r, desk, mode) {
+async function files(c, desk, go, { cfg }) {
   const todos = [{ t: 'Tìm file liên quan', done: false }, { t: 'Tạo thư mục desk/', done: false }, { t: 'Dời file và session chat', done: false }];
-  const tick = i => { todos[i].done = true; desk.update(r, { todos: [...todos] }); };
-  desk.update(r, { status: 'working', busy: 'đang làm…', summary: r.summary || 'Tạo thư mục desk/ và dời các file liên quan vào đó.', todos: [...todos] });
-  desk.mood(r, 'type', 'làm nè!');
-  await step(desk, r, 800); desk.log(r, '› Glob **/*desk* · 6 file'); tick(0);
-  await step(desk, r, 600);
-  const cmd = 'mkdir -p desk && git mv notes/desk*.md sessions/desk-*.jsonl desk/';
-  if (mode !== 'edits' && mode !== 'bypass') { // auto-accept and bypass skip the question
-    desk.mood(r, 'wait', 'cần bạn duyệt!');
-    const ok = await desk.permission(r, { tool: 'Bash', command: cmd });
-    check(desk, r);
-    if (!ok) {
-      again.set(r, () => files(r, desk, 'ask'));
-      desk.update(r, { status: 'error', busy: null, error: 'Không dời được file: bạn đã từ chối lệnh.' });
-      desk.mood(r, null);
-      return;
-    }
+  const tick = i => { todos[i].done = true; desk.update(c, { todos: [...todos] }); };
+  desk.update(c, { busy: 'đang làm…', todos: [...todos] }); desk.mood(c, 'type', 'làm nè!');
+  await read(c, desk, go, '› Glob **/*desk* · 6 file'); tick(0);
+  if (!['edits', 'bypass'].includes(cfg?.mode)) { // auto-accept and bypass skip the question
+    await go.step(600); desk.mood(c, 'wait', 'cần bạn duyệt!');
+    const ok = await desk.permission(c, { tool: 'Bash', command: 'mkdir -p desk && git mv notes/desk*.md sessions/desk-*.jsonl desk/' });
+    go.check();
+    if (!ok) return failed(c, desk, 'Không dời được file: bạn đã từ chối lệnh.');
   }
-  desk.mood(r, 'type', 'dời nè…');
-  await step(desk, r, 700); desk.log(r, '› Bash mkdir -p desk'); tick(1);
-  await step(desk, r, 900); desk.log(r, '› Bash git mv … · 6 file'); tick(2);
-  await step(desk, r, 500);
-  desk.update(r, { status: 'done', busy: null, summary: 'Đã tạo desk/ và dời 6 file cùng session chat vào đó.' });
-  desk.mood(r, 'done', 'xong rồi ✨');
-  desk.celebrate(r);
-  await step(desk, r, 350);
-  const rep = desk.child(r, { type: 'report', status: 'done', title: 'Dời 6 file vào desk/', summary: 'Đổi chỗ 6 file, sửa 2 đường dẫn import.', add: 2, del: 2, files: 6, revisions: [],
-    changes: [
+  desk.mood(c, 'type', 'dời nè…');
+  await read(c, desk, go, '› Bash mkdir -p desk'); tick(1);
+  await read(c, desk, go, '› Bash git mv … · 6 file'); tick(2);
+  await finish(c, desk, go, 'Đã tạo `desk/`, dời 6 file cùng session chat vào đó và sửa 2 đường dẫn import.', { next: COMMIT, changes: [
       { path: 'desk/desk-idea.md', from: 'notes/desk-idea.md', status: 'renamed' },
       { path: 'desk/desk-plan.md', from: 'notes/desk-plan.md', status: 'renamed' },
       { path: 'desk/sessions/desk-01.jsonl', from: 'sessions/desk-01.jsonl', status: 'renamed' },
@@ -312,118 +253,39 @@ async function files(r, desk, mode) {
   ## Ghi chú
 - Ý tưởng ban đầu: [notes/desk-idea.md](notes/desk-idea.md)
 + Ý tưởng ban đầu: [desk/desk-idea.md](desk/desk-idea.md)`) },
-    ],
-    next: { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] } });
-  desk.mood(r, null);
-  desk.mood(rep, 'done', 'báo cáo nè!');
-  await sleep(2200);
-  if (desk.alive(rep) && rep.status === 'done') desk.mood(rep, 'idle');
+    ] }, 'xong rồi ✨');
 }
 
 /* ---- devlog: one scenario among others ---- */
-function devlog(text, desk) {
-  const root = desk.root({ text, status: 'working', busy: 'đọc devlog…', revisions: [] });
-  found.set(root, new Set(TASKS.map(t => t.card.ref)));
-  return play(root, desk, () => listTasks(root, desk));
+async function devlog(c, desk, go) {
+  desk.update(c, { busy: 'đọc devlog…' }); desk.mood(c, 'think', 'đọc devlog…');
+  await read(c, desk, go, '› Read devlog · 24 mục', '› Lọc việc giao cho bạn');
+  desk.list(c, { id: 'devlog', title: 'Việc của bạn hôm nay', items: TASKS.map(({ card: k }) => ({ ref: k.ref, title: k.title, detail: k.summary })) });
+  await finish(c, desk, go, `Có ${TASKS.length} việc giao cho bạn. Tách việc nào ra thì việc đó có card riêng.`, {}, `tìm thấy ${TASKS.length} việc!`);
 }
-async function listTasks(root, desk) {
-  desk.mood(root, 'think', 'đọc devlog…');
-  for (const l of ['› Read devlog · 24 mục', '› Lọc việc giao cho bạn', `✓ Tìm thấy ${TASKS.length} việc`]) { await step(desk, root, 560); desk.log(root, l); }
-  desk.update(root, { status: 'done', busy: null, count: TASKS.length });
-  desk.mood(root, 'done', `tìm thấy ${TASKS.length} việc!`);
-  const tasks = [];
-  for (const t of TASKS) {
-    const c = desk.child(root, { type: 'task', status: 'todo', ...t.card }, { quiet: true });
-    if (!c) return;
-    work.set(c, t.work); tasks.push(c);
-    await step(desk, root, 150);
-  }
-  desk.focus(root, ...tasks);
-  await step(desk, root, 2000);
-  desk.mood(root, 'idle');
-}
-
-async function runTask(c, desk) {
-  const w = work.get(c);
-  desk.update(c, { status: 'working', logs: [] });
+async function task(c, desk, go, { text, cfg }) {
+  const { card: k, work: w } = TASKS.find(t => text.toUpperCase().includes(t.card.ref)) ?? TASKS[0];
   desk.mood(c, 'type', 'typing!');
-  for (const l of [`› Read ${c.file}`, `› Grep "${w.grep}" · 6 kết quả`]) { await step(desk, c, 800); desk.log(c, l); }
-  const side = k => ({ text: w.diff.filter(l => (l.k === ' ' && !l.t.startsWith('@@')) || l.k === k).map(l => l.t).join('\n'), more: 0 });
-  const auto = ['edits', 'bypass'].includes(c.cfg?.mode); // these modes edit without asking
-  if (!auto) desk.mood(c, 'wait', 'cần bạn duyệt!');
-  const edit = auto || await desk.permission(c, { tool: 'Edit', command: w.edit, change: { old: side('-'), new: side('+') } });
-  check(desk, c);
-  if (!edit) { again.set(c, () => runTask(c, desk)); desk.update(c, { status: 'error', error: 'Chưa sửa được file: bạn đã từ chối.' }); desk.mood(c, null); return; }
-  desk.mood(c, 'type', 'typing!');
+  await read(c, desk, go, `› Read ${k.file}`, `› Grep "${w.grep}" · 6 kết quả`);
+  const side = s => ({ text: w.diff.filter(l => (l.k === ' ' && !l.t.startsWith('@@')) || l.k === s).map(l => l.t).join('\n'), more: 0 });
+  const ask = async data => { desk.mood(c, 'wait', 'cần bạn duyệt!'); const ok = await desk.permission(c, data); go.check(); desk.mood(c, 'type', 'typing!'); return ok; };
+  if (!['edits', 'bypass'].includes(cfg?.mode) && !await ask({ tool: 'Edit', command: w.edit, change: { old: side('-'), new: side('+') } }))
+    return failed(c, desk, 'Chưa sửa được file: bạn đã từ chối.');
   desk.log(c, `› Edit ${w.edit}  +${w.add} −${w.del}`);
-  await step(desk, c, 600);
-  desk.mood(c, 'wait', 'cần bạn duyệt!');
-  const ok = await desk.permission(c, { tool: 'Bash', command: 'npm test' });
-  check(desk, c);
-  desk.mood(c, 'type', 'chạy test…');
-  if (ok) { await step(desk, c, 700); desk.log(c, '› Bash npm test'); await step(desk, c, 1100); desk.log(c, '✓ 42 passed · 0 failed'); }
-  else { await step(desk, c, 500); desk.log(c, '✕ Bỏ qua test (bạn đã từ chối)'); }
-  await step(desk, c, 700);
-  desk.update(c, { status: 'done' });
-  desk.mood(c, 'done', 'xong rồi ✨');
-  desk.celebrate(c);
-  await step(desk, c, 350);
-  const rep = desk.child(c, { type: 'report', status: 'done', ...w.report, add: w.add, del: w.del, files: w.files, changes: [{ path: w.edit, status: 'modified', lines: w.diff }, ...(w.more || [])], revisions: [],
-    next: { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] } });
-  desk.mood(c, null);
-  desk.mood(rep, 'done', 'báo cáo nè!'); // the character hops over to the new card
-  await sleep(2200);
-  if (desk.alive(rep) && rep.status === 'done') desk.mood(rep, 'idle');
-}
-
-// The user refined the devlog question: keep the original, add a revision, append new tasks under the list.
-// ponytail: mock picks the next 2 unseen tasks from MORE; a real backend decides from the refined question.
-async function refine(root, text, desk) {
-  const seen = found.get(root) || new Set();
-  desk.update(root, { status: 'working', busy: 'lọc lại…' });
-  desk.mood(root, 'think', 'lọc lại…');
-  for (const l of [`› Đọc lại devlog theo: "${text}"`, '› So với danh sách đã có']) { await step(desk, root, 700); desk.log(root, l); }
-  const fresh = MORE.filter(t => !seen.has(t.card.ref)).slice(0, 2);
-  await step(desk, root, 500);
-  desk.log(root, fresh.length ? `✓ Thêm ${fresh.length} việc mới` : '✓ Không có việc mới');
-  const added = [];
-  for (const t of fresh) {
-    seen.add(t.card.ref);
-    const c = desk.child(root, { type: 'task', status: 'todo', ...t.card }, { quiet: true });
-    work.set(c, t.work); added.push(c);
-    await step(desk, root, 150);
-  }
-  desk.update(root, { status: 'done', busy: null, count: root.count + added.length, revisions: [...(root.revisions || []), { n: (root.revisions?.length || 0) + 1, text, added: added.length }] });
-  desk.mood(root, 'done', added.length ? `thêm ${added.length} việc!` : 'không có việc mới');
-  if (added.length) { desk.celebrate(root); desk.focus(root, ...added); }
-  await step(desk, root, 2200);
-  desk.mood(root, 'idle');
-}
-
-async function revise(r, text, desk) {
-  desk.update(r, { status: 'working' });
-  desk.mood(r, 'type', 'sửa nè…');
-  await step(desk, r, 2300);
-  const add = 5 + Math.floor(Math.random() * 30), del = Math.floor(Math.random() * 12);
-  desk.update(r, { status: 'done', add: r.add + add, del: r.del + del, revisions: [...r.revisions, { n: r.revisions.length + 2, text, add, del }],
-    next: { ask: 'Commit bản sửa này?', actions: [{ label: 'Commit' }] } });
-  desk.mood(r, 'done', 'đã cập nhật!');
-  desk.celebrate(r);
-  await step(desk, r, 2200);
-  desk.mood(r, 'idle');
+  await go.step(600);
+  const test = await ask({ tool: 'Bash', command: 'npm test' });
+  await read(c, desk, go, ...(test ? ['› Bash npm test', '✓ 42 passed · 0 failed'] : ['✕ Bỏ qua test (bạn đã từ chối)']), `› Đọc lại ${w.edit}`);
+  await finish(c, desk, go, `**${k.ref} · ${w.report.title}.** ${w.report.summary}`,
+    { next: COMMIT, changes: [{ path: w.edit, status: 'modified', lines: w.diff }, ...(w.more || [])] }, 'xong rồi ✨');
 }
 
 // commit / PR / deploy: the steps run on the card that asked for them, then Claude suggests what could come next
-async function runAction(from, kind, desk) {
-  const A = ACTIONS[kind];
-  const run = desk.run(from, { label: A.label, steps: A.steps });
-  if (!run) return;
-  desk.mood(from, 'type', kind === 'deploy' ? 'build…' : 'đang làm…');
-  for (let i = 0; i < A.steps.length; i++) { await step(desk, from, 1000); run.step(i + 1); }
-  run.done(A.result((from.title || 'update').toLowerCase()));
-  desk.update(from, { next: kind === 'commit' ? { ask: 'Deploy lên staging?', actions: [{ label: 'Deploy' }, { label: 'Mở PR', prompt: 'mở PR' }] } : null });
-  desk.mood(from, 'done', kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
-  desk.celebrate(from);
-  await step(desk, from, 2400);
-  desk.mood(from, 'idle');
+async function action(c, desk, go, it, kind) {
+  const A = ACTIONS[kind], run = desk.run(c, { label: A.label, steps: A.steps });
+  desk.mood(c, 'type', kind === 'deploy' ? 'build…' : 'đang làm…');
+  for (let i = 0; i < A.steps.length; i++) { await go.step(1000); run?.step(i + 1); }
+  await finish(c, desk, go, A.result, { next: kind === 'commit' ? { ask: 'Deploy lên staging?', actions: [{ label: 'Deploy' }, { label: 'Mở PR', prompt: 'mở PR' }] } : null },
+    kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
+
+const SCENES = { chat, doc, mockup, plan, files, devlog, task };

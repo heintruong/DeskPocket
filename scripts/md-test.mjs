@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the tiny markdown renderer (src/md.js): node scripts/md-test.mjs
 import assert from 'node:assert/strict';
-import { md, reveal } from '../src/md.js';
+import { md, blocks, reveal } from '../src/md.js';
 
 assert.equal(md('# A'), '<h4>A</h4>');
 assert.equal(md('## A\n### B'), '<h5>A</h5><h6>B</h6>');
@@ -16,6 +16,11 @@ assert.equal(md('a\nb\n\nc'), '<p>a<br>b</p><p>c</p>');
 assert.equal(md('văn\n- x'), '<p>văn</p><ul><li>x</li></ul>');
 assert.equal(md(''), '');
 assert.equal(md(null), '');
+// cắt thành khối ở dòng trống, không cắt trong khối code: nối lại đúng bằng md() cả bài
+const long = '# A\nđoạn\n\n\n- x\n- y\n\n```js\na\n\nb\n```\ncuối\n\n1. m\n\n2. n\n\n```\nchưa đóng\n\nx';
+assert.equal(blocks(long).length, 6);
+assert.equal(blocks(long).map(md).join(''), md(long));
+assert.deepEqual([blocks(''), blocks(null)], [[], []]);
 // chữ để duyệt: giữ xuống dòng, ký tự ẩn hay đảo chiều hiện thành mã, emoji giữ nguyên
 const uc = h => `<span class="uc">U+${h}</span>`;
 assert.equal(reveal('echo ok #\nrm\t-rf <a>'), 'echo ok #\nrm\t-rf &lt;a&gt;');

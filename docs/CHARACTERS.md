@@ -66,7 +66,7 @@ Màu `accent` dùng cho phụ kiện và điểm nhấn: gọng kính, tai nghe,
 
 JSON sai chuẩn hoặc thuộc bộ khác sẽ bị từ chối kèm lý do.
 
-Mỗi bộ có **4 ô** nhân vật, lưu riêng theo từng bộ trong trình duyệt, nên đổi bộ qua lại không mất chỉnh sửa. Card nhớ **số ô** chứ không nhớ nhân vật: card câu hỏi gốc dùng ô 1 (nhân vật của tài khoản), các card task lần lượt dùng ô 2, 3, 4 rồi quay vòng. Vì vậy đổi bộ là mọi card trên bàn đổi theo ngay.
+Mỗi bộ có **4 ô** nhân vật, lưu riêng theo từng bộ trong trình duyệt, nên đổi bộ qua lại không mất chỉnh sửa. Card nhớ **số ô** chứ không nhớ nhân vật: card câu hỏi đầu tiên dùng ô 1 (nhân vật của tài khoản), các card nối sau nó lần lượt dùng ô 2, 3, 4 rồi quay vòng. Vì vậy đổi bộ là mọi card trên bàn đổi theo ngay.
 
 ---
 

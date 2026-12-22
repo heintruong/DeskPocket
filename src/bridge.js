@@ -12,6 +12,7 @@ let es = null, req = 0;
 let byId = new Map();      // id của daemon → card
 let idOf = new WeakMap();  // card → id của daemon
 const last = new WeakMap(); // trạng thái cuối daemon báo (card.status có thể đã đổi trước vì người dùng vừa bấm)
+const dirs = new Map();    // thư mục đang hỏi cho hộp chọn → hàm trả lời
 const lists = new Map();   // thư mục → danh sách file cho menu `@`
 
 /* ===== trạng thái kết nối: connected null = đang nối ===== */
@@ -30,8 +31,8 @@ function lost(note, action = null, error = CUT) {
   byId = new Map(); idOf = new WeakMap(); lists.clear(); // daemon bỏ mọi card khi đứt kết nối
   status({ connected: false, note, action });
   for (const c of cards) { // phiên đã mất: card không chạy tiếp được nữa nên không mời Thử lại
-    if (['working', 'wait'].includes(c.status)) end(c, error);
-    else if (refused.delete(c)) end(c);
+    if (c.queue.length) desk.unsent(c); // câu Claude chưa đọc quay lại ô gõ
+    if (['working', 'wait'].includes(c.status)) apply(c, { status: 'error', busy: null, error, retry: false });
     else if (c.status === 'error') apply(c, { retry: false });
   }
   opened();
@@ -72,24 +73,11 @@ async function post(msg) {
   const m = await r.json().catch(() => null);
   if (m?.t !== 'ok') throw new Error(m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.');
 }
-const refused = new WeakMap(); // card → {text, back}: prompt daemon chưa nhận, và trạng thái card trước đó
-const inflight = new WeakSet(); // card đang có prompt hoặc Thử lại chưa được trả lời
-const end = (card, error = ENDED) => apply(card, { status: 'error', busy: null, error, retry: false });
-// prompt, retry: mỗi card một tin một lúc; lỗi hiện ngay trên card đó. Prompt bị từ chối thì Thử lại gửi lại đúng prompt ấy,
-// không chạy lại lượt cũ của card (có thể chạy lại lệnh).
-async function turn(card, msg) {
-  if (inflight.has(card)) return;
-  const id = idOf.get(card), back = refused.get(card)?.back ?? { status: card.status, error: card.error ?? null };
-  if (!id) return end(card);
-  inflight.add(card);
-  try {
-    await post({ ...msg, card: id });
-    if (msg.t === 'prompt' && refused.delete(card)) apply(card, { ...back, retry: undefined }); // hết lỗi gửi; lỗi thật từ trước thì còn
-  } catch (e) {
-    if (!idOf.has(card)) return end(card);
-    if (msg.t === 'prompt') refused.set(card, { text: msg.text, back });
-    apply(card, { status: 'error', busy: null, error: e.message, retry: msg.t === 'prompt' || undefined });
-  } finally { inflight.delete(card); }
+/** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
+async function to(card, msg) {
+  const id = idOf.get(card);
+  if (!id) throw new Error(ENDED);
+  await post({ ...msg, card: id });
 }
 
 /* ===== daemon → bàn ===== */
@@ -103,7 +91,7 @@ function effects(card, { status: s, body }) {
   last.set(card, s);
   if (s === 'working') desk.mood(card, 'type');
   else if (s === 'wait') desk.mood(card, 'wait', 'cần bạn duyệt!');
-  else if (s === 'done' && card.type === 'reply' && body != null) { // `done` không kèm `body` là đã dừng, không ăn mừng
+  else if (s === 'done' && card.type === 'work' && body != null) { // `done` không kèm `body` là đã dừng, không ăn mừng
     desk.celebrate(card); desk.mood(card, 'done', 'xong ✨');
     setTimeout(() => { if (last.get(card) === 'done') desk.mood(card, null); }, 2000);
   } else desk.mood(card, null);
@@ -114,6 +102,11 @@ function born(id, card, data) {
   desk.focus(card);
   if (data.status) effects(card, data);
 }
+const ASK = {
+  perm: [(c, d) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change }), 'cần bạn duyệt!'],
+  plan: [(c, d) => desk.approve(c, { plan: d.plan }), 'duyệt giúp nha!'],
+  choice: [(c, d) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }), 'hỏi bạn nè!'],
+};
 const ON = {
   welcome(m) {
     if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
@@ -137,17 +130,24 @@ const ON = {
     apply(byId.get(m.card), p);
     if (m.patch?.body != null && st.auth === false) status({ auth: true }); // vừa trả lời được: đã đăng nhập
   },
+  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text }); },
+  unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
+  attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path }); },
+  list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },
   async ask(m) {
     const c = byId.get(m.card);
     if (!c) return;
-    if (m.kind !== 'perm') return console.warn(`[bridge] loại quyết định lạ: ${m.kind}`);
-    const value = await desk.permission(c, { tool: m.data?.tool, command: m.data?.command, change: m.data?.change });
+    const [open, bubble] = ASK[m.kind] ?? [];
+    if (!open) return console.warn(`[bridge] loại quyết định lạ: ${m.kind}`);
+    desk.mood(c, 'wait', bubble);
+    const value = await open(c, m.data ?? {});
     if (st.connected) post({ t: 'answer', ask: m.ask, value }).catch(() => {}); // daemon có thể đã tự hủy quyết định này
   },
   files(m) { lists.set(m.folder, m.list); onFiles(); },
+  dirs(m) { dirs.get(m.folder)?.({ path: m.path, home: m.home, list: m.list }); dirs.delete(m.folder); },
 };
 
 export const backend = {
@@ -158,12 +158,13 @@ export const backend = {
   // lỗi (vd. thư mục sai) thì Promise bị từ chối; giao diện hiện thông báo nhanh
   async ask(text, d, cfg) {
     desk = d;
-    await post({ t: 'ask', text, cfg });
+    await post({ t: 'ask', text, cfg, msg: crypto.randomUUID() });
     if (cfg.folder && !backend.folders.includes(cfg.folder)) backend.folders.push(cfg.folder);
   },
-  prompt: (card, text, d, cfg) => turn(card, { t: 'prompt', text, cfg }),
-  retry: (card, d, cfg) => turn(card, refused.has(card) ? { t: 'prompt', text: refused.get(card).text, cfg } : { t: 'retry', cfg }),
-  blocked: card => !idOf.has(card) ? ENDED : inflight.has(card) ? 'Đang gửi câu trước, chờ một chút.' : null,
+  prompt: (card, text, d, cfg, msg) => to(card, { t: 'prompt', text, cfg, msg }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
+  retry: (card, d, cfg) => to(card, { t: 'retry', cfg }),
+  split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
+  blocked: card => idOf.has(card) ? null : ENDED,
   stop(card) {
     const id = idOf.get(card);
     if (id) post({ t: 'stop', card: id }).catch(e => idOf.has(card) && apply(card, { status: 'error', busy: null, error: e.message }));
@@ -172,6 +173,12 @@ export const backend = {
     const id = idOf.get(card);
     for (const [k, c] of byId) if (!desk.alive(c)) byId.delete(k);
     if (id) post({ t: 'close', card: id }).catch(() => {});
+  },
+  /** Thư mục con của `folder` (null: thư mục nhà) → {path, home, list}. */
+  async browse(folder = null) {
+    const p = new Promise(r => dirs.set(folder, r)); // `dirs` có thể tới trước khi POST trả lời
+    await post({ t: 'dirs', folder });
+    return p;
   },
   // ponytail: hỏi một lần cho mỗi thư mục, file tạo sau đó chỉ hiện khi nối lại; cần tươi hơn thì hỏi lại mỗi lần mở menu
   files(folder) {

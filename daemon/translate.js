@@ -1,8 +1,12 @@
 // @ts-check
 // Đổi message của Agent SDK thành tin cho trình duyệt (src/wire.js, FROM_DAEMON).
-// Mỗi lượt một translator: nhớ session, uuid cuối, chữ của lượt, todo của lượt.
+// Mỗi lần chạy một translator: nhớ session, uuid cuối, chữ và todo của lượt đang chạy; `next()` khi sang lượt kế.
+
+import path from 'node:path';
+import { inside, real } from './paths.js';
 
 const AUTH_ERROR = 'Chưa đăng nhập Claude Code. Chạy `claude` trong terminal rồi gõ /login, sau đó bấm Thử lại.';
+const ASK_TOOLS = ['AskUserQuestion', 'ExitPlanMode']; // card đã giữ câu hỏi và câu trả lời
 const TASK_TOOLS = ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
 
 /** @param {string} s @param {number} n */
@@ -22,18 +26,25 @@ export const plain = t => {
 /** @param {number} n */
 const pad = n => String(n).padStart(2, '0');
 
-/** @param {{card: string, emit: (msg: any) => void, question?: string, limitState?: {sent: string}}} o
- * `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` */
-export function createTranslator({ card, emit, question, limitState = { sent: 'allowed' } }) {
+/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null}} o
+ * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` */
+export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null }) {
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
   /** @type {string|undefined} */ let assistantError;
-  /** @type {string[]} */ const texts = [];
+  /** @type {string[]} */ let texts = [];
+  let streamed = false; // lượt này đã có chữ chạy ra
+  let told = false; // câu trả lời của lượt này đã gửi
+  let failed = false; // result gần nhất là lỗi
   /** @type {Map<string, string>} */ const pendingCreate = new Map(); // tool_use_id -> subject
+  /** @type {Set<string>} */ const quiet = new Set(); // tool_use_id của ASK_TOOLS
   /** @type {Map<string, {t: string, done: boolean}>} */ const todos = new Map(); // task id -> mục
+  /** Đường dẫn trong thư mục làm việc thì tương đối; ngoài thư mục, kể cả qua symlink, thì giữ nguyên. @param {string} f */
+  const shown = f => cwd && inside(f, cwd) ? path.relative(real(cwd), real(path.resolve(cwd, f))) || '.' : f;
   const update = (/** @type {object} */ patch) => emit({ t: 'update', card, patch });
-  const sendTodos = () => update({ todos: [...todos.values()].map(x => ({ ...x })) });
+  const list = () => [...todos.values()].map(x => ({ ...x }));
+  const sendTodos = () => update({ todos: list() });
 
   function sendLimits() {
     const k = limits?.status ?? 'none';
@@ -61,8 +72,10 @@ export function createTranslator({ card, emit, question, limitState = { sent: 'a
         else if (b.name === 'TaskUpdate') {
           const x = todos.get(String(i.taskId));
           if (i.status === 'completed' && x && !x.done) { x.done = true; sendTodos(); }
-        } else if (!TASK_TOOLS.includes(b.name)) {
-          const arg = String(i.file_path ?? i.command ?? i.pattern ?? '').replace(/\s+/g, ' ').slice(0, 80);
+        } else if (ASK_TOOLS.includes(b.name)) quiet.add(b.id);
+        else if (!TASK_TOOLS.includes(b.name)) {
+          const file = i.file_path ?? i.notebook_path;
+          const arg = file != null ? shown(String(file)) : String(i.command ?? i.pattern ?? '').replace(/\s+/g, ' ').slice(0, 80);
           emit({ t: 'log', card, line: `› ${b.name}${arg ? ' ' + arg : ''}` });
         }
       }
@@ -79,14 +92,22 @@ export function createTranslator({ card, emit, question, limitState = { sent: 'a
         pendingCreate.delete(b.tool_use_id);
         const id = m.tool_use_result?.task?.id;
         if (!b.is_error && id != null) { todos.set(String(id), { t: subject, done: false }); sendTodos(); }
-      } else if (b.is_error) {
+      } else if (b.is_error && !quiet.has(b.tool_use_id)) {
         const c = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
         emit({ t: 'log', card, line: '✕ ' + cut(c, 80) });
       }
     }
   }
 
-  function onResult(/** @type {any} */ m) {
+  /** Câu trả lời của lượt và tóm tắt. */
+  function answer(/** @type {string} */ body) {
+    told = true;
+    const first = plain(body.trimStart().slice(0, 2000).split(/\n\s*\n/)[0]); // tóm tắt chỉ cần 160 ký tự; regex của plain() chậm dần theo bình phương độ dài
+    return { body, summary: [...first].length > 160 ? [...first].slice(0, 159).join('') + '…' : first };
+  }
+
+  function onResult(/** @type {any} */ m, /** @type {boolean} */ more) {
+    failed = true;
     if (m.terminal_reason === 'aborted_streaming') {
       update({ status: 'done', busy: null });
       emit({ t: 'log', card, line: '✕ Đã dừng' });
@@ -98,25 +119,24 @@ export function createTranslator({ card, emit, question, limitState = { sent: 'a
     } else if (m.is_error) {
       update({ status: 'error', busy: null, error: cut(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.'), 160) });
     } else {
-      const body = texts.join('\n\n') || String(m.result ?? '');
-      const first = plain(body.trimStart().slice(0, 2000).split(/\n\s*\n/)[0]); // tóm tắt chỉ cần 160 ký tự; regex của plain() chậm dần theo bình phương độ dài
-      /** @type {Record<string, any>} */
-      const patch = { status: 'done', busy: null, body, summary: [...first].length > 160 ? [...first].slice(0, 159).join('') + '…' : first };
-      if (question) patch.title = short(question);
-      update(patch);
+      failed = false;
+      const a = answer(texts.join('\n\n') || String(m.result ?? ''));
+      update(more ? { busy: 'đang nghĩ…', ...a } : { status: 'done', busy: null, ...a });
     }
   }
 
   return {
-    /** @param {any} m */
-    feed(m) {
+    /** @param {any} m @param {boolean} [more] còn câu đang chờ: có result thì card vẫn đang làm */
+    feed(m, more = false) {
       switch (m.type) {
         case 'system':
           if (m.subtype === 'init') sessionId = m.session_id ?? sessionId;
           break;
         case 'stream_event': {
           const d = m.event?.delta;
-          if (!m.parent_tool_use_id && m.event?.type === 'content_block_delta' && d?.type === 'text_delta') emit({ t: 'stream', card, text: d.text });
+          if (m.parent_tool_use_id) break;
+          if (m.event?.type === 'content_block_start' && m.event.content_block?.type === 'text' && streamed) emit({ t: 'stream', card, text: '\n\n' }); // như `body`
+          if (m.event?.type === 'content_block_delta' && d?.type === 'text_delta') { streamed = true; emit({ t: 'stream', card, text: d.text }); }
           break;
         }
         case 'assistant': if (!m.parent_tool_use_id) onAssistant(m); break;
@@ -125,9 +145,17 @@ export function createTranslator({ card, emit, question, limitState = { sent: 'a
           limits = m.rate_limit_info;
           if (limits?.status) sendLimits();
           break;
-        case 'result': onResult(m); break;
+        case 'result': onResult(m, more); break;
       }
     },
+    /** Claude chuyển sang câu kế: chốt câu trả lời của lượt đang chạy rồi tính lại từ đầu. Todo còn dở thì đi theo. */
+    next() {
+      if (!told && texts.length) update(answer(texts.join('\n\n')));
+      texts = []; told = false; streamed = false; lastUuid = null; assistantError = undefined;
+      if ([...todos.values()].every(x => x.done)) todos.clear();
+    },
+    todos: list,
+    failed: () => failed,
     /** Tin cuối của câu trả lời, để resume hay fork tiếp; null khi Claude chưa thật sự trả lời. */
     lastUuid: () => lastUuid,
     sessionId: () => sessionId,

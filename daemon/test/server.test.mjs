@@ -103,7 +103,7 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
   const csp = r.headers['content-security-policy'];
   assert.equal(r.headers['x-frame-options'], 'DENY');
   assert.equal(r.headers['x-content-type-options'], 'nosniff');
-  for (const d of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "connect-src 'self'"]) assert.ok(csp.split('; ').includes(d), d);
+  for (const d of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "connect-src 'self'", "frame-src 'self'", "form-action 'none'"]) assert.ok(csp.split('; ').includes(d), d);
   for (const dest of ['iframe', 'frame', 'embed', 'object', 'fencedframe']) for (const p of ['/', '/index.html', '/?mock', '/src/app.js'])
     assert.equal((await req(p, { headers: { 'sec-fetch-dest': dest } })).code, 403, dest + p);
   assert.equal((await req('/', { headers: { 'sec-fetch-dest': 'document' } })).code, 200);

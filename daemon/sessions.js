@@ -1,26 +1,34 @@
 // @ts-check
-// Card ↔ session Claude: mỗi nhánh một session (docs/ARCHITECTURE.md mục 2, 5).
+// Card ↔ session Claude: mỗi card một việc, nhiều lượt trong một session (docs/ARCHITECTURE.md mục 2, 5).
 // Cấu hình chốt và hành vi thật của SDK: "Kết quả spike" cuối docs/plans/2026-12-22-lat-1-claude-that.md.
 import fs from 'node:fs';
-import fsp from 'node:fs/promises';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder } from './security.js';
+import { HOME, real, inside, listFiles, listDirs } from './paths.js';
+import { createChanges } from './changes.js';
+import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 
-const HOME = os.homedir();
-const TOOLS = ['Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
+const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
   'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
 const LOCK_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
-const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'default', bypass: 'bypassPermissions' };
+const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', bypass: 'bypassPermissions' };
+const STRICT = ['plan', 'ask', 'edits', 'bypass']; // từ chặt tới lỏng
+const stricter = (/** @type {string} */ a, /** @type {string} */ b) => STRICT.indexOf(b) < STRICT.indexOf(a) ? b : a;
 export const MODELS = ['opus', 'sonnet', 'haiku'];
 const EFFORTS = ['low', 'medium', 'high', 'max'];
 const THINK = 'đang nghĩ…';
 const WAIT_TURN = 'đang chờ lượt…';
 const WAIT_FOLDER = 'đang chờ thư mục (nhánh khác đang làm)…';
 const GONE = 'Không tìm thấy card này.';
+const RUNNING = 'Card này đang chạy.';
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const EMPTY = 'Câu hỏi đang trống.';
+const BAD_ID = 'Mã câu không hợp lệ hoặc đã dùng.';
+const NO_MODE = 'Không đổi được chế độ quyền nên đã dừng lượt này. Hãy gửi lại câu của bạn.';
 const LEFT = 'Kết nối đã đổi trước khi câu này chạy. Hãy gửi lại.';
 const DENY = { behavior: 'deny', message: 'Người dùng từ chối.' };
 
@@ -28,21 +36,6 @@ const DENY = { behavior: 'deny', message: 'Người dùng từ chối.' };
 export const cleanEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !(
   k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k === 'AI_AGENT' || k.startsWith('CLAUDE_AGENT_SDK_') ||
   (k.startsWith('CLAUDE_CODE_') && k !== 'CLAUDE_CODE_OAUTH_TOKEN' && !k.startsWith('CLAUDE_CODE_USE_')))));
-
-/** realpath của phần còn tồn tại gần nhất, nối lại phần chưa tồn tại. @param {string} abs */
-const real = (abs) => {
-  try { return fs.realpathSync(abs); } catch {
-    const up = path.dirname(abs);
-    return up === abs ? abs : path.join(real(up), path.basename(abs));
-  }
-};
-
-/** So trên đường dẫn thật nên symlink trong `cwd` trỏ ra ngoài không lọt. @param {string} p @param {string} cwd */
-const inside = (p, cwd) => {
-  const abs = real(path.resolve(cwd, p.startsWith('~') ? path.join(HOME, p.slice(1)) : p));
-  const root = real(cwd);
-  return abs === root || abs.startsWith(root.endsWith(path.sep) ? root : root + path.sep); // root là `/` thì đã có sẵn dấu `/`
-};
 
 /** @type {string|null} */ let tmpRoot = null;
 /**
@@ -138,6 +131,13 @@ export function askData(tool, input, cwd) {
   return { tool, command, change };
 }
 
+/** Câu hỏi của AskUserQuestion, đúng hình dạng cho `desk.choose`; sai hình dạng thì null. @param {any} input */
+function questions(input) {
+  const list = input?.questions, str = (/** @type {any} */ v) => typeof v === 'string';
+  if (!Array.isArray(list) || !list.length || !list.every((q) => str(q?.question) && Array.isArray(q.options) && q.options.every((/** @type {any} */ o) => str(o?.label)))) return null;
+  return list.map((q) => ({ question: q.question, multi: q.multiSelect === true, options: q.options.map((/** @type {any} */ o) => ({ label: o.label, hint: str(o.description) ? o.description : '' })) }));
+}
+
 /**
  * Lời nhắn gửi Claude: câu mới, kèm các câu cũ chưa được trả lời làm bối cảnh. Người dùng đã bấm Dừng thì Claude không được
  * tự làm tiếp việc đó. Mỗi dòng câu cũ có `> ` nên không lẫn với câu mới.
@@ -175,6 +175,7 @@ const locked = (cwd) => ({
     disableAllHooks: true,
     disableSkillShellExecution: true,
     autoMemoryEnabled: false,
+    useAutoModeDuringPlan: false, // plan mode không để một model khác tự duyệt lệnh thay người dùng
     // CLAUDE.md và rules đọc từ `cwd` chứ không từ projectConfigRoot. CLAUDE.md là symlink ra ngoài thư mục thì bỏ;
     // file nó `@` tới mà nằm ngoài thì Claude Code tự bỏ. ponytail: không xét CLAUDE.md trong thư mục con
     claudeMdExcludes: [`${HOME}/.claude/**`, `${HOME}/CLAUDE.md`, '**/.claude/rules/**',
@@ -185,12 +186,15 @@ const locked = (cwd) => ({
   strictMcpConfig: true,
   mcpServers: {},
   sandbox: { enabled: true, allowUnsandboxedCommands: false },
-  env: cleanEnv(process.env),
+  // Claude Code tự đọc mọi `@đường-dẫn` trong câu hỏi, không qua hook và không hỏi, kể cả khi chữ đó do Claude viết (dòng danh sách, đoạn trích).
+  // Tắt đi thì Claude phải gọi Read, đi qua hook như mọi lần đọc. (`permissions.blockFileToolReadsOutsideWorkingDirectories` cũng chặn được
+  // nhưng từ chối luôn cả Write ra ngoài mà người dùng muốn duyệt.)
+  env: { ...cleanEnv(process.env), CLAUDE_CODE_DISABLE_FILE_MENTIONS: '1' },
 });
 
 /**
  * @param {{cwd: string, folder: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
- *   lock?: (signal: AbortSignal) => Promise<void>}} t
+ *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, allowBypass?: boolean}} t
  * @param {{model?: string, effort?: string, mode?: string}} cfg
  */
 export function optionsFor(t, cfg) {
@@ -199,10 +203,11 @@ export function optionsFor(t, cfg) {
     model: cfg.model,
     effort: cfg.effort,
     permissionMode: MODES[/** @type {keyof MODES} */ (cfg.mode)] ?? 'default',
-    ...(cfg.mode === 'bypass' ? { allowDangerouslySkipPermissions: true } : {}), // chỉ tới được đây khi daemon chạy với --allow-bypass
+    ...(t.allowBypass ? { allowDangerouslySkipPermissions: true } : {}), // chỉ khi daemon chạy với --allow-bypass; chưa bật gì, chỉ cho phép đổi sang sau
     includePartialMessages: true,
-    disallowedTools: ['AskUserQuestion'],
-    tools: t.folder ? TOOLS : [],
+    extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
+    tools: t.folder ? TOOLS : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
+    ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
     canUseTool: t.canUseTool,
     abortController: t.abortController,
     hooks: {
@@ -210,10 +215,16 @@ export function optionsFor(t, cfg) {
         matcher: 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit',
         onFailure: 'block', // không lấy được khóa thư mục thì không sửa
         timeout: 86400, // chờ khóa thư mục có thể lâu (nhánh khác đang chờ người dùng duyệt)
-        hooks: [async (/** @type {any} */ input, /** @type {any} */ _id, /** @type {{signal: AbortSignal}} */ { signal }) => {
+        hooks: [async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ { signal }) => {
           const d = t.folder ? outsideCwd(input.tool_name, input.tool_input, t.cwd) : null;
           if (d === 'deny') return decide('deny', 'DeskPocket chỉ cho đọc file trong thư mục làm việc.');
-          if (LOCK_TOOLS.includes(input.tool_name)) await t.lock?.(signal);
+          await t.settled?.(); // đang đổi quyền thì chờ xong, để tool này không lọt qua bằng quyền cũ
+          // plan mode không giữ khóa: kế hoạch chờ duyệt lâu, không được chặn nhánh khác. Tool sửa file được duyệt riêng thì permit() lấy khóa
+          if (LOCK_TOOLS.includes(input.tool_name) && !t.planning?.()) {
+            await t.lock?.(signal);
+            await t.settled?.();
+            await t.before?.(input.tool_name, id);
+          }
           return d === 'ask' ? decide('ask', 'Lệnh chạm tới đường dẫn ngoài thư mục làm việc.') : {};
         }],
       }],
@@ -222,33 +233,22 @@ export function optionsFor(t, cfg) {
   };
 }
 
-/** Prompt dạng AsyncIterable, giữ mở tới khi gọi close(). @param {string} text */
-function openPrompt(text) {
-  let close = () => {};
-  const closed = new Promise((r) => (close = () => r(undefined)));
-  async function* gen() {
-    yield { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' };
-    await closed;
-  }
-  return { gen: gen(), close };
-}
-
-/** ponytail: tối đa 2000 file, bỏ thư mục ẩn và node_modules; đủ cho menu `@`. @param {string} root */
-async function listFiles(root, max = 2000) {
-  /** @type {string[]} */ const out = [];
-  const dirs = [''];
-  while (dirs.length && out.length < max) {
-    const rel = /** @type {string} */ (dirs.shift());
-    let ents;
-    try { ents = await fsp.readdir(path.join(root, rel), { withFileTypes: true }); } catch { continue; }
-    ents.sort((a, b) => a.name.localeCompare(b.name));
-    for (const d of ents) {
-      if (d.name.startsWith('.') || d.name === 'node_modules') continue;
-      const p = rel ? `${rel}/${d.name}` : d.name;
-      if (d.isDirectory()) dirs.push(p); else if (d.isFile()) out.push(p);
-    }
-  }
-  return out.slice(0, max);
+/** Prompt dạng AsyncIterable: `push` thêm câu lúc đang chạy, mở tới khi gọi `close()`. */
+function openPrompt() {
+  /** @type {any[]} */ const items = [];
+  let wake = () => {}, closed = false;
+  return {
+    /** @param {string} uuid @param {string} text */
+    push(uuid, text) { items.push({ type: 'user', uuid, message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '' }); wake(); },
+    close() { closed = true; wake(); },
+    gen: (async function* () {
+      for (;;) {
+        if (items.length) yield items.shift();
+        else if (closed) return;
+        else await new Promise((r) => { wake = () => r(undefined); });
+      }
+    })(),
+  };
 }
 
 /**
@@ -272,18 +272,28 @@ export async function probeAccount(query) {
 }
 
 /**
- * @typedef {{id: string, parent: string|null, root: boolean, cwd: string, folder: boolean, cfg: any,
- *   sessionId: string|null, lastUuid: string|null, running: AbortController|null, stopper: AbortController|null, q: any,
- *   release: (() => void)|null, locking: Promise<void>|null, shown: boolean, question: string, used: boolean, first: Card|null,
- *   taken: boolean, ended: boolean, over: Promise<void>|null}} Card
- * `lastUuid`: tin cuối của câu trả lời, null khi Claude chưa thật sự trả lời · `used`: đã có lượt đi tiếp từ card này ·
- * `first` (chỉ card gốc): card chạy câu hỏi gốc · `taken`: CLI đã nhận prompt · `ended`: đã có result
+ * @typedef {{id: string, text: string, sid: string|null, lastUuid: string|null, cut?: boolean}} Turn
+ * `sid`, `lastUuid`: session ghi lượt này và tin cuối của câu trả lời; `lastUuid` null khi Claude chưa thật sự trả lời ·
+ * `cut`: session có thể đã ghi thêm câu mà người dùng lấy lại, nên lượt sau phải fork ngay sau `lastUuid`, không resume
+ *
+ * @typedef {{id: string, text: string, cfg: any, uuid?: string}} Item một câu người dùng gửi; `uuid` gửi cho Claude Code nếu khác `id`
+ *
+ * @typedef {{id: string, parent: string|null, cwd: string, folder: boolean, turns: Turn[], from: {card: string, turn: string}|null,
+ *   seed: string, titled: boolean, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
+ *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
+ *   mode: string, model: string, effort: string, changing: Promise<void>,
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null}} Card
+ * `from`: lượt mà card này rẽ ra · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
+ * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
+ * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
+ * `changes`: file card này đã đổi, `sent` là bản đã gửi; `docs`: file card này tạo ra và đang là tài liệu trên bàn ·
+ * `waiting`: câu chờ tiến trình cũ thoát · `taken`: Claude Code đã nhận prompt · `answering`: câu đọc gần nhất đã bắt đầu được trả lời · `ended`: đã có result cuối
  */
 
 /**
- * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number}} o
+ * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number}} o
  */
-export function createSessions({ query, emit, allowBypass, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000 }) {
+export function createSessions({ query, emit, allowBypass, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000 }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const decisions = new DecisionQueue();
   const limitState = { sent: 'allowed' }; // giới hạn dùng là của tài khoản: nhớ qua các lượt
@@ -298,16 +308,28 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   /** @param {Partial<Card>} f @returns {Card} */
   function add(f) {
     /** @type {Card} */
-    const c = { id: 'd' + ++n, parent: null, root: false, cwd: '', folder: false, cfg: null, sessionId: null, lastUuid: null,
-      running: null, stopper: null, q: null, release: null, locking: null, shown: false, question: '', used: false, first: null, taken: false, ended: false, over: null, ...f };
+    const c = { id: 'd' + ++n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', titled: false, ids: new Set(), pending: new Map(), flying: null,
+      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, ...f };
+    if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
     return c;
   }
   const children = (/** @type {string} */ id) => [...cards.values()].filter((c) => c.parent === id);
-  /** Card gốc của một `ask` chưa có card trả lời: lượt chạy nằm ở card con chưa hiện. @param {string} id */
-  const runner = (id) => { const e = cards.get(id); return e?.root ? children(id).find((c) => !c.shown) ?? e : e; };
-  /** Lượt còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
+  /** Còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
   const live = (e) => !!e.running && !e.running.signal.aborted && !e.ended && !e.stopper?.signal.aborted;
+  /**
+   * Các lượt ngược từ cuối card `e`, qua cả những card mà nó rẽ ra. `open`: lượt đang chạy, chưa biết trả lời gì.
+   * @param {Card} e
+   */
+  function* path(e) {
+    /** @type {Card|undefined} */ let c = e;
+    for (let i = e.turns.length - 1; c;) {
+      for (; i >= 0; i--) yield { c, t: c.turns[i], tip: i === c.turns.length - 1, open: i === c.turns.length - 1 && live(c) };
+      const from = /** @type {Card} */ (c).from;
+      c = cards.get(from?.card ?? '');
+      if (c) i = c.turns.findIndex((t) => t.id === from?.turn);
+    }
+  }
   /**
    * Trình duyệt thấy `done` ngay khi có result hoặc bấm Dừng, còn tiến trình Claude Code vài giây sau mới thoát hẳn: người dùng gõ tiếp
    * hay Thử lại trong khoảng đó thì chờ, không báo "đang chạy". Quá `settleMs` thì hủy hẳn tiến trình cũ; vẫn không thoát thì
@@ -319,18 +341,13 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
       if (e.running) { e.running.abort(); await within(e.over, settleMs / 5); }
     }
   };
-  /**
-   * Chờ `e` thoát. Nếu đường đi của `route` (từ `from`) tới tận card gốc thì chờ cả lượt đầu vừa bị dừng: chưa có result thì chưa biết
-   * nó đã trả lời dở hay chưa. Trả card, hoặc undefined nếu card không còn; `running` còn đó thì nơi gọi báo lỗi.
-   * @param {Card|undefined} e @param {Card|undefined} [from]
-   */
-  const settled = async (e, from = e) => {
-    if (e) await exited(e);
-    let c = from;
-    while (c && !c.root && !c.lastUuid) c = cards.get(c.parent ?? '');
-    const first = c?.first;
-    if (first && first !== e && !first.ended) await exited(first);
-    return e && cards.get(e.id) === e ? e : undefined;
+  /** Chờ `e` thoát, và chờ cả lượt vừa bị dừng mà nó rẽ ra: chưa có result thì chưa biết lượt đó đã trả lời dở hay chưa. @param {Card} e */
+  const settled = async (e) => {
+    await exited(e);
+    for (const { c, t, tip, open } of path(e)) {
+      if (tip && c !== e && !c.ended) await exited(c);
+      if (t.lastUuid && !open) break;
+    }
   };
   /** Tin từ trình duyệt chưa đáng tin: đúng kiểu, đúng danh sách, không thì báo lỗi. @param {any} cfg @param {any} [text] */
   const bad = (cfg, text = '') => typeof text !== 'string' ? 'Câu hỏi phải là chữ.'
@@ -341,15 +358,80 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     : !EFFORTS.includes(cfg.effort) ? 'Mức suy nghĩ không hợp lệ.'
     : cfg.folder !== null && typeof cfg.folder !== 'string' ? 'Thư mục không hợp lệ.' : null;
 
-  /** @param {Card} e @param {AbortController} ac @param {(m: any) => void} send */
-  const permit = (e, ac, send) => async (/** @type {string} */ tool, /** @type {any} */ input, /** @type {any} */ opts) => {
-    if (cards.get(e.id) !== e || ac.signal.aborted || e.stopper?.signal.aborted) return DENY; // card đã đóng hoặc đã dừng: không mở thẻ nào
+  const goodId = (/** @type {any} */ v) => typeof v === 'string' && UUID.test(v);
+
+  /**
+   * Mọi thứ Claude phải hỏi người dùng: xin quyền, duyệt kế hoạch, câu hỏi lựa chọn. Giá trị trình duyệt gửi về chưa đáng tin: không
+   * đúng hình dạng thì coi như từ chối. @param {Card} e @param {AbortController} ac @param {(m: any) => void} send @param {(b: string) => void} busy
+   */
+  const permit = (e, ac, send, busy) => async (/** @type {string} */ tool, /** @type {any} */ input, /** @type {any} */ opts) => {
+    const gone = () => cards.get(e.id) !== e || ac.signal.aborted || e.stopper?.signal.aborted; // card đã đóng hoặc đã dừng: không mở thẻ nào
+    e.changes?.cancel(opts?.toolUseID); // lệnh chưa chạy: file đổi lúc chờ duyệt là việc của người dùng
+    const qs = tool === 'AskUserQuestion' ? questions(input) : null;
+    if (gone() || (tool === 'AskUserQuestion' && !qs)) return DENY;
+    if (DESK_TOOLS.includes(tool)) return { behavior: 'allow', updatedInput: input }; // chỉ đưa chữ lên bàn
+    if (tool === 'ExitPlanMode' && !(typeof input?.plan === 'string' && input.plan.trim())) return { behavior: 'deny', message: 'Kế hoạch đang trống. Hãy viết kế hoạch vào file kế hoạch rồi trình lại.' };
     send({ t: 'update', card: e.id, patch: { status: 'wait' } });
-    const ok = await decisions.open(e.id, 'perm', askData(tool, input, e.cwd), opts?.signal);
+    const ask = (/** @type {string} */ kind, /** @type {object} */ data) => decisions.open(e.id, kind, data, opts?.signal);
     // còn quyết định khác đang mở (tool chạy song song) thì card vẫn chờ người dùng
-    if (e.running === ac && !ac.signal.aborted && !decisions.has(e.id)) send({ t: 'update', card: e.id, patch: { status: 'working' } });
-    return ok === true ? { behavior: 'allow', updatedInput: input } : DENY;
+    const back = () => { if (e.running === ac && !ac.signal.aborted && !decisions.has(e.id)) send({ t: 'update', card: e.id, patch: { status: 'working' } }); };
+    if (qs) {
+      /** @type {Record<string, string>} */ const answers = {};
+      for (const [i, q] of qs.entries()) {
+        const v = gone() ? null : await ask('choice', { ...q, at: qs.length > 1 ? `${i + 1}/${qs.length}` : undefined });
+        const s = Array.isArray(v) && v.every((x) => typeof x === 'string') ? v.join(', ') : v;
+        if (typeof s !== 'string' || !s.trim() || gone()) { back(); return { behavior: 'deny', message: 'Người dùng không trả lời câu hỏi.' }; }
+        answers[q.question] = s;
+      }
+      back();
+      return { behavior: 'allow', updatedInput: { ...input, answers } };
+    }
+    if (tool === 'ExitPlanMode') {
+      const v = await ask('plan', { plan: input.plan });
+      back();
+      if (v?.ok !== true || gone()) return typeof v?.note === 'string' && v.note.trim()
+        ? { behavior: 'deny', message: `Người dùng chưa duyệt kế hoạch và góp ý:\n${v.note}\nHãy sửa kế hoạch theo góp ý rồi trình lại.` } : DENY;
+      e.mode = allowed(e, v.mode === 'edits' ? 'edits' : 'ask'); // không bao giờ thành bypass
+      return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: MODES[/** @type {keyof MODES} */ (e.mode)], destination: 'session' }] };
+    }
+    const ok = await ask('perm', askData(tool, input, e.cwd));
+    back();
+    if (ok !== true) return DENY;
+    if (LOCK_TOOLS.includes(tool)) {
+      if (e.mode === 'plan') await lockFolder(e, ac, opts?.signal, busy); // trong plan mode thì hook chưa lấy khóa
+      await before(e, tool, opts?.toolUseID); // mốc mới: mốc lấy ở hook đã cũ
+    }
+    return { behavior: 'allow', updatedInput: input };
   };
+
+  /** Ngay trước khi một tool sửa file hay chạy lệnh. @param {Card} e @param {string} tool @param {string} id của lần gọi tool */
+  const before = async (e, tool, id) => { await (tool === 'Bash' ? e.changes?.start(id) : e.changes?.look()); };
+
+  /** Gửi Thành quả nếu khác lần trước, kể cả khi lượt đã bị dừng: người dùng cần thấy phần đã làm dở. @param {Card} e */
+  async function showChanges(e) {
+    if (!e.changes || cards.get(e.id) !== e) return;
+    const list = await e.changes.list(), key = JSON.stringify(list);
+    if (key === e.sent || cards.get(e.id) !== e) return;
+    e.sent = key;
+    emit({ t: 'update', card: e.id, patch: { changes: list } });
+  }
+
+  /** Nhả khóa thư mục. Từ đây file đổi là việc của card khác, nên ghi lại thay đổi trước đã. @param {Card} e */
+  async function unlock(e) {
+    try { await showChanges(e); } catch {} // khóa phải được nhả dù có gì
+    e.changes?.end();
+    e.release?.();
+    e.release = null;
+    e.locking = null;
+  }
+
+  /** File .md, .html card này tạo trong thư mục là một tài liệu; Claude sửa tiếp file đó là phiên bản mới. @param {Card} e @param {any} m @param {(m: any) => void} send */
+  function noteFile(e, m, send) {
+    const f = e.changes?.note(m.tool_use_result), ext = f && /\.(md|html?)$/i.exec(f.path);
+    if (!f || !ext || !(f.created || e.docs.has(f.path)) || f.content === null || !f.content.trim() || f.content.length > MAX_DOC) return;
+    e.docs.add(f.path);
+    send({ t: 'attach', card: e.id, id: f.path, kind: ext[1].toLowerCase() === 'md' ? 'md' : 'html', title: f.path.split('/').at(-1), content: f.content, path: f.path });
+  }
 
   /** Khóa thư mục giữ tới hết lượt; nhiều hook cùng lượt dùng chung một lần lấy. */
   function lockFolder(/** @type {Card} */ e, /** @type {AbortController} */ ac, /** @type {AbortSignal} */ hookSignal, /** @type {(b: string) => void} */ busy) {
@@ -369,99 +451,208 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   }
 
   /**
-   * Luật duy nhất chọn session và lời nhắn cho một lượt mới (gõ tiếp và Thử lại): docs/ARCHITECTURE.md mục 5.
-   * Đi ngược từ `from` tới "mối nối", card gần nhất mà Claude đã thật sự trả lời (`lastUuid`). Chưa ai đi tiếp từ đó thì resume,
-   * có rồi (kể cả card đã đóng, dừng hay lỗi) thì fork ngay sau câu trả lời ấy. Không có mối nối thì session mới.
-   * Câu hỏi của các card chưa được trả lời trên đường đi được kèm làm bối cảnh (`withContext`), lấy từ `question` của từng card
-   * nên không bao giờ lồng nhau.
-   * Đánh dấu mối nối ngay tại đây: không `await` giữa lúc gọi hàm này và lúc gọi `run`.
-   * @param {Card|undefined} from @param {string} text @param {Card} [via] card con trên đường đi (Thử lại: chính card đó)
+   * Luật duy nhất chọn session và lời nhắn cho một lần chạy mới: docs/ARCHITECTURE.md mục 5. Đi ngược tới lượt gần nhất mà Claude
+   * đã thật sự trả lời. Là lượt cuối của chính card này thì resume, còn lại fork ngay sau câu trả lời ấy; không có thì session mới.
+   * Câu của các lượt chưa được trả lời trên đường đi được kèm làm bối cảnh. `t.text` là câu gốc nên bối cảnh không lồng nhau.
+   * Gọi khi `e` không chạy. @param {Card} e @param {string} text @param {boolean} again Thử lại: session đang có lượt lỗi ở cuối nên luôn fork
    */
-  function route(from, text, via) {
+  function route(e, text, again) {
     /** @type {string[]} */ const said = [];
-    let c = from;
-    for (; c && !c.root; via = c, c = cards.get(c.parent ?? '')) {
-      if (c.sessionId && c.lastUuid) {
-        const session = c.used ? { resume: c.sessionId, forkSession: true, resumeSessionAt: c.lastUuid } : { resume: c.sessionId };
-        c.used = true;
-        return { session, text: withContext(said, text) };
+    for (const { c, t, tip, open } of path(e)) {
+      if (open) continue; // lượt nguồn còn đang chạy: chưa trả lời, cũng chưa bị hủy
+      if (t.sid && t.lastUuid) {
+        const own = c === e && tip && !again && !t.cut;
+        return { session: own ? { resume: t.sid } : { resume: t.sid, forkSession: true, resumeSessionAt: t.lastUuid }, text: withContext(said, text) };
       }
-      said.unshift(c.question);
+      said.unshift(t.text);
     }
-    const first = c?.first; // lượt đầu của câu hỏi gốc; nếu nó nằm trên đường đi thì câu gốc đã có trong `said`
-    if (first && first !== via && !live(first) && !first.lastUuid) said.unshift(first.question);
     return { session: {}, text: withContext(said, text) };
   }
 
   /**
-   * Chạy một lượt cho card trả lời `e`. Không chờ: kết quả đi qua `emit`. `question` là câu người dùng vừa gõ (cho tiêu đề),
-   * còn `text` có thể kèm bối cảnh là các câu trước chưa được trả lời.
-   * @param {Card} e @param {{text: string, session: object}} r @param {any} cfg @param {string} question
+   * Đưa câu chờ kế tiếp cho Claude Code, mỗi lần một câu: đưa hai câu thì nó gộp thành một lượt và có thể bỏ sót câu trước (đã đo
+   * với Claude thật). Chờ tới khi câu trước đã bắt đầu được trả lời (`answering`): từ đó, lần gọi model kế tiếp chính là lần đọc câu
+   * này, nên model, mức suy nghĩ và plan mode đổi ở đây là đúng lúc. Đổi khi đã đọc thì muộn mất một câu trả lời. @param {Card} e
    */
-  function run(e, { text, session }, cfg, question) {
-    const ac = new AbortController();
-    const stopper = new AbortController();
-    Object.assign(e, { running: ac, stopper, cfg, question, sessionId: null, lastUuid: null, used: false, locking: null, taken: false, ended: false });
+  function feedNext(e) {
+    if (!e.answering || e.flying) return;
+    for (const [id, { text, cfg }] of e.pending) {
+      const no = () => { if (live(e)) emit({ t: 'log', card: e.id, line: '✕ Chưa đổi được model hoặc mức suy nghĩ' }); };
+      if (cfg.model !== e.model) e.q.setModel(e.model = cfg.model).catch(no);
+      if (cfg.effort !== e.effort) e.q.applyFlagSettings({ effortLevel: e.effort = cfg.effort }).catch(no);
+      if (cfg.mode === 'plan') setMode(e, 'plan');
+      e.flying = id;
+      e.input?.push(id, text);
+      return;
+    }
+  }
+
+  /**
+   * Chế độ được dùng lúc này khi câu đang đọc muốn `mode`: câu còn chờ mà chặt hơn thì theo nó ngay, vì đó là ý mới nhất của người
+   * dùng. Câu chờ ở plan mới chỉ kéo xuống mức hỏi; sang hẳn plan khi Claude đọc tới. @param {Card} e @param {string} mode
+   */
+  const allowed = (e, mode) => [...e.pending.values()].reduce((m, x) => stricter(m, x.cfg.mode === 'plan' ? 'ask' : x.cfg.mode), mode);
+
+  /**
+   * Đổi chế độ quyền của lần chạy đang mở; chưa mở `query` thì optionsFor đọc `e.mode`. Lần lượt từng cái, và chỉ tin chế độ mà Claude
+   * Code trả về. Siết mà không được thì dừng hẳn lượt, không để nó chạy tiếp bằng quyền cũ. @param {Card} e @param {string} mode
+   */
+  function setMode(e, mode) {
+    if (mode === e.mode) return;
+    const { q, running: ac } = e, tighter = stricter(mode, e.mode) === mode;
+    e.mode = mode;
+    if (!q || !ac) return;
+    e.changing = e.changing.then(async () => {
+      const r = await within(q.setPermissionMode(MODES[/** @type {keyof MODES} */ (mode)]), modeMs);
+      if (r?.mode !== MODES[/** @type {keyof MODES} */ (mode)]) throw new Error('chế độ không đổi');
+    }).catch(() => {
+      if (e.running !== ac || !live(e)) return;
+      if (!tighter) return emit({ t: 'log', card: e.id, line: '✕ Chưa nới được quyền, Claude vẫn làm theo chế độ cũ' });
+      giveBack(e);
+      e.stopper?.abort();
+      ac.abort();
+      decisions.cancelCard(e.id, false);
+      emit({ t: 'update', card: e.id, patch: { status: 'error', busy: null, error: NO_MODE } });
+    });
+  }
+
+  /** Câu gõ thêm khi `e` đang chạy. @param {Card} e @param {Item} x */
+  function queue(e, x) {
+    e.pending.set(x.id, x);
+    setMode(e, allowed(e, e.mode));
+    feedNext(e);
+  }
+
+  /** Trả các câu Claude chưa đọc về ô nhập. @param {Card} e */
+  function giveBack(e) {
+    const last = e.turns.at(-1);
+    if (e.flying && last) last.cut = true;
+    if (!e.pending.size && !e.waiting.length) return;
+    e.pending.clear();
+    e.waiting = [];
+    emit({ t: 'unsent', card: e.id });
+  }
+
+  /**
+   * Mở một tiến trình Claude Code cho card `e`, bắt đầu bằng câu đầu trong `items`; các câu sau, và câu gõ thêm lúc đang chạy, thành
+   * lượt kế khi Claude đọc tới. Không chờ: kết quả đi qua `emit`. @param {Card} e @param {Item[]} items @param {boolean} [again]
+   */
+  function run(e, [first, ...rest], again = false) {
+    const ac = new AbortController(), stopper = new AbortController(), input = openPrompt(), { cfg } = first;
+    if (e.seed) { first = { ...first, text: [e.seed, first.text].filter(Boolean).join('\n\n') }; e.seed = ''; }
+    const { session, text } = route(e, first.text, again);
+    Object.assign(e, { running: ac, stopper, input, pending: new Map(rest.map((x) => [x.id, x])), flying: null, locking: null, taken: false, answering: false, ended: false,
+      model: cfg.model, effort: cfg.effort, changing: Promise.resolve() });
+    e.mode = allowed(e, cfg.mode);
     const send = (/** @type {any} */ m) => {
       // card đã đóng thì im lặng; đã bấm Dừng cũng vậy, vì stop() đã báo xong. Giới hạn dùng là chuyện chung nên vẫn báo.
       if (m.t === 'status' || (cards.get(e.id) === e && !stopper.signal.aborted)) emit(m);
     };
-    const where = () => (e.shown ? e.id : /** @type {string} */ (e.parent)); // ask: card gốc cho tới khi có card trả lời
-    const busy = (/** @type {string} */ b) => send({ t: 'update', card: where(), patch: { busy: b } });
-    const note = () => {
-      if (cfg.mode === 'plan') send({ t: 'log', card: e.id, line: 'Plan mode có ở bản sau' });
-      if (Array.isArray(cfg.images) && cfg.images.length) send({ t: 'log', card: e.id, line: 'Ảnh chưa được gửi ở bản này' });
+    const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
+    const busy = (/** @type {string} */ b) => update({ busy: b });
+    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null });
+    /** @type {Turn} */ let t;
+    const begin = (/** @type {Item} */ x) => {
+      e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null });
+      send({ t: 'turn', card: e.id, id: x.id, text: x.text });
+      if (Array.isArray(x.cfg.images) && x.cfg.images.length) send({ t: 'log', card: e.id, line: 'Ảnh chưa được gửi ở bản này' });
     };
-    const tr = createTranslator({ card: e.id, emit: send, question, limitState });
+    begin(first);
+    if (!e.titled) update({ title: short(first.text) });
+    e.titled = true;
+    input.push(first.uuid ?? first.id, text);
     let waited = false;
-    if (e.shown) note();
     const turn = limiter.run(async () => {
       if (waited) busy(THINK);
-      const input = openPrompt(text);
       const q = (e.q = query({ prompt: input.gen, options: optionsFor({
-        cwd: e.cwd, folder: e.folder, session, abortController: ac, canUseTool: permit(e, ac, send),
-        lock: (signal) => lockFolder(e, ac, signal, busy),
-      }, cfg) }));
-      let gotResult = false;
+        cwd: e.cwd, folder: e.folder, session, abortController: ac, canUseTool: permit(e, ac, send, busy),
+        lock: (signal) => lockFolder(e, ac, signal, busy), allowBypass,
+        planning: () => e.mode === 'plan', before: (tool, id) => before(e, tool, id),
+        document: (d) => send({ t: 'attach', card: e.id, ...d, path: null }),
+        list: (l) => send({ t: 'list', card: e.id, ...l }),
+        settled: async () => {
+          for (let p; p !== e.changing;) await (p = e.changing);
+          if (ac.signal.aborted) throw aborted();
+        },
+      }, { ...cfg, mode: e.mode }) }));
+      let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
           if (m.type === 'system' && m.subtype === 'init') e.taken = true;
-          if (!e.shown && !stopper.signal.aborted) {
-            e.shown = true;
-            send({ t: 'child', id: e.id, parent: e.parent, data: { type: 'reply', status: 'working', busy: THINK, title: short(question) } });
-            send({ t: 'update', card: e.parent, patch: { status: 'done', busy: null, meta: 'đã trả lời' } });
-            note();
+          if (['stream_event', 'assistant', 'result'].includes(m.type) && !e.answering) { e.answering = true; feedNext(e); }
+          if (m.type === 'user' && m.isReplay && m.uuid === e.flying) {
+            if (e.pending.get(m.uuid)?.cfg.mode === 'plan') await unlock(e); // người dùng có thể bấm Dừng trong lúc chờ: xem `pending` sau đó
+            const x = e.pending.get(m.uuid);
+            e.flying = null;
+            if (!x) late = true;
+            else {
+              e.pending.delete(x.id);
+              setMode(e, allowed(e, x.cfg.mode)); // nới quyền thì tới lúc này mới nới
+              e.answering = false;
+              tr.next();
+              begin(x);
+              if (tr.todos().length) update({ todos: tr.todos() });
+            }
           }
-          tr.feed(m);
-          if (m.type === 'result') {
-            gotResult = true;
-            Object.assign(e, { ended: true, sessionId: tr.sessionId(), lastUuid: tr.lastUuid() }); // biết ngay đã trả lời hay chưa, không đợi thoát
+          // lệnh đã xong, kể cả lỗi. Lệnh chạy nền thì tool trả về ngay, còn lệnh xong lúc có task_notification
+          if (m.type === 'user' && Array.isArray(m.message?.content) && !m.tool_use_result?.backgroundTaskId) for (const b of m.message.content) if (b.type === 'tool_result') e.changes?.ended(b.tool_use_id);
+          if (m.type === 'system' && m.subtype === 'task_notification') e.changes?.ended(m.tool_use_id);
+          if (late && m.type !== 'result') continue;
+          if (m.type === 'user' && m.tool_use_result) noteFile(e, m, send);
+          if (m.type === 'result') await showChanges(e); // có Thành quả rồi mới báo xong
+          tr.feed(m, e.pending.size > 0);
+          if (!late) Object.assign(t, { sid: tr.sessionId(), lastUuid: tr.lastUuid() });
+          if (m.type !== 'result') continue;
+          if (tr.failed() && !stopper.signal.aborted) giveBack(e);
+          if (e.pending.size) continue; // còn câu chờ: Claude Code chạy tiếp trong tiến trình này
+          e.ended = true;
+          if (t.cut) ac.abort(); // Claude Code sắp tự chạy câu người dùng đã lấy lại
+          else {
             try { // không trả lời trong 5 giây thì bỏ usage, để prompt vẫn đóng và lượt nhả chỗ
               const u = stopper.signal.aborted ? null : await within(q.getContextUsage({ detail: 'summary' }), 5000);
               if (u) send({ t: 'usage', card: e.id, context: u.percentage });
             } catch {}
-            input.close(); // getContextUsage cần prompt còn mở
           }
+          input.close(); // getContextUsage cần prompt còn mở
         }
-        if (!gotResult) throw new Error('Claude Code dừng mà không có kết quả.');
+        if (!e.ended) throw new Error('Claude Code dừng mà không có kết quả.');
       } catch (err) {
-        if (!gotResult) throw err; // SDK ném lỗi ngay sau mỗi result lỗi: result đã báo rồi
+        if (!e.ended) throw err; // SDK ném lỗi ngay sau mỗi result lỗi: result đã báo rồi
       } finally {
         input.close();
       }
     }, ac.signal);
     if (limiter.waiting) { waited = true; busy(WAIT_TURN); } // FIFO: có người chờ thì mình cũng đang chờ
     const over = e.over = turn.catch((err) => {
-      if (!ac.signal.aborted) send({ t: 'update', card: where(), patch: { status: 'error', busy: null, error: String(err?.message ?? err).slice(0, 160) } });
-    }).finally(() => {
-      e.sessionId = tr.sessionId();
-      e.lastUuid = tr.lastUuid();
-      if (e.running === ac) { e.running = null; e.q = null; }
-      e.release?.();
-      e.release = null;
+      if (ac.signal.aborted || stopper.signal.aborted) return;
+      giveBack(e);
+      update({ status: 'error', busy: null, error: String(err?.message ?? err).slice(0, 160) });
+    }).finally(async () => {
+      await unlock(e);
+      if (e.running === ac) { e.running = null; e.q = null; e.input = null; }
       overs.delete(over);
     });
     overs.add(over);
+  }
+
+  /** Chạy các câu trong `e.waiting` khi tiến trình cũ đã thoát. Câu gõ thêm trong lúc chờ đi cùng. @param {Card} e */
+  async function start(e) {
+    const g = gen;
+    emit({ t: 'update', card: e.id, patch: { status: 'working', busy: THINK } });
+    await settled(e);
+    const items = e.waiting;
+    e.waiting = [];
+    if (g !== gen) return fail(LEFT);
+    if (cards.get(e.id) !== e) return fail(GONE);
+    if (!items.length) return OK; // bấm Dừng trong lúc chờ: đã trả lại câu
+    if (live(e)) { for (const x of items) queue(e, x); return OK; } // Thử lại đã mở lần chạy mới
+    if (e.running) {
+      for (const x of items) e.ids.delete(x.id);
+      emit({ t: 'update', card: e.id, patch: { status: 'done', busy: null } });
+      return fail(RUNNING);
+    }
+    run(e, items);
+    return OK;
   }
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -477,9 +668,9 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   const branch = (id) => { const e = cards.get(id); return e ? [e, ...children(id).flatMap((c) => branch(c.id))] : []; };
 
   return {
-    /** @param {{text: string, cfg: any}} m */
-    async ask({ text, cfg }) {
-      const no = bad(cfg, text), g = gen;
+    /** @param {{text: string, cfg: any, msg: string}} m `msg`: UUID do trình duyệt đặt, là id của lượt */
+    async ask({ text, cfg, msg }) {
+      const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID), g = gen;
       if (no) return fail(no);
       const r = await resolveFolder(cfg.folder);
       if (g !== gen) return fail(LEFT);
@@ -487,44 +678,63 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
       // Claude ghi được trong `cwd`, nên cấu hình khóa (configRoot) không được nằm trong đó
       if (r.cwd && inside(runDir(), r.cwd)) return fail('Thư mục này quá rộng, chứa cả chỗ tạm của DeskPocket. Hãy chọn thư mục hẹp hơn.');
       if (r.cwd) used.add(cfg.folder);
-      const cwd = r.cwd ?? emptyDir();
-      const root = add({ root: true, cwd, folder: !!r.cwd, shown: true });
-      emit({ t: 'root', id: root.id, data: { text, status: 'working', busy: THINK } });
-      root.first = add({ parent: root.id, cwd, folder: root.folder });
-      run(root.first, { text, session: {} }, cfg, text);
+      const e = add({ cwd: r.cwd ?? emptyDir(), folder: !!r.cwd, ids: new Set([msg]), titled: true });
+      emit({ t: 'root', id: e.id, data: { type: 'work', title: short(text), status: 'working', busy: THINK } });
+      run(e, [{ id: msg, text, cfg }]);
       return OK;
     },
 
-    /** @param {{card: string, text: string, cfg: any}} m */
-    async prompt({ card, text, cfg }) {
-      const no = bad(cfg, text), g = gen;
-      if (no) return fail(no);
-      const p = await settled(cards.get(card));
-      if (g !== gen) return fail(LEFT);
-      if (!p) return fail(GONE);
-      if (p.running && !p.root) return fail('Card này đang chạy.');
-      const r = route(p, text);
-      const c = add({ parent: p.id, cwd: p.cwd, folder: p.folder, shown: true });
-      emit({ t: 'child', id: c.id, parent: p.id, data: { type: 'reply', status: 'working', busy: THINK, title: short(text) } });
-      run(c, r, cfg, text);
+    /** Câu mới trong card. Đang chạy thì vào hàng, Claude đọc ở chỗ nghỉ kế tiếp. @param {{card: string, text: string, cfg: any, msg: string}} m */
+    async prompt({ card, text, cfg, msg }) {
+      const e = cards.get(card);
+      const no = bad(cfg, text) ?? (!e ? GONE : !goodId(msg) || e.ids.has(msg) ? BAD_ID : !text.trim() && (!e.seed || e.waiting.length) ? EMPTY : null); // câu trống: bắt đầu việc đã tách ra
+      if (no || !e) return fail(no ?? GONE);
+      e.ids.add(msg);
+      const x = { id: msg, text, cfg };
+      if (live(e)) { queue(e, x); return OK; }
+      e.waiting.push(x);
+      return e.waiting.length > 1 ? e.starting : (e.starting = start(e));
+    },
+
+    /**
+     * Tách card từ một lượt: mỗi việc một card chưa làm, chờ người dùng gõ câu đầu; `items` rỗng là rẽ nhánh, một card trống.
+     * @param {{card: string, turn: string, items: any}} m
+     */
+    async split({ card, turn, items }) {
+      const e = cards.get(card), t = e?.turns.find((x) => x.id === turn);
+      if (!e) return fail(GONE);
+      if (!t) return fail('Không tìm thấy lượt này.');
+      const str = (/** @type {any} */ v, /** @type {number} */ max) => typeof v === 'string' && v.length <= max;
+      if (!Array.isArray(items) || items.length > 100 || !items.every((i) => i && str(i.title, 200) && i.title.trim() && str(i.ref ?? '', 40) && str(i.detail ?? '', 2000)))
+        return fail('Danh sách việc không hợp lệ.');
+      const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
+        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, ...f });
+        emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data } });
+      };
+      if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });
+      for (const { ref, title, detail } of items) {
+        make({ title, ...(ref ? { ref } : {}), ...(detail ? { summary: detail } : {}) },
+          { titled: true, seed: `Việc: ${ref ? ref + ' ' : ''}${title}${detail ? '\n' + detail : ''}` });
+      }
       return OK;
     },
 
     /**
-     * Dừng luôn thắng: báo "Đã dừng" ngay, từ đó lượt này im lặng. CLI chưa nhận prompt thì `interrupt()` bị bỏ qua, nên hủy hẳn;
-     * nhận rồi thì interrupt (để phần đã trả lời được ghi vào session), quá `stopMs` không có result thì cũng hủy.
+     * Dừng luôn thắng: báo "Đã dừng" ngay, từ đó lượt này im lặng, câu chưa đọc trả về ô nhập. CLI chưa nhận prompt thì `interrupt()`
+     * bị bỏ qua, nên hủy hẳn; nhận rồi thì interrupt (để phần đã trả lời được ghi vào session), quá `stopMs` không có result thì cũng hủy.
      * @param {{card: string}} m
      */
     async stop({ card }) {
-      const e = runner(card);
+      const e = cards.get(card);
       if (!e) return fail(GONE);
-      const ac = e.running;
-      if (!ac || !live(e)) return OK; // đã xong hoặc đã dừng
-      e.stopper?.abort(); // cắt việc chờ khóa thư mục ngay
+      const ac = e.running, on = live(e);
+      if (!on && !e.waiting.length) return OK; // đã xong hoặc đã dừng
+      giveBack(e);
+      if (on) e.stopper?.abort(); // cắt việc chờ khóa thư mục ngay
       decisions.cancelCard(e.id, false);
-      const at = e.shown ? e.id : e.parent;
-      emit({ t: 'update', card: at, patch: { status: 'done', busy: null } });
-      emit({ t: 'log', card: at, line: '✕ Đã dừng' });
+      emit({ t: 'update', card, patch: { status: 'done', busy: null } });
+      if (!on || !ac) return OK; // chỉ có câu chờ tiến trình cũ thoát
+      emit({ t: 'log', card, line: '✕ Đã dừng' });
       if (!e.taken) ac.abort();
       else {
         e.q.interrupt().catch(() => ac.abort());
@@ -535,22 +745,21 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     },
 
     /**
-     * Thử lại: chạy lại đúng câu của lượt lỗi, vào chính card đó, từ trước lượt ấy (`route` tính từ card cha), cùng thư mục;
-     * model, chế độ lấy theo `cfg` mới.
-     * @param {{card: string, cfg: any}} m
+     * Thử lại: bỏ lượt cuối rồi chạy lại đúng câu đó, từ trước lượt ấy; model, chế độ lấy theo `cfg` mới. Cùng id lượt để giao diện
+     * thay tại chỗ, còn Claude Code nhận id mới vì id cũ đã nằm trong session. @param {{card: string, cfg: any}} m
      */
     async retry({ card, cfg }) {
-      const no = bad(cfg), g = gen;
+      const no = bad(cfg), g = gen, e = cards.get(card);
       if (no) return fail(no);
-      const old = runner(card);
-      const e = await settled(old, cards.get(old?.parent ?? ''));
-      if (g !== gen) return fail(LEFT);
       if (!e) return fail(GONE);
-      if (e.running) return fail('Card này đang chạy.');
-      if (children(card).some((c) => c.shown)) return fail('Card này đã có card con nên không chạy lại được. Hãy gõ câu mới.'); // session dưới chân card con sẽ đổi
-      if (e.root) return fail('Không có gì để thử lại.');
-      emit({ t: 'update', card: e.shown ? e.id : e.parent, patch: { status: 'working', busy: THINK, error: null } });
-      run(e, route(cards.get(e.parent ?? ''), e.question, e), cfg, e.question);
+      await settled(e);
+      if (g !== gen) return fail(LEFT);
+      if (cards.get(card) !== e) return fail(GONE);
+      if (e.running) return fail(RUNNING);
+      const t = e.turns.pop();
+      if (!t) return fail('Không có gì để thử lại.');
+      emit({ t: 'update', card, patch: { status: 'working', busy: THINK } });
+      run(e, [{ id: t.id, text: t.text, cfg, uuid: crypto.randomUUID() }], true);
       return OK;
     },
 
@@ -570,6 +779,16 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
       const r = await resolveFolder(folder);
       if (r.error) return fail(r.error);
       emit({ t: 'files', folder, list: r.cwd ? await listFiles(r.cwd) : [] });
+      return OK;
+    },
+
+    /** Các thư mục con, cho hộp chọn thư mục; `null` là thư mục nhà. @param {{folder: string|null}} m */
+    async dirs({ folder }) {
+      const r = await resolveFolder(folder ?? '~');
+      if (!r.cwd) return fail(r.error ?? 'Không tìm thấy thư mục này.');
+      let list;
+      try { list = await listDirs(r.cwd); } catch { return fail('Máy không cho DeskPocket đọc thư mục này.'); }
+      emit({ t: 'dirs', folder, path: r.cwd, home: real(HOME), list });
       return OK;
     },
 

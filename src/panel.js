@@ -81,8 +81,8 @@ function render() {
   const look = `
     <label class="fld"><span>Theme</span><select data-set="theme">${Object.values(themes).map(x => opt(x.id, x.name, settings.theme)).join('')}</select></label>
     <div class="fld"><span>Chế độ</span>${seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode)}</div>
-    <div class="fld"><span>Tự ghim</span>${seg('pin', [['on', 'Bật'], ['off', 'Tắt']], settings.autoPin ? 'on' : 'off')}</div>
-    <p class="hint">Bật: tài liệu, kế hoạch, trang HTML và danh sách file thay đổi tự ra bàn cạnh card đã làm ra nó. Bỏ ghim một cái thì nó không tự ra lại.</p>
+    <div class="fld"><span>Tự đưa ra bàn</span>${seg('pin', [['on', 'Bật'], ['off', 'Tắt']], settings.autoPin ? 'on' : 'off')}</div>
+    <p class="hint">Bật: tài liệu, trang HTML và Thành quả (các file đã đổi) tự ra bàn cạnh card đã làm ra nó, tối đa 3 tài liệu mỗi lượt. Đóng một cái thì nó không tự ra lại.</p>
     <label class="fld"><span>Hiệu ứng</span><select data-set="fx">${choices('fx', styles)}</select></label>
     <label class="fld"><span>Âm thanh</span><select data-set="sound">${choices('sound', packs)}</select></label>
     <label class="fld"><span>Âm lượng</span><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume"></label>

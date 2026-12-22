@@ -33,11 +33,11 @@ function show(menu, anchor, below = true) {
   menu.style.left = x + 'px'; menu.style.top = y + 'px';
 }
 
-// the three settings in one menu; onPick gets a one-field patch
-export function cfgMenu(anchor, cfg, onPick) {
+// the three settings in one menu; onPick gets a one-field patch; note: a line on top saying when a change counts
+export function cfgMenu(anchor, cfg, onPick, note = '') {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui';
-  m.innerHTML = Object.entries(CFG).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
+  m.innerHTML = (note ? `<div class="mnote">${esc(note)}</div>` : '') + Object.entries(CFG).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
     `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${l}${RISK[v] ? `<small${v === 'bypass' ? ' class="warn"' : ''}>${RISK[v]}</small>` : ''}</button>`).join('')).join('');
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { onPick({ [b.dataset.k]: b.dataset.v }); closeMenu(); } };
   show(m, anchor); open = m;

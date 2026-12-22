@@ -20,7 +20,8 @@ const TOKEN = newToken();
 const MAX_BODY = 1024 * 1024;
 /**
  * CSP của app: script chỉ từ chính daemon, không gửi được gì ra ngoài. Style viết thẳng còn nhiều nên phải cho 'unsafe-inline';
- * phông lấy từ Google Fonts. Sản phẩm HTML của agent chạy trong src/frame.html, có CSP riêng, không dùng chung quyền của trang.
+ * phông lấy từ Google Fonts. `frame-src 'self'` là thứ chặn trang HTML do agent tạo tự chuyển hướng (location, meta refresh, link) để
+ * mang dữ liệu ra ngoài: CSP của chính trang đó không cấm được việc này, sandbox cũng không. Đừng nới. Sản phẩm HTML của agent chạy trong src/frame.html, có CSP riêng, không dùng chung quyền của trang.
  */
 const APP = {
   'Content-Security-Policy': ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com',

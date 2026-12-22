@@ -14,6 +14,19 @@ function inline(s) {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${code[i]}</code>`);
 }
 
+// The same text cut at its blank lines (never inside a code block): md(text) is every block's md, joined. A block that is
+// finished never changes again while the text after it streams in.
+export function blocks(text) {
+  const out = []; let cur = [], pre = false;
+  for (const line of String(text ?? '').split('\n')) {
+    if (/^```/.test(line)) pre = !pre;
+    if (pre || line.trim()) cur.push(line);
+    else if (cur.length) { out.push(cur.join('\n')); cur = []; }
+  }
+  if (cur.length) out.push(cur.join('\n'));
+  return out;
+}
+
 export function md(text) {
   const out = [];
   let list = null, para = [], pre = null;

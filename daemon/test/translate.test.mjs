@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createTranslator, plain } from '../translate.js';
 import { check, FROM_DAEMON, CARD_FIELDS } from '../../src/wire.js';
 
 const load = n => readFileSync(new URL(`./fixtures/${n}.jsonl`, import.meta.url), 'utf8').split('\n').filter(Boolean)
   .map(l => JSON.parse(l));
 
-function run(msgs, question) {
+function run(msgs) {
   const out = [];
-  const tr = createTranslator({ card: 'c1', emit: m => out.push(m), question });
+  const tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
   const feed = typeof msgs === 'string' ? load(msgs) : msgs;
   for (const m of feed) tr.feed(m);
   for (const m of out) {
@@ -23,21 +25,16 @@ const updates = out => out.filter(m => m.t === 'update');
 const last = out => updates(out).at(-1);
 
 test('chat: stream, done, sessionId, lastUuid', () => {
-  const { out, tr } = run('chat', 'paris là thủ đô nước nào vậy bạn ơi, nói ngắn gọn thôi nhé');
+  const { out, tr } = run('chat');
   assert.ok(out.some(m => m.t === 'stream' && m.text));
   const u = last(out);
   assert.equal(u.patch.status, 'done');
   assert.equal(u.patch.busy, null);
   assert.ok(u.patch.body);
   assert.ok(u.patch.summary);
-  assert.equal(u.patch.title.length, 47);
-  assert.ok(u.patch.title.endsWith('…') && u.patch.title.startsWith('Paris'));
+  assert.equal('title' in u.patch, false); // tên việc là câu đầu tiên của card: daemon/sessions.js đặt
   assert.ok(tr.sessionId());
   assert.ok(tr.lastUuid());
-});
-
-test('không có question thì không có title', () => {
-  assert.equal('title' in last(run('chat').out).patch, false);
 });
 
 test('tools: log › Read và › Bash', () => {
@@ -158,4 +155,57 @@ test('summary bỏ dấu markdown, body giữ nguyên', () => {
     run([{ type: 'result', subtype: 'success', is_error: false, result: bad }]);
     assert.ok(performance.now() - t < 300, bad.slice(0, 6));
   }
+});
+
+const text = (uuid, text) => ({ type: 'assistant', parent_tool_use_id: null, uuid, message: { content: [{ type: 'text', text }] } });
+test('next(): chốt câu trả lời của lượt trước, lượt mới tính lại từ rỗng', () => {
+  const { out, tr } = run([text('1', 'một'), text('2', 'hai')]);
+  tr.next();
+  assert.deepEqual(last(out).patch, { body: 'một\n\nhai', summary: 'một' });
+  assert.equal(tr.lastUuid(), null);
+  tr.feed(text('3', 'ba')); tr.feed({ type: 'result', subtype: 'success', is_error: false, result: 'ba' });
+  assert.deepEqual([last(out).patch.body, tr.lastUuid()], ['ba', '3']);
+  const n = updates(out).length; tr.next();
+  assert.equal(updates(out).length, n, 'đã có result thì không gửi lại câu trả lời');
+});
+
+test('result khi còn câu chờ: gửi câu trả lời, chưa báo xong', () => {
+  const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+  tr.feed(text('1', 'một')); tr.feed({ type: 'result', subtype: 'success', is_error: false, result: 'một' }, true);
+  assert.deepEqual(last(out).patch, { busy: 'đang nghĩ…', body: 'một', summary: 'một' });
+});
+
+test('todo còn dở đi theo sang lượt mới', () => {
+  const made = { type: 'user', parent_tool_use_id: null, uuid: 'r', tool_use_result: { task: { id: '1' } }, message: { content: [{ type: 'tool_result', tool_use_id: 't' }] } };
+  const { out, tr } = run([{ type: 'assistant', parent_tool_use_id: null, uuid: 'a', message: { content: [{ type: 'tool_use', id: 't', name: 'TaskCreate', input: { subject: 'việc' } }] } }, made]);
+  tr.next();
+  assert.deepEqual(tr.todos(), [{ t: 'việc', done: false }]);
+});
+
+test('khối chữ sau trong cùng một lượt cách khối trước một dòng trống, như `body`', () => {
+  const start = { type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'text' } } };
+  const d = t => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: t } } });
+  const { out, tr } = run([start, d('một'), start, d('hai')]);
+  tr.next(); tr.feed(start); tr.feed(d('ba'));
+  assert.deepEqual(out.filter(m => m.t === 'stream').map(m => m.text), ['một', '\n\n', 'hai', 'ba']);
+});
+
+test('hỏi người dùng (kế hoạch, câu hỏi) không thành dòng log: quyết định đã có chỗ riêng', () => {
+  const out = [], tr = createTranslator({ card: 'd1', emit: m => out.push(m) });
+  for (const [id, name] of [['t1', 'ExitPlanMode'], ['t2', 'AskUserQuestion'], ['t3', 'Bash']])
+    tr.feed({ type: 'assistant', parent_tool_use_id: null, uuid: 'u' + id, message: { content: [{ type: 'tool_use', id, name, input: { command: 'ls' } }] } });
+  for (const id of ['t1', 't2', 't3']) tr.feed({ type: 'user', parent_tool_use_id: null, uuid: 'r' + id, message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'không' }] } });
+  assert.deepEqual(out.map(m => m.line), ['› Bash ls', '✕ không']);
+});
+
+test('log: file trong thư mục làm việc hiện đường dẫn tương đối, file ngoài thư mục và lệnh giữ nguyên', () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-tr-'))), out = [], deep = 'a'.repeat(60) + '/' + 'b'.repeat(60) + '.js';
+  try {
+    fs.symlinkSync(os.tmpdir(), path.join(dir, 'ra'));
+    const logs = (cwd, ...uses) => { out.length = 0; createTranslator({ card: 'c', emit: m => out.push(m), cwd }).feed({ type: 'assistant', uuid: 'u', message: { content: uses.map(([name, input], i) => ({ type: 'tool_use', id: 't' + i, name, input })) } }); return out.map(m => m.line); };
+    assert.deepEqual(logs(dir, ['Read', { file_path: `${dir}/src/a.js` }], ['Write', { file_path: `${dir}/${deep}` }], ['NotebookEdit', { notebook_path: `${dir}/n.ipynb` }],
+      ['Read', { file_path: '/etc/hosts' }], ['Read', { file_path: `${dir}-khac/a.js` }], ['Read', { file_path: `${dir}/ra/x` }], ['Bash', { command: `cat ${dir}/a` }]),
+    ['› Read src/a.js', '› Write ' + deep, '› NotebookEdit n.ipynb', '› Read /etc/hosts', `› Read ${dir}-khac/a.js`, `› Read ${dir}/ra/x`, ('› Bash ' + `cat ${dir}/a`.slice(0, 80))]);
+    assert.deepEqual(logs(null, ['Read', { file_path: '/x/a.js' }]), ['› Read /x/a.js']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -11,7 +11,7 @@
 /* Colors, radius, fonts… are CSS variables set by the active theme (src/themes/*.js). */
 html{background:#F7F3EC}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer}
 input,textarea,select{font:inherit;color:inherit}
 code,.mono{font-family:var(--mono)}
@@ -48,6 +48,7 @@ code,.mono{font-family:var(--mono)}
 .eg path.edge{fill:none;stroke:var(--edge);stroke-width:1.75;stroke-linecap:round;transition:stroke .3s,opacity .3s}
 .eg .port{fill:var(--card);stroke:var(--edge);stroke-width:1.75;transition:stroke .3s}
 .eg .flow{fill:var(--accent);opacity:0}
+.eg.doc path.edge{stroke-dasharray:5 6}
 .eg.active path.edge{stroke:var(--accent)}
 .eg.active .port{stroke:var(--accent)}
 .eg.active .flow{opacity:1}
@@ -65,12 +66,11 @@ code,.mono{font-family:var(--mono)}
 .card:hover{box-shadow:var(--shadow-hi)}
 .card.closing{transform:scale(.6) rotate(-5deg);opacity:0;filter:blur(3px);transition:transform .3s ease-in,opacity .3s,filter .3s;pointer-events:none}
 .card.dim{opacity:.4}
-.card.locked{--st:var(--line)}
 /* state colors and state animations come from src/life.js and the effect style, not from here */
 .card.breathe{animation:alive 2.4s ease-in-out infinite}
 @keyframes alive{0%,100%{box-shadow:var(--shadow),0 0 0 1.5px color-mix(in srgb,var(--st) 70%,transparent),0 0 0 6px color-mix(in srgb,var(--st) 16%,transparent)}
   50%{box-shadow:var(--shadow),0 0 0 1.5px color-mix(in srgb,var(--st) 90%,transparent),0 0 0 9px color-mix(in srgb,var(--st) 24%,transparent)}}
-.card.root{width:270px}
+.card.work{width:380px}
 .card.note{width:220px;background:var(--note);color:var(--note-text);--st:transparent}
 .note .txt{outline:none;min-height:60px;font-size:14px;white-space:pre-wrap}
 
@@ -83,7 +83,6 @@ code,.mono{font-family:var(--mono)}
 .chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:7px;line-height:18px;white-space:nowrap}
 .chip.id{font-family:var(--mono);font-weight:500;background:var(--code);color:var(--muted);border:1px solid var(--hair)}
 .chip.st{background:color-mix(in srgb,var(--c) 32%,transparent);color:var(--ct)} /* state chip: --c/--ct set from src/life.js */
-.chip.rootc{background:var(--accent-soft);color:var(--peri-t)}
 .chip.st.working::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px;animation:blinkdot 1s infinite}
 @keyframes blinkdot{50%{opacity:.25}}
 .time{font-size:11.5px;color:var(--muted)}
@@ -92,39 +91,63 @@ code,.mono{font-family:var(--mono)}
 .ico svg{width:14px;height:14px}
 .title{font-weight:600;font-size:14.5px;letter-spacing:-.005em;margin-bottom:4px}
 .sum{color:var(--muted);font-size:12.5px;line-height:1.5}
-/* the answer as it streams (desk.stream): the last 5 lines on the card, all of it in the expanded card */
-.stream{color:var(--text);font-size:12.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:7.5em;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
-.qtext{font-weight:600;font-size:15px;line-height:1.4}
+/* a card's chat (threadTpl in src/app.js): the turns scroll, everything you act on stays below it */
+.tw{position:relative;margin:8px -14px 0;border-block:1px solid var(--hair)}
+.thread{max-height:420px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain;padding:12px 14px 6px;outline:none;user-select:text;cursor:text}
+.thread:focus-visible{box-shadow:inset 0 0 0 2px var(--accent-soft)}
+.card.sized .thread{max-height:none;height:var(--th)}
+.turn+.turn{margin-top:6px}
+.turn>*+*{margin-top:8px}
+.turn .md:empty{display:none}
+.turn .md,.stream{font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.stream{white-space:pre-wrap}
+.turn .ll{white-space:normal;overflow-wrap:anywhere;font:11.5px/1.6 var(--mono)}
+.turn .log{margin-top:8px}.ops .log{max-height:none;margin-top:6px}
+.ops summary{width:fit-content;cursor:pointer;font-size:12px;color:var(--muted);user-select:none}
+.ops summary:hover{color:var(--text)}
+.askd{margin:6px 0;padding:8px;border:1px solid var(--hair);border-radius:9px;background:var(--card);font:12.5px/1.45 var(--font);color:var(--text)}
+.tfoot{display:flex;justify-content:flex-end;height:22px;margin-top:2px}
+.fork{display:flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:0;border-radius:7px;background:none;color:var(--muted);font-size:11.5px;font-weight:500;opacity:0;transition:opacity .15s}
+.turn:hover .fork,.fork:focus-visible{opacity:1}.fork:hover{background:var(--code);color:var(--text)}
+.fork svg,.from svg{width:12px;height:12px;flex:none}
+@media (hover:none){.fork{opacity:1}}
+.queued{text-align:right}.queued .ubub{opacity:.55;text-align:left}.queued small{font-size:11px;color:var(--muted)}
+.tobottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:5px;height:28px;box-shadow:var(--shadow-hi)}
+.tobottom[hidden]{display:none}.tobottom svg{width:12px;height:12px}
+.from{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}.from span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.busyline{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted)}
+.busyline .bt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rsz{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;opacity:0;transition:opacity .15s;border-radius:0 0 var(--radius) 0;
+  background:linear-gradient(135deg,transparent 58%,var(--muted) 58% 66%,transparent 66% 76%,var(--muted) 76% 84%,transparent 84%) no-repeat 3px 3px/10px 10px}
+.card:hover .rsz{opacity:.7}@media (hover:none){.rsz{opacity:.7}}
+.card.work .title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card.work .title.all{display:block}.head .chip.id{min-width:0;overflow:hidden;text-overflow:ellipsis}.card[data-status=todo] .head .chip.id{white-space:normal;overflow-wrap:anywhere}
 .meta{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);margin-top:10px}
 .meta code{font-size:11px}
 .av{width:20px;height:20px;border-radius:50%;background:var(--c);display:grid;place-items:center;font-size:10px;font-weight:700;color:#3b3140}
-.ubub{margin-top:10px;margin-left:auto;width:fit-content;max-width:90%;background:var(--accent-soft);color:var(--text);padding:6px 10px;border-radius:12px 12px 4px 12px;font-size:12.5px}
+.ubub{margin-left:auto;width:fit-content;max-width:90%;background:var(--accent-soft);color:var(--text);padding:6px 10px;border-radius:12px 12px 4px 12px;font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere}
 .log{margin-top:10px;background:var(--code);border:1px solid var(--hair);border-radius:10px;padding:8px 10px;font:11.5px/1.6 var(--mono);max-height:132px;overflow:hidden;color:var(--muted)}
-.ll{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:fadein .3s}
+.ll{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ll:last-child{animation:fadein .3s}
 .ll.ok{color:var(--mint-t)} .ll.bad{color:var(--rose-t)}
 .ll:last-child{color:var(--text)}
 @keyframes fadein{from{opacity:0;transform:translateY(3px)}}
-.promptbox{margin-top:12px;display:flex;align-items:center;gap:6px;background:var(--code);border:1px solid var(--hair);border-radius:11px;padding:4px 4px 4px 11px;transition:border-color .2s,box-shadow .2s}
+.promptbox{margin-top:12px;display:flex;align-items:flex-end;gap:6px;background:var(--code);border:1px solid var(--hair);border-radius:11px;padding:4px 4px 4px 11px;transition:border-color .2s,box-shadow .2s}
 .promptbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-.promptbox input{flex:1;border:0;background:none;outline:none;font-size:12.5px;padding:5px 0;min-width:0}
-.promptbox input::placeholder{color:var(--muted)}
-.promptbox.busy{padding:8px 11px;font-size:12.5px;color:var(--muted);gap:8px}
+.promptbox .mchip,.promptbox .stop{margin-bottom:3px}
+.promptbox .stop+.send{margin-left:0}
+.promptbox .prompt{resize:none;field-sizing:content;max-height:124px;line-height:1.45;overscroll-behavior:contain}
+.promptbox input,.promptbox .prompt{flex:1;border:0;background:none;outline:none;font-size:12.5px;padding:5px 0;min-width:0}
+.promptbox ::placeholder{color:var(--muted)}
 .send{width:28px;height:28px;border-radius:8px;border:0;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;padding:0;flex:none}
 .send:disabled{opacity:.45;pointer-events:none}
 .send svg{width:14px;height:14px}
 .dots{display:inline-flex;gap:3px}.dots i{width:5px;height:5px;border-radius:50%;background:var(--peri);animation:dot 1s infinite}
 .dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
 @keyframes dot{0%,80%,100%{transform:translateY(0);opacity:.5}40%{transform:translateY(-4px);opacity:1}}
-.locked-l{margin-top:12px;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);padding:8px 10px;border:1px dashed var(--line);border-radius:10px}
-.locked-l svg{width:13px;height:13px}
-.stats{display:flex;align-items:center;gap:8px;font:12px var(--mono);background:var(--code);border:1px solid var(--hair);border-radius:9px;padding:6px 9px;margin-bottom:9px;color:var(--muted)}
 .add{color:var(--mint-t);font-weight:600}.del{color:var(--rose-t);font-weight:600}
-.rt{font-weight:600;font-size:13.5px;display:flex;align-items:center;gap:6px}
-.rt svg{width:14px;height:14px;color:var(--mint-t)}
-.rev{margin-top:9px;padding:8px 10px;border-left:2px solid var(--peri);background:color-mix(in srgb,var(--peri) 9%,transparent);border-radius:0 9px 9px 0;font-size:12.5px;animation:fadein .4s}
-.title,.qtext{overflow-wrap:anywhere}
-.rev,.ubub{white-space:pre-wrap;overflow-wrap:anywhere}
-.rev b{font-weight:600}
+.title{overflow-wrap:anywhere}
+.ubub{white-space:pre-wrap;overflow-wrap:anywhere}
 .btns{display:flex;gap:6px;margin-top:11px}
 .btn{height:30px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:12.5px;font-weight:600}
 .btn:hover{border-color:var(--muted)}
@@ -151,7 +174,7 @@ code,.mono{font-family:var(--mono)}
 
 /* ---------- chibi (canvas sprite, see src/sprite.js) ---------- */
 .chibi{position:absolute;bottom:100%;right:22px;pointer-events:none;z-index:3;animation:hop .5s cubic-bezier(.34,1.56,.64,1)}
-.card.root .chibi{right:auto;left:20px}
+.card.top .chibi{right:auto;left:20px}
 .sprite{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
 .chibi .sprite{transform-origin:50% 100%}
 @keyframes hop{0%{transform:translateY(14px) scale(.6);opacity:0}100%{transform:none;opacity:1}}
@@ -164,7 +187,7 @@ code,.mono{font-family:var(--mono)}
 @keyframes jump{0%,100%{transform:translateY(0)}45%{transform:translateY(-9px)}}
 .bubble{position:absolute;right:calc(100% + 4px);top:6px;white-space:nowrap;font-size:11px;font-weight:600;padding:3px 9px;border-radius:10px 10px 3px 10px;
   background:var(--card);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--hair);animation:hop .35s cubic-bezier(.34,1.56,.64,1)}
-.card.root .bubble{right:auto;left:calc(100% + 4px);border-radius:10px 10px 10px 3px}
+.card.top .bubble{right:auto;left:calc(100% + 4px);border-radius:10px 10px 10px 3px}
 .chibi[data-s=wait] .bubble{background:var(--butter);color:#4a3a06;border-color:transparent}
 body.no-chars .chibi{display:none}
 .chibi[data-s=panic] .sprite{animation:shake .14s steps(2) infinite}
@@ -308,14 +331,13 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .ph{display:flex;align-items:center;gap:8px;padding:16px 18px;border-bottom:1px solid var(--hair)}
 .ph .title{margin:0;font-size:15px}
 .pb{min-height:0;overflow:auto;padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
-.thread{padding:12px 2px 2px;display:flex;flex-direction:column;gap:12px}
-.tl{display:flex;gap:10px;font-size:13px}
-.tl .who{font-size:11.5px;font-weight:600;color:var(--muted);margin-bottom:3px}
-.tl.ro{opacity:.5}
-.tool{display:flex;align-items:center;gap:8px;font:12px var(--mono);padding:6px 10px;border:1px solid var(--hair);border-radius:9px;background:var(--code)}
-.tool .sp+span{color:var(--muted)}
-.ph .title.wrap{font-weight:600;line-height:1.35;max-height:2.7em;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.meta .added{color:var(--mint-t);font-weight:600}
+/* the chat fills the expanded card; what you act on sits below it */
+.pb.chat{padding:0;overflow:hidden;gap:0}
+.pb.chat .tw{flex:1;min-height:0;margin:0;border:0;display:flex}
+.pb.chat .thread{flex:1;max-height:none;padding:18px 22px 8px}
+.pb.chat .md,.pb.chat .stream{font-size:13.5px;line-height:1.6}
+.pb.chat .log{max-height:none}
+.pbrief{padding:14px 22px 10px}
 .diff{margin-top:8px;border:1px solid var(--hair);border-radius:10px;overflow:auto;font:11.5px/1.7 var(--mono);max-height:320px}
 .diff div{padding:0 10px;white-space:pre}
 .diff.ask{margin-top:6px;background:var(--card)}
@@ -324,8 +346,8 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .uc{padding:0 3px;border-radius:4px;background:color-mix(in srgb,var(--rose) 30%,transparent);color:var(--rose-t);font-size:.9em} /* an invisible character, spelled out (src/md.js reveal) */
 .diff .a{background:color-mix(in srgb,var(--mint) 22%,transparent)}
 .diff .d{background:color-mix(in srgb,var(--rose) 22%,transparent)}
-.pf{padding:12px 18px;border-top:1px solid var(--hair)}
-.pf .promptbox{margin:0}
+.pf{padding:12px 18px;border-top:1px solid var(--hair);max-height:56vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.pf>*{margin:0!important;flex:none}
 /* Claude controls (src/controls.js) */
 #cfgbar{display:flex;gap:4px;margin-right:6px}
 .cfgc{height:28px;display:flex;align-items:center;gap:4px;padding:0 9px;border-radius:8px;border:1px solid var(--hair);background:var(--card);font-size:12px;font-weight:500;color:var(--text)}
@@ -334,6 +356,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .car{font-size:9px;opacity:.6}
 .ring b{font-weight:400}
 .menu{min-width:200px;max-height:min(420px,70vh);overflow:auto;background:var(--card);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow-hi);padding:6px;z-index:40;animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
+.menu .mnote{padding:7px 8px;margin-bottom:2px;border-radius:8px;background:var(--code);font-size:11.5px;color:var(--muted);max-width:230px}
 .menu .mh{font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:8px 8px 3px}
 .menu .mi{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;border:0;background:none;text-align:left;padding:6px 8px;border-radius:8px;font-size:12.5px}
 .menu .mi:hover,.menu .mi.on{background:var(--code)}
@@ -342,8 +365,35 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .menu .mi small.warn{color:var(--rose-t)}
 .menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
 .menu.sugg .mi b{font:500 12px var(--mono)}
+/* folder picker (src/folders.js) */
+.fpick{width:min(560px,92vw);height:min(520px,82vh);margin:auto;padding:0;border:0;border-radius:18px;background:var(--card);color:var(--text);box-shadow:var(--shadow-hi);overflow:hidden}
+.fpick[open]{display:flex;flex-direction:column;animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
+.fpick::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px)}
+.fh{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px 18px;font-size:15px}
+.fpick input{margin:0 16px;height:38px;flex:none;border:1px solid var(--line);border-radius:10px;background:var(--code);padding:0 12px;font-size:13.5px;outline:none}
+.fpick input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.fpick nav{display:flex;flex-wrap:wrap;align-items:center;gap:1px;padding:9px 12px 7px;font-size:12px;color:var(--muted)}
+.fpick nav button{border:0;background:none;padding:3px 6px;border-radius:6px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fpick nav button:hover{background:var(--code);color:var(--text)}
+.fpick nav button:disabled{background:none;color:var(--text);font-weight:600;cursor:default}
+.fl{flex:1;min-height:0;overflow:auto;padding:2px 10px 10px;transition:opacity .15s}
+.fl.busy{opacity:.55}
+.fr{display:flex;align-items:center;gap:10px;width:100%;height:34px;border:0;border-radius:9px;background:none;padding:0 10px;text-align:left;font-size:13px}
+.fr svg{width:15px;height:15px;flex:none;color:var(--peri-t)}
+.fr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr i{font-style:normal;color:var(--muted);opacity:0}
+.fr:hover,.fr.on{background:var(--code)}.fr:hover i,.fr.on i{opacity:1}
+.fr.on{color:var(--peri-t);font-weight:600}
+.fl p{margin:14px 10px;font-size:12.5px;color:var(--muted)}
+.ferr{margin:0 18px 8px;font-size:12.5px;font-weight:600;color:var(--rose-t)}
+.ff{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--hair);color:var(--muted)}
+.ff .khint{flex:1;min-width:0;overflow:hidden;padding:3px 0}.ff .btn{color:var(--text);flex:none}.ff .btn.pri{color:var(--on-accent)}
+.ff .btn span{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+@media (max-width:560px){.ff .khint{visibility:hidden}}
+@media (prefers-reduced-motion:reduce){.fpick[open]{animation:none}}
 .fchip{display:inline-flex;align-items:center;gap:4px}.fchip svg,.fold svg{width:12px;height:12px;flex:none}
 .fchip.need{border-color:var(--accent);color:var(--peri-t);background:var(--accent-soft)}
+.head .fold{margin:0;min-width:0}.fold span{overflow:hidden;text-overflow:ellipsis}
 .fold{display:inline-flex;align-items:center;gap:5px;margin-top:8px;max-width:100%;padding:2px 8px;border-radius:7px;background:var(--code);border:1px solid var(--hair);color:var(--muted);font:500 11px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mchip{flex:none;height:22px;padding:0 7px;border-radius:7px;border:1px solid var(--hair);background:var(--card);font-size:11px;font-weight:500;color:var(--muted);white-space:nowrap}
 .mchip:hover{border-color:var(--line);color:var(--text)}
@@ -358,11 +408,10 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .att button{border:0;background:none;color:var(--muted);padding:0 4px;font-size:14px;line-height:1}
 
 /* on-card zones: decisions, steps, next step, todo, error (src/app.js) */
-.card.reply{width:320px}
 .decide,.run,.next{margin-top:11px;padding:10px;border-radius:11px;background:var(--code);border:1px solid var(--hair);cursor:default;animation:fadein .3s}
 .decide{border-color:var(--wait-line);background:color-mix(in srgb,var(--butter) 12%,var(--card))}
 .dh{display:flex;align-items:center;gap:6px;margin-bottom:7px}
-.dq{font-weight:600;font-size:13px;margin-bottom:8px}
+.dq .chip{margin-right:6px}.dq{font-weight:600;font-size:13px;margin-bottom:8px}
 .decide .cmd{background:var(--card)}
 .decide .btns,.next .btns{margin-top:9px}
 .btns.wrap{flex-wrap:wrap}
@@ -391,7 +440,6 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .errbox .btn{height:26px;flex:none}
 .stop{margin-left:auto;display:flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:7px;border:1px solid var(--line);background:var(--card);font-size:11.5px;font-weight:600;color:var(--rose-t)}
 .stop svg{width:9px;height:9px}
-.promptbox.busy .bt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .md{font-size:12.5px;line-height:1.55}
 .md h4,.md h5,.md h6{margin:8px 0 3px;font-size:13px}
 .md h4:first-child,.md h5:first-child,.md p:first-child{margin-top:0}
@@ -400,11 +448,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .md code{font-size:11.5px;background:var(--code);border:1px solid var(--hair);border-radius:5px;padding:0 4px}
 .md pre{background:var(--code);border:1px solid var(--hair);border-radius:8px;padding:8px 10px;overflow:auto;margin:0 0 6px}
 .md pre code{border:0;padding:0;background:none}
-.thread .md{font-size:13px}
-.rev.ro{opacity:.5}
-.rolabel{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
-.rolabel svg{width:12px;height:12px}
-/* expanded card (src/app.js openModal): result → actions → children → process */
+/* expanded card (src/app.js openModal) */
 .phm{min-width:0;display:flex;flex-direction:column;gap:3px}
 .pht{display:flex;align-items:center;gap:8px;min-width:0}
 .pht .title{margin:0;font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -412,31 +456,11 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .crumbs button{border:0;background:none;padding:1px 4px;margin:0 -2px;border-radius:5px;font:inherit;color:inherit;white-space:nowrap}
 .crumbs button:hover{background:var(--code);color:var(--text)}
 .mres .md{font-size:13.5px;line-height:1.6}
-.mres .stream{display:block;max-height:none;overflow:visible;font-size:13.5px;line-height:1.6}
-.mres .qtext{font-size:16px}
-.mres .meta{margin-top:6px}
-.rhead{display:flex;align-items:center;gap:6px;margin:16px 0 8px;font-weight:600;font-size:13px;color:var(--mint-t)}
-.rhead svg{width:13px;height:13px}
-.pb .decide,.pb .run,.pb .next{margin-top:0}
-.proc summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--muted);user-select:none}
-.proc summary:hover{color:var(--text)}
-/* a report's changed files: one row each, in the panel and in the diff viewer */
-.chg{margin-top:12px;border:1px solid var(--hair);border-radius:10px;overflow:hidden}
-.chh{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--code)}
-.chh .btn{height:26px}
-.cf{border-top:1px solid var(--hair)}
-.cf>summary,.cfh{display:flex;align-items:center;gap:8px;padding:7px 12px;font-size:12px;cursor:pointer;list-style:none;user-select:none}
-.cfh{cursor:default}
-.cf>summary::-webkit-details-marker{display:none}
-.cf>summary::before{content:"";flex:none;width:5px;height:5px;margin:0 2px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
-.cf[open]>summary::before{transform:rotate(45deg)}
-.cfh::before{content:"";flex:none;width:9px}
-.cf>summary:hover{background:var(--code)}
-.cf code,.dvh code,.flist code{font:11.5px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf .add,.cf .del,.dvl .add,.dvl .del,.flist .add,.flist .del{font:600 11px var(--mono)}
-.cf .add,.dvl .add,.flist .add{color:var(--mint-t)}
-.cf .del,.dvl .del,.flist .del{color:var(--rose-t)}
-.cf .diff{margin:0;border:0;border-top:1px solid var(--hair);border-radius:0}
+/* changed files: the diff viewer and its pinned card */
+.dvh code,.flist code{font:11.5px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dvl .add,.dvl .del,.flist .add,.flist .del{font:600 11px var(--mono)}
+.dvl .add,.flist .add{color:var(--mint-t)}
+.dvl .del,.flist .del{color:var(--rose-t)}
 .fst{flex:none;width:17px;height:17px;border-radius:5px;display:grid;place-items:center;font:700 10px var(--mono);color:var(--muted);background:var(--code)}
 .fst.added{color:var(--mint-t);background:color-mix(in srgb,var(--mint) 22%,transparent)}
 .fst.deleted{color:var(--rose-t);background:color-mix(in srgb,var(--rose) 22%,transparent)}
@@ -451,13 +475,14 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .dvh{display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .dvr .diff{margin:0;max-height:none}
 .flist{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.flist small,.dvl small{flex:none;font-size:11px;color:var(--muted)}
+.flist .art{align-self:flex-start;color:var(--muted)}
 .flist div{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
 .kids{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .kids .kl{font-size:11.5px;color:var(--muted);margin-right:2px}
 .kids button{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:12px;color:var(--text);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kids button:hover{border-color:var(--accent)}
 .kids i{width:7px;height:7px;border-radius:50%;background:var(--c);flex:none}
-.proc{border-top:1px solid var(--hair);padding-top:12px}
 /* artifacts: chips on cards, the viewer in the panel, a pinned one on the desk */
 .arts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .art{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:100%;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:12px;font-weight:600}
@@ -479,10 +504,25 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .card.doc .title{display:flex;align-items:center;gap:6px}
 .card.doc .title svg{width:15px;height:15px;flex:none;color:var(--accent)}
 .docbox{max-height:260px;margin-top:8px}
+.docbox.said{max-height:132px}
 .thumb{margin-top:8px;height:180px;border:1px solid var(--hair);border-radius:9px;overflow:hidden}
 .thumbf{width:300%;height:300%;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}
-#mquote{position:absolute;transform:translateX(-50%);z-index:2;height:28px;box-shadow:var(--shadow-hi);animation:fadein .15s}
-#mquote[hidden]{display:none}
+#qbar{position:fixed;transform:translateX(-50%);z-index:35;display:flex;gap:6px;animation:fadein .15s}
+#qbar[hidden],#qbar [hidden]{display:none}
+#qbar .btn{height:28px;box-shadow:var(--shadow-hi);white-space:nowrap}
+/* rows of work Claude listed (listTpl in src/app.js): the text is all there, a long detail is folded to two lines until the row is a card */
+.wl{border:1px solid var(--hair);border-radius:11px;background:var(--code);user-select:none;cursor:default}
+.wlh{display:flex;align-items:center;gap:8px;min-height:38px;padding:5px 7px 5px 11px;font-size:12.5px}.wlh small{color:var(--muted);padding-right:5px}
+.wl .btn{height:26px;flex:none;font-size:12px}
+.wr{display:flex;align-items:flex-start;gap:8px;padding:8px 7px 8px 9px;border-top:1px solid var(--hair);background:var(--card)}
+.wr:last-child{border-radius:0 0 10px 10px}
+.wt{flex:1;min-width:0;padding-top:4px;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere}.wt .chip{margin-right:6px;white-space:normal;overflow-wrap:anywhere}
+.wt small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:2px;font-size:11.5px;color:var(--muted)}
+.wsel{flex:none;width:24px;height:26px;display:grid;place-items:center;padding:0;border:0;background:none;border-radius:7px}
+.wsel i{width:15px;height:15px;border:1.5px solid var(--line);border-radius:5px;background:var(--card)}
+.wsel:hover i{border-color:var(--accent)}.wsel:disabled{visibility:hidden}
+.wsel[aria-checked=true] i{border-color:var(--accent);background:var(--accent);box-shadow:inset 0 0 0 3px var(--card)}
+.wgo{flex:none;height:26px;padding:0;border:0;background:none}.wgo:hover{filter:brightness(1.05)}
 /* "Việc của bạn" strip (src/app.js drawAgenda): piles by state group, list drops down */
 #agenda{left:50%;top:64px;transform:translate(-50%,-6px);display:flex;flex-direction:column;align-items:center;gap:6px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #agenda.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
@@ -500,6 +540,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .ag-list [data-go]:hover{background:var(--code)}
 .ag-perm{margin:0 9px 8px 25px}.ag-perm .cmd{font-size:11.5px}
 .ag-it .btns{margin:0 9px 7px 25px}
+.ag-it .decide{margin:0 9px 8px 25px}.ag-it .decide .btns{margin:9px 0 0}
 .ag-it .btn{height:26px;padding:0 10px;font-size:12px}
 .ag-list i{width:8px;height:8px;border-radius:50%;background:var(--c);grid-row:span 2}
 .ag-list .tt,.ag-list .sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -564,6 +605,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 <div id="notice" class="ui" role="status" hidden><span></span><button class="btn"></button></div>
 <div id="toast" class="ui" role="status"></div>
 <div id="modal" class="ui"></div>
+<div id="qbar" hidden><button class="btn"></button><button class="btn">Tách thành việc riêng</button></div>
 <aside id="panel" class="ui"></aside>
 
 <script type="module" src="src/app.js"></script>

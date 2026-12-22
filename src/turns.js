@@ -1,0 +1,43 @@
+// The turns of a card: one card is one piece of work, one turn is one thing you said and what came of it.
+// Pure functions that change the card in place; the desk (src/app.js) and scripts/turns-test.mjs share them.
+//   card.turns: [{id, text, state: 'running'|'done'|'stopped'|'error', logs, events, stream, body, todos, lists, error}]
+//   card.queue: [{id, text}] said while Claude was still busy, not read yet
+
+const fresh = ({ id, text }) => ({ id, text, state: 'running', logs: [], events: [], stream: '', body: null, todos: [], lists: [], error: null });
+
+export const last = c => c.turns?.at(-1);
+export function enqueue(c, { id, text }) { (c.queue ??= []).push({ id, text }); }
+
+// Claude starts on this text: a new turn, or the same turn all over again when the id is the last one's (Thử lại)
+export function begin(c, t) {
+  c.turns ??= []; c.queue = (c.queue ?? []).filter(q => q.id !== t.id);
+  const l = last(c);
+  if (l?.id === t.id) return void (c.turns[c.turns.length - 1] = fresh(t));
+  if (l?.state === 'running') finish(c, 'done');
+  c.turns.push(fresh(t));
+}
+
+// The last turn is over. The final text replaces what streamed; without one, what streamed stays as the answer.
+export function finish(c, state, { body, error } = {}) {
+  const l = last(c); if (!l) return;
+  Object.assign(l, { state, body: body ?? (l.stream || l.body), stream: '', error: error ?? null });
+}
+
+// What Claude never read, in the order it was typed: it goes back to the prompt box
+export function unqueue(c) { const q = c.queue ?? []; c.queue = []; return q.map(x => x.text); }
+
+// A list Claude made belongs to the turn it was made in: {id, title, items: [{title, detail, ref, card, asked}], sel}.
+// The same id again in that turn replaces it; a row that already has a card keeps it. `card`: the id of the card a row became.
+const same = (a, b) => a.title === b.title && (a.ref || '') === (b.ref || '') && (a.detail || '') === (b.detail || '');
+export function putList(c, { id, title, items }) {
+  const ls = last(c)?.lists; if (!ls) return;
+  let l = ls.find(x => x.id === id); if (!l) ls.push(l = { id, items: [] });
+  const old = l.items;
+  Object.assign(l, { title, sel: new Set(), items: items.map(i => { const o = old.find(x => same(x, i)); return { ...i, card: o?.card ?? null, asked: o?.asked ?? false }; }) });
+}
+// A card was born from this one: it belongs to the row you pressed (`asked`), if there is one
+export function claim(c, card) {
+  const row = c.turns.flatMap(t => t.lists).flatMap(l => l.items).find(i => i.asked && same(i, { ...card, detail: card.summary }));
+  if (row) Object.assign(row, { card: card.id, asked: false });
+  return !!row;
+}

@@ -170,8 +170,6 @@ Giao diện tự làm cho mọi trạng thái, kể cả trạng thái mới:
 - Đường nối vào card sáng lên, có chấm chạy, nếu trạng thái có `flow`.
 - Card được đếm vào nhóm `group` trên dải "Việc của bạn" (`you` · `run` · `done`; bỏ trống thì không đếm). Chấm màu của nhóm lấy `color` của trạng thái **đầu tiên** khai báo nhóm đó. Nhóm `done` chỉ đếm card **mới xong** (xem [UI-SPEC.md](UI-SPEC.md) mục 4).
 
-Cờ **khóa** (chỉ đọc) không phải trạng thái: nó xếp chồng lên trạng thái và đổi dải màu sang `--line`.
-
 **Thêm trạng thái mới** (một dòng trong `src/life.js`):
 
 ```js
