@@ -1,14 +1,15 @@
 // DeskPocket canvas: cards, edges, camera, characters. It knows nothing about Claude:
 // a backend (src/bridge.js, or src/mock.js with ?mock) drives it through the `desk` API below. See docs/UI-SPEC.md.
-import { settings, set, apply, onChange, sound, roster, pack, charAt } from './look.js';
+import { settings, set, apply, onChange, sound, roster, pack, charAt, DEFAULTS } from './look.js';
 import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { mount } from './sprite.js';
-import { initPanel, togglePanel } from './panel.js';
+import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md, blocks, reveal } from './md.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
 import { KINDS, lineDiff, frameDoc } from './artifact.js';
-import { CFG, label, modeTitle, cfgMenu, initTopBar, attachInput, folderMenu, folderName } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName } from './controls.js';
+import { tabsHtml, notice, dotStyle, initial, GEAR, MAX } from './desks.js';
 import { pickDir } from './folders.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -32,7 +33,7 @@ const I={
  clip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>',
  fit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
  sun:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
- gear:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+ gear:GEAR,
  play:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
  pause:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>',
  prev:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 6v12L9.5 12zM6 6h2.2v12H6z"/></svg>',
@@ -46,7 +47,7 @@ const $=(s,r=document)=>r.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const NS='http://www.w3.org/2000/svg';
-const board=$('#board'),world=$('#world'),edgesSvg=$('#edges');
+const board=$('#board'),world=$('#world');
 
 /* ===== chibi (sprite from the active character pack, assets/characters/; editable in settings) ===== */
 function setChibi(c,state,bubble){
@@ -59,8 +60,20 @@ function setChibi(c,state,bubble){
  if(bubble){if(b.textContent!==bubble){b.textContent=bubble;b.style.animation='none';b.offsetWidth;b.style.animation=''}b.style.display=''}else b.style.display='none';
 }
 
+/* ===== desks: one per account (tab). Each is a layer of #world with its own cards, edges, camera and context ring ===== */
+const layers=new Map();
+let cur=settings.desk,accts=null; // the desk on show · the accounts as the backend lists them (null: not heard yet)
+function layer(id){
+ let l=layers.get(id);if(l)return l;
+ const el=document.createElement('div'),svg=document.createElementNS(NS,'svg');el.className='desk'+(id===cur?'':' off');svg.setAttribute('class','edges');
+ el.append(svg);world.append(el);layers.set(id,l={el,svg,cam:{x:0,y:0,k:1},ctx:MOCK&&id==='main'?42:0,used:false}); // the mock's first desk starts with a demo value
+ return l;
+}
+const here=()=>[...cards.values()].filter(c=>c.desk===cur);
+const acct=()=>accts?.find(a=>a.id===cur);
+
 /* ===== camera ===== */
-const cam={x:0,y:0,k:1};
+let cam=layer(cur).cam; // the camera of the desk on show: changing desk points this at the other desk's
 function applyCam(anim){
  world.classList.toggle('anim',!!anim);board.classList.toggle('anim',!!anim);
  world.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;
@@ -69,10 +82,10 @@ function applyCam(anim){
  board.style.backgroundSize=`${gs*cam.k}px ${gs*cam.k}px`;
  $('#zoomlbl').textContent=Math.round(cam.k*100)+'%';
 }
-const toWorld=(sx,sy)=>({x:(sx-cam.x)/cam.k,y:(sy-cam.y)/cam.k});
-// pan (and zoom out if needed) so every card in `list` is on screen
+const toWorld=(sx,sy,m=cam)=>({x:(sx-m.x)/m.k,y:(sy-m.y)/m.k});
+// pan (and zoom out if needed) so every card in `list` is on screen; a card on a hidden desk moves nothing
 function ensureVisible(...list){requestAnimationFrame(()=>{
- list=list.filter(alive);if(!list.length)return;
+ list=list.filter(c=>alive(c)&&c.desk===cur);if(!list.length)return;
  const a=Math.min(...list.map(c=>c.x)),b=Math.min(...list.map(c=>c.y))-50;
  const r=Math.max(...list.map(c=>c.x+c.el.offsetWidth)),d=Math.max(...list.map(c=>c.y+c.el.offsetHeight));
  const W=board.clientWidth,H=board.clientHeight,k=Math.max(.35,Math.min(cam.k,(W-80)/(r-a),(H-150)/(d-b)));
@@ -83,8 +96,8 @@ function ensureVisible(...list){requestAnimationFrame(()=>{
  cam.x+=dx;cam.y+=dy;applyCam(true);
 })}
 function fitView(){
- if(!cards.size)return;let a=1e9,b=1e9,c=-1e9,d=-1e9;
- for(const k of cards.values()){a=Math.min(a,k.x);b=Math.min(b,k.y-50);c=Math.max(c,k.x+k.el.offsetWidth);d=Math.max(d,k.y+k.el.offsetHeight)}
+ const l=here();if(!l.length)return;let a=1e9,b=1e9,c=-1e9,d=-1e9;
+ for(const k of l){a=Math.min(a,k.x);b=Math.min(b,k.y-50);c=Math.max(c,k.x+k.el.offsetWidth);d=Math.max(d,k.y+k.el.offsetHeight)}
  const W=board.clientWidth,H=board.clientHeight-80;
  cam.k=Math.min(1.1,Math.max(.35,Math.min((W-120)/(c-a),(H-80)/(d-b))));
  cam.x=(W-(c-a)*cam.k)/2-a*cam.k;cam.y=(H-(d-b)*cam.k)/2-b*cam.k+10;applyCam(true);
@@ -96,12 +109,14 @@ function addCard(o){
  const par=cards.get(o.parent);
  // a card made by hand starts from the top bar; a card made from another one copies that card's settings (docs/UI-SPEC.md §4)
  const c=Object.assign({id:'c'+(++seq),turns:[],queue:[],events:[],status:'todo',charSlot:0},o);
- c.cfg={...(o.cfg??par?.cfg??settings.claude)};c.baseModel=par?par.cfg.model:settings.claude.model;
+ c.desk=par?.desk??o.desk??cur; // a card belongs to one desk for good; the backend reads this
+ const dc=c.desk===cur?settings.claude:{...DEFAULTS.claude,...settings.desks[c.desk]}; // a card that lands on a hidden desk takes that desk's defaults, not those of the one on show
+ c.cfg={...(o.cfg??par?.cfg??dc)};c.baseModel=par?par.cfg.model:dc.model;
  c.el=document.createElement('div');c.el.className=`card ${c.type}${par?'':' top'}`;c.el.dataset.id=c.id;
  c.inner=document.createElement('div');c.el.appendChild(c.inner);
- world.appendChild(c.el);cards.set(c.id,c);$('#empty').classList.add('gone'); // the desk has work on it now
+ const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);if(c.desk===cur)$('#empty').classList.add('gone'); // the desk has work on it now
  render(c);place(c);
- life.appear(c.el,{silent:c.silent});
+ if(c.desk===cur)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a desk that is not on show
  if(!c.quiet)ensureVisible(c);return c;
 }
 function place(c){c.el.style.left=c.x+'px';c.el.style.top=c.y+'px'}
@@ -118,7 +133,7 @@ const GAP=76; // vertical space between sibling cards: leaves room for the chara
 function settle(){ // push siblings (with their subtrees) down so nothing overlaps
  const tops=[...cards.values()].filter(c=>c.type==='work'&&!c.parent).sort((a,b)=>a.y-b.y); // first cards too, when they share a column: a chat grows where it stands
  tops.forEach((b,i)=>tops.slice(0,i).forEach(a=>{
-  if(a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth)return;
+  if(a.desk!==b.desk||a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth)return;
   const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)}));
  for(const p of cards.values()){const ks=kids(p).sort((a,b)=>a.y-b.y);
   for(let i=1;i<ks.length;i++){const need=subBottom(ks[i-1])+GAP-ks[i].y;if(need>0)shift(ks[i],need)}}
@@ -126,7 +141,7 @@ function settle(){ // push siblings (with their subtrees) down so nothing overla
 const alive=c=>cards.has(c.id);
 const chip=(cls,t)=>`<span class="chip ${cls}">${t}</span>`;
 // who a task is assigned to; color is a token name ('peri'), anything else gets no color
-const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(--${a.color})"`:''}>${esc(a.name[0])}</span>${esc(a.name)}`;
+const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(--${a.color});--ct:var(--${a.color}-t)"`:''}>${esc(a.name[0])}</span>${esc(a.name)}`;
 // chip in a state's colors; label defaults to the state's own (src/life.js)
 const stChip=(id,t)=>{const s=stateOf(id);return `<span class="chip st ${s.id}" style="--c:var(--${s.color});--ct:var(--${s.color}-t)">${t??s.label}</span>`};
 /* ===== a card's chat: one block per turn, the same on the card and in the expanded panel ===== */
@@ -137,7 +152,7 @@ function foot(c){
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
  return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}
-  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${label('model',c.cfg.model)}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
 const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude chỉ trò chuyện')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
@@ -310,6 +325,7 @@ function closeCard(c){
   const g=edgeEls.get('e-'+x.id);if(g){g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
  backend.close?.(c,desk);
  drawAgenda();if(mcard&&!alive(mcard))closeModal();
+ if(c.desk!==cur){for(const x of all){x.el.remove();edgeEls.get('e-'+x.id)?.remove();edgeEls.delete('e-'+x.id)}rows(c);return} // not on show: no effects
  const own=edgeEls.get('e-'+c.id);if(own){own.classList.replace('burning','fading');setTimeout(()=>{own.remove();edgeEls.delete('e-'+c.id)},300)}
  const p=cards.get(c.parent);if(p)refreshModal(p);rows(c);
  // fuse: the card goes, a spark runs down each edge, the child goes when it is reached (docs/THEMES.md §4)
@@ -352,7 +368,7 @@ function drawEdges(){
   let g=edgeEls.get(id);
   if(!g){g=document.createElementNS(NS,'g');
    g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
-   edgesSvg.appendChild(g);edgeEls.set(id,g);
+   layer(c.desk).svg.appendChild(g);edgeEls.set(id,g);
    g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}
   const x1=p.x+p.el.offsetWidth,y1=p.y+36,x2=c.x,y2=c.y+36;
   g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+c.el.offsetHeight));
@@ -370,11 +386,11 @@ function drawEdges(){
 
 /* ===== desk API: the only surface a backend may use ===== */
 const desk={
- root(data){ // a new question card, placed left of the screen or under what is already on the desk
-  let x,y;
-  if(!cards.size){const p=toWorld(90,Math.max(110,board.clientHeight/2-310));x=p.x;y=p.y} // a full chat is about 620px tall: its prompt box stays in view
-  else{x=Math.min(...[...cards.values()].map(k=>k.x));y=Math.max(...[...cards.values()].map(subBottom))+120}
-  return addCard({type:'work',...data,x,y,charSlot:0});
+ root(data,on=cur){ // a new question card on the desk `on`, placed left of that desk's screen or under what is already on it
+  const l=[...cards.values()].filter(k=>k.desk===on);let x,y;
+  if(!l.length){const p=toWorld(90,Math.max(110,board.clientHeight/2-310),layer(on).cam);x=p.x;y=p.y} // a full chat is about 620px tall: its prompt box stays in view
+  else{x=Math.min(...l.map(k=>k.x));y=Math.max(...l.map(subBottom))+120}
+  return addCard({type:'work',...data,x,y,charSlot:0,desk:on});
  },
  child(parent,data,opts={}){
   if(!alive(parent))return null;const c=spawnChild(parent,{...data,...opts});
@@ -397,14 +413,14 @@ const desk={
   if(patch.changes)c.changed=t;
   if(t&&body!=null){t.body=body;t.stream=''} // the final text replaces what streamed
   if(t?.state==='running'&&['done','error'].includes(patch.status))finish(c,patch.status==='error'?'error':body==null?'stopped':'done',{body,error:patch.error}); // done without an answer: stopped
-  if(patch.context!=null)setContext(patch.context);render(c);
+  if(patch.context!=null)setContext(patch.context,c.desk);render(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
  },
  list(c,l){if(alive(c)){putList(c,l);render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
  stream(c,text){const t=last(c);if(alive(c)&&t){t.stream+=text;soon(c)}},
  log(c,line){const t=last(c);if(alive(c)&&t){t.logs.push(line);soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
- celebrate:c=>alive(c)&&life.celebrate(c.el),
+ celebrate:c=>alive(c)&&c.desk===cur&&life.celebrate(c.el), // confetti draws over the screen: none for a desk that is not on show
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
  permission:(c,{tool,command,change})=>openDecision(c,'perm',{tool,command,change},false),
  choose:(c,{question,options,multi=false,at})=>openDecision(c,'choice',{question,options,multi,at,sel:new Set()},null),
@@ -620,7 +636,7 @@ board.addEventListener('pointermove',e=>{
 board.addEventListener('pointerup',()=>{
  if(drag?.box&&drag.ex!=null){ // every card the box touches, in world coordinates
   const a=toWorld(Math.min(drag.sx,drag.ex),Math.min(drag.sy,drag.ey)),b=toWorld(Math.max(drag.sx,drag.ex),Math.max(drag.sy,drag.ey));
-  select([...cards.values()].filter(c=>c.x<b.x&&c.x+c.el.offsetWidth>a.x&&c.y<b.y&&c.y+c.el.offsetHeight>a.y).map(c=>c.id));
+  select(here().filter(c=>c.x<b.x&&c.x+c.el.offsetWidth>a.x&&c.y<b.y&&c.y+c.el.offsetHeight>a.y).map(c=>c.id));
  }
  marquee.style.display='none';board.classList.remove('panning');document.querySelectorAll('.card.dragging').forEach(h=>h.classList.remove('dragging'));drag=null});
 // the corner of a card: width of the card, height of its chat; kept until the page reloads. No size: back to the usual one
@@ -647,20 +663,21 @@ let images=[]; // attached image names (UI only: nothing is uploaded yet)
 const syncComposer=()=>{
  $('#ccfg').textContent=`${label('model',settings.claude.model)} · ${label('mode',settings.claude.mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',settings.claude.mode);
  const f=settings.claude.folder;$('#cfold').innerHTML=I.folder+esc(folderName(f));$('#cfold').title=f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
+ const d=$('#cdot'),a=acct();d.textContent=a?initial(a):'';d.style.cssText=dotStyle(a);d.title=a?.name??''; // whose desk the question goes to
  $('#catt').innerHTML=images.map((n,i)=>`<span class="att">🖼 ${esc(n)}<button data-i="${i}" aria-label="Gỡ ảnh">×</button></span>`).join('');
 };
 function openComposer(){comp.classList.add('on');ctext.value='';comp.classList.remove('typed');images=[];syncComposer();setTimeout(()=>ctext.focus(),50)}
 function closeComposer(){comp.classList.remove('on')}
 function pickFolder(then){
  const f=settings.claude.folder,use=f=>{set({claude:{...settings.claude,folder:f}});syncComposer();then?.()};
- folderMenu($('#cfold'),f,[...new Set([...(backend.folders||[]),...(f?[f]:[])])],use,()=>{
+ folderMenu($('#cfold'),f,[...new Set([...(backend.folders?.(cur)??[]),...(f?[f]:[])])],use,()=>{
   if(!backend.browse)return toast('Chọn thư mục — có ở bản thật');
   pickDir(backend.browse,f).then(p=>{if(p)use(p);if(comp.classList.contains('on'))ctext.focus()});
  });
 }
 function submitComposer(){const v=ctext.value.trim();if(!v)return ctext.focus();if(offline())return;
  if(settings.claude.folder===undefined)return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
- closeComposer();backend.ask(v,desk,{...settings.claude,files:v.match(/@[^\s@]+/gu)||[],images})
+ closeComposer();backend.ask(v,desk,{...settings.claude,files:v.match(/@[^\s@]+/gu)||[],images},cur) // the desk on show when you press send
   .catch(e=>{if(conn.connected!==false)toast(e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=v;syncTyped()}})} // refused (a wrong folder…): say why, give the question back
 ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer()}});
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
@@ -689,11 +706,13 @@ function runCommand(name,c){
  const anchor=c?c.el.querySelector('[data-act=cfg]'):$('#ccfg');
  if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:settings.claude,p=>{if(c){Object.assign(c.cfg,p);render(c)}else{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}},c&&later(c));
  if(name==='/plan'){if(c){c.cfg.mode='plan';render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else{set({claude:{...settings.claude,mode:'plan'}});drawTop();syncComposer()}return toast('Đã bật Plan mode')}
- if(name==='/compact'){if(!MOCK)return toast('Nén ngữ cảnh — có ở bản sau');setContext(12);if(c)desk.log(c,'✓ Đã nén ngữ cảnh');return toast('Đã nén ngữ cảnh')}
+ if(name==='/compact'){if(!MOCK)return toast('Nén ngữ cảnh — có ở bản sau');setContext(12,c?.desk);if(c)desk.log(c,'✓ Đã nén ngữ cảnh');return toast('Đã nén ngữ cảnh')}
  if(name==='/clear'||name==='/rewind')return toast('Chưa quyết: phụ thuộc card ↔ session');
  if(c)onPrompt(c,name);else{ctext.value=name;submitComposer()}
 }
-function setContext(p){p=Math.min(100,Math.round(p));const r=$('#ctx');r.querySelector('.v').setAttribute('stroke-dashoffset',(50.3*(1-p/100)).toFixed(1));r.querySelector('b').textContent=p+'%'}
+// the context ring: each desk remembers its own number, the ring shows the one of the desk on show
+function setContext(p,id=cur){layer(id).ctx=Math.min(100,Math.round(p));if(id===cur)drawCtx()}
+function drawCtx(){const p=layer(cur).ctx,r=$('#ctx');r.querySelector('.v').setAttribute('stroke-dashoffset',(50.3*(1-p/100)).toFixed(1));r.querySelector('b').textContent=p+'%'}
 $('#bigplus').innerHTML=I.plus;$('#bigplus').onclick=openComposer;
 
 /* toolbar & top */
@@ -706,7 +725,9 @@ const syncMode=()=>{$('#theme').innerHTML=document.documentElement.dataset.mode=
 $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'?'light':'dark'});
 onChange(syncMode);syncMode();
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
-initPanel({button:$('#customize'),toast:t=>toast(t),preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
+initPanel({button:$('#customize'),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
+ cfg:p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}, // a default for new cards, picked on the account page
+ preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
  const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);
  const n=addCard({type:'work',x:p.x,y:p.y,ref:'XEM-THỬ',title:'Xem thử vòng đời',summary:'xuất hiện → mọi trạng thái → ăn mừng → gồng → biến mất',assignee:{name:'Bạn',color:'peri'},file:'src/life.js'});
  await sleep(1000);
@@ -731,15 +752,15 @@ Promise.resolve(backend.ready).then(hideSplash);
 const offline=()=>!conn.connected&&(conn.connected===null&&toast(conn.note),true); // the notice already says why
 // not now, and what you typed stays: no connection, or the backend says why this card takes no prompt now
 const blocked=c=>{if(offline())return true;const why=backend.blocked?.(c);if(why)toast(why);return !!why};
-backend.onStatus?.(s=>{
- conn=s;
- const dot=$('#conn');dot.hidden=false;dot.title=s.note;dot.setAttribute('aria-label',s.note);
- dot.style.setProperty('--c',`var(--${s.connected===null?'butter':s.connected&&s.auth!==false?'mint':'rose'})`);
- const n=$('#notice'),b=$('button',n);n.hidden=s.connected!==false&&!(s.connected&&s.auth===false);$('span',n).textContent=s.note;
- b.hidden=!s.action;if(s.action){b.textContent=s.action.label;b.onclick=s.action.run}
- syncSend(document);
-});
-if(!MOCK)setContext(0); // the ring in index.html starts with a demo value
+// the connection and the account of the desk on show, as one dot and (when something is wrong) one notice: src/desks.js notice()
+function drawNotice(){
+ const n=notice(conn,acct()),dot=$('#conn'),el=$('#notice'),b=$('button',el);
+ dot.title=n.text;dot.setAttribute('aria-label',n.text);dot.style.setProperty('--c',`var(--${n.color})`);
+ el.hidden=!n.show;$('span',el).textContent=n.text;
+ const a=n.action==='login'?{label:'Đăng nhập',run:()=>togglePanel(true,'acct')}:conn.action;
+ b.hidden=!a;if(a){b.textContent=a.label;b.onclick=a.run}
+}
+backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
 /* radio: UI only for now — stations have no audio source yet (to be chosen) */
@@ -752,9 +773,31 @@ $('#rnext').onclick=()=>{st=(st+1)%STATIONS.length;syncRadio()};
 $('#rplay').onclick=()=>{playing=!playing;syncRadio()};
 syncRadio();
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),1800)}
-document.querySelectorAll('[data-soon]').forEach(b=>b.onclick=()=>toast(b.dataset.soon+' — có ở bản thật'));
-// account tabs are a mockup: switching only moves the highlight, every tab shows the same desk
-document.querySelectorAll('[data-acct]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-acct]').forEach(x=>x.classList.toggle('on',x===b));toast('Mockup: tab tài khoản chưa có bàn riêng')});
+
+/* account tabs: one desk each. Work goes on while a desk is hidden; its tab then shows what needs you (drawAgenda) */
+const tabs=$('#tabs');let tabHTML='';
+for(const g of ['you','run']){const col=Object.values(STATES).find(s=>s.group===g)?.color||'line';tabs.style.setProperty('--'+g,`var(--${col})`);tabs.style.setProperty(`--${g}-t`,`var(--${col}-t)`)}
+function drawTabs(counts){
+ const h=accts?tabsHtml(accts,cur,counts):'';$('#tabadd').hidden=!accts||accts.length>=MAX;
+ if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view
+}
+// everything outside the canvas that speaks about the desk on show
+function syncDesk(){setModels(acct()?.models);$('#empty').classList.toggle('gone',layer(cur).used);drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda()}
+function showDesk(id){ // the composer stays as it is, with what you typed
+ if(id===cur||!accts?.some(a=>a.id===id))return;
+ closeModal();closeMenu();agOpen=null;select([]);drag=null;board.classList.remove('panning'); // a pan in progress must not move the other desk
+ layer(cur).el.classList.add('off');cur=id;cam=layer(id).cam;layer(id).el.classList.remove('off');
+ // model, mode, effort and folder are per desk: `settings.claude` is always the ones of the desk on show
+ set({desks:{...settings.desks,[settings.desk]:settings.claude},desk:id,claude:{...DEFAULTS.claude,...settings.desks[id]}});
+ applyCam();syncDesk();
+}
+function dropDesk(id){ // its account is gone, and the backend dropped its cards already: they leave at once, no effects
+ for(const c of [...cards.values()])if(c.desk===id){c.confirm?.cancel();cards.delete(c.id);selected.delete(c.id);c.decide?.settle(c.decide.cancel);edgeEls.delete('e-'+c.id)}
+ layers.get(id).el.remove();layers.delete(id);if(mcard&&!alive(mcard))closeModal();
+}
+tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
+$('#tabadd').onclick=e=>{const b=e.currentTarget;b.disabled=true; // a double click makes one account
+ backend.desks.add().then(id=>{showDesk(id);togglePanel(true,'acct')},e=>toast(e.message)).finally(()=>{b.disabled=false})}; // a new tab opens on its account page, to sign in
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(mArt&&mcard)return openModal(mcard,null); // first Esc: from the artifact back to its card
   closeComposer();closeModal();select([])}
@@ -768,7 +811,7 @@ document.addEventListener('keydown',e=>{
 const agenda=$('#agenda'),TITLE=document.title,PILES=[['you','Cần bạn'],['run','Đang chạy'],['done','Mới xong']];
 let agOpen=null,agQ=0,agNext=-1,agHTML='';
 const pileOf=c=>{const g=stateOf(c.status).group;return g==='done'&&!c.fresh?null:g};
-function piles(){const p={you:[],run:[],done:[]};for(const c of cards.values()){const g=pileOf(c);if(g)p[g].push(c)}return p}
+function piles(){const p={you:[],run:[],done:[]};for(const c of here()){const g=pileOf(c);if(g)p[g].push(c)}return p} // the desk on show
 const pileColor=g=>`var(--${Object.values(STATES).find(s=>s.group===g)?.color||'line'})`;
 const cardName=c=>(c.ref?c.ref+' · ':'')+nameOf(c);
 const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s.label:s.busy?(c.decide?'Đang chờ bạn…':c.busy||s.busy):s.label};
@@ -777,8 +820,10 @@ const agRow=c=>{const perm=c.decide?.kind==='perm',pickOne=c.decide?.kind==='cho
  return `<div class="ag-it"><button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span>${perm||pickOne?'':`<span class="sub">${esc(cardSub(c))}</span>`}</button>`+(pickOne?`<div data-id="${c.id}">${decideBox(c)}</div>`:'')
   +(perm?`<div class="ag-perm">${permBody(c.decide)}</div><div class="btns"><button class="btn pri" data-act="allow" data-id="${c.id}">Cho phép</button><button class="btn danger" data-act="deny" data-id="${c.id}">Từ chối</button></div>`:'')+`</div>`};
 function drawAgenda(){cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
- const p=piles();document.title=(p.you.length?`(${p.you.length}) `:'')+TITLE;
- agenda.classList.toggle('on',cards.size>0);
+ const p=piles(),counts={};let need=0; // the strip speaks about the desk on show; the tabs and the page title about every desk
+ for(const c of cards.values()){const g=pileOf(c),n=counts[c.desk]??={you:0,run:0};if(g==='you'){n.you++;need++}else if(g==='run')n.run++}
+ document.title=(need?`(${need}) `:'')+TITLE;drawTabs(counts);
+ agenda.classList.toggle('on',here().length>0);
  if(agOpen&&!p[agOpen].length)agOpen=null;
  const h=!PILES.some(([g])=>p[g].length)?`<span class="ag-calm">${I.check}Bàn yên tĩnh</span>`
   :`<div class="ag-row">${PILES.map(([g,l])=>`<button class="ag${p[g].length?'':' zero'}${agOpen===g?' on':''}" data-g="${g}" style="--c:${pileColor(g)}"><i></i>${l}<b>${p[g].length}</b></button>`).join('')}</div>`
@@ -838,7 +883,7 @@ function openModal(c,art){
  const ks=kids(c),noting=A?.id==='plan'&&c.decide?.kind==='plan'; // the plan waits on you: the box below takes notes on it
  const head=`<div class="ph"><div class="phm">${chain.length||A?`<div class="crumbs">${(A?[...chain,c]:chain).map(x=>`<button data-go="${x.id}">${esc(crumbName(x))}</button><span>›</span>`).join('')}</div>`:''}
    <div class="pht">${A?`${chip('id',AKIND[A.kind])}<div class="title">${esc(A.title)}</div>`:`${c.ref?chip('id',esc(c.ref)):''}<div class="title">${esc(nameOf(c))}</div>${stChip(c.status)}`}</div></div>
-   <span class="sp"></span>${c.cfg.folder!==undefined?`<span class="badge" title="${esc(c.cfg.folder??'Không thư mục')}">${esc(folderName(c.cfg.folder))}</span>`:''}<span class="badge">${label('model',c.cfg.model)}</span><button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
+   <span class="sp"></span>${c.cfg.folder!==undefined?`<span class="badge" title="${esc(c.cfg.folder??'Không thư mục')}">${esc(folderName(c.cfg.folder))}</span>`:''}<span class="badge">${esc(label('model',c.cfg.model))}</span><button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
  const kidChips=ks.length?`<div class="kids"><span class="kl">Card nối sau</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}</button>`).join('')}</div>`:'';
  // lit keeps what did not change (the selection, the text you typed, the "ask about this" button, the scroll)
  paint(html`<div class="panel" style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
@@ -884,7 +929,7 @@ function showQuote(){
  const sel=getSelection(),t=sel.toString().trim(),a=sel.anchorNode,el=a?.nodeType===1?a:a?.parentElement;
  const pane=el?.closest('#modal .pb'),box=pane||el?.closest('.card.work .thread'),c=pane?mcard:box&&cardOf(box),ans=el?.closest('.turn>.md,.turn>.stream');
  const input=pane?modal.querySelector('.prompt')||modal.querySelector('.pf input.pnote'):c?.el.querySelector('.prompt');
- if(!t||!box.contains(sel.focusNode)||!input||!pane&&!ans)return hideQuote();
+ if(!t||!box?.contains(sel.focusNode)||!input||!pane&&!ans)return hideQuote();
  const note=!input.matches('.prompt'),[ask,split]=qbar.children;
  quote={c,input,t,turn:ans?.parentElement.dataset.turn,file:el.closest('[data-path]')?.dataset.path}; // a line of a diff: say which file
  ask.textContent=note?'Góp ý đoạn này':'Hỏi về đoạn này';split.hidden=!quote.turn;qbar.hidden=false;
@@ -904,4 +949,12 @@ qbar.addEventListener('click',e=>{
 });
 function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null}
 
-applyCam();
+applyCam();drawCtx();
+// the accounts, now and whenever one changes. Last: a backend may answer at once, and this touches everything above
+backend.desks.on(list=>{
+ accts=list;const has=id=>list.some(a=>a.id===id);
+ if(!has(cur))showDesk('main');
+ for(const id of [...layers.keys()])if(id!==cur&&!has(id))dropDesk(id);
+ if(!MOCK&&Object.keys(settings.desks).some(id=>!has(id)))set({desks:Object.fromEntries(Object.entries(settings.desks).filter(([id])=>has(id)))});
+ syncDesk();
+});

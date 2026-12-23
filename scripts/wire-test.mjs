@@ -3,12 +3,19 @@
 import assert from 'node:assert/strict';
 import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, check, cleanPatch } from '../src/wire.js';
 
-assert.equal(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), null);
-assert.match(check(FROM_UI, { t: 'prompt', req: 1, text: 'hi' }), /card/);
-assert.equal(VERSION, 2);
-assert.match(check(FROM_UI, { t: 'ask', req: 1, text: 'hi', cfg: {} }), /msg/);
-assert.equal(check(FROM_UI, { t: 'split', req: 1, card: 'a', turn: 't', items: [] }), null);
-assert.match(check(FROM_UI, { t: 'split', req: 1, card: 'a', turn: 't' }), /items/);
+assert.equal(check(FROM_UI, { t: 'prompt', req: 1, acct: 'main', card: 'a', text: 'hi', cfg: {}, msg: 'm' }), null);
+assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
+assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'main', text: 'hi' }), /card/);
+assert.equal(VERSION, 3);
+assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'main', text: 'hi', cfg: {} }), /msg/);
+assert.equal(check(FROM_UI, { t: 'split', req: 1, acct: 'main', card: 'a', turn: 't', items: [] }), null);
+assert.match(check(FROM_UI, { t: 'split', req: 1, acct: 'main', card: 'a', turn: 't' }), /items/);
+assert.equal(check(FROM_UI, { t: 'acct-add', req: 1 }), null);
+assert.match(check(FROM_UI, { t: 'acct-login', req: 1, acct: 'a' }), /kind/);
+assert.match(check(FROM_UI, { t: 'answer', req: 1, ask: 'a1', value: true }), /acct/);
+assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 3, accounts: [] }), null);
+assert.match(check(FROM_DAEMON, { t: 'accounts' }), /list/);
+for (const m of [{ t: 'root', id: 'd1', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }, { t: 'status', auth: null, limits: null, queue: null }]) assert.match(check(FROM_DAEMON, m), /acct/);
 assert.equal(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'unsent', card: 'a' }), null);
 assert.match(check(FROM_DAEMON, { t: 'list', card: 'a', id: 'l', title: 'x' }), /items/);
@@ -18,8 +25,8 @@ assert.notEqual(check(FROM_UI, { t: '__proto__', req: 1 }), null);
 assert.notEqual(check(FROM_UI, { t: 'constructor', req: 1 }), null);
 assert.notEqual(check(FROM_UI, null), null);
 assert.notEqual(check(FROM_UI, 'x'), null);
-assert.notEqual(check(FROM_UI, { t: 'close', card: 'a' }), null); // thiếu req
-assert.notEqual(check(FROM_UI, { t: 'close', card: 'a', req: 1.5 }), null);
+assert.match(check(FROM_UI, { t: 'close', acct: 'main', card: 'a' }), /req/);
+assert.match(check(FROM_UI, { t: 'close', acct: 'main', card: 'a', req: 1.5 }), /req/);
 assert.equal(check(FROM_DAEMON, { t: 'bye', reason: 'tab khác' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'ok', req: 3 }), null);
 assert.match(check(FROM_DAEMON, { t: 'err', req: 3 }), /message/);

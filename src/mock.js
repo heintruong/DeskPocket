@@ -1,12 +1,13 @@
 // Fake backend. Everything here is scripted demo data; the real one (src/bridge.js) has the same methods and talks to
 // the canvas only through the `desk` API (see docs/UI-SPEC.md §5–6).
 //
-//   backend.ask(text, desk, cfg)               user asked a new question from the composer: a new card
+//   backend.ask(text, desk, cfg, on)           user asked a new question from the composer: a new card on the desk (account) `on`
 //   backend.prompt(card, text, desk, cfg, id)  user typed into a card (busy or not), or pressed a suggested next step
 //   backend.split(card, {turn, items}, desk)   user branched from a turn (items empty), or made cards out of rows of a list
 //   backend.stop(card, desk)                   user pressed Stop
 //   backend.retry(card, desk, cfg)             user pressed Retry on a card in error
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
+//   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files, images }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · files · plain Q&A.
@@ -80,7 +81,58 @@ const running = new WeakMap(); // card → token of the run on it; Stop takes it
 const seeds = new WeakMap(); // card made from a row → the work itself, sent in front of the first text
 const lastSaid = new WeakMap(); // card → its last {id, text, cfg} (Retry)
 
+/* ---- accounts: one tab, one desk each. Same shape and refusals as the daemon (src/wire.js, daemon/accounts.js); all in memory ---- */
+const MODELS = [['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['fable', 'Fable 5.2'], ['haiku', 'Haiku 5.5']].map(([id, name]) => ({ id, name }));
+const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
+const acct = (id, name, color, more) => ({ id, name, color, main: id === 'main', auth: false, email: null, plan: null, models: MODELS, folders: [], login: null, error: null, limits: null, ...more });
+let accts = [
+  acct('main', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'] }),
+  acct('a1b2c3d4e', 'Worker', 'mint', { folders: ['~/Projects/website'] }),
+];
+const logins = new Map(); // account id → timer of the pretend sign-in
+let tell = () => {};
+const publish = () => tell(accts.map(a => ({ ...a })));
+const stopLogin = a => { clearTimeout(logins.get(a.id)); logins.delete(a.id); a.login = null; };
+// own: only for an added account
+const on = (f, own) => async (id, arg) => {
+  const a = accts.find(a => a.id === id);
+  if (!a) throw new Error('Tab này không còn.');
+  if (own && a.main) throw new Error('Tab này dùng đăng nhập Claude Code của máy.');
+  f(a, arg); publish();
+};
+const desks = {
+  on(fn) { tell = fn; publish(); },
+  async add() {
+    if (accts.length >= 8) throw new Error('Tối đa 8 tài khoản.');
+    const id = 'a' + crypto.randomUUID().slice(0, 8);
+    accts.push(acct(id, `Tài khoản ${accts.length + 1}`, COLORS.find(c => !accts.some(a => a.color === c)) ?? COLORS[accts.length % COLORS.length]));
+    publish();
+    return id;
+  },
+  set: on((a, { name, color }) => {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 24) throw new Error('Tên phải có từ 1 đến 24 ký tự.');
+    if (!COLORS.includes(color)) throw new Error('Màu không hợp lệ.');
+    Object.assign(a, { name: name.trim(), color });
+  }),
+  login: on((a, kind) => {
+    if (!['claude', 'console'].includes(kind)) throw new Error('Cách đăng nhập không hợp lệ.');
+    if (a.login) throw new Error('Tab này đang chờ đăng nhập trên trình duyệt.');
+    if (a.auth) throw new Error('Tab này đã đăng nhập.');
+    Object.assign(a, { login: kind, error: null });
+    logins.set(a.id, setTimeout(() => { // the real one waits for the sign-in page in the browser
+      stopLogin(a);
+      Object.assign(a, { auth: true, email: `${a.id.slice(1, 5)}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro' });
+      publish();
+    }, 2000));
+  }),
+  cancel: on(stopLogin),
+  logout: on(a => { stopLogin(a); Object.assign(a, { auth: false, email: null, plan: null }); }, true), // ponytail: the daemon also refuses while a card runs
+  remove: on(a => { stopLogin(a); accts = accts.filter(x => x !== a); }, true),
+  check: on(() => {}),
+};
+
 export const backend = {
+  desks,
   commands: [{ name: '/review', hint: 'Review thay đổi hiện tại' }, { name: '/security-review', hint: 'Soát lỗi bảo mật' }, { name: '/init', hint: 'Viết CLAUDE.md cho repo' }],
   samples: [
     { label: 'Hỏi đáp', text: 'nên làm canvas hay sidebar? phân tích giúp' },
@@ -90,11 +142,11 @@ export const backend = {
     { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
     { label: 'Việc devlog', text: 'xem devlog, việc của tôi hôm nay' },
   ],
-  folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'], // recent work folders for the composer (mock)
+  folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
 
-  async ask(text, desk, cfg) {
-    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' });
+  async ask(text, desk, cfg, on) {
+    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
     say(c, { id: crypto.randomUUID(), text, cfg }, desk);
   },
   async prompt(card, text, desk, cfg, id) {

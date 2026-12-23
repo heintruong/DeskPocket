@@ -18,8 +18,9 @@ const LOCK_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', bypass: 'bypassPermissions' };
 const STRICT = ['plan', 'ask', 'edits', 'bypass']; // từ chặt tới lỏng
 const stricter = (/** @type {string} */ a, /** @type {string} */ b) => STRICT.indexOf(b) < STRICT.indexOf(a) ? b : a;
-export const MODELS = ['opus', 'sonnet', 'haiku'];
-const EFFORTS = ['low', 'medium', 'high', 'max'];
+/** Dùng khi chưa hỏi được Claude Code có những model nào. */
+export const FALLBACK = [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'fable', name: 'Fable' }, { id: 'haiku', name: 'Haiku' }];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const THINK = 'đang nghĩ…';
 const WAIT_TURN = 'đang chờ lượt…';
 const WAIT_FOLDER = 'đang chờ thư mục (nhánh khác đang làm)…';
@@ -252,17 +253,20 @@ function openPrompt() {
 }
 
 /**
- * Hỏi tài khoản: một query chưa gửi prompt, không tốn lượt. null: chưa đăng nhập, hoặc không hỏi được.
- * @param {Function} query @returns {Promise<{email: string|null, subscriptionType: string|null}|null>}
+ * Hỏi tài khoản và danh sách model: một query chưa gửi prompt, không tốn lượt. `account` null: chưa đăng nhập.
+ * Trả null khi không hỏi được (lỗi, quá 20 giây): người gọi giữ điều đã biết, không coi là chưa đăng nhập.
+ * @param {Function} query @returns {Promise<{account: {email: string|null, plan: string|null}|null, models: any[]}|null>}
  */
 export async function probeAccount(query) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 20000);
   try {
     const q = query({ prompt: (async function* () { await new Promise(() => {}); })(), options: { ...locked(emptyDir()), settingSources: [], tools: [], abortController: ac } });
-    const info = await Promise.race([q.accountInfo(), new Promise((_, rej) => ac.signal.addEventListener('abort', () => rej(new Error('hết giờ'))))]);
+    const late = new Promise((_, rej) => ac.signal.addEventListener('abort', () => rej(new Error('hết giờ'))));
+    const info = await Promise.race([q.accountInfo(), late]), models = await Promise.race([q.supportedModels(), late]);
     const other = info.apiProvider && info.apiProvider !== 'firstParty'; // Bedrock, Vertex…: đăng nhập nằm ngoài Claude Code
-    return info.email || other || (info.apiKeySource && info.apiKeySource !== 'none') ? { email: info.email ?? null, subscriptionType: info.subscriptionType ?? null } : null;
+    const key = info.apiKeySource && info.apiKeySource !== 'none';
+    return { account: info.email || other || key ? { email: info.email ?? null, plan: info.subscriptionType ?? (key ? 'API key' : other ? info.apiProvider : null) } : null, models: Array.isArray(models) ? models : [] };
   } catch {
     return null;
   } finally {
@@ -291,9 +295,10 @@ export async function probeAccount(query) {
  */
 
 /**
- * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number}} o
+ * `prefix`: đứng trước id card, để id không trùng giữa các tài khoản · `models`: các model tài khoản này dùng được lúc này
+ * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, models?: () => {id: string, name: string}[]}} o
  */
-export function createSessions({ query, emit, allowBypass, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000 }) {
+export function createSessions({ query, emit, allowBypass, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', models = () => FALLBACK }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const decisions = new DecisionQueue();
   const limitState = { sent: 'allowed' }; // giới hạn dùng là của tài khoản: nhớ qua các lượt
@@ -308,7 +313,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   /** @param {Partial<Card>} f @returns {Card} */
   function add(f) {
     /** @type {Card} */
-    const c = { id: 'd' + ++n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', titled: false, ids: new Set(), pending: new Map(), flying: null,
+    const c = { id: prefix + 'd' + ++n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', titled: false, ids: new Set(), pending: new Map(), flying: null,
       waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
@@ -354,7 +359,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     : !cfg || typeof cfg !== 'object' ? 'Thiếu cấu hình.'
     : typeof cfg.mode !== 'string' || !Object.hasOwn(MODES, cfg.mode) ? 'Chế độ quyền không hợp lệ.'
     : cfg.mode === 'bypass' && !allowBypass ? 'Bỏ qua quyền đang bị tắt. Chạy daemon với --allow-bypass để bật.'
-    : !MODELS.includes(cfg.model) ? 'Model không hợp lệ.'
+    : !models().some((m) => m.id === cfg.model) ? 'Model không hợp lệ.'
     : !EFFORTS.includes(cfg.effort) ? 'Mức suy nghĩ không hợp lệ.'
     : cfg.folder !== null && typeof cfg.folder !== 'string' ? 'Thư mục không hợp lệ.' : null;
 
@@ -803,7 +808,10 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     /** Xong khi mọi lượt đã thoát hẳn (gọi sau `disconnectAll`, lúc tắt daemon). */
     idle: async () => { await Promise.all(overs); },
 
-    /** Thư mục đã dùng trong lần chạy này (cho `welcome.folders`). */
+    /** Còn lượt chưa thoát hẳn: chưa đăng xuất hay xóa tài khoản được. */
+    busy: () => overs.size > 0,
+
+    /** Thư mục đã dùng trong lần chạy này. */
     folders: () => [...used],
   };
 }

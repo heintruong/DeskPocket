@@ -74,28 +74,35 @@ test('413 khi tin quá lớn; tin bị bỏ dở; tin hỏng', async () => {
 });
 
 test('không có trang nào đang nối thì không nhận tin; nối rồi thì nhận; tin hỏng trả 400', async () => {
-  const m = { t: 'close', card: 'x', req: 1 };
+  const m = { t: 'close', acct: 'main', card: 'x', req: 1 };
   assert.equal((await post(m)).code, 409);
   const sse = await req('/events', { headers: { cookie, 'sec-fetch-site': 'same-origin' }, keep: true });
   assert.equal(sse.code, 200);
   assert.match(String(await new Promise(r => sse.res.once('data', r))), /"t":"welcome"/);
   assert.equal((await post(m)).code, 200);
-  for (const bad of ['{', 'null', '[]', '{"t":"constructor","req":1}', '{"t":"folders","req":1}']) assert.equal((await post(bad)).code, 400, bad);
+  for (const bad of ['{', 'null', '[]', '{"t":"constructor","req":1}', '{"t":"folders","req":1}', '{"t":"busy","req":1}', '{"t":"close","card":"x","req":1}']) assert.equal((await post(bad)).code, 400, bad);
+  for (const acct of ['lạ', '__proto__', 'constructor', ['main'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
+  assert.match((await post({ t: 'acct-login', acct: 'main', kind: 'x', req: 2 })).text, /không hợp lệ/);
+  assert.match((await post({ t: 'acct-remove', acct: 'main', req: 3 })).text, /của máy/);
   sse.res.destroy(); // đứt giữa chừng
   await new Promise(r => setTimeout(r, 50));
   assert.equal((await post(m)).code, 409);
   await alive();
 });
 
-test('chưa đăng nhập: mỗi lần nối vào đều hỏi lại tài khoản và báo', { timeout: 30000 }, async () => {
-  for (let i = 0; i < 2; i++) {
-    const { res } = await req('/events', { headers: { cookie }, keep: true });
-    let got = '';
-    await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
-    assert.ok(got.indexOf('"t":"welcome"') < got.indexOf('"auth":false'));
-    res.destroy();
-    await new Promise(r => setTimeout(r, 50));
-  }
+test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đăng nhập ngay hoặc trong tin `accounts` theo sau; dữ liệu nằm trong HOME, chỉ chủ đọc được', { timeout: 30000 }, async () => {
+  const { res } = await req('/events', { headers: { cookie }, keep: true });
+  let got = '';
+  await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
+  const first = JSON.parse(got.split('\n')[0].slice(6));
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 3, [['main', true]]]);
+  res.destroy();
+  await new Promise(r => setTimeout(r, 50));
+  const again = await req('/events', { headers: { cookie }, keep: true });
+  assert.match(String(await new Promise(r => again.res.once('data', r))), /"t":"welcome".*"auth":false/, 'lần nối sau biết luôn');
+  again.res.destroy();
+  assert.equal(fs.statSync(path.join(home, '.deskpocket')).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(path.join(home, '.deskpocket', 'accounts.json')).mode & 0o777, 0o600);
 });
 
 test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang được nạp làm khung', async () => {

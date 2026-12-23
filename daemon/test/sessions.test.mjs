@@ -62,7 +62,7 @@ function fake(script) {
 function setup(script, extra = {}) {
   const out = [];
   const f = fake(script);
-  const s = createSessions({ query: f.query, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, allowBypass: false, ...extra });
+  const s = createSessions({ query: f.query, emit: m => { assert.equal(check(FROM_DAEMON, { acct: 'main', ...m }), null, JSON.stringify(m)); out.push(m); }, allowBypass: false, ...extra });
   // mỗi câu một UUID như trình duyệt, trừ khi test đặt riêng
   for (const k of ['ask', 'prompt']) { const run = s[k]; s[k] = m => run({ msg: randomUUID(), ...m }); }
   return { s, out, calls: f.calls };
@@ -858,8 +858,9 @@ test('từng skill: thư mục hay SKILL.md trỏ ra ngoài thì chỉ bỏ skil
 
 test('probeAccount dùng cấu hình khóa, không nạp gì của dự án; nhà cung cấp ngoài Anthropic không bị coi là chưa đăng nhập', async () => {
   let o, info = { apiProvider: 'firstParty', tokenSource: 'none' };
-  const query = (a) => { o = a.options; return { accountInfo: async () => info }; };
-  assert.equal(await probeAccount(query), null);
+  let models = async () => [{ value: 'opus' }];
+  const query = (a) => { o = a.options; return { accountInfo: async () => info, supportedModels: () => models() }; };
+  assert.deepEqual(await probeAccount(query), { account: null, models: [{ value: 'opus' }] }, 'chưa đăng nhập vẫn biết model');
   assert.deepEqual([o.settingSources, o.strictMcpConfig, o.mcpServers, o.tools], [[], true, {}, []]);
   assert.equal(o.managedSettings.allowManagedHooksOnly, true);
   assert.equal(o.settings.disableAllHooks, true);
@@ -867,7 +868,25 @@ test('probeAccount dùng cấu hình khóa, không nạp gì của dự án; nh�
   assert.deepEqual(fs.readdirSync(o.cwd), []);
   assert.equal(o.abortController.signal.aborted, true);
   info = { apiProvider: 'bedrock' };
-  assert.deepEqual(await probeAccount(query), { email: null, subscriptionType: null });
+  assert.deepEqual((await probeAccount(query)).account, { email: null, plan: 'bedrock' });
+  info = { email: 'a@b.c', subscriptionType: 'max', apiKeySource: 'none' };
+  assert.deepEqual((await probeAccount(query)).account, { email: 'a@b.c', plan: 'max' });
+  info = { apiKeySource: 'ANTHROPIC_API_KEY' };
+  assert.deepEqual((await probeAccount(query)).account, { email: null, plan: 'API key' });
+  models = async () => { throw new Error('hỏng'); };
+  assert.equal(await probeAccount(query), null, 'không hỏi được thì null, không phải chưa đăng nhập');
+});
+
+test('model theo danh sách của tài khoản; effort xhigh; id card có tiền tố; busy() khi còn lượt chạy', async () => {
+  let go;
+  const { s, out } = setup(async function* () { await new Promise(r => { go = r; }); yield* turnMsgs('S', 'U'); }, { prefix: 'a1-', models: () => [{ id: 'fable', name: 'Fable 5.2' }] });
+  assert.match((await s.ask({ text: 'x', cfg: CFG })).message, /Model/);
+  assert.equal(s.busy(), false);
+  assert.deepEqual(await s.ask({ text: 'x', cfg: { ...CFG, model: 'fable', effort: 'xhigh' } }), { ok: true });
+  assert.equal(out[0].id, 'a1-d1');
+  assert.equal(s.busy(), true);
+  await until(() => go, 'Claude nhận câu'); go();
+  await until(() => !s.busy(), 'lượt thoát hẳn');
 });
 
 test('dirs: chỉ thư mục con, kể cả ẩn và symlink tới thư mục; null là thư mục nhà; sai thì báo lỗi', async () => {
@@ -904,7 +923,7 @@ test('thư mục chứa chỗ tạm của daemon thì từ chối: Claude ghi đ
 /* ===== cfg, mất kết nối (I2, I3) ===== */
 test('cfg sai kiểu hay ngoài danh sách: từ chối ở ask, prompt, retry; không gọi query', async () => {
   const bad = [null, [], 'x', { ...CFG, mode: ['bypass'] }, { ...CFG, mode: 'toString' }, { ...CFG, mode: undefined }, { ...CFG, mode: '__proto__' },
-    { ...CFG, model: 'gpt' }, { ...CFG, model: ['haiku'] }, { ...CFG, model: undefined }, { ...CFG, effort: 'xhigh' }, { ...CFG, effort: null },
+    { ...CFG, model: 'gpt' }, { ...CFG, model: ['haiku'] }, { ...CFG, model: undefined }, { ...CFG, effort: 'ultra' }, { ...CFG, effort: null },
     { ...CFG, folder: 1 }, { ...CFG, folder: ['/'] }, { ...CFG, folder: undefined }];
   const { s, out, calls } = setup(async function* () { yield* turnMsgs('S', 'U'); });
   for (const cfg of bad) assert.equal((await s.ask({ text: 'x', cfg })).ok, false, JSON.stringify(cfg));

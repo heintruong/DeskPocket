@@ -14,22 +14,38 @@ let idOf = new WeakMap();  // card → id của daemon
 const last = new WeakMap(); // trạng thái cuối daemon báo (card.status có thể đã đổi trước vì người dùng vừa bấm)
 const dirs = new Map();    // thư mục đang hỏi cho hộp chọn → hàm trả lời
 const lists = new Map();   // thư mục → danh sách file cho menu `@`
+let accts = null;          // tài khoản (mỗi tài khoản một tab, một bàn) như daemon báo; null: chưa nối lần nào
+const limits = new Map();  // id tài khoản → giới hạn dùng Claude daemon báo gần nhất
+const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó (daemon chỉ gửi lại danh sách khi tài khoản đổi)
+const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
+const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
 /* ===== trạng thái kết nối: connected null = đang nối ===== */
-const st = { connected: null, auth: null, limits: null, queue: null, note: 'Đang nối với DeskPocket…', action: null };
-let listener = () => {}, onFiles = () => {}, email = '', opened;
+const st = { connected: null, note: 'Đang nối với DeskPocket…', action: null };
+let listener = () => {}, onDesks = () => {}, onFiles = () => {}, opened;
 const ready = new Promise(r => { opened = r; });
 function status(patch) {
   Object.assign(st, patch);
-  if (st.connected) st.note = st.auth === false ? 'Chưa đăng nhập Claude Code. Chạy `claude` trong terminal, gõ /login, rồi hỏi lại.'
-    : `Đã nối với DeskPocket${email && ` · ${email}`}${st.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}`;
+  if (st.connected) st.note = 'Đã nối với DeskPocket'; // email, giới hạn, chưa đăng nhập: giao diện ghép từ tài khoản đang xem
   listener({ ...st });
+}
+const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, limits: limits.get(a.id) ?? null }))); };
+function setAccounts(list) {
+  accts = list; checked.clear();
+  const has = id => list.some(a => a.id === id);
+  for (const [k, c] of byId) if (!has(c.desk)) { byId.delete(k); idOf.delete(c); } // tab đã bị xóa: daemon đã bỏ card của nó
+  for (const w of adding) if (has(w.id)) { adding.delete(w); w.ok(w.id); }
+  tell();
 }
 
 function lost(note, action = null, error = CUT) {
   const cards = [...byId.values()];
   byId = new Map(); idOf = new WeakMap(); lists.clear(); // daemon bỏ mọi card khi đứt kết nối
+  limits.clear(); // danh sách tài khoản thì giữ: tab vẫn hiện
+  for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
+  adding.clear();
   status({ connected: false, note, action });
+  tell();
   for (const c of cards) { // phiên đã mất: card không chạy tiếp được nữa nên không mời Thử lại
     if (c.queue.length) desk.unsent(c); // câu Claude chưa đọc quay lại ô gõ
     if (['working', 'wait'].includes(c.status)) apply(c, { status: 'error', busy: null, error, retry: false });
@@ -72,12 +88,13 @@ async function post(msg) {
   if (r.status === 401) { stale(); throw new Error('DeskPocket vừa khởi động lại. Hãy tải lại trang.'); }
   const m = await r.json().catch(() => null);
   if (m?.t !== 'ok') throw new Error(m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.');
+  return m;
 }
 /** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
 async function to(card, msg) {
   const id = idOf.get(card);
   if (!id) throw new Error(ENDED);
-  await post({ ...msg, card: id });
+  await post({ ...msg, acct: card.desk, card: id });
 }
 
 /* ===== daemon → bàn ===== */
@@ -110,25 +127,28 @@ const ASK = {
 const ON = {
   welcome(m) {
     if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
-    email = m.account?.email ?? '';
-    backend.folders = m.folders;
-    // account null cũng có thể là daemon chưa hỏi xong; chưa đăng nhập thật thì có `status {auth:false}` theo sau
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về tab này
-    status({ connected: true, auth: m.account ? true : null, limits: m.limits, action: null });
+    status({ connected: true, action: null });
+    setAccounts(m.accounts);
     opened();
   },
+  accounts: m => setAccounts(m.list),
   bye() {
     es.close(); es = null; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
     lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác. Hãy hỏi một câu mới.');
   },
-  status: m => status({ auth: m.auth ?? st.auth, limits: m.limits ?? st.limits, queue: m.queue ?? st.queue }),
-  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root(d), d); },
+  status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
+  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root(d, m.acct), d); },
   child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, d), d); },
   update(m) {
     const p = cleanPatch(m.patch);
     if (p.status) p.retry = undefined; // Thử lại theo luật chung của giao diện
-    apply(byId.get(m.card), p);
-    if (m.patch?.body != null && st.auth === false) status({ auth: true }); // vừa trả lời được: đã đăng nhập
+    const c = byId.get(m.card);
+    apply(c, p);
+    // vừa trả lời được mà tab còn ghi chưa đăng nhập (vd. đăng nhập trong terminal): nhờ daemon hỏi lại, nó sẽ gửi `accounts`
+    if (p.body != null && c && !checked.has(c.desk) && accts?.find(a => a.id === c.desk)?.auth === false) {
+      checked.add(c.desk); post({ t: 'acct-check', acct: c.desk }).catch(() => {});
+    }
   },
   turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text }); },
   unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
@@ -144,22 +164,40 @@ const ON = {
     if (!open) return console.warn(`[bridge] loại quyết định lạ: ${m.kind}`);
     desk.mood(c, 'wait', bubble);
     const value = await open(c, m.data ?? {});
-    if (st.connected) post({ t: 'answer', ask: m.ask, value }).catch(() => {}); // daemon có thể đã tự hủy quyết định này
+    // `acct` của tin hỏi, không phải tab đang mở: hai tài khoản có thể cùng có quyết định `a1`
+    if (st.connected) post({ t: 'answer', acct: m.acct, ask: m.ask, value }).catch(() => {}); // daemon có thể đã tự hủy quyết định này
   },
   files(m) { lists.set(m.folder, m.list); onFiles(); },
   dirs(m) { dirs.get(m.folder)?.({ path: m.path, home: m.home, list: m.list }); dirs.delete(m.folder); },
 };
 
 export const backend = {
-  commands: [], samples: [], folders: [],
+  commands: [], samples: [],
   ready,
-  onStatus(fn) { listener = fn; fn({ ...st }); },
+  onStatus(fn) { listener = fn; fn({ ...st }); }, // chỉ trạng thái kết nối: {connected, note, action}
   onFiles(fn) { onFiles = fn; },
-  // lỗi (vd. thư mục sai) thì Promise bị từ chối; giao diện hiện thông báo nhanh
-  async ask(text, d, cfg) {
+  /** Tài khoản: mỗi tài khoản một tab, một bàn. Lệnh bị từ chối thì Promise bị từ chối kèm lý do. */
+  desks: {
+    on(fn) { onDesks = fn; tell(); }, // fn(list) mỗi khi có gì đổi; mỗi phần tử như trong src/wire.js, thêm `limits`
+    async add() { // → id của tab mới, khi nó đã có trong danh sách: `accounts` (SSE) có thể tới trước hoặc sau `ok` (POST)
+      const { id } = await post({ t: 'acct-add' });
+      if (!accts?.some(a => a.id === id)) await new Promise((ok, no) => adding.add({ id, ok, no }));
+      return id;
+    },
+    set: (id, { name, color }) => post({ t: 'acct-set', acct: id, name, color }),
+    remove: id => post({ t: 'acct-remove', acct: id }),
+    login: (id, kind) => post({ t: 'acct-login', acct: id, kind }), // kind: 'claude' | 'console'
+    cancel: id => post({ t: 'acct-cancel', acct: id }),
+    logout: id => post({ t: 'acct-logout', acct: id }),
+    check: id => post({ t: 'acct-check', acct: id }),
+  },
+  /** Thư mục gần đây của bàn `on`. */
+  folders: on => [...new Set([...accts?.find(a => a.id === on)?.folders ?? [], ...recent.get(on) ?? []])],
+  // `on`: id bàn (tài khoản) nhận card. Lỗi (vd. thư mục sai) thì Promise bị từ chối; giao diện hiện thông báo nhanh
+  async ask(text, d, cfg, on) {
     desk = d;
-    await post({ t: 'ask', text, cfg, msg: crypto.randomUUID() });
-    if (cfg.folder && !backend.folders.includes(cfg.folder)) backend.folders.push(cfg.folder);
+    await post({ t: 'ask', acct: on, text, cfg, msg: crypto.randomUUID() });
+    if (cfg.folder) recent.set(on, [...recent.get(on) ?? [], cfg.folder]);
   },
   prompt: (card, text, d, cfg, msg) => to(card, { t: 'prompt', text, cfg, msg }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg) => to(card, { t: 'retry', cfg }),
@@ -167,12 +205,12 @@ export const backend = {
   blocked: card => idOf.has(card) ? null : ENDED,
   stop(card) {
     const id = idOf.get(card);
-    if (id) post({ t: 'stop', card: id }).catch(e => idOf.has(card) && apply(card, { status: 'error', busy: null, error: e.message }));
+    if (id) post({ t: 'stop', acct: card.desk, card: id }).catch(e => idOf.has(card) && apply(card, { status: 'error', busy: null, error: e.message }));
   },
   close(card) { // daemon đóng cả nhánh
     const id = idOf.get(card);
     for (const [k, c] of byId) if (!desk.alive(c)) byId.delete(k);
-    if (id) post({ t: 'close', card: id }).catch(() => {});
+    if (id) post({ t: 'close', acct: card.desk, card: id }).catch(() => {});
   },
   /** Thư mục con của `folder` (null: thư mục nhà) → {path, home, list}. */
   async browse(folder = null) {

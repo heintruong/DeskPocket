@@ -117,6 +117,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
 | Hộp chọn thư mục | `.fpick` | `<dialog>` giữa màn hình, cùng nền mờ với khung chi tiết. Một nút chính, ghi tên thứ sẽ được chọn |
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
+| Tab tài khoản | `#tabs`, `.tab` (`.dot` chấm màu, `.tn` tên, `.tc` số việc, `.tr` chấm đang chạy) | Mỗi tài khoản một tab trên thanh trên cùng. Chấm là chữ cái đầu trên nền nhạt 32% của màu tài khoản, chữ dùng token `-t` của màu đó (như chip trạng thái), đọc rõ ở cả sáng và tối. Tab ẩn hiện **số việc Cần bạn** (màu nhóm Cần bạn), không có thì **một chấm nhấp nháy** khi có card đang chạy (màu nhóm Đang chạy; giảm chuyển động thì đứng yên). Tab đang mở hiện **bánh răng nhỏ**: bấm lần nữa là mở trang cài đặt tài khoản. Tên dài cắt bằng `…`; nhiều tab thì hàng tab cuộn ngang, không đẩy mất phần bên phải |
 
 Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/app.js`, cỡ 12–15px, dùng `currentColor`. Không trộn bộ icon khác.
 
@@ -156,6 +157,6 @@ Các chỗ code đang lệch khỏi tài liệu. Sửa dần khi chạm tới, k
 | Cỡ chữ lẻ | `index.html` dùng 12 cỡ chữ khác nhau (9, 13.5, 14.5px…) | Gom về thang ở mục 5. Nếu cần theme đổi được thì thêm token cỡ chữ |
 | Bo góc và khoảng cách chưa thành token | 8 giá trị bo góc (5–18px) và khoảng cách viết tay | Gom về mục 6; token hóa khi có theme thứ hai cần đổi |
 | Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
-| Còn màu cứng | `html{background:#F7F3EC}` (để tránh nháy trắng trước khi nạp theme) và chữ trong chấm tài khoản `#3b3140` | Giữ cái đầu có ghi chú; cái sau chuyển sang token |
+| Còn màu cứng | `html{background:#F7F3EC}` (để tránh nháy trắng trước khi nạp theme). Chữ trong chấm tài khoản đã chuyển sang token (23/12) | Giữ, có ghi chú |
 | Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js` | Chuyển sang lớp CSS khi sửa tới card đó |
 | Chưa thiết kế cho màn hình cảm ứng và màn hình nhỏ | Canvas, kéo, rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |

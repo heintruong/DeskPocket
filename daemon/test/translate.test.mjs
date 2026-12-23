@@ -15,7 +15,7 @@ function run(msgs) {
   const feed = typeof msgs === 'string' ? load(msgs) : msgs;
   for (const m of feed) tr.feed(m);
   for (const m of out) {
-    assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m));
+    assert.equal(check(FROM_DAEMON, { acct: 'main', ...m }), null, JSON.stringify(m)); // `acct` do accounts.js gắn vào
     assert.equal(m.card ?? 'c1', 'c1');
     if (m.t === 'update') for (const k of Object.keys(m.patch)) assert.ok(CARD_FIELDS.includes(k), k);
   }

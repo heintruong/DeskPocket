@@ -3,19 +3,28 @@
 import { settings, set, DEFAULTS } from './look.js';
 
 export const CFG = {
-  model:  [['opus', 'Opus 5.5'], ['sonnet', 'Sonnet 5.5'], ['haiku', 'Haiku 5.5']],
+  model:  [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['fable', 'Fable'], ['haiku', 'Haiku']], // until the account's own list arrives: setModels
   mode:   [['ask', 'Hỏi từng lần'], ['edits', 'Tự nhận sửa file'], ['plan', 'Plan mode'], ['bypass', 'Bỏ qua quyền']],
-  effort: [['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao'], ['max', 'Rất cao']],
+  effort: [['low', 'Thấp'], ['medium', 'Vừa'], ['high', 'Cao'], ['xhigh', 'Rất cao'], ['max', 'Tối đa']],
 };
-// the daemon refuses anything outside these lists: a value saved by another version falls back to the default
-for (const k in CFG) if (!CFG[k].some(o => o[0] === settings.claude[k])) settings.claude[k] = DEFAULTS.claude[k];
+// The models of the account on show ([{id, name}], from Claude Code); none given: the list stays. Called on every change of desk
+// or of the accounts. The daemon refuses anything outside these lists, so a value saved by another version or for another
+// account falls back to the default, or to the first of the list.
+export function setModels(list) {
+  if (list?.length) CFG.model = list.map(m => [m.id, m.name]);
+  const c = settings.claude, has = (k, v) => CFG[k].some(o => o[0] === v);
+  const fix = Object.keys(CFG).filter(k => !has(k, c[k])).map(k => [k, has(k, DEFAULTS.claude[k]) ? DEFAULTS.claude[k] : CFG[k][0][0]]);
+  if (fix.length) set({ claude: { ...c, ...Object.fromEntries(fix) } });
+}
+setModels();
 if (![null, undefined].includes(settings.claude.folder) && typeof settings.claude.folder !== 'string') delete settings.claude.folder;
 // what a mode does without asking, said where it is picked and in the title of the chips that show it
-const RISK = { edits: 'Claude tự sửa và xóa file trong thư mục, không hỏi', bypass: 'Claude chạy mọi lệnh, không hỏi' };
+export const RISK = { edits: 'Claude tự sửa và xóa file trong thư mục, không hỏi', bypass: 'Claude chạy mọi lệnh, không hỏi' };
 export const modeTitle = (t, mode) => RISK[mode] ? `${t} · ${RISK[mode]}` : t;
 const HEAD = { model: 'Model', mode: 'Chế độ quyền', effort: 'Mức suy nghĩ' };
-export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// model names come from outside: a label going into HTML is escaped there
+export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 
 /* one floating menu at a time, closed by a click outside or Esc */
 let open = null;
@@ -38,7 +47,7 @@ export function cfgMenu(anchor, cfg, onPick, note = '') {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui';
   m.innerHTML = (note ? `<div class="mnote">${esc(note)}</div>` : '') + Object.entries(CFG).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
-    `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${v}">${l}${RISK[v] ? `<small${v === 'bypass' ? ' class="warn"' : ''}>${RISK[v]}</small>` : ''}</button>`).join('')).join('');
+    `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${esc(v)}">${esc(l)}${RISK[v] ? `<small${v === 'bypass' ? ' class="warn"' : ''}>${RISK[v]}</small>` : ''}</button>`).join('')).join('');
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { onPick({ [b.dataset.k]: b.dataset.v }); closeMenu(); } };
   show(m, anchor); open = m;
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
@@ -64,7 +73,7 @@ export function folderMenu(anchor, current, folders, onPick, onBrowse) {
 
 // top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
 export function initTopBar(el) {
-  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${label(k, c[k])}<span class="car">▾</span></button>`).join(''); };
+  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${esc(label(k, c[k]))}<span class="car">▾</span></button>`).join(''); };
   el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }); };
   draw();
   return draw;

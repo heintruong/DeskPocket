@@ -2,7 +2,7 @@
 
 Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
 
-> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng. Chưa có: lưu bàn (tải lại trang là mất), gửi ảnh, devlog, nhiều tài khoản.
+> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, **mỗi tab một tài khoản Claude với bàn riêng** (đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Chưa có: lưu bàn (tải lại trang là mất card; danh sách tab và đăng nhập thì được giữ trong `~/.deskpocket`), gửi ảnh, devlog.
 
 ## Chạy
 
@@ -19,6 +19,7 @@ Mở http://localhost:5180. Daemon dùng đăng nhập Claude Code sẵn có tr�
 index.html              khung trang và CSS (mọi màu đọc từ token của theme)
 src/app.js              canvas, card, đường nối, camera, và `desk` API
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
+src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
 src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
 src/folders.js          hộp chọn thư mục làm việc
@@ -44,6 +45,7 @@ daemon/desk-tools.js    công cụ `document` và `list` để Claude đưa tài
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
 daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
+daemon/accounts.js      tài khoản: mỗi tab một đăng nhập riêng (~/.deskpocket), một bộ session
 daemon/test/            kiểm tra daemon (`node --test daemon/`)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
@@ -52,6 +54,7 @@ scripts/md-test.mjs     kiểm tra src/md.js
 scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/wire-test.mjs   kiểm tra src/wire.js
 scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
+scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
 scripts/serve.py        server dev (tắt cache)
 scripts/draw-people.py  vẽ hai bộ office và workers, xuất sprite sheet PNG
 scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (mẫu cho họa sĩ)
@@ -73,6 +76,7 @@ node scripts/md-test.mjs               # bộ hiển thị markdown (src/md.js)
 node scripts/artifact-test.mjs         # diff theo dòng, khung HTML sandbox (src/artifact.js)
 node scripts/wire-test.mjs             # hợp đồng tin trình duyệt ↔ daemon (src/wire.js)
 node scripts/bridge-test.mjs           # cầu nối với daemon giả (src/bridge.js)
+node scripts/desks-test.mjs            # tab và trang tài khoản (src/desks.js)
 node --test daemon/                    # daemon: bảo mật, không gọi Claude thật
 node scripts/check.mjs nhan-vat.json [--pack <id-bộ>]   # kiểm tra thêm một file nhân vật
 ```

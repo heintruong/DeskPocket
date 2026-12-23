@@ -2,12 +2,14 @@
 // Daemon DeskPocket: phục vụ giao diện và nhận tin qua SSE + POST. Bảo mật: docs/ARCHITECTURE.md mục 6–7.
 import http from 'node:http';
 import fs, { realpathSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { VERSION, FROM_UI, check } from '../src/wire.js';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { checkHost, checkOrigin, newToken, staticPath } from './security.js';
-import { createSessions, probeAccount, MODELS } from './sessions.js';
+import { createAccounts } from './accounts.js';
 
 const args = process.argv.slice(2);
 const portAt = args.indexOf('--port');
@@ -41,15 +43,13 @@ const send = (res, msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`);
 /** Gửi tới kết nối đang hoạt động; không có thì bỏ. @param {object} msg */
 const emit = (msg) => { if (sse) send(sse, msg); };
 
-const sessions = createSessions({ query, emit, allowBypass: ALLOW_BYPASS });
-/** null: chưa đăng nhập; undefined: đang hỏi. @type {{email: string|null, subscriptionType: string|null}|null|undefined} */
-let account;
-/** Hỏi lúc khởi động, và hỏi lại mỗi lần trang nối vào mà lần trước chưa đăng nhập. */
-function askAccount() {
-  account = undefined;
-  probeAccount(query).then((a) => { account = a; emit({ t: 'status', auth: !!a, limits: null, queue: null }); });
-}
-askAccount();
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const accounts = createAccounts({
+  dir: path.join(os.homedir(), '.deskpocket'), // không đổi được về sau: đăng nhập của từng tab gắn với đường dẫn này
+  claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, 'claude'), // đi kèm SDK
+  query, emit, allowBypass: ALLOW_BYPASS, spawn,
+});
+accounts.refresh();
 
 /** Trang ở cổng khác trên localhost vẫn gửi được cookie (SameSite không xét cổng). @param {import('node:http').IncomingMessage} req */
 const fromOtherSite = (req) => (req.headers.origin !== undefined && !checkOrigin(req.headers.origin, PORT)) ||
@@ -67,15 +67,15 @@ function json(res, code, body) {
 
 /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
 function events(req, res) {
-  if (sse) { send(sse, { t: 'bye', reason: 'other-tab' }); sse.end(); sessions.disconnectAll(); }
+  if (sse) { send(sse, { t: 'bye', reason: 'other-tab' }); sse.end(); accounts.disconnectAll(); }
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   sse = res;
-  send(res, { t: 'welcome', version: VERSION, models: MODELS, account: account ?? null, limits: null, folders: sessions.folders() });
-  if (account === null) askAccount(); // có thể vừa đăng nhập trong terminal
+  send(res, { t: 'welcome', version: VERSION, accounts: accounts.list() });
+  accounts.refresh(3600_000); // tab chưa đăng nhập thì hỏi lại ngay (có thể vừa đăng nhập trong terminal); còn lại mỗi giờ, để thấy model mới
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
   res.on('close', () => {
     clearInterval(ping);
-    if (sse === res) { sse = null; sessions.disconnectAll(); } // kết nối đã bị thay thì không đụng session của tab mới
+    if (sse === res) { sse = null; accounts.disconnectAll(); } // kết nối đã bị thay thì không đụng session của tab mới
   });
 }
 
@@ -97,10 +97,11 @@ function msg(req, res) {
     if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
     // không trang nào đang xem (hoặc trang khác vừa chiếm) thì không chạy gì: sẽ không có ai duyệt hay dừng nó
     if (!sse || sse !== mine) return json(res, 409, { t: 'err', req: m.req, message: 'Trang này chưa nối với DeskPocket. Hãy thử lại.' });
-    /** @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string}>>} */
-    const fns = sessions;
+    /** Tin về tài khoản tới `accounts`; `files`, `dirs` chạy ở main; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, id?: string}>>|undefined} */
+    const fns = m.t.startsWith('acct-') ? accounts.handle : accounts.of(m.t === 'files' || m.t === 'dirs' ? 'main' : m.acct);
+    if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
     fns[m.t](m).then(
-      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req } : { t: 'err', req: m.req, message: r.message }),
+      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}) } : { t: 'err', req: m.req, message: r.message }),
       (e) => { console.error(e); json(res, 500, { t: 'err', req: m.req, message: 'Daemon gặp lỗi.' }); },
     );
   });
@@ -143,9 +144,10 @@ async function shutdown() {
   if (closing) process.exit(1);
   closing = true;
   server.close();
-  sessions.disconnectAll();
+  accounts.disconnectAll();
+  accounts.stopLogins();
   server.closeAllConnections();
-  await Promise.race([sessions.idle(), new Promise((r) => setTimeout(r, 4000))]);
+  await Promise.race([accounts.idle(), new Promise((r) => setTimeout(r, 4000))]);
   process.exit(0);
 }
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, shutdown);

@@ -16,7 +16,7 @@ Mỗi quyết định có một nhãn:
 - **[Cần quyết]**: phải chủ dự án quyết trước khi làm lát liên quan (hiện không còn điểm nào).
 - **[Chưa quyết]**: thuộc PRD, xem [UI-SPEC.md](UI-SPEC.md) mục 7.
 
-Cập nhật: 2026-12-22, sau khi rà kiến trúc hai lượt. Lượt một do agent viết tài liệu tự rà. Lượt hai là review độc lập, đối chiếu với code và tài liệu Claude Agent SDK. Kèm một bản so sánh thư viện vẽ giao diện.
+Cập nhật: 2026-12-23 (nhiều tài khoản). Rà kiến trúc hai lượt ngày 22/12. Lượt một do agent viết tài liệu tự rà. Lượt hai là review độc lập, đối chiếu với code và tài liệu Claude Agent SDK. Kèm một bản so sánh thư viện vẽ giao diện.
 
 ## 1. Bức tranh tổng thể
 
@@ -33,7 +33,7 @@ Cập nhật: 2026-12-22, sau khi rà kiến trúc hai lượt. Lượt một do
 ┌──────────────────────────────▼──── Tiến trình nền (daemon/) ───────┐
 │  Node, JavaScript + @ts-check                                      │
 │   phục vụ file tĩnh (thay scripts/serve.py), kiểm tra Host/Origin  │
-│   quản lý session: card ↔ session Claude, hàng đợi quyết định      │
+│   tài khoản (mỗi tab một đăng nhập) · card ↔ session Claude        │
 │   Claude Agent SDK ──► binary Claude Code (đi kèm SDK) ──► Claude  │
 └────────────────────────────────────────────────────────────────────┘
 ```
@@ -55,7 +55,8 @@ Cả hai nửa đã chạy (lát 1). Mở với `?mock` thì backend là `src/mo
 | File khi nhiều nhánh chạy song song | Fork không tách file. **Xếp hàng theo thư mục:** mỗi thư mục chỉ một lượt sửa file chạy tại một thời điểm, lượt khác hiện "đang chờ"; hỏi đáp vẫn song song. Git worktree để sau | [Chốt] 22/12 |
 | Cấu hình Claude Code của người dùng | **Chỉ nạp của dự án:** `CLAUDE.md` và skill trong thư mục làm việc. Không nạp gì khác trong `.claude/` của dự án (`settings.json`, agents, commands, rules, output styles) hay `.mcp.json`, cũng không nạp quyền, hook, plugin cá nhân trong `~/.claude`: mở một repo lạ không được phép tự chạy mã hay đổi quyền. Cách khóa: mục 7, điểm 10. Mục đích: để mọi thao tác có thể thay đổi, và mọi thao tác ra ngoài thư mục, đều qua vùng xin quyền trên card. Thao tác chỉ đọc trong thư mục được tự cho phép (hành vi của Claude Code) | [Chốt] 22/12 |
 | Chạy lệnh | **Không** bật "Bỏ qua quyền" từ giao diện, trừ khi daemon được chạy với cờ cho phép riêng. **Bật sandbox** cho lệnh Bash; xem lại sau spike nếu nó cản việc bình thường | [Chốt] 22/12 |
-| Devlog, nhiều tài khoản, nhiều người cùng làm, nhạc radio | Chưa thiết kế | [Chưa quyết] |
+| Nhiều tài khoản | **Mỗi tab là một tài khoản Claude với một bàn riêng.** Tab đầu (`main`) dùng đăng nhập Claude Code của máy; mỗi tab thêm vào có một thư mục cấu hình Claude Code riêng (`CLAUDE_CONFIG_DIR`), đăng nhập bằng `claude auth login` (gói Claude hoặc Console) do Claude Code tự làm trên trình duyệt. Mỗi tài khoản một bộ session trong daemon; khóa thư mục và giới hạn 3 lượt chạy dùng chung, vì đó là giới hạn của máy. Chi tiết: mục 6, 7 và [plan](plans/2026-12-23-tai-khoan.md). **Trước khi phát hành cho người khác** phải bỏ cách đăng nhập gói Claude hoặc được Anthropic duyệt (dòng "Đăng nhập" ở trên) | [Chốt] 23/12 |
+| Devlog, nhiều người cùng làm, nhạc radio | Chưa thiết kế | [Chưa quyết] |
 
 ## 3. Công nghệ giao diện
 
@@ -105,13 +106,13 @@ Theo tài liệu SDK (code.claude.com/docs/en/agent-sdk: typescript, sessions, p
 | Danh sách việc | Công cụ `mcp__desk__list`, cùng máy chủ và cùng luật với `document`, thành tin `list`. Dòng sai hay quá dài thì cả danh sách bị trả lại cho Claude sửa. Lời mô tả công cụ đã đo với Claude thật ([plan lát 2](plans/2026-12-22-lat-2-card-la-mot-viec.md), mốc 4); đổi thì đo lại |
 | Đường dẫn trong log | Trong thư mục làm việc thì tương đối; ngoài thư mục (kể cả qua symlink) thì đầy đủ, không cắt. Vùng xin quyền luôn hiện đủ |
 | Thành quả | `daemon/changes.js`: `originalFile` trong `tool_use_result` của Write, Edit, NotebookEdit, cộng với so thời gian sửa và cỡ file **trước và sau từng lệnh Bash**: mốc lấy sau khi bạn đã cho phép, đóng khi lệnh xong, hỏng hoặc bị từ chối; lệnh chạy nền thì tới khi nó báo xong. Chỉ tính trong lúc card **giữ khóa thư mục**, nên việc của card khác không lẫn vào. Gửi bằng `update {changes}` trước khi báo `done`, và cả khi lượt bị dừng |
-| Kế hoạch | `canUseTool` với `ExitPlanMode`, `input.plan` là markdown. Duyệt: trả `updatedPermissions: [{type:'setMode', mode, destination:'session'}]`, `mode` chỉ nhận edits hoặc ask và không lỏng hơn câu đang chờ; "Sửa" là deny kèm lời góp ý. Lúc lập kế hoạch card không giữ khóa thư mục. Không thư mục thì không có công cụ này. Claude Code ghi file kế hoạch vào `~/.claude/plans/` và không dọn. Đặt `settings: {useAutoModeDuringPlan: false}`, vì mặc định lệnh shell trong lúc lập kế hoạch đi qua bộ phân loại tự động, không hỏi người dùng |
+| Kế hoạch | `canUseTool` với `ExitPlanMode`, `input.plan` là markdown. Duyệt: trả `updatedPermissions: [{type:'setMode', mode, destination:'session'}]`, `mode` chỉ nhận edits hoặc ask và không lỏng hơn câu đang chờ; "Sửa" là deny kèm lời góp ý. Lúc lập kế hoạch card không giữ khóa thư mục. Không thư mục thì không có công cụ này. Claude Code ghi file kế hoạch vào `plans/` trong thư mục cấu hình của tài khoản (`~/.claude/plans/` với `main`) và không dọn. Đặt `settings: {useAutoModeDuringPlan: false}`, vì mặc định lệnh shell trong lúc lập kế hoạch đi qua bộ phân loại tự động, không hỏi người dùng |
 | Todo | Mặc định không có `TodoWrite` lẫn `Task*`. Daemon liệt kê các tool `Task*` trong `tools` và dựng todo từ lời gọi `TaskCreate`, `TaskUpdate`; không có message `SDKTask*` cho todo |
 | Log tool | Khối `tool_use` trong message `assistant`; tool của subagent có `parent_tool_use_id` |
 | Chữ chạy dần | `stream_event` (chỉ session chính) |
 | Vòng ngữ cảnh | `getContextUsage()`, đo **theo từng session**. Trên thanh trên cùng vẫn là một vòng, hiện số của card được cập nhật gần nhất |
 | Chi phí, giới hạn | `result.total_cost_usd`, `modelUsage`; `rate_limit_event`. Với đăng nhập gói thuê bao, chi phí chỉ mang tính tham khảo: hiện mức dùng và giới hạn thay cho tiền. Lát 1 chỉ dùng `rate_limit_event`, không hiện chi phí |
-| Đăng nhập | `accountInfo()` khi khởi động; lỗi `authentication_failed` |
+| Đăng nhập, model | `accountInfo()` và `supportedModels()` trong một `query` chưa gửi prompt, cho từng tài khoản (`probeAccount`); lỗi `authentication_failed`. `accountInfo()` không kiểm khóa có dùng được không |
 
 **Luật chọn session** (một hàm cho gõ tiếp, rẽ nhánh và Thử lại: `route` trong `daemon/sessions.js`):
 
@@ -139,7 +140,7 @@ Theo tài liệu SDK (code.claude.com/docs/en/agent-sdk: typescript, sessions, p
 
 ## 6. Giao thức trình duyệt ↔ daemon [Đề xuất]
 
-Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **daemon** đặt. Mọi tin từ trình duyệt có `req` (số thứ tự); daemon trả `ok {req}` hoặc `err {req, message}`. Giao diện hiện câu vừa gõ ở trạng thái chờ **ngay khi gửi**; câu bị từ chối thì chữ quay về ô gõ kèm lý do.
+Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **daemon** đặt; card của tài khoản khác `main` có tiền tố `<id tài khoản>-` nên id không trùng giữa các tab. Tin về card từ trình duyệt mang `acct` (id tài khoản) để daemon chuyển tới đúng bộ session; `acct` lạ thì trả lỗi "Tab này không còn." Id quyết định (`a1`…) đếm riêng từng tài khoản, nên `answer` cũng phải mang `acct` của tin `ask`. Mọi tin từ trình duyệt có `req` (số thứ tự); daemon trả `ok {req}` hoặc `err {req, message}`. Giao diện hiện câu vừa gõ ở trạng thái chờ **ngay khi gửi**; câu bị từ chối thì chữ quay về ô gõ kèm lý do.
 
 **Đường truyền:** SSE + POST. Trình duyệt mở `GET /events` (daemon → trình duyệt, tin đầu là `welcome`) và gửi tin bằng `POST /msg` (trình duyệt → daemon); `ok`/`err` nằm trong thân phản hồi của POST. Tab khác chiếm thì tab cũ nhận `bye {reason}` rồi đóng.
 
@@ -153,34 +154,40 @@ Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **da
 
 | `t` | Khi nào |
 |---|---|
-| `ask {text, cfg, msg}` | Hỏi câu mới từ ô soạn. `msg`: UUID do trình duyệt đặt cho câu, cũng là `id` của lượt |
-| `prompt {card, text, cfg, msg}` | Gõ vào card (cả khi đang chạy), hoặc bấm một bước tiếp theo. `text` trống: Bắt đầu một việc đã tách |
-| `split {card, turn, items}` | Tách việc từ một lượt. `items` rỗng: rẽ nhánh; có `[{title, detail, ref}]`: mỗi việc một card con ở `todo`, chưa chạy |
-| `stop {card}` · `retry {card, cfg}` | Dừng · Thử lại |
-| `answer {ask, value}` | Trả lời một quyết định |
-| `close {card}` | Người dùng đóng card (qua `backend.close(card, desk)`) |
-| `files {folder}` | Danh sách file cho menu `@` theo thư mục (lọc theo `q` làm ở giao diện) |
+| `ask {acct, text, cfg, msg}` | Hỏi câu mới từ ô soạn. `msg`: UUID do trình duyệt đặt cho câu, cũng là `id` của lượt |
+| `prompt {acct, card, text, cfg, msg}` | Gõ vào card (cả khi đang chạy), hoặc bấm một bước tiếp theo. `text` trống: Bắt đầu một việc đã tách |
+| `split {acct, card, turn, items}` | Tách việc từ một lượt. `items` rỗng: rẽ nhánh; có `[{title, detail, ref}]`: mỗi việc một card con ở `todo`, chưa chạy |
+| `stop {acct, card}` · `retry {acct, card, cfg}` | Dừng · Thử lại |
+| `answer {acct, ask, value}` | Trả lời một quyết định |
+| `close {acct, card}` | Người dùng đóng card (qua `backend.close(card, desk)`) |
+| `files {folder}` | Danh sách file cho menu `@` theo thư mục (lọc theo `q` làm ở giao diện). `files` và `dirs` không thuộc tài khoản nào, chạy ở `main` |
 | `dirs {folder}` | Các thư mục con, cho hộp chọn thư mục. `folder: null` là thư mục nhà |
+| `acct-add {}` | Thêm tài khoản: tên "Tài khoản N", màu chưa dùng kế tiếp; `ok` mang `id`. Từ chối khi đã đủ 8 |
+| `acct-set {acct, name, color}` | Đổi tên (1–24 ký tự), màu (`peri`, `mint`, `butter`, `peach`, `rose`) |
+| `acct-login {acct, kind}` · `acct-cancel {acct}` | Chạy `claude auth login` (`kind`: `claude` gói Claude, `console` trả theo lượt dùng) · thôi chờ. Từ chối khi đang chờ hoặc đã đăng nhập. Thoát mã 0 thì hỏi lại tài khoản; mã khác, hoặc quá 10 phút, thì `error` |
+| `acct-logout {acct}` · `acct-remove {acct}` | `claude auth logout` · đăng xuất, dừng mọi card, xóa thư mục cấu hình và bỏ khỏi danh sách. Từ chối với `main`, và khi tài khoản còn lượt chưa thoát hẳn; đăng xuất không thành thì không xóa |
+| `acct-check {acct}` | Hỏi lại Claude Code về tài khoản này |
 
 **Daemon → trình duyệt**
 
 | `t` | Ý nghĩa |
 |---|---|
-| `root {id, data}` · `child {id, parent, data}` | Card mới |
+| `root {acct, id, data}` · `child {id, parent, data}` | Card mới; `acct` là bàn nhận card |
 | `update {card, patch}` · `log {card, line}` | Thay đổi card. `patch` chỉ gồm trường trong `CARD_FIELDS`. |
 | `turn {card, id, text}` | Claude bắt đầu đọc câu này: từ đây `log`, `stream`, `body`, `todos`, `error` thuộc về lượt đó |
 | `unsent {card}` | Các câu Claude chưa đọc sẽ không được chạy: trả về ô gõ |
 | `attach {card, id, kind, title, content, path}` · `list {card, id, title, items}` | Sản phẩm; cùng `id` là phiên bản mới · danh sách việc của lượt đang chạy, `items [{title, detail, ref}]` |
 | `stream {card, text}` | Chữ đang chạy ra. Kết thúc khi có `update` mang `body`: nội dung đó **thay** phần chữ đã chạy |
-| `ask {ask, card, kind, data}` | Mở quyết định. Kế hoạch: `kind: 'plan'`, `data: {plan}`, trả `{ok, mode?, note?}`. Câu hỏi: `kind: 'choice'`, `data: {question, options, multi, at?}`, trả chuỗi, mảng chuỗi hoặc `null`. Xin quyền: `kind: 'perm'`, `data: {tool, command, change?}`, `change` là nội dung sẽ ghi (hình dạng ở [UI-SPEC.md](UI-SPEC.md) mục 5). Daemon **xếp hàng quyết định theo card**: card đang có một quyết định mở thì cái sau chờ. Hiện `openDecision` tự hủy quyết định cũ, nên quyết định thứ hai lặng lẽ từ chối cái thứ nhất |
+| `ask {acct, ask, card, kind, data}` | Mở quyết định. Kế hoạch: `kind: 'plan'`, `data: {plan}`, trả `{ok, mode?, note?}`. Câu hỏi: `kind: 'choice'`, `data: {question, options, multi, at?}`, trả chuỗi, mảng chuỗi hoặc `null`. Xin quyền: `kind: 'perm'`, `data: {tool, command, change?}`, `change` là nội dung sẽ ghi (hình dạng ở [UI-SPEC.md](UI-SPEC.md) mục 5). Daemon **xếp hàng quyết định theo card**: card đang có một quyết định mở thì cái sau chờ. Hiện `openDecision` tự hủy quyết định cũ, nên quyết định thứ hai lặng lẽ từ chối cái thứ nhất |
 | `usage {card, context}` | Ngữ cảnh và mức dùng của session của card |
-| `status {auth, limits, queue}` | Trạng thái chung: chưa đăng nhập (hỏi lại mỗi lần trang nối vào), chạm giới hạn. `queue` để dành cho số lượt đang chờ, lát 1 luôn `null` (card đang chờ hiện bằng chữ bận) |
-| `welcome {version, models, account, limits, folders}` | Tin đầu tiên trên `/events` |
+| `status {acct, auth, limits, queue}` | Tài khoản `acct` chạm giới hạn dùng (`limits`). `auth` và `queue` để dành, luôn `null`: đăng nhập nằm trong `accounts` (card đang chờ hiện bằng chữ bận) |
+| `welcome {version, accounts}` | Tin đầu tiên trên `/events`. `accounts`: mỗi phần tử `{id, name, color, main, auth, email, plan, models, folders, login, error}`; `auth` là `true`, `false`, hoặc `null` khi đang hỏi lần đầu; `models [{id, name}]` lấy từ `supportedModels()` (bỏ `default` và model cũ `claude-…`); `login` khác `null` khi đang chờ đăng nhập |
+| `accounts {list}` | Cả danh sách tài khoản, gửi mỗi khi có gì đổi. Daemon hỏi Claude Code lúc khởi động; mỗi lần trang nối vào thì hỏi lại tab chưa đăng nhập (có thể vừa đăng nhập ở terminal) và tab đã hỏi cách đây hơn một giờ (để thấy model mới). Không hỏi được (lỗi, quá 20 giây) thì giữ điều đã biết, không coi là chưa đăng nhập |
 | `files {folder, list}` | Trả lời `files` của trình duyệt |
 | `dirs {folder, path, home, list}` | Trả lời `dirs`: `path` là đường dẫn thật, `list` là tên các thư mục con (cả thư mục ẩn, giao diện tự lọc). Chỉ đọc đúng thư mục người dùng mở, không quét sâu: quét cả thư mục nhà sẽ làm macOS hỏi quyền liên tục |
-| `ok {req}` · `err {req, message}` · `bye {reason}` | Kết quả của một tin POST · tab khác đã chiếm kết nối |
+| `ok {req}` · `err {req, message}` · `bye {reason}` | Kết quả của một tin POST (`ok` của `acct-add` có thêm `id`) · tab trình duyệt khác đã chiếm kết nối |
 
-**Mất kết nối và nhiều tab (lát 1):** chỉ một tab hoạt động; tab thứ hai được báo "đang mở ở tab khác". Mất kết nối thì daemon **trả deny cho mọi `canUseTool` đang chờ**, dừng mọi lượt đang chạy. Cầu nối tự chuyển các card đang chạy hoặc đang chờ sang lỗi. Không có cơ chế này, một lượt có thể treo mãi chờ câu trả lời không bao giờ tới.
+**Mất kết nối và nhiều tab trình duyệt (lát 1):** chỉ một tab trình duyệt hoạt động (khác với tab tài khoản trong app); tab thứ hai được báo "đang mở ở tab khác". Mất kết nối thì daemon **trả deny cho mọi `canUseTool` đang chờ**, dừng mọi lượt đang chạy **của mọi tài khoản**. Cầu nối tự chuyển các card đang chạy hoặc đang chờ sang lỗi. Không có cơ chế này, một lượt có thể treo mãi chờ câu trả lời không bao giờ tới.
 
 ## 7. Bảo mật tiến trình nền [bắt buộc trước khi chạy agent thật]
 
@@ -203,6 +210,11 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
 12. **Chống nhúng khung và CSP.** Trang app có `X-Frame-Options: DENY`, `frame-ancestors 'none'`, và daemon từ chối khi `Sec-Fetch-Dest` nói trang đang được nạp làm khung. CSP: script chỉ từ chính daemon (không script viết thẳng trong trang), chỉ nối về daemon; style viết thẳng vẫn phải cho phép. HTML của agent chạy trong `src/frame.html`, có CSP `sandbox` riêng, không mạng, khác origin với app.
 13. **Tài liệu do Claude tạo là nội dung không tin được**, và từ lát 2 nó tự ra bàn, không cần bạn bấm. `md` đi qua `md()` (escape hết), tên và đường dẫn qua `esc()`, `html` chỉ chạy trong `src/frame.html`. Giới hạn 200.000 ký tự, tên 200 ký tự. File đọc để hiện phải nằm trong thư mục sau `realpath`, không đi theo symlink. Đã thử với Claude thật: `fetch`, ảnh và `Image()` trong trang không gửi được yêu cầu nào, trang không chạm được vào app, và script lặp vô tận không treo bàn (Chrome).
 14. **Chữ do Claude viết có thể thành câu hỏi** (dòng danh sách được tách, đoạn trích), mà Claude thì có thể chép từ một file lạ. Vì vậy: không gì chạy trước khi bạn bấm Bắt đầu, và mọi chữ sẽ gửi đều hiện trên card. Claude Code vốn tự đọc `@đường-dẫn` trong câu hỏi mà không qua hook và không hỏi: một dòng có `@~/…` đủ để đưa file ngoài thư mục vào lượt. `locked` đặt `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` cho mọi phiên, nên Claude phải gọi `Read` và đi qua hook như mọi lần đọc.
+15. **Tài khoản** (`daemon/accounts.js`). Dữ liệu nằm ở `~/.deskpocket/` (thư mục `0700`): `accounts.json` (`0600`, chỉ có id, tên, màu) và `accounts/<id>/` là `CLAUDE_CONFIG_DIR` của tài khoản đó; đường dẫn này không đổi được về sau vì đăng nhập gắn với nó. DeskPocket không giữ mật khẩu, mã hay API key: token nằm ở chỗ Claude Code tự cất.
+    - `id` là `main` hoặc khớp `/^a[0-9a-f]{8}$/`, kiểm cả khi đọc từ file, vì id thành đường dẫn. Id từ trình duyệt chỉ dùng để tra trong danh sách.
+    - `main` **không** đặt `CLAUDE_CONFIG_DIR` (đặt cả về `~/.claude` cũng làm mất đăng nhập). Tài khoản khác: bỏ `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*` khỏi env (`envFor`), không thì khóa của máy lọt sang mọi tab. Cùng một chỗ bọc `query` cho cả lượt thật lẫn lần hỏi tài khoản.
+    - Thứ `claude auth` in ra (có địa chỉ đăng nhập) bị đọc bỏ: không ghi log, không gửi lên trình duyệt.
+    - File hỏng thì đổi tên thành `accounts.json.hong-<thời điểm>` và bắt đầu lại; dòng có id, tên hay màu sai thì bỏ dòng đó.
 
 **Rủi ro đã biết, đã chấp nhận:**
 - `managedSettings` bị bỏ qua trên máy có cấu hình quản lý của công ty (MDM, `managed-settings.json`), và cấu hình của công ty thì có hiệu lực. Cấu hình của dự án vẫn không nạp, vì `projectConfigRoot` chặn trước. Chưa thử trên máy như vậy.
@@ -269,6 +281,7 @@ Không thấy vấn đề ở: ranh giới token và theme, hợp đồng vòng 
    - Các mục R của lát 1.
 2. **Lát 2, mỗi card là một việc.** Theo [plan lát 2](plans/2026-12-22-lat-2-card-la-mot-viec.md): khung chat nhiều lượt, rẽ nhánh từ một lượt, kế hoạch, câu hỏi lựa chọn, tài liệu, Thành quả, danh sách và tách việc. Đã gộp vào `main` 22/12. Ảnh đính kèm, subagent, worktree để plan sau.
 3. **Lát 3, lưu trữ:** sự thật chuyển sang daemon, mở lại app thấy bàn cũ.
-4. **Sau đó, theo PRD:** devlog, nhiều tài khoản, nhiều người cùng làm, đóng gói app desktop, API key trước khi phát hành.
+4. **Nhiều tài khoản** (23/12, [plan](plans/2026-12-23-tai-khoan.md)): mỗi tab một tài khoản, một bàn riêng, model lấy thật. Làm trước lát 3 theo ý chủ dự án.
+5. **Sau đó, theo PRD:** devlog, nhiều người cùng làm, đóng gói app desktop, API key trước khi phát hành.
 
 Mỗi lát có plan riêng trong `docs/plans/`, chủ dự án duyệt trước khi code.
