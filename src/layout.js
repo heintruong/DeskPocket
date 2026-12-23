@@ -1,0 +1,67 @@
+// Where cards stand and the lines between them: nothing overlaps, a card you dragged stays, edges follow (docs/UI-SPEC.md §3, rule 1 and §4).
+import { cards, kids, layer } from './state.js';
+import { stateOf } from './life.js';
+import { NS } from './ui.js';
+
+export function place(c){c.el.style.left=c.x+'px';c.el.style.top=c.y+'px'}
+export function subBottom(c){return Math.max(c.y+c.el.offsetHeight,...kids(c).map(subBottom))}
+export function shift(c,dy){c.y+=dy;place(c);kids(c).forEach(k=>shift(k,dy))}
+export const GAP=76; // vertical space between sibling cards: leaves room for the character sitting on the lower card
+// Push cards (with their subtrees) down so nothing overlaps. Only cards that stand in the same column push each other, and a card you
+// dragged (c.moved) stays where you put it: you tidy the desk once, and work going on does not undo it.
+const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
+export function settle(){
+ const tops=[...cards.values()].filter(c=>c.type==='work'&&!c.parent).sort((a,b)=>a.y-b.y); // first cards too, when they share a column: a chat grows where it stands
+ tops.forEach((b,i)=>tops.slice(0,i).forEach(a=>{
+  if(b.moved||a.desk!==b.desk||apart(a,b))return;
+  const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)}));
+ for(const p of cards.values()){const ks=kids(p).sort((a,b)=>a.y-b.y);
+  ks.forEach((b,i)=>{if(!b.moved)ks.slice(0,i).forEach(a=>{if(apart(a,b))return;const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)})})}
+}
+
+// settle cards and redraw edges once per frame, however many cards rendered (R9)
+let layQ=0;
+export const relayout=()=>{cancelAnimationFrame(layQ);layQ=requestAnimationFrame(()=>{settle();drawEdges()})};
+
+/* ===== edges ===== */
+export const edgeEls=new Map();
+// a path through these points, straight lines with rounded corners
+function rounded(p){
+ let d=`M${p[0][0]} ${p[0][1]}`;
+ for(let i=1;i<p.length-1;i++){
+  const [ax,ay]=p[i-1],[bx,by]=p[i],[cx,cy]=p[i+1],r=Math.min(14,Math.hypot(bx-ax,by-ay)/2,Math.hypot(cx-bx,cy-by)/2);
+  d+=`L${bx-Math.sign(bx-ax)*r} ${by-Math.sign(by-ay)*r}Q${bx} ${by} ${bx+Math.sign(cx-bx)*r} ${by+Math.sign(cy-by)*r}`;
+ }
+ return d+`L${p.at(-1)[0]} ${p.at(-1)[1]}`;
+}
+// parent's right port (x1,y1) → child's left port (x2,y2); top/bot: the child card's edges
+export function orth(x1,y1,x2,y2,top,bot){
+ if(x2-x1>=60){ // the usual case: the child sits to the right
+  if(Math.abs(y2-y1)<1)return `M${x1} ${y1}H${x2}`;
+  const mx=x1+Math.max(30,(x2-x1)/2);return rounded([[x1,y1],[mx,y1],[mx,y2],[x2,y2]]);
+ }
+ // the child was dragged left of (or right up to) its parent: leave to the right, pass above or below the child, come in from its left
+ const ym=y2>=y1?top-24:bot+24,ax=x1+24,bx=x2-24;
+ return rounded([[x1,y1],[ax,y1],[ax,ym],[bx,ym],[bx,y2],[x2,y2]]);
+}
+export function drawEdges(){
+ const seen=new Set();
+ for(const c of cards.values()){
+  const p=cards.get(c.parent);if(!p)continue;const id='e-'+c.id;seen.add(id);
+  let g=edgeEls.get(id);
+  if(!g){g=document.createElementNS(NS,'g');
+   g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+   layer(c.desk).svg.appendChild(g);edgeEls.set(id,g);
+   g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}
+  const x1=p.x+p.el.offsetWidth,y1=p.y+36,x2=c.x,y2=c.y+36;
+  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+c.el.offsetHeight));
+  const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
+  const cls=['eg'];if(c.type==='doc')cls.push('doc'); // dashed: a thing to look at, not work
+ if(g.dataset.fresh)cls.push('fresh');
+  if(stateOf(c.status).flow)cls.push('active');
+  if(g.classList.contains('fading'))cls.push('fading');
+  g.setAttribute('class',cls.join(' '));
+ }
+ const keep=g=>g.classList.contains('fading')||g.classList.contains('burning'); // a closing branch removes its own edges
+ for(const [id,g] of edgeEls)if(!seen.has(id)&&!keep(g)){g.remove();edgeEls.delete(id)}
+}
