@@ -163,5 +163,5 @@ Các chỗ code đang lệch khỏi tài liệu. Sửa dần khi chạm tới, k
 | Bo góc và khoảng cách chưa thành token | 8 giá trị bo góc (5–18px) và khoảng cách viết tay | Gom về mục 6; token hóa khi có theme thứ hai cần đổi |
 | Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
 | Còn màu cứng | `html{background:#F7F3EC}` (để tránh nháy trắng trước khi nạp theme). Chữ trong chấm tài khoản đã chuyển sang token (23/12) | Giữ, có ghi chú |
-| Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js` | Chuyển sang lớp CSS khi sửa tới card đó |
+| Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js`, `src/card-view.js` | Chuyển sang lớp CSS khi sửa tới card đó |
 | Chưa thiết kế cho màn hình cảm ứng và màn hình nhỏ | Canvas, kéo, rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |

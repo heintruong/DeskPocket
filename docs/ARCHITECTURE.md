@@ -16,7 +16,7 @@ Mỗi quyết định có một nhãn:
 - **[Cần quyết]**: phải chủ dự án quyết trước khi làm lát liên quan (hiện không còn điểm nào).
 - **[Chưa quyết]**: thuộc PRD, xem [UI-SPEC.md](UI-SPEC.md) mục 7.
 
-Cập nhật: 2026-12-23 (nhiều tài khoản). Rà kiến trúc hai lượt ngày 22/12. Lượt một do agent viết tài liệu tự rà. Lượt hai là review độc lập, đối chiếu với code và tài liệu Claude Agent SDK. Kèm một bản so sánh thư viện vẽ giao diện.
+Cập nhật: 2026-12-23 (nhiều tài khoản; tách `src/app.js`, tiện ích trên bàn). Rà kiến trúc hai lượt ngày 22/12. Lượt một do agent viết tài liệu tự rà. Lượt hai là review độc lập, đối chiếu với code và tài liệu Claude Agent SDK. Kèm một bản so sánh thư viện vẽ giao diện.
 
 ## 1. Bức tranh tổng thể
 
@@ -74,6 +74,84 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | morphdom, uhtml, petite-vue, Alpine, Solid không build | Loại. Lý do theo thứ tự: cũ hơn idiomorph; một người duy trì; bỏ dở; 20 KB và chạy `new Function`; nhiều file kèm import map |
 
 **Cách áp dụng** (đã duyệt 22/12): lưu `lit-html.js` và thư mục `directives/` vào `src/vendor/lit-html/`, ghi nguồn và giấy phép. Bắt đầu từ chỗ đau nhất (vùng chữ chạy dần, khung chi tiết), chuyển dần từng helper. Ô ghi chú `contenteditable` chỉ dựng một lần. `attachInput` chỉ gắn một lần cho mỗi ô.
+
+### Bản đồ module giao diện
+
+`src/app.js` từng giữ mọi thứ; ngày 23/12 được tách theo [plan](plans/2026-12-23-tach-app.md). Đọc bảng này trước để biết sửa file nào.
+
+| File | Giữ gì | Không làm gì |
+|---|---|---|
+| `src/state.js` | Mọi card (`cards`), các bàn (`layers`: camera, vòng ngữ cảnh), bàn đang mở (`cur`, `cam`), hàm tra card (`here`, `kids`, `alive`, `nameOf`, `cardOf`) | Không vẽ card |
+| `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`) | Không biết nội dung card |
+| `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
+| `src/beside.js` | Nội dung card đi kèm: tài liệu, Thành quả, Tiến độ (`mark` ghi mốc, `worked`, `progHtml`); khung chạy HTML của agent | Không tự ghim hay gỡ card |
+| `src/ui.js` | Icon, `$`, `esc`, `chip`, `toast` | |
+| `src/widgets.js`, `src/widgets/` | Tiện ích trên bàn (mục dưới) | Không đụng card |
+| `src/app.js` | Phần nối tất cả: `desk` API, `render`, thêm và đóng card, ghim (`attach`, `autoPin`, `pin`), bảng nút `ACT`, kéo và camera, thu phóng, ô soạn, dải "Việc của bạn", khung chi tiết, tab | |
+
+**Ai được import ai:** chỉ gọi xuống, không vòng.
+
+```
+app.js → card-view.js → beside.js → state.js → ui.js
+app.js → layout.js  → state.js
+app.js → widgets.js → widgets/*.js → ui.js, controls.js
+```
+
+- Không file nào import `app.js`. Cần gọi ngược lên thì để `app.js` gọi, hoặc nhận hàm qua tham số (như `wire`).
+- `cur` và `cam` đọc ở đâu cũng được và luôn là giá trị mới nhất. Chỉ `showLayer()` được trỏ chúng sang bàn khác.
+- `state.js` đụng DOM ngay lúc nạp (cần `#world`). Test chạy bằng Node phải dựng `document` giả trước, xem `scripts/layout-test.mjs`.
+- Trong `layout.js`: **đo hết rồi mới ghi**. Đọc cỡ card xen giữa các lần ghi thì trình duyệt dàn lại cả bàn ở mỗi đường nối; bản cũ mất 16 ms mỗi bước kéo ở 48 card vì vậy, nay 1,4 ms.
+
+**Việc nào sửa ở đâu:**
+
+| Việc | File |
+|---|---|
+| Card Tiến độ, thêm loại card đi kèm | `beside.js`; hàm mới của `desk` và chỗ gọi `mark` ở `app.js`; CSS `.marks` ở `index.html` |
+| Lưu và mở lại bàn (lát 3) | Đọc từ `state.js`. Dựng lại qua `addCard` trong `app.js`, nhớ đẩy bộ đếm `seq` qua id lớn nhất đã lưu. Trên card còn có thứ chỉ của màn hình, không lưu: `el`, `inner`, `chibi`, `decide`, `confirm`, `sq`; trên lượt là `ans`, trên danh sách là `sel` (một `Set`). `changed` trỏ thẳng tới một lượt trong `turns`, nên lưu id của lượt đó |
+| Đổi cách card việc trông ra sao | `card-view.js`, CSS ở `index.html` |
+| Nút mới trên card | HTML ở `card-view.js` với `data-act`, xử lý ở `ACT` trong `app.js` |
+| Luật xếp chỗ, hình đường nối | `layout.js`, thêm ca vào `scripts/layout-test.mjs` |
+| Thêm tiện ích | Một file trong `src/widgets/` |
+
+**Cố ý để lại trong `app.js`:**
+
+- `desk`, `ACT`, `render`, đóng card: chúng nối các vùng với nhau. Tách ra chỉ biến lời gọi thẳng thành một danh sách hàm truyền qua lại.
+- Khung chi tiết và thanh bôi đen: gọi hai chiều với phần còn lại. Là phần nên tách kế tiếp, khi có việc sửa chính nó.
+- Kéo, camera, cụm thu phóng: cùng sửa `cam`. Cụm thu phóng là điều khiển của bàn, không phải tiện ích.
+
+### Tiện ích trên bàn
+
+Tiện ích là thứ nhỏ nằm cạnh công việc, như radio. Mỗi tiện ích một file, tự dựng DOM và tự mang CSS. Khung nằm ở `src/widgets.js`, mẫu để chép là `src/widgets/radio.js`.
+
+```js
+export const radio = {
+  id: 'radio',                    // cũng là class (.w-radio) và khóa trong settings.widgets
+  css: `.w-radio{…}`,
+  mount(el, { saved, save }) {…}, // el: khung trống đã nằm đúng chỗ · saved: cài đặt đã lưu · save(patch): lưu thêm
+};
+```
+
+**Thêm một tiện ích:**
+
+1. Tạo `src/widgets/<id>.js` theo khuôn trên.
+2. Trong `src/widgets.js`: import nó và thêm vào `WIDGETS`. Đầu danh sách nằm dưới cùng, cái sau xếp lên trên.
+3. Chạy `node scripts/check.mjs`, rồi xem ở `?mock`: sáng, tối, và cửa sổ hẹp hơn 920px.
+4. Thêm một dòng vào bảng thành phần của [DESIGN.md](DESIGN.md) và cây thư mục trong README.
+
+**Luật** (dòng nào có ✓ thì `check.mjs` tự kiểm):
+
+- ✓ CSS chỉ dùng token, không màu cứng, không `data-mode`, không `@import` hay `url()`.
+- ✓ Mọi luật nằm trong `.w-<id>`; tên `@keyframes` bắt đầu bằng `w-<id>-`.
+- **Đặt tên class có tiền tố riêng** (`r-next`, không phải `next`). Luật ở trên chỉ ngăn CSS của tiện ích lọt ra ngoài; CSS chung trong `index.html` vẫn lọt vào được. Radio từng cao thêm 7px vì class `.next` trùng với vùng gợi ý trên card.
+- Không tự đặt vị trí: cột `#dock` lo góc màn hình và cửa sổ hẹp.
+- Không gọi `desk` hay backend, không tự gọi mạng. Cần nguồn ngoài (như file nhạc của radio) thì chủ dự án duyệt từng tên miền trong CSP của `daemon/server.js`.
+- Cần toast, icon, menu thì import từ `src/ui.js` và `src/controls.js`.
+
+**Chưa có, và khi nào cần:**
+
+- **Bật/tắt tiện ích:** làm khi có tiện ích thứ hai. Lúc đó khuôn cần thêm tên hiển thị và hàm dừng.
+- **Nội dung người dùng viết** (ví dụ ghi chú nhanh): chờ lát lưu trữ. `save` chỉ dành cho cài đặt; hai cửa sổ cùng mở sẽ ghi đè nhau.
+- **Dữ liệu tài khoản** (ví dụ hạn mức): app sẽ đưa vào một hàm chỉ đọc khi có tiện ích thật sự cần.
 
 ## 4. Ranh giới: không được phá
 
@@ -266,7 +344,7 @@ Ngày 22/12 chủ dự án chọn theo khuyến nghị cả bốn điểm. Kết
 | R15 | Vừa | `backend.files` là mảng tĩnh; regex `@[\w./-]+` bỏ sót đường dẫn có dấu cách hoặc tiếng Việt | Hỏi daemon theo thư mục; sửa regex | 1 | Một phần: danh sách theo thư mục và chữ tiếng Việt được; đường dẫn có dấu cách vẫn bị cắt |
 | R16 | Vừa | Một object card trộn dữ liệu, DOM, cờ giao diện, quyết định đang mở | Cầu nối lọc trường (mục 4); khi lưu chỉ lấy phần dữ liệu | 1, 3 | Phần lát 1 xong (cầu nối lọc trường). Lát 3 còn: chỉ lưu phần dữ liệu |
 | R17 | Nhỏ | Màu của người giao task chèn vào `style` mà không escape (`src/app.js`, phần task và khung chi tiết) | Escape hoặc chỉ nhận tên token | 1 | Xong |
-| R18 | Nhỏ | `src/app.js` nạp cứng mock; file dài khoảng 780 dòng | Chọn backend theo cấu hình (`?mock`); tách `desk` và kho card ra file riêng khi làm cầu nối | 1 | Một phần: chọn backend bằng `?mock` xong; chưa tách `desk` và kho card ra file riêng |
+| R18 | Nhỏ | `src/app.js` nạp cứng mock; file dài khoảng 780 dòng | Chọn backend theo cấu hình (`?mock`); tách `desk` và kho card ra file riêng khi làm cầu nối | 1 | Xong: chọn backend bằng `?mock`; kho card ở `src/state.js`, phần vẽ và xếp chỗ ra file riêng (mục 3, Bản đồ module giao diện). `desk` cố ý ở lại `app.js` |
 | R19 | Nhỏ | Giao diện tự đổi vài thứ thẳng trên card: kéo, `fresh`, chọn, `locked`, `cfg.mode` | Đi qua một hàm chung khi làm lưu trữ hoặc làm việc chung; riêng `cfg.mode` phải gửi cho daemon ngay lát 1 | 1, 3 | Phần lát 1 xong (`cfg`, gồm chế độ, gửi theo mỗi lượt, áp từ lượt sau). Phần còn lại: lát 3 |
 | R20 | Nhỏ | `persistSession` mặc định bật: session của DeskPocket lẫn vào danh sách `claude --resume` của bạn | Quyết khi làm lưu trữ | 3 | Lát 3 |
 

@@ -17,7 +17,7 @@ Mở http://localhost:5180. Daemon dùng đăng nhập Claude Code sẵn có tr�
 
 ```
 index.html              khung trang và CSS (mọi màu đọc từ token của theme)
-src/app.js              canvas, card, đường nối, camera, và `desk` API
+src/app.js              `desk` API, vẽ và đóng card, kéo, camera, ô soạn, khung chi tiết, tab (bản đồ module: docs/ARCHITECTURE.md mục 3)
 src/ui.js               icon, hàm DOM nhỏ, chip, thông báo nhanh
 src/widgets.js          khuôn và danh sách tiện ích trên bàn; mỗi tiện ích một file trong src/widgets/
 src/widgets/radio.js    dải radio (giao diện)
