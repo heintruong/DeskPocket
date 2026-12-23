@@ -63,6 +63,9 @@ scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/wire-test.mjs   kiểm tra src/wire.js
 scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
+scripts/layout-test.mjs  kiểm tra xếp chỗ card và đường nối (src/layout.js)
+scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
+scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js)
 scripts/radio-test.mjs  kiểm tra radio với thẻ audio giả (src/radio.js)
 scripts/serve.py        server dev (tắt cache)
 scripts/draw-people.py  vẽ hai bộ office và workers, xuất sprite sheet PNG
@@ -86,12 +89,15 @@ Repo không chứa file nhạc: app **tạm thời** phát thẳng từ máy ch�
 ## Kiểm tra
 
 ```bash
-node scripts/check.mjs                 # asset nhân vật + mọi theme
+node scripts/check.mjs                 # asset nhân vật, mọi theme, CSS tiện ích
 node scripts/md-test.mjs               # bộ hiển thị markdown (src/md.js)
 node scripts/artifact-test.mjs         # diff theo dòng, khung HTML sandbox (src/artifact.js)
 node scripts/wire-test.mjs             # hợp đồng tin trình duyệt ↔ daemon (src/wire.js)
 node scripts/bridge-test.mjs           # cầu nối với daemon giả (src/bridge.js)
 node scripts/desks-test.mjs            # tab và trang tài khoản (src/desks.js)
+node scripts/layout-test.mjs           # xếp chỗ card, đường nối (src/layout.js)
+node scripts/turns-test.mjs            # danh sách lượt trên card (src/turns.js)
+node scripts/folders-test.mjs          # hộp chọn thư mục (src/folders.js)
 node scripts/radio-test.mjs            # radio: đổi bài, đổi kênh, bỏ qua bài lỗi (src/radio.js)
 node --test daemon/                    # daemon: bảo mật, không gọi Claude thật
 node scripts/check.mjs nhan-vat.json [--pack <id-bộ>]   # kiểm tra thêm một file nhân vật

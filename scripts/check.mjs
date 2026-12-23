@@ -127,7 +127,7 @@ for (const t of Object.values(look.themes)) {
     if (!(t.defaults?.[k] in reg)) err(where, `defaults.${k} "${t.defaults?.[k]}" chưa được đăng ký`);
 }
 
-/* ---------- widgets (src/widgets.js): CSS from tokens only, nothing outside the widget's own box ---------- */
+/* ---------- widgets (src/widgets.js): CSS from tokens only, nothing outside the widget's own box. Catches the usual slips, not every one ---------- */
 const { WIDGETS } = await import(pathToFileURL(join(root, 'src/widgets.js')));
 export function widgetProblems(w) {
   const bad = [], css = String(w.css ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -137,10 +137,20 @@ export function widgetProblems(w) {
   if (hard) bad.push(`CSS có màu cứng "${hard[0].trim()}": dùng token (docs/THEMES.md)`);
   if (/data-(mode|theme)/.test(css)) bad.push('CSS không được viết riêng cho data-mode hay data-theme');
   if (/@import|url\(/i.test(css)) bad.push('CSS không được tải gì từ ngoài');
-  let depth = 0, head = '';
-  for (const ch of css) { // rules at the top level
-    if (ch === '{') { if (!depth++) { const h = head.trim(); if (!(h.startsWith('@keyframes ') ? h.slice(11).startsWith(`w-${w.id}-`) : h.split(',').every(s => new RegExp(`^\\.w-${w.id}(?![\\w-])`).test(s.trim())))) bad.push(`luật "${h}" phải nằm trong .w-${w.id} (keyframes: tên bắt đầu bằng w-${w.id}-)`); } head = ''; }
-    else if (ch === '}') { depth--; head = ''; }
+  // flat rules only: a rule inside a rule needs a newer browser than the rest of the app (@media and the like may hold rules)
+  const own = new RegExp(`^\\.w-${w.id}(?![\\w-])`), open = []; let head = '';
+  const plain = s => { for (let was; was !== s;) { was = s; s = s.replace(/\([^()]*\)/g, ''); } return s; }; // no (…): the comma in :is(a,b) splits nothing
+  for (const ch of css) {
+    if (ch === '{') {
+      const h = head.trim(), up = open.at(-1); head = '';
+      const kind = /^@(media|supports|container)\b/.test(h) ? 'group' : h.startsWith('@keyframes ') ? 'frames' : 'rule';
+      open.push(kind);
+      if (up === 'frames') continue;
+      if (up === 'rule') bad.push(`"${h}" nằm lồng trong một luật khác: viết phẳng, .w-${w.id} …`);
+      else if (kind === 'frames' ? !h.slice(11).startsWith(`w-${w.id}-`) : kind === 'rule' && !plain(h).split(',').every(s => own.test(s.trim())))
+        bad.push(`luật "${h}" phải bắt đầu bằng .w-${w.id} (keyframes: tên bắt đầu bằng w-${w.id}-)`);
+    } else if (ch === '}') { open.pop(); head = ''; }
+    else if (ch === ';') head = '';
     else head += ch;
   }
   return bad;
@@ -150,8 +160,12 @@ for (const w of WIDGETS) {
   if (WIDGETS.filter(x => x.id === w.id).length > 1) err(`tiện ích "${w.id}"`, 'id bị trùng');
 }
 // the check itself: each of these has to be caught
-for (const css of ['.w-x{color:#fff}', '.w-x{color:white}', '.card{color:var(--text)}', '.w-xy{gap:0}', '.w-x{[data-mode=dark] &{gap:0}}', '@keyframes spin{}', '.w-x{background:url(a.png)}'])
+for (const css of ['.w-x{color:#fff}', '.w-x{color:white}', '.card{color:var(--text)}', '.w-xy{gap:0}', '[data-mode=dark] .w-x{gap:0}', '@keyframes spin{}', '.w-x{background:url(a.png)}',
+  '.w-x{gap:0;.y{gap:0}}', '.w-x{@media print{gap:0}}', '@media print{.card{gap:0}}', '.w-x,.card{gap:0}', ':is(.w-x,.card){gap:0}'])
   if (!widgetProblems({ id: 'x', css, mount() {} }).length) err('luật CSS tiện ích', `không bắt được: ${css}`);
+// …and none of these
+for (const css of ['@media (max-width:9px){.w-x .x-a{gap:0}.w-x{gap:1px}}', '.w-x :is(b,i:not(a)),.w-x.x-on{gap:0}', '@keyframes w-x-a{0%,50%{gap:0}to{gap:1px}}'])
+  widgetProblems({ id: 'x', css, mount() {} }).forEach(m => err('luật CSS tiện ích', `báo nhầm ở ${css}: ${m}`));
 
 /* ---------- card lifecycle (src/life.js) ---------- */
 for (const [id, st] of Object.entries(life.STATES)) {

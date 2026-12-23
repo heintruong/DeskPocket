@@ -46,6 +46,8 @@ defineTheme({
 
 Mỗi token trở thành một biến CSS `--<tên>`. Giao diện **chỉ** đọc màu qua các biến này, nên mọi chỗ trên bàn làm việc đổi theo theme.
 
+CSS của tiện ích trên bàn nằm trong module của nó (`src/widgets/<id>.js`), không nằm ở `index.html`, và cũng chỉ dùng token ([ARCHITECTURE.md](ARCHITECTURE.md), "Tiện ích trên bàn").
+
 - Token đặt trong `base` áp dụng cho mọi chế độ.
 - Token đặt trong `light` hoặc `dark` chỉ áp dụng cho chế độ đó, và ghi đè `base` nếu trùng tên.
 - Mọi token dưới đây là **bắt buộc**. `node scripts/check.mjs` báo lỗi nếu chế độ nào thiếu token nào.

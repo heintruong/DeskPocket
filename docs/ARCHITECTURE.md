@@ -81,7 +81,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 
 | File | Giữ gì | Không làm gì |
 |---|---|---|
-| `src/state.js` | Mọi card (`cards`), các bàn (`layers`: camera, vòng ngữ cảnh), bàn đang mở (`cur`, `cam`), hàm tra card (`here`, `kids`, `alive`, `nameOf`, `cardOf`) | Không vẽ card |
+| `src/state.js` | Mọi card (`cards`), các bàn (`layers`: camera, vòng ngữ cảnh), bàn đang mở (`cur`, `cam`), `layer(id)` lấy bàn theo id và tạo nếu chưa có, `showLayer(id)` đổi bàn, `world` (khung chứa mọi bàn), `MOCK` (đang mở `?mock`), hàm tra card (`here`, `kids`, `alive`, `nameOf`, `cardOf`) | Không vẽ card |
 | `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`) | Không biết nội dung card |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
 | `src/beside.js` | Nội dung card đi kèm: tài liệu, Thành quả, Tiến độ (`mark` ghi mốc, `worked`, `progHtml`); khung chạy HTML của agent | Không tự ghim hay gỡ card |
@@ -92,12 +92,15 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 **Ai được import ai:** chỉ gọi xuống, không vòng.
 
 ```
-app.js → card-view.js → beside.js → state.js → ui.js
-app.js → layout.js  → state.js
-app.js → widgets.js → widgets/*.js → ui.js, controls.js
+app.js → card-view.js → beside.js → state.js → ui.js → life.js, desks.js
+         card-view.js → controls.js
+app.js → layout.js   → state.js
+app.js → widgets.js  → widgets/*.js → ui.js, controls.js
+         widgets.js  → look.js
 ```
 
 - Không file nào import `app.js`. Cần gọi ngược lên thì để `app.js` gọi, hoặc nhận hàm qua tham số (như `wire`).
+- `ui.js` không phải lá: nó import `life.js` (kéo theo `look.js`, tức cài đặt đã lưu) và `desks.js`. Nạp nó trong Node vẫn được, nhưng test nào gọi `$` hay `toast` thì phải có `document` giả; cần cài đặt đọc ra đúng ý thì đặt thêm `localStorage` giả trước khi import.
 - `cur` và `cam` đọc ở đâu cũng được và luôn là giá trị mới nhất. Chỉ `showLayer()` được trỏ chúng sang bàn khác.
 - `state.js` đụng DOM ngay lúc nạp (cần `#world`). Test chạy bằng Node phải dựng `document` giả trước, xem `scripts/layout-test.mjs`.
 - Trong `layout.js`: **đo hết rồi mới ghi**. Đọc cỡ card xen giữa các lần ghi thì trình duyệt dàn lại cả bàn ở mỗi đường nối; bản cũ mất 16 ms mỗi bước kéo ở 48 card vì vậy, nay 1,4 ms.
@@ -107,7 +110,7 @@ app.js → widgets.js → widgets/*.js → ui.js, controls.js
 | Việc | File |
 |---|---|
 | Card Tiến độ, thêm loại card đi kèm | `beside.js`; hàm mới của `desk` và chỗ gọi `mark` ở `app.js`; CSS `.marks` ở `index.html` |
-| Lưu và mở lại bàn (lát 3) | Đọc từ `state.js`. Dựng lại qua `addCard` trong `app.js`, nhớ đẩy bộ đếm `seq` qua id lớn nhất đã lưu. Trên card còn có thứ chỉ của màn hình, không lưu: `el`, `inner`, `chibi`, `decide`, `confirm`, `sq`; trên lượt là `ans`, trên danh sách là `sel` (một `Set`). `changed` trỏ thẳng tới một lượt trong `turns`, nên lưu id của lượt đó |
+| Lưu và mở lại bàn (lát 3) | Đọc từ `state.js`: card ở `cards`, camera và vòng ngữ cảnh qua `layer(id)`. Dựng lại qua `addCard` trong `app.js`, nhớ đẩy bộ đếm `seq` qua id lớn nhất đã lưu. Trên card còn có thứ chỉ của màn hình, không lưu: `el`, `inner`, `chibi`, `decide`, `confirm`, `sq`; trên lượt là `ans`, trên danh sách là `sel` (một `Set`). `changed` trỏ thẳng tới một lượt trong `turns`, nên lưu id của lượt đó |
 | Đổi cách card việc trông ra sao | `card-view.js`, CSS ở `index.html` |
 | Nút mới trên card | HTML ở `card-view.js` với `data-act`, xử lý ở `ACT` trong `app.js` |
 | Luật xếp chỗ, hình đường nối | `layout.js`, thêm ca vào `scripts/layout-test.mjs` |
@@ -138,11 +141,11 @@ export const radio = {
 3. Chạy `node scripts/check.mjs`, rồi xem ở `?mock`: sáng, tối, và cửa sổ hẹp hơn 920px.
 4. Thêm một dòng vào bảng thành phần của [DESIGN.md](DESIGN.md) và cây thư mục trong README.
 
-**Luật** (dòng nào có ✓ thì `check.mjs` tự kiểm):
+**Luật.** Dòng có ✓ thì `check.mjs` bắt được **lỗi thường gặp**, không phải bảo đảm: nó vẫn lọt những thứ như tên màu hiếm, `.w-x ~ .card`, token không tồn tại, hay `style=` viết trong HTML. Bộ kiểm qua không có nghĩa là đúng luật; người review vẫn phải đọc CSS.
 
 - ✓ CSS chỉ dùng token, không màu cứng, không `data-mode`, không `@import` hay `url()`.
-- ✓ Mọi luật nằm trong `.w-<id>`; tên `@keyframes` bắt đầu bằng `w-<id>-`.
-- **Đặt tên class có tiền tố riêng** (`r-next`, không phải `next`). Luật ở trên chỉ ngăn CSS của tiện ích lọt ra ngoài; CSS chung trong `index.html` vẫn lọt vào được. Radio từng cao thêm 7px vì class `.next` trùng với vùng gợi ý trên card.
+- ✓ Mọi selector bắt đầu bằng `.w-<id>`, viết phẳng, không lồng luật trong luật (trình duyệt cũ bỏ hết luật lồng). `@media` bọc ngoài thì được. Tên `@keyframes` bắt đầu bằng `w-<id>-`.
+- **Mọi class và `@keyframes` có tiền tố riêng** (`r-next`, không phải `next`), không mượn `@keyframes` của `index.html`. Luật ở trên chỉ ngăn CSS của tiện ích lọt ra ngoài; CSS chung trong `index.html` vẫn lọt vào được. Radio từng cao thêm 7px vì class `.next` trùng với vùng gợi ý trên card.
 - Không tự đặt vị trí: cột `#dock` lo góc màn hình và cửa sổ hẹp.
 - Không gọi `desk` hay backend, không tự gọi mạng. Cần nguồn ngoài (như file nhạc của radio) thì chủ dự án duyệt từng tên miền trong CSP của `daemon/server.js`.
 - Cần toast, icon, menu thì import từ `src/ui.js` và `src/controls.js`.

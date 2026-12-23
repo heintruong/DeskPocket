@@ -1,4 +1,4 @@
-// Small things every part of the desk uses: icons, DOM helpers, chips, the quick notice. Imports nothing that draws.
+// Small things every part of the desk uses: icons, DOM helpers, chips, the quick notice. Knows no card and no desk.
 import { stateOf } from './life.js';
 import { GEAR } from './desks.js';
 

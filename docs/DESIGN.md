@@ -118,7 +118,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Thanh bôi đen | `#qbar` | Nổi cạnh đoạn đang bôi: Hỏi về đoạn này · Tách thành việc riêng |
 | Chữ đang chạy | `.stream` | Đoạn Claude đang viết dở, chữ thô 13px (khung chi tiết 13.5px). Đoạn đã xong thành markdown ngay và không vẽ lại nữa |
 | Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |
-| Radio | `.w-radio` trong `#dock` (`.vinyl` đĩa, cũng là nút mở menu kênh, `.r-ch` tên kênh, `.r-name` tên bài, `.r-by` link ghi công, `.r-say` trạng thái); CSS nằm trong `src/widgets/radio.js` | Ba dòng chữ nhỏ, bề ngang cố định để dải không co giãn khi đổi bài. Đĩa có vành `accent-soft` khi rê chuột hoặc khi menu mở. Menu kênh dùng `.menu` chung (`pickMenu` trong `src/controls.js`). Dòng dưới là link ghi công, tạm nhường chỗ cho trạng thái (chữ thường, `aria-live`); lỗi dùng `rose-t`. Không bỏ dòng ghi công: giấy phép CC BY yêu cầu |
+| Radio | `.w-radio` trong `#dock` (`.r-disc` đĩa, cũng là nút mở menu kênh, `.r-ch` tên kênh, `.r-name` tên bài, `.r-by` link ghi công, `.r-say` trạng thái); CSS nằm trong `src/widgets/radio.js` | Ba dòng chữ nhỏ, bề ngang cố định để dải không co giãn khi đổi bài. Đĩa có vành `accent-soft` khi rê chuột hoặc khi menu mở. Menu kênh dùng `.menu` chung (`pickMenu` trong `src/controls.js`). Dòng dưới là link ghi công, tạm nhường chỗ cho trạng thái (chữ thường, `aria-live`); lỗi dùng `rose-t`. Không bỏ dòng ghi công: giấy phép CC BY yêu cầu |
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
 | Hộp chọn thư mục | `.fpick` | `<dialog>` giữa màn hình, cùng nền mờ với khung chi tiết. Một nút chính, ghi tên thứ sẽ được chọn |
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
