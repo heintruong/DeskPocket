@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Validate DeskPocket assets: character packs (assets/characters/*) and themes (src/themes/*.js).
+// Validate DeskPocket assets: character packs (assets/characters/*), themes (src/themes/*.js), CSS of widgets and index.html.
 //   node scripts/check.mjs                      check everything
 //   node scripts/check.mjs char.json [--pack <id>]   also check a shared character file (default pack: pocket)
 // Exits 1 on the first run that finds problems, so it works in CI.
@@ -127,15 +127,37 @@ for (const t of Object.values(look.themes)) {
     if (!(t.defaults?.[k] in reg)) err(where, `defaults.${k} "${t.defaults?.[k]}" chưa được đăng ký`);
 }
 
+/* ---------- colors come from tokens: one check for the CSS of widgets and of index.html ---------- */
+function colorProblems(css) {
+  const bad = [];
+  const hard = css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|[:\s,(](?:white|black|red|green|blue|gray|grey)\b(?!-)/i);
+  if (hard) bad.push(`CSS có màu cứng "${hard[0].trim()}": dùng token (docs/THEMES.md)`);
+  if (/data-(mode|theme)/.test(css)) bad.push('CSS không được viết riêng cho data-mode hay data-theme');
+  return bad;
+}
+// The one hard color allowed: the page's background until app.js applies the theme's --bg, against a white flash. This rule, this color, once.
+const BEFORE_THEME = /(?<=^html,body\{[^}\n]*)background:var\(--bg,#F7F3EC\)/m;
+// the page's <style>, line by line (a space in front: the check wants something before a color name) so the message can say where; comments and token declarations (--x: …) don't count
+function pageProblems(html) {
+  const blank = s => s.replace(/[^\n]/g, ' ');
+  const css = html.replace(/^[\s\S]*?<style[^>]*>|<\/style>[\s\S]*?(?:<style[^>]*>|$)/g, blank)
+    .replace(/\/\*[\s\S]*?\*\//g, blank).replace(/(?<![\w-])--[\w-]+\s*:[^;}]*/g, blank).replace(BEFORE_THEME, blank);
+  return css.split('\n').flatMap((l, i) => colorProblems(' ' + l).map(m => [i + 1, m]));
+}
+for (const [line, m] of pageProblems(readFileSync(join(root, 'index.html'), 'utf8'))) err(`index.html:${line}`, m);
+{ // the check itself: lines 3, 5, 7, 9, 10, 11 and 13 have to be caught, nothing else (8 is the exception)
+  const got = pageProblems('<p style="color:#fff">\n<style>\n.a{--x:#fff;color:#fff}\n/* #fff\n*/.a{color:white}\n.a{--x:#fff}\n[data-mode=dark] .a{gap:0}\n'
+    + 'html,body{gap:0;background:var(--bg,#F7F3EC)}\nhtml,body{background:var(--bg,#F7F3EC)}\n.a{background:var(--bg,#F7F3EC)}\nhtml,body{color:#F7F3EC}\n.a{background:\nwhite}\n</style>\n<b>#fff</b>').map(([l]) => l).join();
+  if (got !== '3,5,7,9,10,11,13') err('luật CSS index.html', `phải bắt dòng 3,5,7,9,10,11,13, lại bắt "${got}"`);
+}
+
 /* ---------- widgets (src/widgets.js): CSS from tokens only, nothing outside the widget's own box. Catches the usual slips, not every one ---------- */
 const { WIDGETS } = await import(pathToFileURL(join(root, 'src/widgets.js')));
 export function widgetProblems(w) {
   const bad = [], css = String(w.css ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
   if (!/^[a-z][a-z0-9-]*$/.test(w.id ?? '')) bad.push('id chỉ gồm chữ thường, số, gạch nối');
   if (typeof w.mount !== 'function') bad.push('thiếu mount(el, ctx)');
-  const hard = css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|[:\s,(](?:white|black|red|green|blue|gray|grey)\b(?!-)/i);
-  if (hard) bad.push(`CSS có màu cứng "${hard[0].trim()}": dùng token (docs/THEMES.md)`);
-  if (/data-(mode|theme)/.test(css)) bad.push('CSS không được viết riêng cho data-mode hay data-theme');
+  bad.push(...colorProblems(css));
   if (/@import|url\(/i.test(css)) bad.push('CSS không được tải gì từ ngoài');
   // flat rules only: a rule inside a rule needs a newer browser than the rest of the app (@media and the like may hold rules)
   const own = new RegExp(`^\\.w-${w.id}(?![\\w-])`), open = []; let head = '';

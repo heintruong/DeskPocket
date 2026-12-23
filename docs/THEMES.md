@@ -44,7 +44,7 @@ defineTheme({
 
 ## 2. Token: hợp đồng màu sắc và hình khối
 
-Mỗi token trở thành một biến CSS `--<tên>`. Giao diện **chỉ** đọc màu qua các biến này, nên mọi chỗ trên bàn làm việc đổi theo theme.
+Mỗi token trở thành một biến CSS `--<tên>`. Giao diện **chỉ** đọc màu qua các biến này, nên mọi chỗ trên bàn làm việc đổi theo theme. `node scripts/check.mjs` báo lỗi nếu `<style>` của `index.html` có màu cứng hoặc viết riêng cho `data-mode`, `data-theme`. Ngoại lệ duy nhất: `html,body{background:var(--bg,#F7F3EC)}`, màu nền dùng tạm để không nháy trắng trước khi `app.js` nạp theme. Giới hạn đã biết: chế độ tối vẫn thấy nền kem trong lúc đó. Máy kiểm bắt các dạng màu cứng thường gặp, không bảo đảm hết: tên màu ngoài danh sách của nó vẫn lọt.
 
 CSS của tiện ích trên bàn nằm trong module của nó (`src/widgets/<id>.js`), không nằm ở `index.html`, và cũng chỉ dùng token ([ARCHITECTURE.md](ARCHITECTURE.md), "Tiện ích trên bàn").
 

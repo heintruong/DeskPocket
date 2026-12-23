@@ -9,9 +9,8 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 /* Colors, radius, fonts… are CSS variables set by the active theme (src/themes/*.js). */
-html{background:#F7F3EC}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg,#F7F3EC);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer}
 input,textarea,select{font:inherit;color:inherit}
 code,.mono{font-family:var(--mono)}
@@ -178,7 +177,7 @@ code,.mono{font-family:var(--mono)}
 .step.cur{color:var(--text)}
 .step.cur .s{border-color:var(--peri);border-top-color:transparent;animation:spin .8s linear infinite}
 .step.ok{color:var(--text)}
-.step.ok .s{border-color:var(--mint);background:var(--mint);color:#1d4d35}
+.step.ok .s{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 32%,var(--card));color:var(--mint-t)}
 .step.ok .s svg{width:10px;height:10px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .bar{height:5px;border-radius:5px;background:var(--hair);margin-top:11px;overflow:hidden}
@@ -201,11 +200,11 @@ code,.mono{font-family:var(--mono)}
 .bubble{position:absolute;right:calc(100% + 4px);top:6px;white-space:nowrap;font-size:11px;font-weight:600;padding:3px 9px;border-radius:10px 10px 3px 10px;
   background:var(--card);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--hair);animation:hop .35s cubic-bezier(.34,1.56,.64,1)}
 .card.top .bubble{right:auto;left:calc(100% + 4px);border-radius:10px 10px 10px 3px}
-.chibi[data-s=wait] .bubble{background:var(--butter);color:#4a3a06;border-color:transparent}
+.chibi[data-s=wait] .bubble{background:color-mix(in srgb,var(--butter) 32%,var(--card));color:var(--butter-t);border-color:var(--butter)}
 body.no-chars .chibi{display:none}
 .chibi[data-s=panic] .sprite{animation:shake .14s steps(2) infinite}
 @keyframes shake{50%{transform:translateX(1.5px)}}
-.chibi[data-s=panic] .bubble{background:var(--rose);color:#4a1018;border-color:transparent}
+.chibi[data-s=panic] .bubble{background:color-mix(in srgb,var(--rose) 32%,var(--card));color:var(--rose-t);border-color:var(--rose)}
 
 /* destroy confirmation (see askClose in src/app.js) */
 .confirm{position:absolute;top:44px;right:10px;z-index:6;width:236px;background:var(--card);border:1px solid var(--line);border-radius:12px;
@@ -320,7 +319,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 
 /* modal */
 /* loading screen: the logo's cards rise out of the pocket, bob while loading, sink back when the desk is ready */
-#splash{position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--bg,Canvas);color:var(--muted,GrayText);font-size:13px;transition:opacity .3s}
+#splash{position:fixed;inset:0;z-index:60;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--bg,inherit);color:var(--muted,inherit);font-size:13px;transition:opacity .3s}
 #splash .mark{width:112px;height:112px}
 #splash .mark svg{display:block;width:100%;height:100%}
 #splash .card{animation:dp-rise .6s cubic-bezier(.34,1.56,.64,1) both,dp-bob 1.4s .75s ease-in-out infinite}

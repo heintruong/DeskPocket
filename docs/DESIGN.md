@@ -167,6 +167,6 @@ Các chỗ code đang lệch khỏi tài liệu. Sửa dần khi chạm tới, k
 | Cỡ chữ lẻ | `index.html` dùng 12 cỡ chữ khác nhau (9, 13.5, 14.5px…) | Gom về thang ở mục 5. Nếu cần theme đổi được thì thêm token cỡ chữ |
 | Bo góc và khoảng cách chưa thành token | 8 giá trị bo góc (5–18px) và khoảng cách viết tay | Gom về mục 6; token hóa khi có theme thứ hai cần đổi |
 | Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
-| Còn màu cứng | `html{background:#F7F3EC}` (để tránh nháy trắng trước khi nạp theme). Chữ trong chấm tài khoản đã chuyển sang token (23/12) | Giữ, có ghi chú |
+| Còn màu cứng | Một dòng: `html,body{background:var(--bg,#F7F3EC)}`, để không nháy trắng trước khi nạp theme (màn chờ `#splash` lấy theo bằng `inherit`). Chế độ tối vẫn thấy nền kem trước khi theme nạp | Giữ; là ngoại lệ duy nhất trong `scripts/check.mjs`. Máy kiểm chỉ bắt các dạng màu cứng thường gặp, tên màu ngoài danh sách của nó vẫn lọt |
 | Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js`, `src/card-view.js` | Chuyển sang lớp CSS khi sửa tới card đó |
 | Chưa thiết kế cho màn hình cảm ứng và màn hình nhỏ | Canvas, kéo, rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |

@@ -16,26 +16,14 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 cd daemon && npm install      # một lần
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N, --allow-bypass)
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
-node scripts/check.mjs        # kiểm tra mọi bộ nhân vật và theme
-node scripts/md-test.mjs      # kiểm tra bộ hiển thị markdown
-node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sandbox
-node scripts/wire-test.mjs    # kiểm tra hợp đồng tin src/wire.js
-node scripts/turns-test.mjs   # kiểm tra danh sách lượt src/turns.js
-node scripts/marks-test.mjs    # kiểm tra ghi và gộp mốc Tiến độ src/marks.js
-node scripts/attach-test.mjs  # kiểm tra file đính kèm src/attach.js
-node scripts/folders-test.mjs # kiểm tra hộp chọn thư mục src/folders.js
-node scripts/radio-test.mjs   # kiểm tra radio src/radio.js
-node scripts/layout-test.mjs  # kiểm tra xếp chỗ card và đường nối src/layout.js
-node scripts/bridge-test.mjs  # kiểm tra cầu nối src/bridge.js với daemon giả
-node scripts/desks-test.mjs   # kiểm tra tab và trang tài khoản src/desks.js
-node --test daemon/           # kiểm tra daemon (bảo mật, không gọi Claude thật)
+node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test daemon/
 ```
 
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.
 - Cổng 5173 trên máy này đang bị một app khác chiếm. Đừng đổi về 5173.
 - Mỗi tab của daemon thật là một instance Claude Code của máy: `~/.claude` hoặc `~/.claude-<tên>`, cũng là đăng nhập mà terminal đang dùng. Danh sách tab nằm ở `~/.deskpocket/`. Test **không được đụng** `~/.claude*` và `~/.deskpocket` thật: dùng thư mục tạm làm thư mục nhà giả (`home` của `createAccounts`, hoặc `HOME` tạm), không chạy `claude auth` thật.
 - **Không có test tự động cho giao diện.** Một thay đổi chỉ được coi là xong khi:
-  1. `node scripts/check.mjs` báo hợp lệ;
+  1. `node scripts/test.mjs` qua hết;
   2. đã mở app trên trình duyệt và **chạy thử đúng luồng bị ảnh hưởng**, xem console không có lỗi;
   3. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
 - Khi báo kết quả, nói rõ đã kiểm tra những gì và **chưa** kiểm tra được những gì (âm thanh, thiết bị khác…).
@@ -56,6 +44,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 ## 4. Quy trình
 
 1. **Tính năng mới hoặc thay đổi hành vi:** brainstorm → viết plan ngắn → chủ dự án duyệt → mới code. Plan nằm trong `docs/plans/<ngay>-<ten>.md` nếu dài hơn vài dòng.
+   - Plan đụng logic thuần (`src/wire.js`, `layout.js`, `marks.js`, `turns.js`, `folders.js`, `daemon/`) thì phần yêu cầu kèm bảng **đầu vào → đầu ra mong đợi**, gồm cả ca sai và ca biên. Mỗi dòng của bảng thành một ca trong bài test. Giao diện không cần bảng này.
 2. **Sửa lỗi:** tìm nguyên nhân gốc trước. Sửa ở chỗ mọi luồng cùng đi qua, không vá từng chỗ.
 3. **Cập nhật tài liệu trong cùng lần thay đổi.** Đổi hành vi, API, token, chuẩn asset… thì sửa `docs/` ngay, không để "làm sau". Tài liệu trong `docs/` là hợp đồng cho người viết theme, vẽ nhân vật và backend sau này.
 4. **Git:**
@@ -63,13 +52,17 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
    - **Chỉ commit hoặc push khi chủ dự án yêu cầu.**
    - Không commit khóa API, `.env`, hay file tải về chưa rõ giấy phép.
 5. **Báo cáo:** ngắn gọn, bằng tiếng Việt, nói cái gì đã chạy và đã kiểm tra, cái gì còn giả lập hoặc chưa kiểm tra.
+6. **Lỗi lặp lại:** trước hết đưa vào máy kiểm (`scripts/check.mjs` hoặc một bài test). Chỉ khi không kiểm tự động được mới viết thành quy tắc trong file này. Quy tắc chỉ bị xóa khi thứ nó bảo vệ không còn, hoặc đã có máy kiểm thay nó.
 
 ### Về các bộ quy trình cho agent (superpowers, ponytail…)
 
 - **Nên dùng:**
   - brainstorm và viết plan cho tính năng mới;
   - "kiểm tra trước khi báo xong";
-  - nhờ review trước khi gộp nhánh.
+  - nhờ review trước khi gộp nhánh:
+    - Reviewer đọc `AGENTS.md` và `docs/` ở bản `main` (`git show main:<file>`), không đọc bản trên nhánh, để nhánh không tự nới luật của chính nó. Nhánh có sửa luật thì nêu riêng cho chủ dự án duyệt.
+    - Mọi lớp bảo vệ bị gỡ hoặc nới (bảo mật localhost của daemon, ranh giới mục 3, một bài test bị xóa hay bị làm yếu) phải được nêu rõ kèm lý do.
+    - Mỗi phát hiện phải đối chiếu lại với code rồi xếp loại **xác nhận / có thể / bác bỏ** trước khi báo. Phát hiện bị bác bỏ không đưa vào báo cáo.
 - **Không áp dụng lúc này:**
   - TDD bắt buộc: giao diện được kiểm tra bằng `check.mjs` và trình duyệt như mục 2. Phần logic thuần, ví dụ validate hay parser, thì viết kèm một bài kiểm tra nhỏ chạy được.
   - Worktree cho mọi việc.
