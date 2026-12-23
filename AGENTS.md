@@ -23,6 +23,7 @@ node scripts/wire-test.mjs    # kiểm tra hợp đồng tin src/wire.js
 node scripts/turns-test.mjs   # kiểm tra danh sách lượt src/turns.js
 node scripts/folders-test.mjs # kiểm tra hộp chọn thư mục src/folders.js
 node scripts/radio-test.mjs   # kiểm tra radio src/radio.js
+node scripts/layout-test.mjs  # kiểm tra xếp chỗ card và đường nối src/layout.js
 node scripts/bridge-test.mjs  # kiểm tra cầu nối src/bridge.js với daemon giả
 node scripts/desks-test.mjs   # kiểm tra tab và trang tài khoản src/desks.js
 node --test daemon/           # kiểm tra daemon (bảo mật, không gọi Claude thật)
@@ -46,7 +47,7 @@ node --test daemon/           # kiểm tra daemon (bảo mật, không gọi Cla
 | Vòng đời card | Hợp đồng nằm ở `src/life.js`: 4 khoảnh khắc bắt buộc (`appear`, `celebrate`, `charge`, `disappear`) và danh sách trạng thái chung (`defineState`). Mọi hiệu ứng, âm thanh vòng đời và dáng vẻ trạng thái đi qua `life` và **phong cách** đang chọn (`states` của phong cách). Không gắn hiệu ứng hay màu trạng thái thẳng vào card hoặc CSS | [docs/THEMES.md](docs/THEMES.md) mục 4 |
 | Nhân vật | Asset nhân vật là **dữ liệu** trong `assets/characters/`, đúng chuẩn bộ nhân vật (dạng chuỗi hoặc sprite sheet PNG). Card lưu **số ô** (`charSlot`), không lưu nhân vật | [docs/CHARACTERS.md](docs/CHARACTERS.md) |
 | Luật card | Hỏi tiếp trong card, rẽ nhánh, đóng cả nhánh, hỏi lại khi hủy… theo đúng spec | [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 3 |
-| Trình duyệt ↔ daemon | Daemon không biết giao diện, giao diện không biết SDK. Giữa hai bên chỉ có JSON gọi card bằng id. Daemon bắt buộc có các lớp bảo mật localhost | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 4–7 |
+| Trình duyệt ↔ daemon | Daemon không biết giao diện, giao diện không biết SDK. Giữa hai bên chỉ có JSON gọi card bằng id. Code mới trong daemon gửi **mã và dữ liệu**, lời văn cho người dùng do giao diện chọn (câu tiếng Việt có sẵn trong daemon sẽ dọn cùng việc đa ngôn ngữ, sau MVP). Daemon bắt buộc có các lớp bảo mật localhost | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 4–7 |
 
 Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trước. Đừng tự làm rồi giải thích sau.
 
