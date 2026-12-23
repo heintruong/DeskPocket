@@ -1,6 +1,7 @@
 // Backend thật: nối với daemon (daemon/server.js) qua SSE `/events` + `POST /msg` (docs/ARCHITECTURE.md mục 6).
 // Chỉ đổi bàn qua `desk`. Camera, nhân vật, ăn mừng suy ra từ trạng thái card ở đây; daemon không biết tới chúng.
-import { VERSION, FROM_DAEMON, check, cleanPatch } from './wire.js';
+import { VERSION, FROM_DAEMON, MAX_FILE, check, cleanPatch } from './wire.js';
+import { SAY } from './attach.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const CUT = 'Mất kết nối giữa chừng, lượt này đã dừng. Hãy hỏi một câu mới.';
@@ -18,6 +19,7 @@ let accts = null;          // tài khoản (mỗi tài khoản một tab, một 
 const limits = new Map();  // id tài khoản → giới hạn dùng Claude daemon báo gần nhất
 const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó (daemon chỉ gửi lại danh sách khi tài khoản đổi)
 const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
+const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
 /* ===== trạng thái kết nối: connected null = đang nối ===== */
@@ -40,7 +42,7 @@ function setAccounts(list) {
 
 function lost(note, action = null, error = CUT) {
   const cards = [...byId.values()];
-  byId = new Map(); idOf = new WeakMap(); lists.clear(); // daemon bỏ mọi card khi đứt kết nối
+  byId = new Map(); idOf = new WeakMap(); lists.clear(); asked.clear(); // daemon bỏ mọi card khi đứt kết nối
   limits.clear(); // danh sách tài khoản thì giữ: tab vẫn hiện
   for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
   adding.clear();
@@ -82,14 +84,24 @@ function connect(quiet) { // quiet: tự thử lại, giữ nguyên thông báo 
 }
 
 /* ===== trình duyệt → daemon ===== */
-async function post(msg) {
-  const r = await send({ ...msg, req: ++req }).catch(() => null);
+const post = async msg => { const m = await reply(send({ ...msg, req: ++req })); if (m.t !== 'ok') throw new Error('DeskPocket gặp lỗi. Hãy thử lại.'); return m; };
+/** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã. */
+async function reply(sent) {
+  const r = await sent.catch(() => null);
   if (!r) throw new Error('Không gửi được tới DeskPocket. Hãy thử lại.');
   if (r.status === 401) { stale(); throw new Error('DeskPocket vừa khởi động lại. Hãy tải lại trang.'); }
   const m = await r.json().catch(() => null);
-  if (m?.t !== 'ok') throw new Error(m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.');
+  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code });
   return m;
 }
+/** Như `fetch('/blob')` nhưng báo tiến độ: `fetch` không làm được việc đó. */
+const sendBig = (file, headers, tick) => new Promise((ok, no) => {
+  const x = new XMLHttpRequest(); x.open('POST', '/blob');
+  for (const k in headers) x.setRequestHeader(k, headers[k]);
+  x.upload.onprogress = e => tick(e.loaded / e.total);
+  x.onload = () => ok({ status: x.status, json: async () => JSON.parse(x.responseText) });
+  x.onerror = no; x.send(file);
+});
 /** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
 async function to(card, msg) {
   const id = idOf.get(card);
@@ -150,7 +162,7 @@ const ON = {
       checked.add(c.desk); post({ t: 'acct-check', acct: c.desk }).catch(() => {});
     }
   },
-  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text }); },
+  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text, atts: asked.get(m.id) }); asked.delete(m.id); },
   unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path }); },
@@ -172,6 +184,7 @@ const ON = {
   dirs(m) { dirs.get(m.folder)?.({ path: m.path, home: m.home, list: m.list }); dirs.delete(m.folder); },
 };
 
+const ids = atts => atts.map(a => a.id);
 export const backend = {
   commands: [], samples: [],
   ready,
@@ -197,13 +210,20 @@ export const backend = {
   /** Thư mục gần đây của bàn `on`. */
   folders: on => [...new Set([...accts?.find(a => a.id === on)?.folders ?? [], ...recent.get(on) ?? []])],
   // `on`: id bàn (tài khoản) nhận card. Lỗi (vd. thư mục sai) thì Promise bị từ chối; giao diện hiện thông báo nhanh
-  async ask(text, d, cfg, on) {
+  async ask(text, d, cfg, on, atts = []) {
     desk = d;
-    await post({ t: 'ask', acct: on, text, cfg, msg: crypto.randomUUID() });
+    const msg = crypto.randomUUID();
+    asked.set(msg, atts); // `turn` có thể tới trước khi POST trả lời
+    await post({ t: 'ask', acct: on, text, cfg, msg, atts: ids(atts) }).catch(e => { asked.delete(msg); throw e; });
     if (cfg.folder) recent.set(on, [...recent.get(on) ?? [], cfg.folder]);
   },
-  prompt: (card, text, d, cfg, msg) => to(card, { t: 'prompt', text, cfg, msg }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
-  retry: (card, d, cfg) => to(card, { t: 'retry', cfg }),
+  /** Tải một file đính kèm lên cho bàn `on` → {id, kind, size}. Daemon giữ 10 phút nếu chưa câu nào dùng. `tick(0…1)`: tiến độ của file lớn. */
+  upload(file, on, tick) {
+    const headers = { 'dp-acct': on, 'dp-name': encodeURIComponent(file.name) };
+    return reply(tick && file.size > MAX_FILE ? sendBig(file, headers, tick) : fetch('/blob', { method: 'POST', headers, body: file }));
+  },
+  prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
+  retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
   blocked: card => idOf.has(card) ? null : ENDED,
   stop(card) {

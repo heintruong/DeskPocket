@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 const tick = () => new Promise(r => setTimeout(r));
 let es, sent = [], code = 200, reply = m => ({ t: 'ok', req: m.req });
 globalThis.EventSource = class { static CLOSED = 2; constructor() { es = this; this.readyState = 1; } close() { this.readyState = 2; } };
-globalThis.fetch = async (_, o) => { const m = JSON.parse(o.body); sent.push(m); return { status: code, json: async () => reply(m) }; };
+let blobReply = () => [200, { id: 'b1', kind: 'image', size: 1 }]; const blobs = [];
+globalThis.fetch = async (url, o) => { if (url === '/blob') { blobs.push(o); const [status, m] = blobReply(); return { status, json: async () => m }; } const m = JSON.parse(o.body); sent.push(m); return { status: code, json: async () => reply(m) }; };
 const warns = []; console.warn = s => warns.push(s);
 const got = (t, f) => es.onmessage({ data: JSON.stringify({ t, ...f }) });
 const calls = [], live = new Set();
@@ -21,13 +22,14 @@ const desk = {
   permission: (c, d) => new Promise(r => { answer = c.answer = r; perm = d; }),
   choose: (c, d) => new Promise(r => { answer = r; perm = d; }), approve: (c, d) => new Promise(r => { answer = r; perm = d; }),
 };
+const { SAY } = await import('../src/attach.js');
 const { backend } = await import('../src/bridge.js');
 let st; backend.onStatus(s => { st = s; });
 let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 5, accounts: two });
+const welcome = () => got('welcome', { version: 7, accounts: two });
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
@@ -50,7 +52,7 @@ assert.deepEqual([root.type, r.cfg, root.desk], ['work', undefined, 'claude'], '
 
 // lượt: `turn` tới đúng card; `unsent` trả câu chưa đọc về đúng card
 got('turn', { card: 'd2', id: 'u1', text: 'câu' }); got('turn', { card: 'lạ', id: 'u2', text: 'x' });
-assert.deepEqual(calls.filter(c => c[0] === 'turn'), [['turn', r, { id: 'u1', text: 'câu' }]]);
+assert.deepEqual(calls.filter(c => c[0] === 'turn'), [['turn', r, { id: 'u1', text: 'câu', atts: undefined }]]);
 got('unsent', { card: 'd1' });
 assert.deepEqual(calls.at(-1), ['unsent', root]);
 
@@ -100,6 +102,39 @@ sent = []; assert.deepEqual([backend.files('/y'), backend.files('/y'), backend.f
 assert.equal(sent.length, 1);
 got('files', { folder: '/y', list: ['a.js'] });
 assert.deepEqual([backend.files('/y'), filled], [['a.js'], 1]);
+
+// file đính kèm: tải lên kèm tab và tên; câu hỏi mang id; lượt đầu của card mới nhận lại đúng file; lỗi có mã thì lời do giao diện chọn
+const F = { name: 'ảnh 1.png' };
+assert.deepEqual(await backend.upload(F, B), { id: 'b1', kind: 'image', size: 1 });
+assert.deepEqual([blobs[0].method, blobs[0].headers, blobs[0].body], ['POST', { 'dp-acct': B, 'dp-name': encodeURIComponent('ảnh 1.png') }, F]);
+for (const c of ['att-too-big', 'att-huge', 'att-full', 'att-offline', 'att-tab']) {
+  blobReply = () => [415, { t: 'err', req: null, message: c, code: c }];
+  await assert.rejects(backend.upload(F, B), e => e.code === c && e.message === SAY[c]);
+}
+{ // file lớn: qua XMLHttpRequest để có tiến độ, cùng header, cùng cách đọc lỗi
+  let x; const ticks = [], big = { name: 'a b.zip', size: 6 * 1024 * 1024 }, n = blobs.length;
+  globalThis.XMLHttpRequest = class { constructor() { x = this; this.h = {}; this.upload = {}; } open(...a) { this.at = a; } setRequestHeader(k, v) { this.h[k] = v; } send(b) { this.body = b; } };
+  let p = backend.upload(big, B, t => ticks.push(t));
+  assert.deepEqual([x.at, x.h, x.body, blobs.length], [['POST', '/blob'], { 'dp-acct': B, 'dp-name': 'a%20b.zip' }, big, n]);
+  x.upload.onprogress({ loaded: 1, total: 4 }); Object.assign(x, { status: 200, responseText: '{"id":"z","kind":"other","size":1}' }).onload();
+  assert.deepEqual([(await p).id, ticks], ['z', [.25]]);
+  p = backend.upload(big, B, () => {}); Object.assign(x, { status: 507, responseText: '{"t":"err","code":"att-disk"}' }).onload();
+  await assert.rejects(p, e => e.code === 'att-disk' && e.message === SAY['att-disk']);
+  p = backend.upload(big, B, () => {}); x.onerror(); await assert.rejects(p, /Không gửi được/);
+}
+const A = [{ id: 'b1', name: 'ảnh 1.png' }];
+await backend.ask('xem', desk, {}, 'claude', A);
+assert.deepEqual(sent.at(-1).atts, ['b1']);
+got('root', { acct: 'claude', id: 'd9', data: { type: 'work' } });
+got('turn', { card: 'd9', id: sent.at(-1).msg, text: 'xem' });
+assert.equal(calls.filter(c => c[0] === 'turn').at(-1)[2].atts, A);
+await backend.prompt(r, 'nữa', desk, {}, 'u9', A); assert.deepEqual(sent.at(-1).atts, ['b1']);
+await backend.prompt(r, 'nữa', desk, {}, 'u9'); assert.deepEqual(sent.at(-1).atts, []);
+await backend.retry(r, desk, {}, A); assert.deepEqual([sent.at(-1).t, sent.at(-1).atts], ['retry', ['b1']]);
+reply = m => ({ t: 'err', req: m.req, message: 'att-gone', code: 'att-gone' });
+await assert.rejects(backend.prompt(r, 'nữa', desk, {}, 'u9', A), e => e.code === 'att-gone' && e.message === SAY['att-gone']);
+reply = m => ({ t: 'ok', req: m.req });
+live.delete([...live].at(-1)); got('update', { card: 'd2', patch: {} });
 
 // bị từ chối: ask, prompt, retry, split đều báo lý do cho giao diện, card giữ nguyên trạng thái
 const ok = m => ({ t: 'ok', req: m.req }), no = m => ({ t: 'err', req: m.req, message: 'Sai.' });

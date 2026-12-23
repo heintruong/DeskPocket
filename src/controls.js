@@ -1,6 +1,7 @@
 // Claude controls: model / permission mode / effort chips, their menu, and the `/` `@` suggestions of a prompt input.
 // UI only: values are handed to the backend in `cfg` (see docs/UI-SPEC.md §4, §6).
 import { settings, set, DEFAULTS } from './look.js';
+import { pasted } from './attach.js';
 
 export const CFG = {
   model:  [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['fable', 'Fable'], ['haiku', 'Haiku']], // until the account's own list arrives: setModels
@@ -123,9 +124,10 @@ export function initTopBar(el) {
 
 // `/` at the start of the input lists commands, `@` lists files. ↑ ↓ Enter/Tab pick, Esc closes.
 // commands() → [{name:'/plan', hint}] · files() → ['src/app.js']: functions, because an input is wired once but both lists
-// change later (files arrive from the backend, per folder); they are read on every keystroke. onCommand(name): a command was picked.
+// change later (files arrive from the backend, per folder); they are read on every keystroke. onCommand(name): a command was picked. onFiles(files): files were pasted.
 // A `files` event on the input means a list just arrived: an `@` being typed gets its menu without another key.
-export function attachInput(input, { commands, files, onCommand }) {
+export function attachInput(input, { commands, files, onCommand, onFiles }) {
+  input.addEventListener('paste', e => { const fs = pasted(e.clipboardData); if (fs.length) { e.preventDefault(); onFiles?.(fs); } });
   let menu = null, items = [], idx = 0, at = 0, kind = null;
   const close = () => { menu?.remove(); menu = null; kind = null; };
   const draw = () => {

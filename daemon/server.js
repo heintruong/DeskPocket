@@ -10,6 +10,7 @@ import { VERSION, FROM_UI, check } from '../src/wire.js';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { checkHost, checkOrigin, newToken, staticPath } from './security.js';
 import { createAccounts } from './accounts.js';
+import { sweep } from './rundir.js';
 
 const args = process.argv.slice(2);
 const portAt = args.indexOf('--port');
@@ -79,32 +80,67 @@ function events(req, res) {
   });
 }
 
+/**
+ * Đọc thân yêu cầu, tối đa `max` byte, rồi gọi `done`; quá thì trả 413.
+ * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {number} max @param {(body: Buffer) => void} done
+ */
+function read(req, res, max, done) {
+  let size = 0, dead = false;
+  /** @type {Buffer[]} */ let chunks = [];
+  req.on('data', (c) => {
+    size += c.length;
+    if (size > max) { if (!dead) { dead = true; chunks = []; json(res.setHeader('Connection', 'close'), 413); } return; } // đọc bỏ phần còn lại để bên gửi nhận được mã lỗi
+    chunks.push(c);
+  });
+  req.on('end', () => { if (!dead) done(Buffer.concat(chunks)); });
+}
+/** @param {string} code */
+const attErr = (code) => ({ t: 'err', req: null, message: code, code }); // lời do giao diện chọn
+
 /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
 function msg(req, res) {
   if (!checkOrigin(req.headers.origin, PORT)) return json(res, 403);
   const mine = sse; // trang đang nối lúc tin tới
-  let size = 0, chunks = [], dead = false;
-  req.on('data', (c) => {
-    size += c.length;
-    if (size > MAX_BODY) { if (!dead) { dead = true; chunks = []; json(res.setHeader('Connection', 'close'), 413); } return; } // đọc bỏ phần còn lại để bên gửi nhận được mã lỗi
-    chunks.push(c);
-  });
-  req.on('end', () => {
-    if (dead) return;
+  read(req, res, MAX_BODY, (body) => {
     let m;
-    try { m = JSON.parse(Buffer.concat(chunks).toString()); } catch { return json(res, 400, { t: 'err', req: null, message: 'Tin không phải JSON' }); }
+    try { m = JSON.parse(body.toString()); } catch { return json(res, 400, { t: 'err', req: null, message: 'Tin không phải JSON' }); }
     const error = check(FROM_UI, m);
     if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
     // không trang nào đang xem (hoặc trang khác vừa chiếm) thì không chạy gì: sẽ không có ai duyệt hay dừng nó
     if (!sse || sse !== mine) return json(res, 409, { t: 'err', req: m.req, message: 'Trang này chưa nối với DeskPocket. Hãy thử lại.' });
-    /** Tin về tài khoản tới `accounts`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, id?: string, list?: string[]}>>|undefined} */
+    /** Tin về tài khoản tới `accounts`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: string[]}>>|undefined} */
     const fns = m.t.startsWith('acct-') ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct);
     if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
     fns[m.t](m).then(
-      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}) } : { t: 'err', req: m.req, message: r.message }),
+      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}) }),
       (e) => { console.error(e); json(res, 500, { t: 'err', req: m.req, message: 'Daemon gặp lỗi.' }); },
     );
   });
+}
+
+const ATT_HTTP = /** @type {Record<string, number>} */ ({ 'att-too-big': 413, 'att-huge': 413, 'att-full': 507, 'att-disk': 507, 'att-offline': 409, 'att-tab': 404 });
+/**
+ * Nhận một file đính kèm: thân là byte thô, `dp-acct` là tab, `dp-name` là tên file. Cùng các lớp với /msg (Host và cookie ở `handle`,
+ * Origin ở đây, phải có trang đang nối), xét trước khi nhận byte nào vì file có thể được ghi ra đĩa. Kho, loại và trần: daemon/blobs.js.
+ * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res
+ */
+function blob(req, res) {
+  if (!checkOrigin(req.headers.origin, PORT)) return json(res, 403);
+  const mine = sse, store = accounts.blobs(req.headers['dp-acct']);
+  let name = '', dead = false;
+  try { name = decodeURIComponent(String(req.headers['dp-name'] ?? '')); } catch {} // tên hỏng: dùng tên chung
+  const w = mine && store ? store.receive(name) : null;
+  const no = (/** @type {string} */ code) => { dead = true; w?.abort(); json(res.setHeader('Connection', 'close'), ATT_HTTP[code] ?? 400, attErr(code)); };
+  req.on('data', (c) => { const code = dead || !w ? null : w.write(c); if (code) no(code); }); // bị từ chối: đọc bỏ phần còn lại để bên gửi nhận được mã lỗi
+  req.on('end', () => {
+    if (dead || !w) return;
+    if (sse !== mine || accounts.blobs(req.headers['dp-acct']) !== store) return no(sse !== mine ? 'att-offline' : 'att-tab'); // đổi trong lúc nhận
+    dead = true;
+    const r = w.end();
+    json(res, r.code ? ATT_HTTP[r.code] ?? 400 : 200, r.code ? attErr(r.code) : r);
+  });
+  req.on('close', () => { if (!dead) { dead = true; w?.abort(); } }); // bên gửi bỏ đi giữa chừng
+  if (!w) no(mine ? 'att-tab' : 'att-offline');
 }
 
 /** Đang được nạp làm khung hay đối tượng nhúng trong trang khác. @param {import('node:http').IncomingMessage} req */
@@ -116,6 +152,7 @@ function handle(req, res) {
   const url = (req.url ?? '/').split('?')[0]; // không dùng `new URL`: đường dẫn như `//` làm nó ném lỗi
   if (req.method === 'GET' && url === '/events') return !hasCookie(req) ? json(res, 401) : fromOtherSite(req) ? json(res, 403) : events(req, res);
   if (req.method === 'POST' && url === '/msg') return hasCookie(req) ? msg(req, res) : json(res, 401);
+  if (req.method === 'POST' && url === '/blob') return hasCookie(req) ? blob(req, res) : json(res, 401);
   if (req.method !== 'GET') return json(res, 404);
   const file = staticPath(ROOT, url);
   if (!file) return json(res, 404);
@@ -156,4 +193,4 @@ server.on('error', (e) => {
   console.error(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e));
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`DeskPocket: http://localhost:${PORT}${ALLOW_BYPASS ? ' (cho phép bỏ qua quyền)' : ''}`));
+server.listen(PORT, '127.0.0.1', () => { sweep(); console.log(`DeskPocket: http://localhost:${PORT}${ALLOW_BYPASS ? ' (cho phép bỏ qua quyền)' : ''}`); });

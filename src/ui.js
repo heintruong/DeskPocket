@@ -35,4 +35,4 @@ export const NS='http://www.w3.org/2000/svg';
 export const chip=(cls,t)=>`<span class="chip ${cls}">${t}</span>`;
 // chip in a state's colors; label defaults to the state's own (src/life.js)
 export const stChip=(id,t)=>{const s=stateOf(id);return `<span class="chip st ${s.id}" style="--c:var(--${s.color});--ct:var(--${s.color}-t)">${t??s.label}</span>`};
-export function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),1800)}
+export function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),Math.max(1800,t.length*50))} // long enough to read

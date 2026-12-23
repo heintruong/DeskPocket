@@ -85,6 +85,8 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`) | Không biết nội dung card |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
 | `src/beside.js` | Nội dung card đi kèm: tài liệu, Thành quả, Tiến độ (`mark` ghi mốc, `worked`, `progHtml`); khung chạy HTML của agent | Không tự ghim hay gỡ card |
+| `src/attach.js` | File đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên, lời cho mã lỗi (`SAY`) | Không biết card, không import lit-html (cầu nối và test Node cũng dùng) |
+| `src/att-view.js` | Thẻ của file đính kèm và hộp xem ảnh lớn | Chỉ vẽ |
 | `src/marks.js` | Danh sách mốc của một việc: ghi, gộp, cắt, khi nào đáng có card Tiến độ. Hàm thuần | Không biết card, không đụng DOM |
 | `src/ui.js` | Icon, `$`, `esc`, `chip`, `toast` | |
 | `src/widgets.js`, `src/widgets/` | Tiện ích trên bàn (mục dưới) | Không đụng card |
@@ -94,7 +96,9 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 
 ```
 app.js → card-view.js → beside.js → state.js → ui.js → life.js, desks.js
-         card-view.js → controls.js
+         card-view.js → controls.js → attach.js → wire.js
+         card-view.js, beside.js → att-view.js
+bridge.js, mock.js → attach.js → wire.js
 app.js → layout.js   → state.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js
          widgets.js  → look.js
@@ -204,7 +208,7 @@ Theo tài liệu SDK (code.claude.com/docs/en/agent-sdk: typescript, sessions, p
 1. **Mối nối** là lượt gần nhất mà Claude đã **thật sự trả lời** (có tin `assistant` mang chữ hoặc `tool_use`), đi ngược từ lượt cuối của card, hết card thì sang lượt nguồn ở card cha. Mới nghĩ, hay chỉ có tin báo lỗi, thì chưa tính. Lượt nguồn còn đang chạy thì bỏ qua.
 2. Mối nối là lượt cuối của chính card này → `resume`. Còn lại (lượt giữa chừng, lượt ở card cha, Thử lại, lượt bị dừng khi còn câu Claude chưa đọc) → fork ngay sau câu trả lời của mối nối.
 3. Không có mối nối nào → session mới.
-4. Câu của các lượt chưa được trả lời nằm giữa mối nối và chỗ đang gõ được kèm theo thứ tự trong **một khối bối cảnh** trước câu mới (`withContext`): nói rõ người dùng đã nói các câu đó, lượt bị dừng hoặc lỗi trước khi Claude trả lời, việc được nhờ **đã hủy** và chỉ làm nếu câu mới yêu cầu. Lời văn này đã đo với Haiku thật; đổi thì đo lại. Lượt vừa bị dừng thì chờ tiến trình của nó thoát rồi mới tính. Khối dựng lại từ câu riêng của từng lượt nên không lồng nhau. Thử lại gửi câu của chính nó như thường, vì người dùng muốn chạy lại đúng câu đó. Tiêu đề card chỉ lấy câu mới.
+4. Câu của các lượt chưa được trả lời nằm giữa mối nối và chỗ đang gõ được kèm theo thứ tự trong **một khối bối cảnh** trước câu mới (`withContext`): nói rõ người dùng đã nói các câu đó, lượt bị dừng hoặc lỗi trước khi Claude trả lời, việc được nhờ **đã hủy** và chỉ làm nếu câu mới yêu cầu. Lời văn này đã đo với Haiku thật; đổi thì đo lại. Lượt vừa bị dừng thì chờ tiến trình của nó thoát rồi mới tính. Khối dựng lại từ câu riêng của từng lượt nên không lồng nhau. Thử lại gửi câu của chính nó như thường, vì người dùng muốn chạy lại đúng câu đó. Tiêu đề card chỉ lấy câu mới. File đính kèm của các câu đó không đi theo: câu nào có file thì ngay dưới nó có một dòng nói rõ bao nhiêu file nay không còn, để Claude không đoán nội dung. File loại khác (trên đĩa) của chính card thì còn đó, nên dòng ấy ghi lại tên và đường dẫn.
 
 **Đo lại với Claude thật (22/12, sau khi card giữ nhiều lượt):** "dừng rồi hỏi việc khác" đạt 6/6 với Haiku và 6/6 với Sonnet: việc đã dừng không được làm tiếp, chuyện cũ vẫn nhớ, câu chưa đọc không bao giờ được chạy.
 
@@ -225,7 +229,7 @@ Theo tài liệu SDK (code.claude.com/docs/en/agent-sdk: typescript, sessions, p
 
 ## 6. Giao thức trình duyệt ↔ daemon [Đề xuất]
 
-Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **daemon** đặt; id tài khoản là tên instance Claude Code của tab (`claude` hoặc `claude-<tên>`); card của tab khác `claude` có tiền tố `<id tài khoản>-` nên id không trùng giữa các tab. Tin về card từ trình duyệt mang `acct` (id tài khoản) để daemon chuyển tới đúng bộ session; `acct` lạ thì trả lỗi "Tab này không còn." Id quyết định (`a1`…) đếm riêng từng tài khoản, nên `answer` cũng phải mang `acct` của tin `ask`. Mọi tin từ trình duyệt có `req` (số thứ tự); daemon trả `ok {req}` hoặc `err {req, message}`. Giao diện hiện câu vừa gõ ở trạng thái chờ **ngay khi gửi**; câu bị từ chối thì chữ quay về ô gõ kèm lý do.
+Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **daemon** đặt; id tài khoản là tên instance Claude Code của tab (`claude` hoặc `claude-<tên>`); card của tab khác `claude` có tiền tố `<id tài khoản>-` nên id không trùng giữa các tab. Tin về card từ trình duyệt mang `acct` (id tài khoản) để daemon chuyển tới đúng bộ session; `acct` lạ thì trả lỗi "Tab này không còn." Id quyết định (`a1`…) đếm riêng từng tài khoản, nên `answer` cũng phải mang `acct` của tin `ask`. Mọi tin từ trình duyệt có `req` (số thứ tự); daemon trả `ok {req}` hoặc `err {req, message, code?}`; có `code` thì giao diện chọn lời theo mã. Giao diện hiện câu vừa gõ ở trạng thái chờ **ngay khi gửi**; câu bị từ chối thì chữ và file đính kèm quay về ô gõ kèm lý do.
 
 **Đường truyền:** SSE + POST. Trình duyệt mở `GET /events` (daemon → trình duyệt, tin đầu là `welcome`) và gửi tin bằng `POST /msg` (trình duyệt → daemon); `ok`/`err` nằm trong thân phản hồi của POST. Tab khác chiếm thì tab cũ nhận `bye {reason}` rồi đóng.
 
@@ -233,16 +237,34 @@ Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **da
 
 **Tắt daemon** (Ctrl+C, SIGTERM, SIGHUP): trả deny, dừng mọi lượt, đóng kết nối, đợi Claude Code thoát (tối đa 4 giây; đo thật khoảng 2,5 giây, lệnh Bash đang chạy cũng dừng). Tín hiệu thứ hai thì thoát ngay. `kill -9` thì daemon không kịp làm gì: Claude Code và lệnh đang chạy vẫn sống.
 
-**Xác thực và phiên bản:** token là giá trị ngẫu nhiên daemon tạo mỗi lần khởi động, gửi kèm `index.html` dưới dạng cookie `dp` (`HttpOnly; SameSite=Strict`). `EventSource` và `fetch` tự gửi cookie nên token không bao giờ nằm trong URL. Thiếu hoặc sai cookie ở `/events` hay `/msg` thì trả 401. Daemon gửi `welcome {version, …}` đầu tiên trên `/events`; nếu `version !== VERSION` thì giao diện báo lỗi và đóng kết nối. Bảng tin đầy đủ và kiểm tra trường bắt buộc: `src/wire.js` (`FROM_UI`, `FROM_DAEMON`, `check`), dùng chung cho trình duyệt và daemon; bảng dưới chỉ để đọc nhanh.
+**Xác thực và phiên bản:** token là giá trị ngẫu nhiên daemon tạo mỗi lần khởi động, gửi kèm `index.html` dưới dạng cookie `dp` (`HttpOnly; SameSite=Strict`). `EventSource` và `fetch` tự gửi cookie nên token không bao giờ nằm trong URL. Thiếu hoặc sai cookie ở `/events`, `/msg` hay `/blob` thì trả 401. Daemon gửi `welcome {version, …}` đầu tiên trên `/events`; nếu `version !== VERSION` thì giao diện báo lỗi và đóng kết nối. Bảng tin đầy đủ và kiểm tra trường bắt buộc: `src/wire.js` (`FROM_UI`, `FROM_DAEMON`, `check`), dùng chung cho trình duyệt và daemon; bảng dưới chỉ để đọc nhanh.
+
+**File đính kèm: `POST /blob`.** Thân là byte thô của một file; header `dp-acct` là id tab, `dp-name` là tên file (`encodeURIComponent`). Trả `{id, kind, size}`, `kind` là `image` (PNG, JPEG, GIF, WebP), `pdf`, `text` hoặc `other` (mọi loại còn lại: Word, zip, âm thanh…). Câu hỏi mang `atts: [id]`, tối đa 10 file; ảnh, PDF, chữ cộng lại tối đa 20 MB. Daemon dựng nội dung tin gồm các file theo đúng thứ tự rồi tới chữ của câu: khối ảnh, khối tài liệu PDF (có tên), hoặc khối chữ mở đầu bằng `[Attached file: tên]`. Trước mỗi ảnh có một khối chữ `[Attached image: tên]`, vì khối ảnh không mang tên. Claude Code nhận câu thì file bị bỏ; câu bị trả về (`unsent`, card đóng, không chạy được) thì file ở lại thêm 10 phút. Vì vậy `retry` cũng mang `atts`: trình duyệt giữ file và tải lên lại trước khi Thử lại.
+
+Loại `other` không nằm trong câu: daemon ghi ra đĩa, câu mang khối chữ `[Attached file: tên]` kèm đường dẫn, Claude tự mở bằng `Read` hoặc lệnh. Chỉ card có thư mục làm việc nhận loại này; daemon xét ở câu hỏi, vì lúc tải lên chưa biết file thuộc card nào. Claude Code nhận câu thì file **ở lại** thư mục đính kèm của card tới khi card đóng.
+
+| Mã lỗi | HTTP ở `/blob` | Nghĩa |
+|---|---|---|
+| `att-too-big` | 413 | Ảnh, PDF hay chữ quá 5 MB |
+| `att-huge` | 413 | File quá 50 MB |
+| `att-empty` | 400 | File trống |
+| `att-full` | 507 | Kho của daemon đã đầy: 100 MB trong bộ nhớ, 1 GB trên đĩa |
+| `att-disk` | 507 | Không ghi được ra đĩa |
+| `att-offline` | 409 | Trang này không phải trang đang nối |
+| `att-tab` | 404 | Tab không còn |
+| `att-many` · `att-sum` | (chỉ ở câu hỏi) | Quá 10 file · ảnh, PDF, chữ quá 20 MB |
+| `att-card` | (chỉ ở câu hỏi) | File loại khác của card quá 200 MB |
+| `att-folder` | (chỉ ở câu hỏi) | File loại khác ở card không có thư mục |
+| `att-gone` | (chỉ ở câu hỏi) | File hết hạn, đã dùng, thuộc tab khác, hoặc Thử lại thiếu file |
 
 **Trình duyệt → daemon**
 
 | `t` | Khi nào |
 |---|---|
-| `ask {acct, text, cfg, msg}` | Hỏi câu mới từ ô soạn. `msg`: UUID do trình duyệt đặt cho câu, cũng là `id` của lượt |
-| `prompt {acct, card, text, cfg, msg}` | Gõ vào card (cả khi đang chạy), hoặc bấm một bước tiếp theo. `text` trống: Bắt đầu một việc đã tách |
+| `ask {acct, text, cfg, msg, atts}` | Hỏi câu mới từ ô soạn. `msg`: UUID do trình duyệt đặt cho câu, cũng là `id` của lượt |
+| `prompt {acct, card, text, cfg, msg, atts}` | Gõ vào card (cả khi đang chạy), hoặc bấm một bước tiếp theo. `text` trống: Bắt đầu một việc đã tách |
 | `split {acct, card, turn, items}` | Tách việc từ một lượt. `items` rỗng: rẽ nhánh; có `[{title, detail, ref}]`: mỗi việc một card con ở `todo`, chưa chạy |
-| `stop {acct, card}` · `retry {acct, card, cfg}` | Dừng · Thử lại |
+| `stop {acct, card}` · `retry {acct, card, cfg, atts}` | Dừng · Thử lại (`atts`: các file của lượt đó, vừa tải lên lại) |
 | `answer {acct, ask, value}` | Trả lời một quyết định |
 | `close {acct, card}` | Người dùng đóng card (qua `backend.close(card, desk)`) |
 | `files {folder}` | Danh sách file cho menu `@` theo thư mục (lọc theo `q` làm ở giao diện). `files` và `dirs` không thuộc tài khoản nào, chạy ở tab đầu danh sách |
@@ -272,7 +294,7 @@ Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **da
 | `accounts {list}` | Cả danh sách tài khoản, gửi mỗi khi có gì đổi. Daemon hỏi Claude Code lúc khởi động; mỗi lần trang nối vào thì hỏi lại tab chưa đăng nhập (có thể vừa đăng nhập ở terminal) và tab đã hỏi cách đây hơn một giờ (để thấy model mới). Không hỏi được (lỗi, quá 20 giây) thì giữ điều đã biết, không coi là chưa đăng nhập |
 | `files {folder, list}` | Trả lời `files` của trình duyệt |
 | `dirs {folder, path, home, list}` | Trả lời `dirs`: `path` là đường dẫn thật, `list` là tên các thư mục con (cả thư mục ẩn, giao diện tự lọc). Chỉ đọc đúng thư mục người dùng mở, không quét sâu: quét cả thư mục nhà sẽ làm macOS hỏi quyền liên tục |
-| `ok {req}` · `err {req, message}` · `bye {reason}` | Kết quả của một tin POST (`ok` của `acct-add` có thêm `id`, của `acct-list` có thêm `list`) · tab trình duyệt khác đã chiếm kết nối |
+| `ok {req}` · `err {req, message, code?}` · `bye {reason}` | Kết quả của một tin POST (`ok` của `acct-add` có thêm `id`, của `acct-list` có thêm `list`) · tab trình duyệt khác đã chiếm kết nối |
 
 **Mất kết nối và nhiều tab trình duyệt (lát 1):** chỉ một tab trình duyệt hoạt động (khác với tab tài khoản trong app); tab thứ hai được báo "đang mở ở tab khác". Mất kết nối thì daemon **trả deny cho mọi `canUseTool` đang chờ**, dừng mọi lượt đang chạy **của mọi tài khoản**. Cầu nối tự chuyển các card đang chạy hoặc đang chờ sang lỗi. Không có cơ chế này, một lượt có thể treo mãi chờ câu trả lời không bao giờ tới.
 
@@ -281,8 +303,8 @@ Mọi tin là JSON có `t` (loại tin). Card được gọi bằng `id` do **da
 Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên localhost, nên mọi trang web đang mở đều có thể thử nối vào. Một trang web khác vẫn gửi được yêu cầu tới cổng này (CORS không ngăn việc gửi, chỉ ngăn việc đọc), nên không được tin vào luật CORS.
 
 1. **Chỉ nghe ở `127.0.0.1`.**
-2. **Kiểm tra header `Host`** của mọi yêu cầu (trang, `GET /events`, `POST /msg`): chỉ nhận đúng `127.0.0.1:<cổng>` và `localhost:<cổng>`. Thiếu bước này, kẻ tấn công dùng **DNS rebinding** trỏ tên miền của họ về máy bạn và đọc được trang chứa token.
-3. **Kiểm tra `Origin`** của `POST /msg`, so khớp chính xác với origin của app; POST thiếu `Origin` thì từ chối; `GET /events` có `Origin` sai hoặc `Sec-Fetch-Site` khác `same-origin` cũng bị từ chối (trang ở cổng khác trên localhost vẫn gửi được cookie).
+2. **Kiểm tra header `Host`** của mọi yêu cầu (trang, `GET /events`, `POST /msg`, `POST /blob`): chỉ nhận đúng `127.0.0.1:<cổng>` và `localhost:<cổng>`. Thiếu bước này, kẻ tấn công dùng **DNS rebinding** trỏ tên miền của họ về máy bạn và đọc được trang chứa token.
+3. **Kiểm tra `Origin`** của `POST /msg` và `POST /blob`, so khớp chính xác với origin của app; POST thiếu `Origin` thì từ chối; `GET /events` có `Origin` sai hoặc `Sec-Fetch-Site` khác `same-origin` cũng bị từ chối (trang ở cổng khác trên localhost vẫn gửi được cookie).
 4. **Token ngẫu nhiên mỗi lần chạy**, chỉ đưa cho trang app do chính daemon phục vụ, dưới dạng cookie `dp` (xem mục 6), không đặt trong URL.
 5. **Thư mục làm việc (`cwd`) không phải ranh giới.** Lệnh Bash vẫn chạy được ra ngoài. Muốn giới hạn thật thì bật sandbox của SDK (`sandbox: {enabled: true, allowUnsandboxedCommands: false}`). Nếu không bật thì giao diện không được hứa là "chỉ trong thư mục".
 6. **"Không thư mục"** (Claude chỉ trò chuyện): SDK không có sẵn chế độ này. Daemon đặt `tools: ['AskUserQuestion']` (chỉ để hỏi lại bạn), thêm ba công cụ `document`, `list` và `mark` của DeskPocket, và một `cwd` tạm trống (một thư mục dùng chung cho cả lần chạy, xóa khi thoát).
@@ -304,6 +326,12 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
     - `claude` **không** có `CLAUDE_CONFIG_DIR`, kể cả khi chính daemon được chạy với biến đó (đặt cả về `~/.claude` cũng làm mất đăng nhập). Instance khác: bỏ `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_USE_*` khỏi env (`envFor`), không thì khóa của máy lọt sang mọi tab. Cùng một chỗ bọc `query` cho cả lượt thật lẫn lần hỏi tài khoản.
     - Thứ `claude auth` in ra (có địa chỉ đăng nhập) bị đọc bỏ: không ghi log, không gửi lên trình duyệt.
     - File hỏng thì đổi tên thành `accounts.json.hong-<thời điểm>` và bắt đầu lại; dòng có id, tên hay màu sai thì bỏ dòng đó.
+16. **File đính kèm** (`POST /blob`, `daemon/blobs.js`). Cùng các lớp với `/msg`: `Host`, cookie `dp`, `Origin` khớp chính xác, và phải có trang đang nối. Mọi lớp này xét trước khi nhận byte nào của thân. Thân tối đa 50 MB (`/msg` vẫn 1 MB); ảnh, PDF, chữ tối đa 5 MB, ép sau khi nhận loại. Loại nhận theo **byte đầu file**, không theo tên hay `Content-Type`; file chữ phải là UTF-8 hợp lệ và không có byte 0. Ảnh, PDF, chữ chỉ nằm trong bộ nhớ; loại khác nằm trên đĩa (dưới đây). Không có đường nào đọc lại qua HTTP; gắn với tab đã tải lên, tab khác dùng id đó thì nhận `att-gone`; mỗi file dùng cho đúng một câu; bỏ sau 10 phút chưa dùng; tổng mọi tab tối đa 100 MB trong bộ nhớ và 1 GB trên đĩa. Tên file là chữ của người ngoài và nằm trong câu gửi Claude, nên được dọn thành một dòng, bỏ ký tự điều khiển và đảo chiều, tối đa 200 ký tự. Hình thu nhỏ và ảnh xem lớn là `data:` URL do trình duyệt tạo, nên CSP không đổi.
+    - **Loại khác, trên đĩa.** Nằm trong `att/` của thư mục tạm của daemon (`daemon/rundir.js`), ngoài mọi thư mục làm việc: thư mục `0700`, file `0600`. Tên trên đĩa do daemon đặt (id ngẫu nhiên cộng đuôi chỉ gồm chữ và số); tên gốc chỉ là chữ trong câu. File mở bằng cờ "phải chưa tồn tại", và thư mục đang là symlink thì từ chối. Quá 5 MB thì ghi thẳng ra đĩa theo từng mẩu, không gom trong RAM.
+    - File chưa thuộc câu nào nằm ở `att/new`, không card nào đọc được. Câu được nhận thì file chuyển vào thư mục riêng của card (`att/card-…`), tối đa 200 MB mỗi card.
+    - **Ngoại lệ đọc** (`inAttached` trong `daemon/sessions.js`): `Read`, `Glob`, `Grep` vào thư mục đính kèm của **chính card đó** thì không hỏi. So trên đường dẫn thật; mẫu `Glob` có `..` thì không được, và trong thư mục có symlink, hard link hay thư mục con (daemon không bao giờ tạo) thì bỏ cả ngoại lệ. Card khác, tab khác, và cả nhánh rẽ ra từ card đó đều bị từ chối. `Write`, `Edit`, `NotebookEdit` vào `att/` luôn bị từ chối; so bằng định danh thư mục (`under` trong `daemon/paths.js`), nên viết hoa hay đi qua `/System/Volumes/Data` cũng không lọt.
+    - **`Bash` không có ngoại lệ:** lệnh nhắc tới đường dẫn đó vẫn qua thẻ xin quyền như mọi đường dẫn ngoài thư mục. Sandbox không đổi: nó cho đọc mọi chỗ không bị cấm và không cho ghi vào đó. Đã xác nhận bằng chạy thật trên macOS ngày 24/12 (`unzip` đọc được, `touch` bị từ chối); chưa xác nhận trên Linux.
+    - **Dọn:** đóng card, xóa tab, mất kết nối, hết 10 phút chưa dùng, daemon thoát. Daemon chết đột ngột thì lần khởi động sau xóa thư mục `dp-<pid>-…` của những tiến trình không còn chạy (`sweep`). Trước mỗi lượt daemon kiểm lại thư mục tạm: không phải thư mục thật, không phải của mình, hoặc quyền khác `0700` thì mở thư mục mới.
 
 **Rủi ro đã biết, đã chấp nhận:**
 - `managedSettings` bị bỏ qua trên máy có cấu hình quản lý của công ty (MDM, `managed-settings.json`), và cấu hình của công ty thì có hiệu lực. Cấu hình của dự án vẫn không nạp, vì `projectConfigRoot` chặn trước. Chưa thử trên máy như vậy.
@@ -368,7 +396,7 @@ Không thấy vấn đề ở: ranh giới token và theme, hợp đồng vòng 
    - Trạng thái kết nối và đăng nhập, mức dùng theo card.
    - Xếp hàng sửa file theo thư mục.
    - Các mục R của lát 1.
-2. **Lát 2, mỗi card là một việc.** Theo [plan lát 2](plans/2026-12-22-lat-2-card-la-mot-viec.md): khung chat nhiều lượt, rẽ nhánh từ một lượt, kế hoạch, câu hỏi lựa chọn, tài liệu, Thành quả, danh sách và tách việc. Đã gộp vào `main` 22/12. Ảnh đính kèm, subagent, worktree để plan sau.
+2. **Lát 2, mỗi card là một việc.** Theo [plan lát 2](plans/2026-12-22-lat-2-card-la-mot-viec.md): khung chat nhiều lượt, rẽ nhánh từ một lượt, kế hoạch, câu hỏi lựa chọn, tài liệu, Thành quả, danh sách và tách việc. Đã gộp vào `main` 22/12. Ảnh và file đính kèm: [plan riêng](plans/2026-12-24-gui-anh-va-file.md). Subagent, worktree để plan sau.
 3. **Lát 3, lưu trữ:** sự thật chuyển sang daemon, mở lại app thấy bàn cũ.
 4. **Nhiều tài khoản** (23/12, [plan](plans/2026-12-23-tai-khoan.md)): mỗi tab một tài khoản, một bàn riêng, model lấy thật. Làm trước lát 3 theo ý chủ dự án.
 5. **Sau đó, theo PRD:** devlog, nhiều người cùng làm, đóng gói app desktop, API key trước khi phát hành.

@@ -9,6 +9,7 @@ import { last } from './turns.js';
 import { lineDiff } from './artifact.js';
 import { artChips, worked } from './beside.js';
 import { label, modeTitle, folderName } from './controls.js';
+import { attsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
@@ -21,8 +22,8 @@ export const errBox=c=>c.status==='error'?`<div class="errbox"><span>${esc(c.err
 export function foot(c){
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
- return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}
-  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+ return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${attsTpl(c.atts,true)}
+  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea><button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
 const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude chỉ trò chuyện')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
@@ -65,10 +66,10 @@ function listTpl(t,l){
   ${l.items.map((i,n)=>html`<div class="wr" data-i=${n}><button class="wsel" role="checkbox" data-act="lpick" aria-checked=${l.sel.has(n)} aria-label="Chọn dòng này" ?disabled=${i.asked||!!kid(i)}><i></i></button><div class="wt">${i.ref?html`<span class="chip id">${unsafeHTML(reveal(i.ref))}</span>`:nothing}${unsafeHTML(reveal(i.title))}${i.detail?html`<small>${unsafeHTML(reveal(i.detail))}</small>`:nothing}</div>${btn(i)}</div>`)}</div>`;
 }
 const turnTpl=(c,t,all)=>{const a=answer(t);
- return html`<div class="turn" data-turn=${t.id}><div class="ubub">${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${t.lists.map(l=>listTpl(t,l))}${unsafeHTML(endNote(c,t))}${t.state==='running'?nothing
+ return html`<div class="turn" data-turn=${t.id}><div class="ubub">${attsTpl(t.atts)}${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${t.lists.map(l=>listTpl(t,l))}${unsafeHTML(endNote(c,t))}${t.state==='running'?nothing
   :html`<div class="tfoot"><button class="fork" data-act="fork" data-turn=${t.id} title="Mở card mới, Claude nhớ tới hết lượt này">${unsafeHTML(I.branch)}Rẽ nhánh từ đây</button></div>`}</div>`};
 // ponytail: turns are keyed by their place in the list, which never changes (they are only added, or the last one starts over)
-export const threadTpl=(c,all)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex="0" role="log" aria-label="Hội thoại">${c.turns.map(t=>turnTpl(c,t,all))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
+export const threadTpl=(c,all)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex="0" role="log" aria-label="Hội thoại">${c.turns.map(t=>turnTpl(c,t,all))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
 // at the bottom, new text scrolls along; once you scroll up, it stays where you read (th.free) and "Xuống cuối" shows
 const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
 export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}

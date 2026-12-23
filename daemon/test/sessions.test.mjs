@@ -5,8 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createSessions, cleanEnv, outsideCwd, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { createSessions, cleanEnv, outsideCwd, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
 import { GUIDE } from '../guide.js';
+import { createBlobs } from '../blobs.js';
+import { under } from '../paths.js';
 import { FolderLock, Limiter } from '../queue.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
 
@@ -984,10 +986,225 @@ test('askData: lệnh giữ nguyên; tool sửa file kèm nội dung, chỗ bị
   assert.equal(askData('Write', { file_path: path.join(dir, 'link/a.txt'), content: 'x' }, dir).change.outside, path.join(out, 'a.txt'));
 });
 
-test('ảnh đính kèm: card ghi rõ là chưa gửi', async () => {
-  const { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); });
-  await s.ask({ text: 'x', cfg: { ...CFG, images: ['a.png'] } });
-  await until(() => out.some(m => m.t === 'log' && m.line === 'Ảnh chưa được gửi ở bản này' && m.card === 'd1'));
+/* ===== file đính kèm ===== */
+const PNG = Buffer.from('89504e470d0a1a0a01', 'hex'), PDF = Buffer.from('%PDF-1.7 x');
+function store() {
+  const all = createBlobs(), blobs = all.of('');
+  return { all, blobs, put: (name, data) => blobs.put(name, Buffer.from(data)).id };
+}
+
+test('file đính kèm: ảnh, PDF, chữ thành khối theo đúng thứ tự, chữ của câu đứng cuối; Claude Code nhận câu thì bỏ khỏi kho', async () => {
+  const k = store(); let kept;
+  const { s, out, calls } = setup(async function* () { kept = k.all.size(); yield init('S'); kept = [kept, k.all.size()]; yield* turnMsgs('S', 'U').slice(1); }, { blobs: k.blobs });
+  const atts = [k.put('b.md', '# Chào'), k.put('a.png', PNG), k.put('c.pdf', PDF)];
+  assert.deepEqual(await s.ask({ text: 'xem giúp', cfg: CFG, atts }), { ok: true });
+  await until(() => doneOf(out, 'd1'));
+  assert.deepEqual(calls[0].got[0].message.content, [
+    { type: 'text', text: '[Attached file: b.md]\n\n# Chào' },
+    { type: 'text', text: '[Attached image: a.png]' },
+    { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } },
+    { type: 'document', title: 'c.pdf', source: { type: 'base64', media_type: 'application/pdf', data: PDF.toString('base64') } },
+    { type: 'text', text: 'xem giúp' },
+  ]);
+  assert.ok(kept[0] > 0); assert.equal(kept[1], 0);
+  assert.deepEqual(await s.prompt({ card: 'd1', text: 'nữa', cfg: CFG, atts }), { ok: false, message: 'att-gone', code: 'att-gone' }, 'mỗi file dùng một lần');
+  assert.deepEqual(await s.prompt({ card: 'd1', text: 'nữa', cfg: CFG, atts: 'x' }), { ok: false, message: 'att-gone', code: 'att-gone' });
+});
+
+test('file đính kèm ở câu gõ thêm: đi đúng câu, giữ tới khi Claude đọc; Dừng thì file gửi lại được', async () => {
+  const k = store();
+  const { s, out, calls } = setup(async function* (call) {
+    yield init('S'); yield delta('…');
+    if (calls.length > 1) { yield ok; return; }
+    const m = await call.read(); yield replay(m); yield delta('…');
+    await call.read(); await interrupted(call); yield cut;
+  }, { blobs: k.blobs });
+  await s.ask({ text: 'một', cfg: CFG });
+  await until(() => out.some(m => m.t === 'stream'));
+  const [a, b] = [k.put('a.txt', 'A'), k.put('b.txt', 'BB')];
+  await s.prompt({ card: 'd1', text: 'hai', cfg: CFG, atts: [a] });
+  await s.prompt({ card: 'd1', text: 'ba', cfg: CFG, atts: [b] });
+  await until(() => calls[0].got.length === 3, 'câu ba được đưa');
+  assert.deepEqual(calls[0].got.map(m => typeof m.message.content === 'string' ? m.message.content : m.message.content.map(x => x.text)),
+    ['một', ['[Attached file: a.txt]\n\nA', 'hai'], ['[Attached file: b.txt]\n\nBB', 'ba']]);
+  assert.equal(k.all.size(), 2, 'a đã đọc nên bỏ, b còn chờ');
+  await s.stop({ card: 'd1' });
+  assert.ok(out.some(m => m.t === 'unsent'));
+  assert.deepEqual(await s.prompt({ card: 'd1', text: 'ba', cfg: CFG, atts: [b] }), { ok: true });
+  await until(() => calls.length === 2 && calls[1].text);
+  assert.equal(calls[1].text[0].text, '[Attached file: b.txt]\n\nBB');
+  await until(() => k.all.size() === 0);
+});
+
+test('Thử lại câu có file: phải gửi lại đủ file, thiếu thì từ chối và lượt cũ còn nguyên; hỏng trước khi nhận câu cũng không giữ file mãi', async () => {
+  const k = store(); let bad = true;
+  const { s, out, calls } = setup(async function* () { if (bad) throw new Error('hỏng'); yield* turnMsgs('S', 'U'); }, { blobs: k.blobs });
+  await s.ask({ text: 'một', cfg: CFG, atts: [k.put('a.txt', 'A')] });
+  await until(() => statuses(out, 'd1').includes('error'));
+  await until(() => k.all.size() === 0);
+  bad = false;
+  for (const atts of [undefined, [], ['x'], null]) assert.equal((await s.retry({ card: 'd1', cfg: CFG, atts })).code, 'att-gone');
+  assert.deepEqual(await s.retry({ card: 'd1', cfg: CFG, atts: [k.put('a.txt', 'A')] }), { ok: true });
+  await until(() => doneOf(out, 'd1'));
+  assert.deepEqual(calls[1].text.map(x => x.text), ['[Attached file: a.txt]\n\nA', 'một']);
+});
+
+test('đóng card, mất kết nối khi còn câu chờ có file: file về lại kho', async () => {
+  for (const end of [s => s.close({ card: 'd1' }), async s => s.disconnectAll()]) {
+    const k = store();
+    const { s, out } = setup(async function* (_, o) { yield init('S'); yield delta('…'); await hang(o.abortController.signal); }, { blobs: k.blobs });
+    await s.ask({ text: 'một', cfg: CFG });
+    await until(() => out.some(m => m.t === 'stream'));
+    const a = k.put('a.txt', 'A');
+    await s.prompt({ card: 'd1', text: 'hai', cfg: CFG, atts: [a] });
+    assert.equal(k.blobs.hold([a]).code, 'att-gone', 'đang thuộc câu chờ');
+    await end(s); await s.idle();
+    assert.equal(k.blobs.hold([a]).list.length, 1);
+  }
+});
+
+test('ném lỗi sau khi đã giữ file (ask, prompt, retry): file về lại kho, câu sau vẫn chạy được', async () => {
+  const k = store(), out = []; let boom = null, bad = false;
+  const f = fake(async function* () { if (bad) throw new Error('hỏng'); yield* turnMsgs('S', 'U'); });
+  const s = createSessions({ query: f.query, allowBypass: false, blobs: k.blobs, emit: m => { if (boom?.(m)) { boom = null; throw new Error('bùm'); } out.push(m); } });
+  const a = k.put('a.txt', 'A'), free = () => { const { list } = k.blobs.hold([a]); assert.ok(list, 'file không kẹt'); k.blobs.back(list); };
+  const q = (card, o = {}) => ({ card, text: 'x', cfg: CFG, msg: randomUUID(), atts: [a], ...o });
+  boom = m => m.t === 'root';
+  await assert.rejects(s.ask(q()), /bùm/); free();
+  out.length = 0;
+  assert.deepEqual(await s.ask(q(undefined, { atts: [] })), { ok: true });
+  const id = out.find(m => m.t === 'root').id;
+  await until(() => doneOf(out, id)); await s.idle();
+  boom = m => m.t === 'update' && m.patch.status === 'working';
+  const again = q(id);
+  await assert.rejects(s.prompt(again), /bùm/); free();
+  assert.equal(statuses(out, id).at(-1), 'done');
+  bad = true;
+  assert.deepEqual(await s.prompt(again), { ok: true }, 'cùng câu, cùng file: gửi lại được');
+  await until(() => statuses(out, id).at(-1) === 'error'); await s.idle(); bad = false;
+  const b = k.put('b.txt', 'B');
+  boom = m => m.t === 'update' && m.patch.status === 'working';
+  await assert.rejects(s.retry({ card: id, cfg: CFG, atts: [b] }), /bùm/);
+  assert.deepEqual(await s.retry({ card: id, cfg: CFG, atts: [b] }), { ok: true });
+  await s.idle(); assert.equal(k.all.size(), 0);
+});
+
+test('lượt có file bị dừng trước khi trả lời, gõ câu mới: Claude được báo file không còn; lượt đã trả lời thì không', async () => {
+  const k = store(), stop = async function* (call, o, sid) { yield init(sid); await interrupted(call); yield cut; };
+  const c = chat({ b: stop, c: stop }, { blobs: k.blobs }), a = await c.ask('a');
+  for (const [text, atts] of [['b', [k.put('1.txt', '1'), k.put('2.txt', '2')]], ['c', [k.put('3.txt', '3')]]]) {
+    const n = c.calls.length;
+    assert.deepEqual(await c.s.prompt({ card: a, text, cfg: CFG, atts }), { ok: true });
+    await until(() => c.calls.length > n && c.calls[n].text); await some();
+    await c.s.stop({ card: a });
+  }
+  await c.say(a, 'd');
+  const got = c.sent(3)[0];
+  assert.equal(got, withContext([{ text: 'b', files: 2 }, { text: 'c', files: 1 }], 'd'));
+  assert.match(got, /^> b\n\[That message had 2 attached files, no longer available to you\./m);
+  assert.match(got, /^> c\n\[That message had 1 attached file, /m);
+  await c.say(a, 'e'); assert.equal(c.sent(4)[0], 'e');
+});
+
+/* ===== file loại khác: trên đĩa ===== */
+const ZIP = Buffer.from('504b030400', 'hex');
+function disk() {
+  const root = path.join(tmp(), 'att'), all = createBlobs({ root: () => root }), blobs = all.of('');
+  return { root, all, blobs, put: name => blobs.put(name, ZIP).id };
+}
+const saved = content => content.map(x => /\nSaved at (.+)\n/.exec(x.text)?.[1]).filter(Boolean);
+
+test('inAttached: chỉ Read, Glob, Grep vào đúng thư mục đính kèm của card, so trên đường dẫn thật', () => {
+  const root = tmp(), cwd = path.join(root, 'proj'), dir = path.join(root, 'card-a'), other = path.join(root, 'card-b');
+  for (const d of [cwd, dir, other]) fs.mkdirSync(d);
+  for (const f of [path.join(other, 'x'), path.join(dir, 'a.zip')]) fs.writeFileSync(f, 'x');
+  const ok = [['Read', { file_path: dir + '/a.zip' }], ['Glob', { path: dir, pattern: '*' }], ['Glob', { pattern: dir + '/*' }], ['Grep', { pattern: '..', path: dir }]];
+  const no = [['Read', { file_path: other + '/x' }], ['Read', { file_path: dir + '/../card-b/x' }], ['Read', { file_path: dir + 'b/x' }], ['Read', { file_path: root }],
+    ['Read', {}], ['Read', { file_path: cwd + '/a' }], ['Read', { file_path: '../card-a/a.zip' }], ['Glob', { path: dir, pattern: '**/../*' }], ['Glob', { path: dir, pattern: '{..,x}/*' }], ['Glob', { path: dir, pattern: other + '/*' }],
+    ['Glob', { path: root, pattern: 'card-a/*' }], ['Grep', { path: root }], ['Bash', { command: 'cat ' + dir + '/a.zip' }], ['Write', { file_path: dir + '/a' }], ['Read', null]];
+  for (const [t, i] of ok) assert.equal(inAttached(t, i, cwd, dir), true, JSON.stringify([t, i]));
+  for (const [t, i] of no) assert.equal(inAttached(t, i, cwd, dir), false, JSON.stringify([t, i]));
+  // thứ lạ trong thư mục đính kèm: không còn ngoại lệ, kể cả khi đọc file khác trong đó
+  const odd = path.join(dir, 'lạ'), read = f => inAttached('Read', { file_path: f }, cwd, dir);
+  for (const [make, f] of [[() => fs.linkSync(path.join(other, 'x'), odd), odd], [() => fs.symlinkSync(path.join(root, 'chưa có'), odd), odd], [() => fs.symlinkSync(path.join(other, 'x'), odd), odd],
+    [() => fs.symlinkSync(other, odd), odd + '/x'], [() => fs.symlinkSync('a.zip', odd), odd]]) {
+    make(); assert.deepEqual([read(f), read(dir + '/a.zip'), inAttached('Grep', { path: dir }, cwd, dir)], [false, false, false], String(make));
+    fs.rmSync(odd); assert.equal(read(dir + '/a.zip'), true);
+  }
+  for (const d of [null, undefined, '']) assert.equal(inAttached('Read', { file_path: dir + '/a' }, cwd, d), false);
+});
+
+test('card có thư mục: file loại khác nằm trên đĩa, câu có đường dẫn; đọc không hỏi, không ghi được, card khác không đọc được; đóng card thì xóa', async () => {
+  const k = disk(), dir = tmp(), cfg = { ...CFG, folder: dir };
+  const { s, out, calls } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { blobs: k.blobs });
+  assert.deepEqual(await s.ask({ text: 'một', cfg, atts: [k.put('báo cáo.docx'), k.blobs.put('a.txt', Buffer.from('A')).id] }), { ok: true });
+  await s.ask({ text: 'hai', cfg, atts: [k.put('b.zip')] });
+  await until(() => doneOf(out, 'd1') && doneOf(out, 'd2')); await s.idle();
+  const [[f1], [f2]] = [0, 1].map(i => saved(calls[i].got[0].message.content));
+  assert.match(calls[0].got[0].message.content[0].text, /^\[Attached file: báo cáo\.docx\]\n/);
+  assert.equal(calls[0].got[0].message.content[1].text, '[Attached file: a.txt]\n\nA');
+  assert.ok(f1.endsWith('.docx') && fs.existsSync(f1) && fs.existsSync(f2), 'còn đó sau khi Claude nhận câu');
+  assert.ok(!f1.startsWith(dir));
+  const hook = (i, tool_name, tool_input) => calls[i].options.hooks.PreToolUse[0].hooks[0]({ tool_name, tool_input }, 't', { signal: new AbortController().signal }).then(r => r.hookSpecificOutput?.permissionDecision);
+  assert.equal(await hook(0, 'Read', { file_path: f1 }), 'allow');
+  assert.equal(await hook(0, 'Read', { file_path: f2 }), 'deny', 'của card khác');
+  assert.equal(await hook(1, 'Read', { file_path: f1 }), 'deny');
+  assert.equal(await hook(0, 'Glob', { path: k.root, pattern: '**' }), 'deny');
+  assert.equal(outsideCwd('Bash', { command: 'unzip -l ' + f1 }, dir), 'ask', 'lệnh thì vẫn hỏi');
+  for (const f of [f1, f2, path.join(path.dirname(f1), 'mới')]) for (const t of ['Write', 'Edit']) assert.equal(await hook(0, t, { file_path: f }), 'deny', t);
+  assert.equal(await hook(0, 'NotebookEdit', { notebook_path: f1 }), 'deny');
+  if (process.platform === 'darwin') for (const f of [f1.toUpperCase(), path.join(path.dirname(f1).toUpperCase(), 'mới'), '/System/Volumes/Data' + f1]) {
+    if (!fs.existsSync(path.dirname(f))) continue; // ổ phân biệt chữ hoa chữ thường
+    assert.equal(await hook(0, 'Write', { file_path: f }), 'deny', 'cách viết khác của cùng một chỗ: ' + f);
+  }
+  assert.equal(under(path.join(dir, 'a'), k.root), false); assert.equal(under(k.root, path.join(k.root, 'không-có')), false);
+  // nhánh rẽ ra là card khác
+  await s.split({ card: 'd1', turn: turnsOf(out, 'd1')[0].id, items: [] });
+  await s.prompt({ card: 'd3', text: 'ba', cfg }); await until(() => doneOf(out, 'd3')); await s.idle();
+  assert.equal(await hook(2, 'Read', { file_path: f1 }), 'deny');
+  // thêm file ở câu sau: cùng chỗ, đọc được
+  await s.prompt({ card: 'd1', text: 'nữa', cfg, atts: [k.put('c.xlsx')] }); await until(() => calls.length === 4 && calls[3].text); await s.idle();
+  const [f3] = saved(calls[3].got[0].message.content);
+  assert.equal(path.dirname(f3), path.dirname(f1)); assert.equal(await hook(3, 'Read', { file_path: f1 }), 'allow');
+  await s.close({ card: 'd1' });
+  assert.deepEqual([f1, f3, path.dirname(f1), f2].map(f => fs.existsSync(f)), [false, false, false, true]);
+  s.disconnectAll(); assert.deepEqual([fs.existsSync(f2), k.all.disk()], [false, 0]);
+});
+
+test('ask hỏng sau khi file đã vào thư mục của card: file về kho, thư mục không nằm lại', async () => {
+  const k = disk(), a = k.put('a.zip'), dirs = () => fs.readdirSync(k.root).filter(n => n.startsWith('card-'));
+  let made; const s = createSessions({ query: () => {}, allowBypass: false, blobs: k.blobs, emit: () => { made = dirs(); throw new Error('bùm'); } });
+  await assert.rejects(s.ask({ text: 'x', cfg: { ...CFG, folder: tmp() }, msg: randomUUID(), atts: [a] }), /bùm/);
+  assert.deepEqual([made.length, dirs()], [1, []]);
+  assert.equal(k.blobs.hold([a], k.blobs.box()).list.length, 1);
+});
+
+test('card "Không thư mục": daemon từ chối file loại khác ở câu đầu và câu sau, file còn trong kho, không card nào ra đời', async () => {
+  const k = disk(), { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { blobs: k.blobs }), z = k.put('a.zip'), no = { ok: false, message: 'att-folder', code: 'att-folder' };
+  assert.deepEqual(await s.ask({ text: 'x', cfg: CFG, atts: [z] }), no);
+  assert.equal(out.length, 0);
+  await s.ask({ text: 'x', cfg: CFG }); await until(() => doneOf(out, 'd1')); await s.idle();
+  assert.deepEqual(await s.prompt({ card: 'd1', text: 'y', cfg: { ...CFG, folder: tmp() }, atts: [z] }), no, 'thư mục là của card, không phải của câu');
+  assert.ok(k.blobs.hold([z], k.blobs.box()).list);
+});
+
+test('file trên đĩa: Thử lại thay bản cũ; Dừng rồi gõ câu mới thì Claude vẫn được báo đường dẫn; câu chờ bị trả về thì file rời card', async () => {
+  const k = disk(), cfg = { ...CFG, folder: tmp() }; let bad = true;
+  const { s, out, calls } = setup(async function* (call, o) { if (bad) throw new Error('hỏng'); yield init('S'); if (calls.length === 3) await hang(o.abortController.signal); await interrupted(call); yield cut; }, { blobs: k.blobs });
+  await s.ask({ text: 'một', cfg, atts: [k.put('a.zip')] }); await until(() => statuses(out, 'd1').includes('error')); await s.idle();
+  bad = false;
+  assert.deepEqual(await s.retry({ card: 'd1', cfg, atts: [k.put('a.zip')] }), { ok: true });
+  await until(() => calls[1]?.text); await some();
+  const [old] = saved(calls[0].got[0]?.message.content ?? calls[0].text), [now] = saved(calls[1].text);
+  assert.deepEqual([fs.existsSync(old), fs.existsSync(now), k.all.disk()], [false, true, 5]);
+  const z = k.put('chờ.zip'); await s.prompt({ card: 'd1', text: 'hai', cfg, atts: [z] });
+  await s.stop({ card: 'd1' }); await s.idle();
+  assert.equal(fs.readdirSync(path.dirname(now)).length, 1, 'câu chờ bị trả về: file không ở lại card');
+  await s.prompt({ card: 'd1', text: 'ba', cfg }); await until(() => calls[2]?.text);
+  assert.ok(calls[2].text.includes(`> một\n[Attached file: a.zip, saved at ${now}]`), calls[2].text);
+  assert.ok(!calls[2].text.includes('no longer available'));
+  s.disconnectAll(); await s.idle();
+  assert.equal(k.blobs.hold([z], k.blobs.box()).list.length, 1);
 });
 
 /* ===== đổi chế độ quyền giữa chừng: siết thì ngay, nới thì chờ Claude đọc tới ===== */

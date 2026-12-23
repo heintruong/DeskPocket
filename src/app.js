@@ -17,6 +17,8 @@ import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
+import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js';
+import { attsTpl } from './att-view.js';
 import { mountWidgets } from './widgets.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -92,10 +94,11 @@ function spawnChild(p,o){
  const charSlot=o.charSlot??(p.parent?p.charSlot:(ks.length+1)%roster().length);
  return addCard({...o,parent:p.id,x:p.x+p.el.offsetWidth+110,y,charSlot});
 }
-const syncSend=el=>el.querySelectorAll('.send').forEach(b=>b.disabled=!conn.connected); // by hand, not in the string
+// by hand, not in the string: no connection, or a file of this box is still on its way
+const syncSend=el=>el.querySelectorAll('.send').forEach(b=>b.disabled=!conn.connected||uploading((b.id==='csend'?cbox:cardOf(b)??mcard)?.atts));
 function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wire it once
  const inp=root.querySelector('.prompt');if(!inp||inp.dataset.wired)return;inp.dataset.wired=1;
- attachInput(inp,{commands,files:()=>filesIn(c()?.cfg.folder),onCommand});
+ attachInput(inp,{commands,files:()=>filesIn(c()?.cfg.folder),onCommand,onFiles:fs=>addFiles(c(),fs)});
 }
 function render(c){
  // "done" is news to you (the "Mới xong" pile of the strip) until you open, type into or jump to the card
@@ -151,9 +154,10 @@ const desk={
  turn(c,t){if(alive(c)){mark(c,addTurn,last(c),t);begin(c,t);c.fresh=false;render(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
-  const mine=c.queue.find(q=>q.id===id);let ts;
-  if(id){if(!mine)return;c.queue=c.queue.filter(q=>q!==mine);ts=[mine.text]}else ts=unqueue(c);
-  if(ts.length)draft(c,[...ts,draftOf(c)].filter(Boolean).join('\n'));render(c);
+  const mine=c.queue.find(q=>q.id===id);let qs;
+  if(id){if(!mine)return;c.queue=c.queue.filter(q=>q!==mine);qs=[mine]}else qs=unqueue(c);
+  if(qs.length){draft(c,[...qs.map(q=>q.text),draftOf(c)].filter(Boolean).join('\n'));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
+  render(c);
  },
  update(c,patch){
   if(!alive(c))return;
@@ -274,23 +278,38 @@ const draft=(c,v)=>boxes(c).forEach(b=>b.value=v);
 const typing=()=>document.activeElement?.matches('input,textarea,[contenteditable]');
 const focusPrompt=c=>{if(!typing())c.el.querySelector('.prompt')?.focus({preventScroll:true})}; // never takes the focus from where you type
 // user typed into a card, busy or not: it waits in the card until the backend says Claude reads it (desk.turn)
-function onPrompt(c,text,typed){
- if(!alive(c))return;
+// atts: the files that go along; what you typed takes those of its box, a suggested step leaves them there
+function onPrompt(c,text,typed,atts=typed&&c?.atts||[]){
+ if(!alive(c)||notYet(atts,hasFolder(c)))return;
  if(c.type==='doc'){ // a pinned document runs nothing: its card answers, and has to know which document you mean
   const s=cards.get(c.src),a=docArt(c);if(!s||!a||!docAsk(c)||blocked(s))return;
-  draft(c,'');toast(`Đã gửi vào card “${nameOf(s)}”`);
-  return onPrompt(s,`Về tài liệu "${a.path||a.title}": ${text}`);
+  draft(c,'');c.atts=[];render(c);toast(`Đã gửi vào card “${nameOf(s)}”`);
+  return onPrompt(s,`Về tài liệu "${a.path||a.title}": ${text}`,false,atts);
  }
  if(blocked(c))return;
- if(typed)draft(c,'');
- const id=crypto.randomUUID();enqueue(c,{id,text});c.fresh=false;sound('send');
+ if(typed){draft(c,'');c.atts=[]}
+ const id=crypto.randomUUID();enqueue(c,{id,text,atts});c.fresh=false;sound('send');
  if(!stateOf(c.status).busy){c.next=null;c.run=null} // a new turn: the old suggestions and steps are done with
  render(c);for(const el of [c.inner,mcard===c&&modal])if(el)stick(el,true);
- backend.prompt(c,text,desk,cfgOf(c,text),id)?.catch(e=>{desk.unsent(c,id);toast(e.message)}); // refused: say why, give the text back
+ const go=()=>backend.prompt(c,text,desk,cfgOf(c,text),id,atts),again=fresh(atts,c.desk,backend.upload);
+ (again?again.then(()=>{if(alive(c)&&c.queue.some(q=>q.id===id))return go()}):go()) // Stop while the files went up again: nothing to send
+  ?.catch(e=>{if(e.code==='att-gone')forget(atts);desk.unsent(c,id);toast(e.message)}); // refused: say why, give the text and the files back
 }
 // the running turn keeps its settings until you say something: the backend only hears of new ones with your next text
 const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu kế tiếp bạn gửi':'';
-const cfgOf=(c,text='',images=[])=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[],images});
+const cfgOf=(c,text='')=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[]});
+/* files along with a question (src/attach.js): `c` is the card whose box they go to, null the composer */
+// other kinds than pictures, PDF and text need a work folder; a pinned document has the one of its card
+const hasFolder=c=>!!(c?(c.type==='doc'?cards.get(c.src):c)?.cfg.folder:settings.claude.folder);
+function addFiles(c,files){
+ (c?boxes(c).at(-1):ctext)?.focus({preventScroll:true});
+ add(c??cbox,files,{folder:hasFolder(c),on:c?.desk??cur,upload:backend.upload,draw:()=>c?alive(c)&&render(c):syncComposer(),say:toast});
+ if(c&&mcard!==c)ensureVisible(c); // the chips push its prompt box down
+}
+let clipTo=null;const pickFiles=c=>{clipTo=c;$('#cfile').click()};
+// files that cannot go now: still on their way up, too many since a question came back to the box with its own, or the composer lost its folder
+const notYet=(atts,folder)=>{const why=uploading(atts)?'Đang tải file lên, chờ một chút':SAY[admit([],atts,folder).why[0]];if(why)toast(why);return !!why};
+const sendBox=(c,v)=>{if(v)onPrompt(c,v,true);else if(c.atts?.length)toast(NOTEXT)},NOTEXT='Viết câu hỏi cho file rồi gửi';
 
 /* ===== interactions ===== */
 const typedIn=b=>b.closest('.decide')?.querySelector('.other-in')?.value.trim()??'';
@@ -303,7 +322,9 @@ function splitOff(c,turn,items){
 }
 const sendPicks=(d,other)=>{const v=[...[...d.sel].sort((a,b)=>a-b).map(i=>d.options[i].label),...(other?[other]:[])];d.settle(v,`Bạn chọn: ${v.join(', ')}`)}; // several picks, and what you typed yourself
 const ACT={
- send:(c,b)=>{const v=b.closest('.promptbox').querySelector('.prompt').value.trim();if(v)onPrompt(c,v,true)},
+ send:(c,b)=>{sendBox(c,b.closest('.promptbox').querySelector('.prompt').value.trim())},
+ clip:c=>pickFiles(c),
+ unatt:(c,b)=>{c.atts=c.atts.filter((_,i)=>i!==+b.dataset.i);render(c)},
  fork:(c,b)=>{if(offline())return;c.forking=true;backend.split(c,{turn:b.dataset.turn,items:[]},desk)?.catch(e=>{c.forking=false;toast(e.message)})},
  start:(c,b)=>onPrompt(c,draftOf(c),true), // what you typed goes along; the backend puts the work itself in front
  lpick:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.has(i)?l.sel.delete(i):l.sel.add(i);render(c)},
@@ -326,7 +347,8 @@ const ACT={
  planedit:c=>{if(!c.decide)return;c.decide.editing=true;render(c);c.el.querySelector('input.pnote')?.focus()},
  next:(c,b)=>{const a=c.next?.actions[+b.dataset.i];if(a)onPrompt(c,a.prompt??a.label)},
  stop:c=>{c.decide?.settle(c.decide.cancel);backend.stop?.(c,desk)},
- retry:c=>{if(!blocked(c))backend.retry?.(c,desk,cfgOf(c))?.catch(e=>toast(e.message))}, // the same turn again: desk.turn with its id starts it over
+ retry:c=>{if(blocked(c))return;const atts=last(c)?.atts??[],go=()=>c.status==='error'?backend.retry?.(c,desk,cfgOf(c),atts):null; // the same turn again: desk.turn with its id starts it over
+  forget(atts);(atts.length?fresh(atts,c.desk,backend.upload).then(go):go())?.catch(e=>toast(e.message))}, // Claude had read its files, so the daemon no longer has them
  cfg:(c,b)=>cfgMenu(b,c.cfg,p=>{Object.assign(c.cfg,p);render(c)},later(c)),
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
@@ -342,7 +364,7 @@ document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.c
 world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)act(c,b,e)});
 function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that ends a Vietnamese syllable does neither
  if(e.key!=='Enter'||e.isComposing||e.shiftKey||!c)return;const t=e.target,v=t.value?.trim();
- if(t.matches('.prompt')){e.preventDefault();if(v)onPrompt(c,v,true)}else if(v)zoneKey(t,c,v);
+ if(t.matches('.prompt')){e.preventDefault();sendBox(c,v)}else if(v)zoneKey(t,c,v);
 }
 world.addEventListener('keydown',e=>promptKey(e,cardOf(e.target)));
 function zoneKey(t,c,v){ // Enter in a decision's text box, on the card or in the expanded panel
@@ -412,14 +434,14 @@ board.addEventListener('wheel',e=>{
 
 /* composer */
 const comp=$('#composer'),ctext=$('#ctext');
-let images=[]; // attached image names (UI only: nothing is uploaded yet)
+let cbox={atts:[]}; // its files; a new one each time it opens, so an upload that ends late lands nowhere
 const syncComposer=()=>{
  $('#ccfg').textContent=`${label('model',settings.claude.model)} · ${label('mode',settings.claude.mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',settings.claude.mode);
  const f=settings.claude.folder;$('#cfold').innerHTML=I.folder+esc(folderName(f));$('#cfold').title=f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
  const d=$('#cdot'),a=acct();d.textContent=a?initial(a):'';d.style.cssText=dotStyle(a);d.title=a?.name??''; // whose desk the question goes to
- $('#catt').innerHTML=images.map((n,i)=>`<span class="att">🖼 ${esc(n)}<button data-i="${i}" aria-label="Gỡ ảnh">×</button></span>`).join('');
+ paint(attsTpl(cbox.atts,true),$('#catt'));syncSend(comp);
 };
-function openComposer(){comp.classList.add('on');ctext.value='';comp.classList.remove('typed');images=[];syncComposer();setTimeout(()=>ctext.focus(),50)}
+function openComposer(){comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
 function closeComposer(){comp.classList.remove('on')}
 function pickFolder(then){
  const f=settings.claude.folder,use=f=>{set({claude:{...settings.claude,folder:f}});syncComposer();then?.()};
@@ -428,18 +450,29 @@ function pickFolder(then){
   pickDir(backend.browse,f).then(p=>{if(p)use(p);if(comp.classList.contains('on'))ctext.focus()});
  });
 }
-function submitComposer(){const v=ctext.value.trim();if(!v)return ctext.focus();if(offline())return;
- if(settings.claude.folder===undefined)return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
- closeComposer();backend.ask(v,desk,{...settings.claude,files:v.match(/@[^\s@]+/gu)||[],images},cur) // the desk on show when you press send
-  .catch(e=>{if(conn.connected!==false)toast(e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=v;syncTyped()}})} // refused (a wrong folder…): say why, give the question back
+function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.length)toast(NOTEXT);return ctext.focus()}if(offline())return;
+ if(settings.claude.folder===undefined&&!uploading(atts))return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
+ if(notYet(atts,hasFolder(null)))return;
+ const on=cur,cfg={...settings.claude,files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
+ closeComposer();Promise.resolve(fresh(atts,on,backend.upload)).then(()=>backend.ask(v,desk,cfg,on,atts))
+  .catch(e=>{if(e.code==='att-gone')forget(atts);if(conn.connected!==false)toast(e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=v;cbox={atts};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
 ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer()}});
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,settings.claude,p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()});
 $('#cfold').onclick=()=>pickFolder();
-$('#cclip').innerHTML=I.clip;$('#cclip').onclick=()=>$('#cfile').click();
-$('#cfile').onchange=e=>{images.push(...[...e.target.files].map(f=>f.name));e.target.value='';syncComposer();ctext.focus()};
-$('#catt').onclick=e=>{const b=e.target.closest('button');if(b){images.splice(+b.dataset.i,1);syncComposer()}};
-attachInput(ctext,{commands,files:()=>filesIn(settings.claude.folder),onCommand:n=>runCommand(n,null)});
+$('#cclip').innerHTML=I.clip;$('#cclip').onclick=()=>pickFiles(null);
+$('#cfile').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(!clipTo||alive(clipTo))addFiles(clipTo,fs)};
+$('#catt').onclick=e=>{const b=e.target.closest('[data-act=unatt]');if(b){cbox.atts=cbox.atts.filter((_,i)=>i!==+b.dataset.i);syncComposer()}};
+// dropped files go to the box they land on; on the empty desk they open the composer. A card without a prompt box takes none
+initDrop(t=>{
+ const to=(el,c)=>({el,take:fs=>{if(!c&&!comp.classList.contains('on'))openComposer();addFiles(c,fs)}});
+ if(t.closest('#composer'))return to(comp,null);
+ if(t.closest('#modal'))return mcard&&modal.querySelector('.prompt')?to(modal.querySelector('.panel'),mcard):null;
+ const c=t.closest('.card')&&cardOf(t);
+ if(t.closest('.card'))return c?.el.querySelector('.prompt')?to(c.el,c):null;
+ return t.closest('#board,#empty')?to(board,null):null;
+});
+attachInput(ctext,{commands,files:()=>filesIn(settings.claude.folder),onCommand:n=>runCommand(n,null),onFiles:fs=>addFiles(null,fs)});
 // ready-made questions (backend.samples): on the empty desk and in the composer until you type; a click sends one
 const samples=backend.samples||[];
 for(const el of [$('#csamp'),$('#esamp')])if(samples.length){el.innerHTML=`<span class="sl">Thử nhanh</span>`+samples.map((x,i)=>`<button data-s="${i}" title="${esc(x.text)}">${esc(x.label)}</button>`).join('');

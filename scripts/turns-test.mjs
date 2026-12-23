@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { enqueue, begin, last, finish, unqueue, putList, claim } from '../src/turns.js';
 
 const card = () => ({ turns: [], queue: [] });
-const EMPTY = { state: 'running', logs: [], events: [], stream: '', body: null, todos: [], lists: [], error: null };
+const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', body: null, todos: [], lists: [], error: null };
 
 { // câu đầu, rồi câu thứ hai khi câu đầu còn chạy: lượt đầu xong, chữ đang chạy thành câu trả lời
   const c = card();
@@ -19,7 +19,7 @@ const EMPTY = { state: 'running', logs: [], events: [], stream: '', body: null, 
   const c = card();
   for (const id of ['a', 'b']) enqueue(c, { id, text: id });
   begin(c, { id: 'a', text: 'a' });
-  assert.deepEqual([c.queue, c.turns.length], [[{ id: 'b', text: 'b' }], 1]);
+  assert.deepEqual([c.queue, c.turns.length], [[{ id: 'b', text: 'b', atts: [] }], 1]);
 }
 { // dừng: giữ phần chữ dở; trả lại các câu chờ đúng thứ tự gõ
   const c = card();
@@ -27,7 +27,7 @@ const EMPTY = { state: 'running', logs: [], events: [], stream: '', body: null, 
   enqueue(c, { id: 'b', text: 'hai' }); enqueue(c, { id: 'c', text: 'ba' });
   finish(c, 'stopped');
   assert.deepEqual([last(c).state, last(c).body, last(c).stream], ['stopped', 'dở', '']);
-  assert.deepEqual([unqueue(c), c.queue], [['hai', 'ba'], []]);
+  assert.deepEqual([unqueue(c).map(q => q.text), c.queue], [['hai', 'ba'], []]);
 }
 { // câu cuối cùng thay chữ đang chạy; lượt đã dừng thì begin không đổi nó thành xong
   const c = card();
@@ -60,6 +60,14 @@ const EMPTY = { state: 'running', logs: [], events: [], stream: '', body: null, 
   const m = c.turns[2].lists[0]; m.items[0].asked = true; claim(c, { id: 'c3', ...A, summary: 'x' }); m.sel.add(1);
   putList(c, { id: 'm', title: 'M2', items: [B, A] });
   assert.deepEqual([c.turns[2].lists.length, m.title, m.items.map(i => i.card), m.sel.size], [1, 'M2', [null, 'c3'], 0]);
+}
+{ // file đính kèm đi theo câu: từ hàng chờ sang lượt, còn khi Thử lại, về cùng câu khi bị trả; backend đưa thì theo backend
+  const c = card(), A = [{ name: 'a.png' }], B = [{ name: 'b.md' }];
+  begin(c, { id: 'x', text: 'x', atts: A }); assert.equal(last(c).atts, A);
+  enqueue(c, { id: 'y', text: 'y', atts: B }); enqueue(c, { id: 'z', text: 'z', atts: A });
+  begin(c, { id: 'y', text: 'y' }); assert.equal(last(c).atts, B);
+  finish(c, 'error', { error: 'x' }); begin(c, { id: 'y', text: 'y' }); assert.equal(last(c).atts, B);
+  assert.deepEqual(unqueue(c), [{ id: 'z', text: 'z', atts: A }]);
 }
 finish(card(), 'done'); // chưa có lượt nào: không làm gì
 console.log('turns: ok');

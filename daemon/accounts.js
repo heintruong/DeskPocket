@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createSessions, probeAccount, cleanEnv, FALLBACK } from './sessions.js';
 import { FolderLock, Limiter } from './queue.js';
+import { createBlobs } from './blobs.js';
 
 export { FALLBACK };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -45,18 +46,18 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
 
 /**
  * @typedef {{id: string, name: string, color: string, auth: boolean|null, email: string|null, plan: string|null, models: {id: string, name: string}[],
- *   login: string|null, error: string|null, at: number, seq: number, probing: Promise<void>|null, child: any, query: Function, sessions: ReturnType<typeof createSessions>}} Acct
+ *   login: string|null, error: string|null, at: number, seq: number, probing: Promise<void>|null, child: any, query: Function, sessions: ReturnType<typeof createSessions>, store: ReturnType<ReturnType<typeof createBlobs>['of']>}} Acct
  * `auth` null: chưa hỏi xong lần đầu · `login`: đang chờ đăng nhập trên trình duyệt · `at`: lần hỏi Claude Code gần nhất, `probing`: lần hỏi đang chạy · `child`: tiến trình `claude auth login`
  */
 
 /**
  * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, allowBypass: boolean, spawn: Function, claude: string, loginMs?: number, [k: string]: any}} o
  * `home`: thư mục nhà, nơi có các instance (test truyền thư mục giả) · `dir`: nơi cất danh sách tab, mặc định `<home>/.deskpocket` ·
- * `claude`: file chạy Claude Code đi kèm SDK · phần còn lại chuyển cho `createSessions` (test)
+ * `claude`: file chạy Claude Code đi kèm SDK · `blobOpts`: cho `createBlobs` (test) · phần còn lại chuyển cho `createSessions` (test)
  */
-export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, ...rest }) {
+export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, blobOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
-  const lock = new FolderLock(), limiter = new Limiter(3);
+  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts); // trần của kho file tính chung mọi tab
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
@@ -64,10 +65,11 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
 
   /** @param {{id: string, name: string, color: string}} row @returns {Acct} */
   function open({ id, name, color }) {
+    const store = blobs.of(id);
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
-    const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', models: () => a.models }) };
+    const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store,
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', blobs: store, models: () => a.models }) };
     accts.set(id, a);
     return a;
   }
@@ -219,6 +221,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       if (a.sessions.busy()) return fail(BUSY);
       stopLogin(a);
       a.sessions.disconnectAll();
+      a.store.clear();
       accts.delete(a.id); // từ đây lần hỏi đang chạy không ghi gì nữa
       save();
       publish();
@@ -237,6 +240,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     /** Tab đầu danh sách: nơi chạy các tin không thuộc tab nào (`files`, `dirs`). */
     first: () => [...accts.values()][0].sessions,
     handle,
+    /** Kho file đính kèm của tab `id`; tab không có thì undefined. @param {any} id */
+    blobs: (id) => accts.get(id)?.store,
     /** Hỏi lại các tài khoản có lần hỏi gần nhất cũ hơn `maxAgeMs`, hoặc đang chưa đăng nhập (có thể vừa đăng nhập ở terminal). */
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
     disconnectAll() { for (const a of accts.values()) a.sessions.disconnectAll(); },

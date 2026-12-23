@@ -14,7 +14,7 @@ const until = async (f, what) => { const end = Date.now() + 3000; while (!f()) {
 const CFG = { model: 'opus', mode: 'ask', effort: 'low', folder: null };
 
 /** `who(env)` → thông tin tài khoản, hoặc ném lỗi. Lượt thật chạy `script(options)`. */
-function world({ who = () => ({ tokenSource: 'none' }), script = async function* () {} } = {}) {
+function world({ who = () => ({ tokenSource: 'none' }), script = async function* () {}, blobOpts } = {}) {
   const root = tmp(), home = path.join(root, 'home'), dir = path.join(home, '.deskpocket'), out = [], spawns = [], w = { who }; // `root` chỉ của ca này: đếm được thứ lọt ra ngoài thư mục nhà giả
   fs.mkdirSync(home);
   const query = ({ prompt, options }) => {
@@ -27,7 +27,7 @@ function world({ who = () => ({ tokenSource: 'none' }), script = async function*
     spawns.push(c);
     return c;
   };
-  const make = (extra = {}) => createAccounts({ home, query, spawn, claude: '/claude', allowBypass: false, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, ...extra });
+  const make = (extra = {}) => createAccounts({ home, query, spawn, claude: '/claude', allowBypass: false, blobOpts, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, ...extra });
   const a = make();
   let n = 0;
   const add = async (inst = 'claude-t' + ++n) => (await a.handle['acct-add']({ inst })).id;
@@ -259,4 +259,24 @@ test('hai tài khoản cùng một thư mục: lượt sau chờ thư mục; id 
   assert.equal(out.find(m => m.patch?.busy?.startsWith('đang chờ thư mục')).card, id + '-d1');
   assert.deepEqual(a.list().map(x => x.folders), [[work], [work]]);
   a.disconnectAll(); await a.idle();
+});
+
+test('đóng tab: kho file của tab đó sạch, tab khác còn nguyên; mở lại cũng không lấy được file cũ', async () => {
+  const { a, add } = world(), id = await add('claude-w'), put = acct => a.blobs(acct).put('a.txt', Buffer.from('x')).id;
+  const mine = put(id), other = put('claude');
+  assert.equal(a.blobs('lạ'), undefined);
+  assert.deepEqual(await a.handle['acct-remove']({ acct: id }), { ok: true });
+  assert.equal(a.blobs(id), undefined);
+  await add('claude-w');
+  assert.equal(a.blobs(id).hold([mine]).code, 'att-gone');
+  assert.equal(a.blobs('claude').hold([other]).list.length, 1);
+});
+
+test('đóng tab: file trên đĩa của tab đó cũng bị xóa; tab khác không dùng được file của nhau', async () => {
+  const root = path.join(tmp(), 'att'), { a, add } = world({ blobOpts: { root: () => root } }), id = await add('claude-w'), zip = Buffer.from([0x50, 0x4b, 0]);
+  const z = a.blobs(id).put('a.zip', zip).id; a.blobs('claude').put('b.zip', zip);
+  assert.equal(a.blobs('claude').hold([z], a.blobs('claude').box()).code, 'att-gone');
+  assert.equal(fs.readdirSync(path.join(root, 'new')).length, 2);
+  assert.deepEqual(await a.handle['acct-remove']({ acct: id }), { ok: true });
+  assert.equal(fs.readdirSync(path.join(root, 'new')).length, 1);
 });

@@ -1,17 +1,20 @@
 // The turns of a card: one card is one piece of work, one turn is one thing you said and what came of it.
 // Pure functions that change the card in place; the desk (src/app.js) and scripts/turns-test.mjs share them.
-//   card.turns: [{id, text, state: 'running'|'done'|'stopped'|'error', logs, events, stream, body, todos, lists, error}]
-//   card.queue: [{id, text}] said while Claude was still busy, not read yet
+//   card.turns: [{id, text, atts, state: 'running'|'done'|'stopped'|'error', logs, events, stream, body, todos, lists, error}]
+//   card.queue: [{id, text, atts}] said while Claude was still busy, not read yet
+//   atts: the files that went along ([{name, kind, thumb?}], src/attach.js); these functions only carry them
 
-const fresh = ({ id, text }) => ({ id, text, state: 'running', logs: [], events: [], stream: '', body: null, todos: [], lists: [], error: null });
+const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: [], lists: [], error: null });
 
 export const last = c => c.turns?.at(-1);
-export function enqueue(c, { id, text }) { (c.queue ??= []).push({ id, text }); }
+export function enqueue(c, { id, text, atts = [] }) { (c.queue ??= []).push({ id, text, atts }); }
 
 // Claude starts on this text: a new turn, or the same turn all over again when the id is the last one's (Thử lại)
 export function begin(c, t) {
-  c.turns ??= []; c.queue = (c.queue ?? []).filter(q => q.id !== t.id);
-  const l = last(c);
+  c.turns ??= [];
+  const l = last(c), mine = c.queue?.find(q => q.id === t.id) ?? (l?.id === t.id ? l : null);
+  c.queue = (c.queue ?? []).filter(q => q.id !== t.id);
+  t = { ...t, atts: t.atts ?? mine?.atts }; // the backend need not repeat the files of a text the card already has
   if (l?.id === t.id) return void (c.turns[c.turns.length - 1] = fresh(t));
   if (l?.state === 'running') finish(c, 'done');
   c.turns.push(fresh(t));
@@ -24,7 +27,7 @@ export function finish(c, state, { body, error } = {}) {
 }
 
 // What Claude never read, in the order it was typed: it goes back to the prompt box
-export function unqueue(c) { const q = c.queue ?? []; c.queue = []; return q.map(x => x.text); }
+export function unqueue(c) { const q = c.queue ?? []; c.queue = []; return q; }
 
 // A list Claude made belongs to the turn it was made in: {id, title, items: [{title, detail, ref, card, asked}], sel}.
 // The same id again in that turn replaces it; a row that already has a card keeps it. `card`: the id of the card a row became.

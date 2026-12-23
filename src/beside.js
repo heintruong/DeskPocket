@@ -6,6 +6,7 @@ import { I, esc, chip } from './ui.js';
 import { md, reveal } from './md.js';
 import { frameDoc } from './artifact.js';
 import { worth } from './marks.js';
+import { attsTpl } from './att-view.js';
 import { html } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
@@ -58,4 +59,4 @@ document.addEventListener('scroll',e=>{const m=e.target;if(!m.matches?.('.marks'
 // A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
 // Thành quả and Tiến độ have no box: typing there would add nothing to typing on the card itself.
 export const docAsk=c=>c.type==='doc'&&!['changes','progress'].includes(c.art);
-export const docFoot=c=>html`<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea><button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+export const docFoot=c=>html`${attsTpl(c.atts,true)}<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea><button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button><button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;

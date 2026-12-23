@@ -22,6 +22,21 @@ export const inside = (p, cwd) => {
   return abs === root || abs.startsWith(root.endsWith(path.sep) ? root : root + path.sep); // root là `/` thì đã có sẵn dấu `/`
 };
 
+/**
+ * `p` có nằm trong thư mục `root` không, so bằng định danh thư mục (dev, inode) chứ không bằng chữ: bắt cả chữ hoa chữ thường trên APFS và
+ * `/System/Volumes/Data/…`, là những cách viết khác của cùng một chỗ mà `inside` coi là ở ngoài. Dùng cho lệnh cấm: `inside` sai thì mở, không khóa.
+ * @param {string} p tuyệt đối @param {string} root
+ */
+export function under(p, root) {
+  const id = (/** @type {string} */ f) => { try { const s = fs.statSync(f, { bigint: true }); return `${s.dev}:${s.ino}`; } catch { return null; } };
+  const want = id(root);
+  if (!want) return false;
+  for (let d = real(p); ; d = path.dirname(d)) {
+    if (id(d) === want) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
 /** ponytail: tối đa 2000 file, bỏ thư mục ẩn và node_modules; đủ cho menu `@`. @param {string} root */
 export async function listFiles(root, max = 2000) {
   /** @type {string[]} */ const out = [];

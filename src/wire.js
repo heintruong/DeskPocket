@@ -1,12 +1,13 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 5;
+export const VERSION = 7;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref}], mảng rỗng là rẽ nhánh. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
 // Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
+// `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
 export const FROM_UI = {
-  ask: ['acct', 'text', 'cfg', 'msg'], prompt: ['acct', 'card', 'text', 'cfg', 'msg'], split: ['acct', 'card', 'turn', 'items'], stop: ['acct', 'card'], retry: ['acct', 'card', 'cfg'],
+  ask: ['acct', 'text', 'cfg', 'msg', 'atts'], prompt: ['acct', 'card', 'text', 'cfg', 'msg', 'atts'], split: ['acct', 'card', 'turn', 'items'], stop: ['acct', 'card'], retry: ['acct', 'card', 'cfg', 'atts'],
   answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tab đầu danh sách
   'acct-add': ['inst'], 'acct-list': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
   'acct-cancel': ['acct'], 'acct-check': ['acct'],
@@ -16,7 +17,7 @@ export const FROM_UI = {
 // folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
 export const FROM_DAEMON = {
   welcome: ['version', 'accounts'], accounts: ['list'],
-  ok: ['req'], err: ['req', 'message'], // `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
+  ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
   root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'], mark: ['card', 'text'],
@@ -24,6 +25,28 @@ export const FROM_DAEMON = {
   ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
   status: ['acct', 'auth', 'limits', 'queue'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],
 };
+
+// File đính kèm: `POST /blob`, thân là byte thô, header `dp-acct` (id tab) và `dp-name` (tên file, encodeURIComponent) → {id, kind, size}.
+// Ảnh, PDF, chữ (Claude đọc thẳng trong câu): cỡ mỗi file · số file mỗi câu, gồm cả loại khác · tổng cỡ mỗi câu.
+export const MAX_FILE = 5 * 1024 * 1024, MAX_ATTS = 10, MAX_ATTS_SIZE = 20 * 1024 * 1024;
+// Loại khác (daemon ghi ra đĩa, Claude mở bằng công cụ, chỉ card có thư mục): cỡ mỗi file · tổng cỡ của một card.
+export const MAX_OTHER = 50 * 1024 * 1024, MAX_CARD = 200 * 1024 * 1024;
+// Mã lỗi ở `/blob`: ảnh, PDF, chữ quá 5 MB · quá 50 MB · file trống · kho đầy · không ghi được ra đĩa · trang chưa nối · tab không còn. Ở câu hỏi: quá số file ·
+// quá tổng cỡ · card quá tổng cỡ loại khác · card không có thư mục nên không nhận loại khác · file hết hạn, đã dùng hoặc không phải của tab này.
+export const ATT_CODES = ['att-too-big', 'att-huge', 'att-empty', 'att-full', 'att-disk', 'att-offline', 'att-tab', 'att-many', 'att-sum', 'att-card', 'att-folder', 'att-gone'];
+
+const MAGIC = [['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46, 0x38]], ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]]];
+// Loại file theo nội dung, không theo tên hay Content-Type: {kind: 'image'|'pdf'|'text'|'other', mime}; file trống thì null. `bytes`: cả file.
+export function fileKind(bytes) {
+  const at = (sig, from = 0) => sig.every((b, i) => bytes[from + i] === b);
+  const mime = MAGIC.find(([, sig]) => at(sig))?.[0] ?? (at([0x52, 0x49, 0x46, 0x46]) && at([0x57, 0x45, 0x42, 0x50], 8) ? 'image/webp' : null);
+  if (mime) return { kind: mime === 'application/pdf' ? 'pdf' : 'image', mime };
+  if (!bytes.length) return null;
+  const other = { kind: 'other', mime: 'application/octet-stream' };
+  if (bytes.includes(0)) return other; // chữ thì không có byte 0
+  try { new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return other; }
+  return { kind: 'text', mime: 'text/plain' };
+}
 
 // Trả lỗi ngắn (tiếng Việt) hoặc null nếu tin hợp lệ.
 export function check(table, msg) {

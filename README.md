@@ -2,7 +2,7 @@
 
 Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
 
-> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Chưa có: lưu bàn (tải lại trang là mất card; danh sách tab được giữ trong `~/.deskpocket`, đăng nhập nằm trong instance), gửi ảnh, devlog.
+> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Chưa có: lưu bàn (tải lại trang là mất card; danh sách tab được giữ trong `~/.deskpocket`, đăng nhập nằm trong instance), devlog.
 
 ## Chạy
 
@@ -30,6 +30,8 @@ src/bridge.js           backend thật: nối với daemon, suy ra nhân vật /
 src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
 src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
+src/attach.js           file đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên
+src/att-view.js         thẻ của file đính kèm, xem ảnh lớn
 src/folders.js          hộp chọn thư mục làm việc
 src/md.js               markdown nhỏ cho câu trả lời (escape trước khi định dạng)
 src/radio.js            radio: 7 kênh, danh sách bài và điều khiển thẻ `<audio>`
@@ -55,6 +57,8 @@ daemon/guide.js         bộ hướng dẫn cho Claude: cách dùng bàn, đi k�
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
 daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
+daemon/blobs.js         kho file đính kèm: ảnh, PDF, chữ trong bộ nhớ, loại khác trên đĩa; hạn, trần
+daemon/rundir.js        thư mục tạm của lần chạy, dọn thư mục daemon chết để lại
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test daemon/`)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
@@ -67,6 +71,7 @@ scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
 scripts/layout-test.mjs  kiểm tra xếp chỗ card và đường nối (src/layout.js)
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
+scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
 scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js)
 scripts/radio-test.mjs  kiểm tra radio với thẻ audio giả (src/radio.js)
 scripts/serve.py        server dev (tắt cache)
@@ -99,6 +104,7 @@ node scripts/bridge-test.mjs           # cầu nối với daemon giả (src/bri
 node scripts/desks-test.mjs            # tab và trang tài khoản (src/desks.js)
 node scripts/layout-test.mjs           # xếp chỗ card, đường nối (src/layout.js)
 node scripts/turns-test.mjs            # danh sách lượt trên card (src/turns.js)
+node scripts/attach-test.mjs           # file đính kèm (src/attach.js)
 node scripts/folders-test.mjs          # hộp chọn thư mục (src/folders.js)
 node scripts/radio-test.mjs            # radio: đổi bài, đổi kênh, bỏ qua bài lỗi (src/radio.js)
 node --test daemon/                    # daemon: bảo mật, không gọi Claude thật

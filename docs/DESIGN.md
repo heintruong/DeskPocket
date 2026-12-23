@@ -110,6 +110,9 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Chip | `.chip` (`.st` theo trạng thái, `.id` cho mã và tool) | Nhãn ngắn, không bấm được |
 | Chip bấm được | `.mchip`, `.art`, `.fold` | Đổi cấu hình, mở sản phẩm, thư mục |
 | Ô gõ | `.promptbox` | Ô gõ ở chân card và trong khung chi tiết |
+| File đính kèm | `.atts` > `.att` (`.pic` có hình, `.up` đang tải) | Thẻ trên ô gõ và trong bong bóng câu hỏi. File thường cao 26px, tên dài cắt bằng `…`; ảnh 52px vuông trên ô gõ, tối đa 120×84px trong bong bóng. Đang tải thì mờ 45%; file trên 5 MB thì mờ 80%, nền đầy dần theo phần trăm và có số |
+| Chỗ nhận file đang kéo | `.drop` | Viền đứt 2px `accent`, chỉ hiện ở nơi thả được |
+| Xem ảnh lớn | `.imgv` | `<dialog>` cùng nền mờ với hộp chọn thư mục; bấm bất kỳ đâu hoặc `Esc` để đóng |
 | Vùng quyết định | `.decide`, `.run`, `.next` | Xin quyền, lựa chọn, kế hoạch · các bước chạy · bước tiếp theo |
 | Lệnh | `.cmd` | Lệnh shell, đường dẫn xin quyền. Luôn chữ `mono`, giữ xuống dòng, không ghép chữ (ligature), cao tối đa 220px rồi cuộn |
 | Nội dung sẽ ghi | `.diff.ask`, `.cut`, `.uc` | Trong vùng xin quyền: dòng cũ/mới · cảnh báo (còn phần chưa hiện, bị cắt, ngoài thư mục) · ký tự ẩn hiện thành mã |
@@ -123,7 +126,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Radio | `.w-radio` trong `#dock` (`.r-disc` đĩa, cũng là nút mở menu kênh, `.r-ch` tên kênh, `.r-name` tên bài, `.r-by` link ghi công, `.r-say` trạng thái); CSS nằm trong `src/widgets/radio.js` | Ba dòng chữ nhỏ, bề ngang cố định để dải không co giãn khi đổi bài. Đĩa có vành `accent-soft` khi rê chuột hoặc khi menu mở. Menu kênh dùng `.menu` chung (`pickMenu` trong `src/controls.js`). Dòng dưới là link ghi công, tạm nhường chỗ cho trạng thái (chữ thường, `aria-live`); lỗi dùng `rose-t`. Không bỏ dòng ghi công: giấy phép CC BY yêu cầu |
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
 | Hộp chọn thư mục | `.fpick` | `<dialog>` giữa màn hình, cùng nền mờ với khung chi tiết. Một nút chính, ghi tên thứ sẽ được chọn |
-| Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
+| Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, câu dài thì lâu hơn (50 ms mỗi chữ cái) |
 | Tab tài khoản | `#tabs`, `.tab` (`.dot` chấm màu, `.tn` tên, `.tc` số việc, `.tr` chấm đang chạy) | Mỗi tài khoản một tab trên thanh trên cùng. Chấm là chữ cái đầu trên nền nhạt 32% của màu tài khoản, chữ dùng token `-t` của màu đó (như chip trạng thái), đọc rõ ở cả sáng và tối. Tab ẩn hiện **số việc Cần bạn** (màu nhóm Cần bạn), không có thì **một chấm nhấp nháy** khi có card đang chạy (màu nhóm Đang chạy; giảm chuyển động thì đứng yên). Tab đang mở hiện **bánh răng nhỏ**: bấm lần nữa là mở trang cài đặt tài khoản. Tên dài cắt bằng `…`; nhiều tab thì hàng tab cuộn ngang, không đẩy mất phần bên phải |
 
 Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12–15px, dùng `currentColor`. Không trộn bộ icon khác.

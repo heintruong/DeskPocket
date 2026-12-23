@@ -5,7 +5,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 ## 1. Dự án đang ở đâu
 
 - DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Giai đoạn hiện tại: đã nối Claude thật (lát 1), mỗi card là một việc (lát 2, [plan](docs/plans/2026-12-22-lat-2-card-la-mot-viec.md)), và mỗi tab một tài khoản với bàn riêng ([plan](docs/plans/2026-12-23-tai-khoan.md)); tab là một instance Claude Code ở thư mục nhà ([plan](docs/plans/2026-12-23-instance-claude.md)).** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Chưa có: lưu bàn làm việc, devlog, gửi ảnh.
+- **Giai đoạn hiện tại: đã nối Claude thật (lát 1), mỗi card là một việc (lát 2, [plan](docs/plans/2026-12-22-lat-2-card-la-mot-viec.md)), và mỗi tab một tài khoản với bàn riêng ([plan](docs/plans/2026-12-23-tai-khoan.md)); tab là một instance Claude Code ở thư mục nhà ([plan](docs/plans/2026-12-23-instance-claude.md)).** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Chưa có: lưu bàn làm việc, devlog.
 - Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
 - **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
 - `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
@@ -22,6 +22,7 @@ node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sand
 node scripts/wire-test.mjs    # kiểm tra hợp đồng tin src/wire.js
 node scripts/turns-test.mjs   # kiểm tra danh sách lượt src/turns.js
 node scripts/marks-test.mjs    # kiểm tra ghi và gộp mốc Tiến độ src/marks.js
+node scripts/attach-test.mjs  # kiểm tra file đính kèm src/attach.js
 node scripts/folders-test.mjs # kiểm tra hộp chọn thư mục src/folders.js
 node scripts/radio-test.mjs   # kiểm tra radio src/radio.js
 node scripts/layout-test.mjs  # kiểm tra xếp chỗ card và đường nối src/layout.js

@@ -1,16 +1,20 @@
 // Fake backend. Everything here is scripted demo data; the real one (src/bridge.js) has the same methods and talks to
 // the canvas only through the `desk` API (see docs/UI-SPEC.md §5–6).
 //
-//   backend.ask(text, desk, cfg, on)           user asked a new question from the composer: a new card on the desk (account) `on`
-//   backend.prompt(card, text, desk, cfg, id)  user typed into a card (busy or not), or pressed a suggested next step
+//   backend.upload(file, on, tick)             a file attached for the desk `on` → {id, kind, size}; tick(0…1) for a big one; ask, prompt, retry take `atts` last
+//   backend.ask(text, desk, cfg, on, atts)     user asked a new question from the composer: a new card on the desk (account) `on`
+//   backend.prompt(card, text, desk, cfg, id, atts)  user typed into a card (busy or not), or pressed a suggested next step
 //   backend.split(card, {turn, items}, desk)   user branched from a turn (items empty), or made cards out of rows of a list
 //   backend.stop(card, desk)                   user pressed Stop
-//   backend.retry(card, desk, cfg)             user pressed Retry on a card in error
+//   backend.retry(card, desk, cfg, atts)       user pressed Retry on a card in error
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
-// cfg = { model, mode, effort, files, images }. Every scenario runs inside one card, one turn per question. It is picked from
+// cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · files · plain Q&A.
+
+import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
+import { SAY } from './attach.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -151,14 +155,22 @@ export const backend = {
   folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
 
-  async ask(text, desk, cfg, on) {
-    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
-    say(c, { id: crypto.randomUUID(), text, cfg }, desk);
+  async upload(file, on, tick) { // refuses what the daemon refuses (daemon/blobs.js), keeps nothing
+    for (let i = 1; i <= 10; i++) { await sleep(file.size > MAX_FILE ? 200 : 50); if (file.size > MAX_FILE) tick?.(i / 10); }
+    const no = code => { throw Object.assign(new Error(SAY[code]), { code }); };
+    if (file.size > MAX_OTHER) no('att-huge');
+    const k = fileKind(new Uint8Array(await file.arrayBuffer())); if (!k) no('att-empty');
+    if (k.kind !== 'other' && file.size > MAX_FILE) no('att-too-big');
+    return { id: crypto.randomUUID(), kind: k.kind, size: file.size };
   },
-  async prompt(card, text, desk, cfg, id) {
+  async ask(text, desk, cfg, on, atts) {
+    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
+    say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
+  },
+  async prompt(card, text, desk, cfg, id, atts) {
     if (seeds.has(card)) { text = [seeds.get(card), text].filter(Boolean).join('\n\n'); seeds.delete(card); }
     if (!card.title) desk.update(card, { title: short(text) }); // a branch is named after its first question
-    say(card, { id, text, cfg }, desk);
+    say(card, { id, text, cfg, atts }, desk);
   },
   async split(card, { turn, items }, desk) {
     for (const { title, detail, ref } of items) seeds.set(desk.child(card, { type: 'work', status: 'todo', title, summary: detail, ref }), `Việc: ${ref ? ref + ' ' : ''}${title}${detail ? '\n' + detail : ''}`);
