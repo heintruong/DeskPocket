@@ -1,22 +1,22 @@
 #!/usr/bin/env node
 // Checks the pure parts of the account tabs (src/desks.js): node scripts/desks-test.mjs
 import assert from 'node:assert/strict';
-import { tabsHtml, notice, dotStyle, initial, settingsHtml } from '../src/desks.js';
+import { tabsHtml, notice, dotStyle, initial, settingsHtml, addMenuHtml, newInstance } from '../src/desks.js';
 
-const A = { id: 'main', name: 'Cá nhân', color: 'peri' }, B = { id: 'a1b2c3d4e', name: '<b>Worker</b>', color: 'mint' };
+const A = { id: 'claude', name: 'Cá nhân', color: 'peri' }, B = { id: 'claude-worker', name: '<b>Worker</b>', color: 'mint' };
 const tabs = (cur, counts) => tabsHtml([A, B], cur, counts).split('</button>').filter(Boolean);
 
-let [a, b] = tabs('main', { main: { you: 3, run: 1 }, a1b2c3d4e: { you: 2, run: 1 } });
+let [a, b] = tabs('claude', { claude: { you: 3, run: 1 }, 'claude-worker': { you: 2, run: 1 } });
 assert.ok(!b.includes('<b>Worker'), 'tên được escape');
 assert.ok(b.includes('&lt;b&gt;Worker&lt;/b&gt;'));
 assert.ok(b.includes('<b class="tc">2</b>') && b.includes('2 việc cần bạn'), 'tab ẩn có số việc Cần bạn, cả trong nhãn đọc màn hình');
 assert.ok(!a.includes('class="tc"') && !a.includes('class="tr"') && !a.includes('việc cần bạn'), 'tab đang mở không có số');
 assert.ok(a.includes('aria-selected="true"') && a.includes('<svg') && b.includes('aria-selected="false"') && !b.includes('<svg'), 'bánh răng chỉ ở tab đang mở');
-assert.ok(a.includes('data-desk="main"') && a.includes('>C</span>') && a.includes('--c:var(--peri)'));
+assert.ok(a.includes('data-desk="claude"') && a.includes('>C</span>') && a.includes('--c:var(--peri)'));
 
-[a, b] = tabs('main', { a1b2c3d4e: { you: 0, run: 2 } });
+[a, b] = tabs('claude', { 'claude-worker': { you: 0, run: 2 } });
 assert.ok(b.includes('class="tr"') && b.includes('đang chạy') && !b.includes('class="tc"'), 'không có việc Cần bạn thì chấm đang chạy');
-[a, b] = tabs('a1b2c3d4e', {});
+[a, b] = tabs('claude-worker', {});
 assert.ok(!a.includes('class="tc"') && !a.includes('class="tr"') && b.includes('<svg'), 'bàn yên thì không có dấu gì');
 
 assert.equal(dotStyle({ color: 'rose' }), '--c:var(--rose);--ct:var(--rose-t)');
@@ -35,8 +35,9 @@ assert.equal(notice({ connected: true }, undefined).text, 'Đã nối với Desk
 
 /* trang Tài khoản */
 const CFG = { model: [['opus', 'Opus 5.6'], ['fable', 'Fable 5.2']], mode: [['ask', 'Hỏi từng lần'], ['bypass', 'Bỏ qua quyền']], effort: [['low', 'Thấp'], ['xhigh', 'Rất cao']] };
-const acct = more => ({ id: 'a1b2c3d4e', name: 'Worker', color: 'mint', main: false, auth: false, email: null, plan: null, login: null, error: null, ...more });
-const page = (more, list = [], opts) => { const x = acct(more); return settingsHtml(x, [x, ...list], { model: 'fable', mode: 'ask', effort: 'xhigh' }, CFG, opts); };
+const acct = more => ({ id: 'claude-worker', name: 'Worker', color: 'mint', main: false, auth: false, email: null, plan: null, login: null, error: null, ...more });
+const one = (more, opts) => { const x = acct(more); return settingsHtml(x, [x], { model: 'fable', mode: 'ask', effort: 'xhigh' }, CFG, opts); }; // chỉ còn một tab
+const page = (more, list = [{ id: 'claude-khac' }], opts) => { const x = acct(more); return settingsHtml(x, [x, ...list], { model: 'fable', mode: 'ask', effort: 'xhigh' }, CFG, opts); };
 const dos = h => [...h.matchAll(/data-do="(\w+)"(?: data-kind="(\w+)")?/g)].map(m => m[2] ? `${m[1]}:${m[2]}` : m[1]).join(' ');
 
 let h = page({ auth: null });
@@ -44,8 +45,9 @@ assert.ok(h.includes('Đang hỏi Claude Code…'));
 assert.equal(dos(h), 'ask', 'đang hỏi: không có nút kết nối nào');
 h = page({ auth: true, email: 'a@b.c', plan: 'Claude Max' });
 assert.ok(h.includes('a@b.c · Claude Max'));
-assert.equal(dos(h), 'check logout ask');
-assert.ok(h.includes('>Kiểm tra lại<') && h.includes('>Đăng xuất<') && h.includes('>Xóa tài khoản này<'));
+assert.equal(dos(h), 'check ask');
+assert.ok(h.includes('>Kiểm tra lại<') && h.includes('>Đóng tab này<') && !h.includes('Đăng xuất') && !h.includes('Xóa'), 'không tab nào có Đăng xuất hay Xóa');
+assert.ok(h.includes('<p class="hint">claude-worker · ~/.claude-worker</p>'), 'dòng ghi instance và thư mục');
 h = page({ auth: false });
 assert.ok(h.includes('>Chưa đăng nhập<'));
 assert.equal(dos(h), 'login:claude login:console ask');
@@ -57,17 +59,21 @@ for (const auth of [false, true, null]) { // đang chờ đăng nhập thắng m
   assert.ok(h.includes('>Hủy<'));
 }
 
-h = page({ id: 'main', main: true, auth: true, email: 'a@b.c' });
-assert.equal(dos(h), 'check', 'main: không Đăng xuất, không Xóa');
+h = page({ id: 'claude', main: true, auth: true, email: 'a@b.c' });
+assert.equal(dos(h), 'check ask', 'claude: đóng được như mọi tab, không Đăng xuất');
 assert.ok(!h.includes('Đăng xuất') && !h.includes('Xóa'));
-assert.ok(h.includes('Dùng chung đăng nhập với Claude Code trên máy này.'));
-assert.ok(!page({ auth: true }).includes('Dùng chung đăng nhập'));
-assert.equal(dos(page({ id: 'main', main: true, auth: false })), 'login:claude login:console');
-assert.equal(dos(page({ id: 'main', main: true }, [], { asking: true })), 'login:claude login:console', 'main không bao giờ có câu hỏi xóa');
+assert.ok(h.includes('<p class="hint">claude · đăng nhập mặc định của Claude Code trên máy</p>') && !h.includes('~/.claude'));
+assert.ok(!page({ auth: true }).includes('đăng nhập mặc định'));
+assert.equal(dos(page({ id: 'claude', main: true, auth: false })), 'login:claude login:console ask');
+for (const more of [{}, { auth: true }, { id: 'claude', main: true }]) for (const asking of [false, true]) { // tab cuối cùng: không có nút Đóng, không có câu hỏi
+  h = one(more, { asking });
+  assert.ok(!h.includes('Đóng') && !/data-do="(ask|keep|remove)"/.test(h), JSON.stringify(more));
+}
+assert.ok(page({ id: 'claude-<x>' }).includes('claude-&lt;x&gt; · ~/.claude-&lt;x&gt;'), 'id được escape');
 
-const other = more => ({ id: 'main', name: '<i>Cá nhân</i>', auth: true, email: 'a@b.c', ...more });
+const other = more => ({ id: 'claude', name: '<i>Cá nhân</i>', auth: true, email: 'a@b.c', ...more });
 h = page({ auth: true, email: 'a@b.c' }, [other()]);
-assert.ok(h.includes('Đang trùng tài khoản với tab &lt;i&gt;Cá nhân&lt;/i&gt;. Muốn dùng tài khoản khác thì đăng xuất ở đây, đổi tài khoản trên claude.ai rồi đăng nhập lại.'));
+assert.ok(h.includes('Đang trùng tài khoản với tab &lt;i&gt;Cá nhân&lt;/i&gt;. Cần tài khoản khác thì mở một instance khác bằng nút +.'));
 for (const list of [[], [other({ email: 'x@b.c' })], [other({ auth: false })]]) assert.ok(!page({ auth: true, email: 'a@b.c' }, list).includes('Đang trùng'));
 assert.ok(!page({ auth: false, email: null }, [other({ email: null })]).includes('Đang trùng'), 'chưa có email thì không coi là trùng');
 
@@ -84,8 +90,20 @@ assert.ok(/data-color="mint"[^>]*aria-label="Xanh bạc hà"[^>]*aria-pressed="t
 assert.ok(!h.includes('không hỏi'));
 assert.ok(page({}, [], { risk: 'Claude chạy mọi lệnh, không hỏi' }).includes('Claude chạy mọi lệnh, không hỏi.'));
 
-h = page({ auth: true }, [], { asking: true });
-assert.equal(dos(h), 'check logout keep remove');
-assert.ok(h.includes('Xóa đăng nhập, lịch sử phiên và mọi card trong tab này? Không lấy lại được.') && h.includes('>Thôi<') && h.includes('btn danger" data-do="remove">Xóa<'));
+h = page({ auth: true }, undefined, { asking: true });
+assert.equal(dos(h), 'check keep remove');
+assert.ok(h.includes('Đóng tab này? Card trong tab sẽ mất. Đăng nhập của instance giữ nguyên.') && h.includes('>Thôi<') && h.includes('btn danger" data-do="remove">Đóng<'));
 assert.ok(h.trimStart().startsWith('<label class="fld"><span>Tên</span><input data-acct="name"'), 'ô tên là phần tử đầu: src/panel.js dựa vào đó');
+
+/* menu của nút + */
+h = addMenuHtml(['claude', 'claude-personal', 'claude-<x>']);
+assert.deepEqual([...h.matchAll(/data-inst="([^"]+)">([^<]+)<small>([^<]+)/g)].map(m => m.slice(1)), [['claude', 'claude', 'Đăng nhập mặc định của Claude Code trên máy'],
+  ['claude-personal', 'claude-personal', '~/.claude-personal'], ['claude-&lt;x&gt;', 'claude-&lt;x&gt;', '~/.claude-&lt;x&gt;']]);
+assert.ok(h.includes('>Mở instance<') && h.includes('>Tạo instance mới<') && h.includes('<span>claude-</span><input maxlength="33"'), 'tiền tố hiện sẵn, chỉ gõ phần tên');
+h = addMenuHtml([]);
+assert.ok(!h.includes('Mở instance') && !h.includes('class="mi"') && h.includes('>Tạo instance mới<'), 'không còn instance nào chưa mở: chỉ có ô tạo mới');
+for (const [typed, id] of [['worker', 'claude-worker'], [' my-team-2 ', 'claude-my-team-2'], ['a'.repeat(33), 'claude-' + 'a'.repeat(33)]]) assert.deepEqual(newInstance(typed), { id });
+assert.match(newInstance('').error, /Hãy gõ tên/); assert.match(newInstance('  ').error, /Hãy gõ tên/);
+for (const bad of ['Worker', 'việc', 'a b', '../x', 'a/b', '-a', 'a-', 'a--b', 'a.b', 'claude_x']) assert.match(newInstance(bad).error, /chữ thường/, bad);
+assert.match(newInstance('a'.repeat(34)).error, /33/);
 console.log('desks-test: ok');

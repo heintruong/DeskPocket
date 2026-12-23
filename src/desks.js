@@ -1,9 +1,9 @@
-// Tài khoản trên giao diện: mỗi tài khoản một tab, một bàn (docs/plans/2026-12-23-tai-khoan.md).
+// Tài khoản trên giao diện: mỗi tab là một instance Claude Code với một bàn riêng (docs/plans/2026-12-23-instance-claude.md).
 // Chỉ có hàm thuần trả về chuỗi hoặc dữ liệu, không đụng DOM: chạy được trong node (scripts/desks-test.mjs).
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
-export const MAX = 8; // số tài khoản tối đa, như daemon
+export const MAX = 8; // số tab tối đa, như daemon
 export const GEAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 
 // Chấm của một tài khoản: chữ cái đầu trên màu của nó. Màu chỉ nhận tên token trong COLORS: giá trị này thành CSS.
@@ -30,19 +30,35 @@ export function notice(conn, acct) {
     text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}` };
 }
 
+/** Menu của nút `+`: các instance chưa mở (`list`: tên từ backend.desks.instances()), rồi ô gõ tạo instance mới. Tên là dữ liệu ngoài: escape. */
+export function addMenuHtml(list) {
+  return (list.length ? '<div class="mh">Mở instance</div>' + list.map(id =>
+    `<button class="mi" data-inst="${esc(id)}">${esc(id)}<small>${id === 'claude' ? 'Đăng nhập mặc định của Claude Code trên máy' : `~/.${esc(id)}`}</small></button>`).join('') : '')
+    + '<div class="mh">Tạo instance mới</div><label class="mnew"><span>claude-</span><input maxlength="33" placeholder="tên" aria-label="Tên instance mới, sau claude-" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'
+    + '<div class="mtip">Gõ tên rồi nhấn Enter.</div>';
+}
+/** Phần tên gõ sau `claude-` → {id} hoặc {error}; cùng luật với daemon (daemon/accounts.js). */
+export function newInstance(typed) {
+  const t = String(typed).trim();
+  if (!t) return { error: 'Hãy gõ tên cho instance mới' };
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(t)) return { error: 'Tên chỉ gồm chữ thường không dấu, số và dấu gạch nối' };
+  if (t.length > 33) return { error: 'Tên dài tối đa 33 ký tự' };
+  return { id: 'claude-' + t };
+}
+
 const COLOR_NAME = { peri: 'Tím xanh', mint: 'Xanh bạc hà', butter: 'Vàng bơ', peach: 'Cam đào', rose: 'Hồng' };
 const btn = (act, text, cls = '') => `<button class="btn${cls}" data-do="${act}">${text}</button>`;
 
 /** Trang "Tài khoản" của ngăn cài đặt, nói về tài khoản `a` của bàn đang xem. Ô tên luôn là phần tử đầu (src/panel.js giữ nó lại khi đang gõ).
  *  list: mọi tài khoản · claude: mặc định cho card mới của bàn này · cfg: các lựa chọn {model, mode, effort} dạng [[id, nhãn]] (CFG của src/controls.js)
- *  asking: đang hỏi lại trước khi xóa · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
+ *  asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
 export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' } = {}) {
   const twin = a.auth === true && a.email ? list.find(o => o.id !== a.id && o.auth === true && o.email === a.email) : null;
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
   const [color, say, btns] = a.login ? ['butter', 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.', btn('cancel', 'Hủy', ' wide')]
     : a.auth === true ? ['mint', [a.email, a.plan].filter(Boolean).map(esc).join(' · ') || 'Đã đăng nhập',
-      `<div class="row2">${btn('check', 'Kiểm tra lại')}${a.main ? '' : btn('logout', 'Đăng xuất')}</div>`]
+      btn('check', 'Kiểm tra lại', ' wide')] // không có Đăng xuất: instance gắn với một tài khoản
     : a.auth === false ? ['rose', 'Chưa đăng nhập',
       '<button class="btn pri wide" data-do="login" data-kind="claude">Đăng nhập bằng gói Claude</button>'
       + '<button class="btn wide" data-do="login" data-kind="console">Dùng Console (trả theo lượt dùng)</button>']
@@ -56,13 +72,13 @@ export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' }
     <p class="astat" style="--c:var(--${color})">${say}</p>
     ${btns}
     ${a.error ? `<p class="hint warn">${esc(a.error)}</p>` : ''}
-    ${a.main ? '<p class="hint">Dùng chung đăng nhập với Claude Code trên máy này.</p>' : ''}
-    ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}. Muốn dùng tài khoản khác thì đăng xuất ở đây, đổi tài khoản trên claude.ai rồi đăng nhập lại.</p>` : ''}
+    <p class="hint">${a.main ? 'claude · đăng nhập mặc định của Claude Code trên máy' : `${esc(a.id)} · ~/.${esc(a.id)}`}</p>
+    ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}. Cần tài khoản khác thì mở một instance khác bằng nút +.</p>` : ''}
     <h3 class="pn-sec">Mặc định cho card mới</h3>
     ${pick('model', 'Model')}${pick('mode', 'Chế độ quyền')}
     ${risk ? `<p class="hint${claude.mode === 'bypass' ? ' warn' : ''}">${esc(risk)}.</p>` : ''}
     ${pick('effort', 'Mức suy nghĩ')}
-    ${a.main ? '' : asking
-      ? `<div class="adel"><p>Xóa đăng nhập, lịch sử phiên và mọi card trong tab này? Không lấy lại được.</p><div class="row2">${btn('keep', 'Thôi')}${btn('remove', 'Xóa', ' danger')}</div></div>`
-      : btn('ask', 'Xóa tài khoản này', ' wide quiet')}`;
+    ${list.length < 2 ? '' : asking
+      ? `<div class="adel"><p>Đóng tab này? Card trong tab sẽ mất. Đăng nhập của instance giữ nguyên.</p><div class="row2">${btn('keep', 'Thôi')}${btn('remove', 'Đóng', ' danger')}</div></div>`
+      : btn('ask', 'Đóng tab này', ' wide quiet')}`;
 }

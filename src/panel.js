@@ -9,7 +9,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
 const FIELD = { hairStyle: 'Đầu', outfit: 'Trang phục', accessory: 'Cầm tay', skin: 'Da', hair: 'Tóc/mũ', top: 'Áo', pants: 'Quần', shoes: 'Giày', accent: 'Điểm nhấn' };
 let el, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
-// the account page: the account it was drawn for · its HTML below the name field · asking before a removal · a command is on its way
+// the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, asking = false, busy = false;
 
 export function initPanel(h) {

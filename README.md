@@ -2,7 +2,7 @@
 
 Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
 
-> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, **mỗi tab một tài khoản Claude với bàn riêng** (đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Chưa có: lưu bàn (tải lại trang là mất card; danh sách tab và đăng nhập thì được giữ trong `~/.deskpocket`), gửi ảnh, devlog.
+> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Chưa có: lưu bàn (tải lại trang là mất card; danh sách tab được giữ trong `~/.deskpocket`, đăng nhập nằm trong instance), gửi ảnh, devlog.
 
 ## Chạy
 
@@ -45,7 +45,7 @@ daemon/desk-tools.js    công cụ `document` và `list` để Claude đưa tài
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
 daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
-daemon/accounts.js      tài khoản: mỗi tab một đăng nhập riêng (~/.deskpocket), một bộ session
+daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test daemon/`)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)

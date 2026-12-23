@@ -68,7 +68,7 @@ const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' },
 const pick = (text, cfg) =>
   /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
-  : /devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
+  : /jira|devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
   : cfg?.mode === 'plan' || /kế hoạch|\bplan\b/i.test(text) ? 'plan'
   : /mockup|html|trang web|landing/i.test(text) ? 'mockup'
   : /tài liệu|viết doc|readme|hướng dẫn/i.test(text) ? 'doc'
@@ -84,28 +84,32 @@ const lastSaid = new WeakMap(); // card → its last {id, text, cfg} (Retry)
 /* ---- accounts: one tab, one desk each. Same shape and refusals as the daemon (src/wire.js, daemon/accounts.js); all in memory ---- */
 const MODELS = [['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['fable', 'Fable 5.2'], ['haiku', 'Haiku 5.5']].map(([id, name]) => ({ id, name }));
 const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
-const acct = (id, name, color, more) => ({ id, name, color, main: id === 'main', auth: false, email: null, plan: null, models: MODELS, folders: [], login: null, error: null, limits: null, ...more });
+const acct = (id, name, color, more) => ({ id, name, color, main: id === 'claude', auth: false, email: null, plan: null, models: MODELS, folders: [], login: null, error: null, limits: null, ...more });
 let accts = [
-  acct('main', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'] }),
-  acct('a1b2c3d4e', 'Worker', 'mint', { folders: ['~/Projects/website'] }),
+  acct('claude', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'] }),
+  acct('claude-worker', 'Worker', 'mint', { folders: ['~/Projects/website'] }),
 ];
+// the pretend disk: instances that are not open as a tab, with the sign-in each one keeps (a closed tab comes back as it was)
+const disk = new Map([['claude-personal', { auth: true, email: 'personal@example.com', plan: 'Claude Pro' }], ['claude-work', {}]]);
 const logins = new Map(); // account id → timer of the pretend sign-in
 let tell = () => {};
 const publish = () => tell(accts.map(a => ({ ...a })));
 const stopLogin = a => { clearTimeout(logins.get(a.id)); logins.delete(a.id); a.login = null; };
-// own: only for an added account
-const on = (f, own) => async (id, arg) => {
+const on = f => async (id, arg) => {
   const a = accts.find(a => a.id === id);
   if (!a) throw new Error('Tab này không còn.');
-  if (own && a.main) throw new Error('Tab này dùng đăng nhập Claude Code của máy.');
   f(a, arg); publish();
 };
 const desks = {
   on(fn) { tell = fn; publish(); },
-  async add() {
-    if (accts.length >= 8) throw new Error('Tối đa 8 tài khoản.');
-    const id = 'a' + crypto.randomUUID().slice(0, 8);
-    accts.push(acct(id, `Tài khoản ${accts.length + 1}`, COLORS.find(c => !accts.some(a => a.color === c)) ?? COLORS[accts.length % COLORS.length]));
+  instances: async () => [...disk.keys()],
+  async add(id) {
+    if (typeof id !== 'string' || id.length > 40 || !/^claude(-[a-z0-9]+)*$/.test(id)) throw new Error('Tên instance chỉ gồm chữ thường không dấu, số và dấu gạch nối, tối đa 40 ký tự.');
+    if (accts.some(a => a.id === id)) throw new Error('Instance này đang mở ở một tab.');
+    if (accts.length >= 8) throw new Error('Tối đa 8 tab.');
+    const name = id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() + id.slice(8)).slice(0, 24);
+    accts.push(acct(id, name, COLORS.find(c => !accts.some(a => a.color === c)) ?? COLORS[accts.length % COLORS.length], disk.get(id)));
+    disk.delete(id);
     publish();
     return id;
   },
@@ -121,13 +125,15 @@ const desks = {
     Object.assign(a, { login: kind, error: null });
     logins.set(a.id, setTimeout(() => { // the real one waits for the sign-in page in the browser
       stopLogin(a);
-      Object.assign(a, { auth: true, email: `${a.id.slice(1, 5)}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro' });
+      Object.assign(a, { auth: true, email: `${a.id.slice(7) || 'ban'}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro' });
       publish();
     }, 2000));
   }),
   cancel: on(stopLogin),
-  logout: on(a => { stopLogin(a); Object.assign(a, { auth: false, email: null, plan: null }); }, true), // ponytail: the daemon also refuses while a card runs
-  remove: on(a => { stopLogin(a); accts = accts.filter(x => x !== a); }, true),
+  remove: on(a => { // closes the tab; the instance keeps its sign-in. ponytail: the daemon also refuses while a card runs
+    if (accts.length < 2) throw new Error('Đây là tab cuối cùng nên chưa đóng được.');
+    stopLogin(a); accts = accts.filter(x => x !== a); disk.set(a.id, { auth: a.auth, email: a.email, plan: a.plan });
+  }),
   check: on(() => {}),
 };
 
@@ -140,7 +146,7 @@ export const backend = {
     { label: 'Sửa nhiều file', text: 'tạo thư mục desk/ và dời các file ghi chú vào đó' },
     { label: 'Tài liệu', text: 'viết tài liệu hướng dẫn cho người mới' },
     { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
-    { label: 'Việc devlog', text: 'xem devlog, việc của tôi hôm nay' },
+    { label: 'Việc Jira', text: 'xem Jira, việc của tôi hôm nay' },
   ],
   folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
@@ -308,11 +314,11 @@ async function files(c, desk, go, { cfg }) {
     ] }, 'xong rồi ✨');
 }
 
-/* ---- devlog: one scenario among others ---- */
+/* ---- devlog (shown as Jira, for the demo): one scenario among others ---- */
 async function devlog(c, desk, go) {
-  desk.update(c, { busy: 'đọc devlog…' }); desk.mood(c, 'think', 'đọc devlog…');
-  await read(c, desk, go, '› Read devlog · 24 mục', '› Lọc việc giao cho bạn');
-  desk.list(c, { id: 'devlog', title: 'Việc của bạn hôm nay', items: TASKS.map(({ card: k }) => ({ ref: k.ref, title: k.title, detail: k.summary })) });
+  desk.update(c, { busy: 'đọc Jira…' }); desk.mood(c, 'think', 'đọc Jira…');
+  await read(c, desk, go, '› Jira: tìm issue đang mở · 24 issue', '› Lọc việc giao cho bạn');
+  desk.list(c, { id: 'devlog', title: 'Việc của bạn trên Jira hôm nay', items: TASKS.map(({ card: k }) => ({ ref: k.ref, title: k.title, detail: k.summary })) });
   await finish(c, desk, go, `Có ${TASKS.length} việc giao cho bạn. Tách việc nào ra thì việc đó có card riêng.`, {}, `tìm thấy ${TASKS.length} việc!`);
 }
 async function task(c, desk, go, { text, cfg }) {

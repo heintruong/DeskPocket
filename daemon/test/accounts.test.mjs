@@ -1,4 +1,4 @@
-// Tài khoản: `spawn` và `query` giả, thư mục tạm. Không gọi Claude thật, không đụng ~/.deskpocket.
+// Tài khoản: `spawn` và `query` giả, thư mục nhà giả trong thư mục tạm. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { createAccounts, envFor, modelList, FALLBACK } from '../accounts.js';
+import { createAccounts, envFor, goodId, modelList, FALLBACK } from '../accounts.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-acct-')));
@@ -15,7 +15,8 @@ const CFG = { model: 'opus', mode: 'ask', effort: 'low', folder: null };
 
 /** `who(env)` → thông tin tài khoản, hoặc ném lỗi. Lượt thật chạy `script(options)`. */
 function world({ who = () => ({ tokenSource: 'none' }), script = async function* () {} } = {}) {
-  const dir = tmp(), out = [], spawns = [], w = { who };
+  const root = tmp(), home = path.join(root, 'home'), dir = path.join(home, '.deskpocket'), out = [], spawns = [], w = { who }; // `root` chỉ của ca này: đếm được thứ lọt ra ngoài thư mục nhà giả
+  fs.mkdirSync(home);
   const query = ({ prompt, options }) => {
     if (!options.tools.length) return { accountInfo: async () => w.who(options.env), supportedModels: async () => [{ value: 'opus', displayName: 'Opus', resolvedModel: 'claude-opus-5-6' }] };
     const it = (async function* () { await prompt[Symbol.asyncIterator]().next(); yield* script(options); })();
@@ -26,10 +27,11 @@ function world({ who = () => ({ tokenSource: 'none' }), script = async function*
     spawns.push(c);
     return c;
   };
-  const make = (extra = {}) => createAccounts({ dir, query, spawn, claude: '/claude', allowBypass: false, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, ...extra });
+  const make = (extra = {}) => createAccounts({ home, query, spawn, claude: '/claude', allowBypass: false, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, ...extra });
   const a = make();
-  const add = async () => (await a.handle['acct-add']({})).id;
-  return { dir, out, spawns, w, a, make, add, get: id => a.list().find(x => x.id === id) };
+  let n = 0;
+  const add = async (inst = 'claude-t' + ++n) => (await a.handle['acct-add']({ inst })).id;
+  return { home, dir, out, spawns, w, a, make, add, get: id => a.list().find(x => x.id === id) };
 }
 
 test('modelList', () => {
@@ -41,51 +43,122 @@ test('modelList', () => {
   assert.deepEqual(modelList(null), FALLBACK);
 });
 
-test('envFor: main nguyên vẹn; tài khoản khác có thư mục riêng và không còn biến đăng nhập của máy', () => {
+test('envFor: claude nguyên vẹn; instance khác có thư mục riêng trong thư mục nhà và không còn biến đăng nhập của máy', () => {
   const env = { PATH: '/bin', ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'o', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BASE_URL: 'u' };
-  assert.equal(envFor('main', '/d', env), env);
-  assert.equal('CLAUDE_CONFIG_DIR' in envFor('main', '/d', env), false);
-  assert.deepEqual(envFor('a1b2c3d4e', '/d', env), { PATH: '/bin', ANTHROPIC_BASE_URL: 'u', CLAUDE_CONFIG_DIR: '/d/accounts/a1b2c3d4e' });
+  assert.deepEqual(envFor('claude', '/h', env), env);
+  assert.equal('CLAUDE_CONFIG_DIR' in envFor('claude', '/h', { ...env, CLAUDE_CONFIG_DIR: '/h/.claude-worker' }), false, 'daemon chạy từ một instance khác: tab claude vẫn là mặc định');
+  assert.equal('CLAUDE_CONFIG_DIR' in envFor('claude', '/h', env), false);
+  assert.deepEqual(envFor('claude-worker', '/h', env), { PATH: '/bin', ANTHROPIC_BASE_URL: 'u', CLAUDE_CONFIG_DIR: '/h/.claude-worker' });
+});
+
+const BAD = ['../x', 'claude/../x', 'claude-/../x', 'Claude-A', 'claude-', 'claude--a', 'claude-a-', 'claude-a b', 'claude-á', 'claude-a\n', '.claude', 'claudex', 'main', '', 'claude-' + 'a'.repeat(34),
+  ['claude'], ['claude-a'], { toString: () => 'claude-a' }, null, undefined, 1];
+
+test('tên instance: chỉ đúng dạng claude hoặc claude-<tên>, là chuỗi, tối đa 40 ký tự', () => {
+  for (const id of ['claude', 'claude-a', 'claude-worker', 'claude-my-team-2', 'claude-' + 'a'.repeat(33)]) assert.equal(goodId(id), true, id);
+  for (const id of BAD) assert.equal(goodId(id), false, String(id));
 });
 
 test('thêm, đổi tên, mở lại: danh sách còn nguyên; file 0600, thư mục 0700; tối đa 8; tên và màu sai bị từ chối', async () => {
-  const { dir, a, add, make, out } = world();
-  assert.deepEqual(a.list().map(x => [x.id, x.name, x.color, x.main, x.auth]), [['main', 'Cá nhân', 'peri', true, null]]);
-  const id = await add();
-  assert.match(id, /^a[0-9a-f]{8}$/);
-  assert.deepEqual(out.at(-1).list.map(x => [x.name, x.color]), [['Cá nhân', 'peri'], ['Tài khoản 2', 'mint']]);
+  const { home, dir, a, add, make, out, spawns } = world();
+  assert.deepEqual(a.list().map(x => [x.id, x.name, x.color, x.main, x.auth]), [['claude', 'Cá nhân', 'peri', true, null]]);
+  assert.equal(fs.existsSync(path.join(home, '.claude')), false, 'claude: không tạo gì');
+  const id = await add('claude-worker');
+  assert.equal(id, 'claude-worker');
+  assert.deepEqual(out.at(-1).list.map(x => [x.name, x.color, x.main]), [['Cá nhân', 'peri', true], ['Worker', 'mint', false]]);
+  assert.match((await a.handle['acct-add']({ inst: id })).message, /đang mở/);
   assert.deepEqual(await a.handle['acct-set']({ acct: id, name: '  Việc công ty ', color: 'rose' }), { ok: true });
   for (const [name, color] of [['', 'rose'], ['   ', 'rose'], ['x'.repeat(25), 'rose'], [1, 'rose'], ['x', 'red'], ['x', '__proto__']])
     assert.equal((await a.handle['acct-set']({ acct: id, name, color })).ok, false, `${name} ${color}`);
   assert.equal((await a.handle['acct-set']({ acct: 'lạ', name: 'x', color: 'rose' })).ok, false);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
   assert.equal(fs.statSync(path.join(dir, 'accounts.json')).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(path.join(dir, 'accounts', id)).mode & 0o777, 0o700);
-  assert.deepEqual(make().list().map(x => [x.id, x.name, x.color]), [['main', 'Cá nhân', 'peri'], [id, 'Việc công ty', 'rose']]);
-  for (let i = 0; i < 6; i++) assert.ok(await add());
-  assert.match((await a.handle['acct-add']({})).message, /Tối đa 8/);
+  assert.equal(fs.statSync(path.join(home, '.claude-worker')).mode & 0o777, 0o700);
+  assert.deepEqual(fs.readdirSync(dir), ['accounts.json'], 'không còn thư mục accounts/');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).version, 2);
+  assert.deepEqual(make().list().map(x => [x.id, x.name, x.color]), [['claude', 'Cá nhân', 'peri'], [id, 'Việc công ty', 'rose']]);
+  assert.equal((await add('claude-' + 'a'.repeat(33))), 'claude-' + 'a'.repeat(33));
+  assert.equal(a.list().at(-1).name.length, 24, 'tên tab không dài quá 24');
+  for (let i = 0; i < 5; i++) assert.ok(await add());
+  assert.match((await a.handle['acct-add']({ inst: 'claude-nine' })).message, /Tối đa 8/);
+  assert.equal(fs.existsSync(path.join(home, '.claude-nine')), false, 'bị từ chối thì không tạo thư mục');
+  assert.equal(spawns.length, 0);
 });
 
-test('file hỏng, id lạ trong file: không ném lỗi, không tạo hay xóa gì ngoài thư mục', () => {
-  const { dir, make } = world();
-  const f = path.join(dir, 'accounts.json'), outside = path.join(dir, 'x');
+test('tên sai: không mở tab, không tạo gì trong hay ngoài thư mục nhà giả', async () => {
+  const { home, a, out } = world();
+  const before = [fs.readdirSync(home), fs.readdirSync(path.dirname(home))];
+  for (const inst of BAD) assert.match((await a.handle['acct-add']({ inst })).message, /Tên instance/, String(inst));
+  assert.deepEqual([fs.readdirSync(home), fs.readdirSync(path.dirname(home))], before);
+  assert.deepEqual([a.list().map(x => x.id), out.length], [['claude'], 0]);
+});
+
+test('mở instance có sẵn: không đổi quyền, không ghi đè gì trong đó; file và symlink cùng tên thì từ chối', async () => {
+  const { home, a, add } = world(), d = path.join(home, '.claude-old'), outside = tmp();
+  fs.mkdirSync(d, { mode: 0o755 });
+  fs.writeFileSync(path.join(d, '.credentials.json'), 'bí mật');
+  fs.writeFileSync(path.join(d, 'settings.json'), '{"a":1}');
+  assert.equal(await add('claude-old'), 'claude-old');
+  assert.equal(fs.statSync(d).mode & 0o777, 0o755);
+  assert.deepEqual([fs.readdirSync(d).sort(), fs.readFileSync(path.join(d, '.credentials.json'), 'utf8'), fs.readFileSync(path.join(d, 'settings.json'), 'utf8')],
+    [['.credentials.json', 'settings.json'], 'bí mật', '{"a":1}']);
+  fs.symlinkSync(outside, path.join(home, '.claude-link'));
+  fs.symlinkSync(path.join(home, 'chua-co'), path.join(home, '.claude-dangling'));
+  fs.writeFileSync(path.join(home, '.claude-file'), 'x');
+  for (const inst of ['claude-link', 'claude-dangling', 'claude-file']) assert.match((await a.handle['acct-add']({ inst })).message, /thư mục thật/, inst);
+  assert.deepEqual([fs.readdirSync(outside), fs.existsSync(path.join(home, 'chua-co')), fs.readFileSync(path.join(home, '.claude-file'), 'utf8')], [[], false, 'x']);
+  assert.deepEqual(a.list().map(x => x.id), ['claude', 'claude-old']);
+});
+
+test('acct-list: instance trên đĩa chưa mở; không có instance đang mở, file, symlink, tên sai', async () => {
+  const { home, a, add } = world();
+  assert.deepEqual(await a.handle['acct-list']({}), { ok: true, list: [] }, 'claude đang mở');
+  for (const d of ['.claude', '.claude-b', '.claude-a', '.claude-Sai', '.claude-', '.claudex', 'claude-khong-cham', '.claude-a.bak', '.ssh']) fs.mkdirSync(path.join(home, d));
+  fs.writeFileSync(path.join(home, '.claude.json'), '{}');
+  fs.writeFileSync(path.join(home, '.claude-file'), '');
+  fs.symlinkSync(tmp(), path.join(home, '.claude-link'));
+  assert.deepEqual((await a.handle['acct-list']({})).list, [], 'thư mục chưa có dấu của Claude Code (có thể của công cụ khác) thì không mời');
+  fs.writeFileSync(path.join(home, '.claude-a', '.claude.json'), '{}'); fs.mkdirSync(path.join(home, '.claude-b', 'projects'));
+  assert.deepEqual((await a.handle['acct-list']({})).list, ['claude-a', 'claude-b']);
+  await add('claude-b'); await add('claude-new');
+  assert.deepEqual((await a.handle['acct-list']({})).list, ['claude-a']);
+  assert.deepEqual(await a.handle['acct-remove']({ acct: 'claude' }), { ok: true });
+  assert.deepEqual((await a.handle['acct-list']({})).list, ['claude', 'claude-a'], 'đóng tab claude thì mở lại được');
+  assert.equal(await add('claude'), 'claude');
+  assert.deepEqual(a.list().map(x => [x.id, x.name, x.main]), [['claude-b', 'B', false], ['claude-new', 'New', false], ['claude', 'Cá nhân', true]]);
+});
+
+test('file hỏng, id lạ trong file, bản 1: không ném lỗi, không tạo hay xóa gì', () => {
+  const { home, dir, make } = world();
+  const f = path.join(dir, 'accounts.json'), row = (id, name = 'ok', color = 'mint') => ({ id, name, color });
+  const tree = () => [fs.readdirSync(home).sort(), fs.readdirSync(dir).filter(n => !n.startsWith('accounts.json')), fs.readdirSync(path.dirname(home))];
   fs.writeFileSync(f, '{hỏng');
-  assert.deepEqual(make().list().map(x => x.id), ['main']);
+  assert.deepEqual(make().list().map(x => x.id), ['claude']);
   assert.ok(fs.readdirSync(dir).some(n => n.startsWith('accounts.json.hong-')), 'file hỏng được giữ lại');
-  fs.writeFileSync(f, JSON.stringify({ version: 1, list: [{ id: '../x', name: 'a', color: 'peri' }, { id: 'a00000000', name: 'ok', color: 'mint' }, { id: 'a00000000', name: 'trùng', color: 'mint' },
-    { id: 'a11111111', name: '', color: 'mint' }, { id: 'a22222222', name: 'x', color: 'đỏ' }, null, 'x', { id: 'main', name: 'Tôi', color: 'rose' }] }));
-  assert.deepEqual(make().list().map(x => [x.id, x.name]), [['main', 'Tôi'], ['a00000000', 'ok']]);
-  assert.equal(fs.existsSync(outside), false);
-  assert.deepEqual(fs.readdirSync(path.join(dir, 'accounts')), ['a00000000']);
+  fs.mkdirSync(path.join(home, '.claude-a')); fs.mkdirSync(path.join(home, '.claude-b'));
+  fs.symlinkSync(tmp(), path.join(home, '.claude-link'));
+  const before = tree();
+  fs.writeFileSync(f, JSON.stringify({ version: 2, list: [row('../x'), row('claude/../x'), row('Claude-A'), row('claude-'), row(['claude-a']), row('main'), row('a00000000'), row('claude-b'), row('claude-b', 'trùng'),
+    row('claude-a', ''), row('claude-a', 'x', 'đỏ'), null, 'x', row('claude-mat'), row('claude-link'), row('claude', 'Tôi', 'rose'), row('claude-a', 'A')] }));
+  assert.deepEqual(make().list().map(x => [x.id, x.name, x.main]), [['claude-b', 'ok', false], ['claude', 'Tôi', true], ['claude-a', 'A', false]], 'giữ thứ tự trong file; instance đã mất hay là symlink thì bỏ');
+  assert.deepEqual(tree(), before);
+  // bản 1: `main` thành `claude`, tab kiểu cũ thì bỏ (kể cả khi tên nó trông như instance)
+  fs.writeFileSync(f, JSON.stringify({ version: 1, list: [row('a00000000'), row('main', 'Tôi', 'rose'), row('claude-a')] }));
+  assert.deepEqual(make().list().map(x => [x.id, x.name, x.color]), [['claude', 'Tôi', 'rose']]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), { version: 2, list: [row('claude', 'Tôi', 'rose')] });
+  fs.writeFileSync(f, JSON.stringify({ version: 2, list: [row('claude-mat')] }));
+  assert.deepEqual(make().list().map(x => [x.id, x.name]), [['claude', 'Cá nhân']], 'không còn tab nào dùng được: bắt đầu với claude');
+  assert.deepEqual(tree(), before);
 });
 
 test('đăng nhập: xong thì hỏi lại; hỏng thì báo và thử lại được; hủy thì không báo lỗi; quá giờ thì thôi chờ', async () => {
-  const { a, add, get, spawns, w, dir } = world();
+  const { a, add, get, spawns, w, home } = world();
   const id = await add();
   await until(() => get(id).auth === false, 'biết là chưa đăng nhập');
   for (const kind of ['x', ['claude'], null, '__proto__']) assert.match((await a.handle['acct-login']({ acct: id, kind })).message, /không hợp lệ/);
   assert.equal(spawns.length, 0);
   assert.deepEqual(await a.handle['acct-login']({ acct: id, kind: 'claude' }), { ok: true });
-  assert.deepEqual([spawns[0].cmd, spawns[0].args, spawns[0].opts.env.CLAUDE_CONFIG_DIR, spawns[0].opts.stdio], ['/claude', ['auth', 'login', '--claudeai'], path.join(dir, 'accounts', id), ['pipe', 'pipe', 'pipe']]);
+  assert.deepEqual([spawns[0].cmd, spawns[0].args, spawns[0].opts.env.CLAUDE_CONFIG_DIR, spawns[0].opts.stdio], ['/claude', ['auth', 'login', '--claudeai'], path.join(home, '.' + id), ['pipe', 'pipe', 'pipe']]);
   assert.equal(get(id).login, 'claude');
   assert.match((await a.handle['acct-login']({ acct: id, kind: 'claude' })).message, /đang chờ/);
   spawns[0].emit('exit', 1); // đóng cửa sổ đăng nhập giữa chừng
@@ -101,7 +174,7 @@ test('đăng nhập: xong thì hỏi lại; hỏng thì báo và thử lại đ�
   w.who = env => env.CLAUDE_CONFIG_DIR ? { email: 'b@c.d', subscriptionType: 'pro' } : { tokenSource: 'none' };
   spawns[2].emit('exit', 0);
   await until(() => get(id).auth === true, 'đã đăng nhập');
-  assert.deepEqual([get(id).email, get(id).plan, get(id).login, get(id).models, get('main').auth], ['b@c.d', 'pro', null, [{ id: 'opus', name: 'Opus 5.6' }], null]);
+  assert.deepEqual([get(id).email, get(id).plan, get(id).login, get(id).models, get('claude').auth], ['b@c.d', 'pro', null, [{ id: 'opus', name: 'Opus 5.6' }], null]);
   assert.match((await a.handle['acct-login']({ acct: id, kind: 'claude' })).message, /đã đăng nhập/);
   // Claude Code báo đăng nhập xong mà hỏi lại không thấy: nói ra, không lặng lẽ về "chưa đăng nhập"
   const u = world(), id3 = await u.add();
@@ -111,7 +184,7 @@ test('đăng nhập: xong thì hỏi lại; hỏng thì báo và thử lại đ�
   await until(() => u.get(id3).error, 'báo chưa thấy đăng nhập');
   assert.deepEqual([u.get(id3).auth, u.get(id3).login], [false, null]);
   // quá giờ
-  const t = world(), slow = t.make({ loginMs: 5 }), id2 = (await slow.handle['acct-add']({})).id, of = () => slow.list().find(x => x.id === id2);
+  const t = world(), slow = t.make({ loginMs: 5 }), id2 = (await slow.handle['acct-add']({ inst: 'claude-slow' })).id, of = () => slow.list().find(x => x.id === id2);
   await slow.handle['acct-login']({ acct: id2, kind: 'claude' });
   await until(() => of().error, 'hết giờ');
   assert.equal(of().login, null);
@@ -120,13 +193,13 @@ test('đăng nhập: xong thì hỏi lại; hỏng thì báo và thử lại đ�
 test('máy bận nên hỏi lại bị lỗi: tab đang đăng nhập vẫn là đang đăng nhập; chưa từng biết thì coi là chưa', async () => {
   const { a, w, get } = world({ who: () => ({ email: 'a@b.c', subscriptionType: 'max' }) });
   await a.refresh();
-  assert.equal(get('main').auth, true);
+  assert.equal(get('claude').auth, true);
   w.who = () => { throw new Error('bận'); };
   await a.refresh();
-  assert.deepEqual([get('main').auth, get('main').email], [true, 'a@b.c']);
+  assert.deepEqual([get('claude').auth, get('claude').email], [true, 'a@b.c']);
   const b = world({ who: () => { throw new Error('bận'); } });
   await b.a.refresh();
-  assert.equal(b.get('main').auth, false);
+  assert.equal(b.get('claude').auth, false);
 });
 
 test('refresh(maxAge): tab chưa đăng nhập luôn được hỏi lại, tab đã đăng nhập thì chờ tới hạn', async () => {
@@ -139,37 +212,33 @@ test('refresh(maxAge): tab chưa đăng nhập luôn được hỏi lại, tab �
   assert.equal(n, 3);
 });
 
-test('main không xóa, không đăng xuất được; tab đang chạy cũng không; tab lạ báo không còn', async () => {
-  let hold;
-  const { a, add, spawns, out } = world({ script: async function* () { await new Promise(r => { hold = r; }); } });
-  for (const t of ['acct-remove', 'acct-logout']) assert.match((await a.handle[t]({ acct: 'main' })).message, /của máy/);
-  for (const t of ['acct-remove', 'acct-logout', 'acct-set', 'acct-login', 'acct-cancel', 'acct-check']) for (const acct of ['lạ', undefined, '__proto__', ['main']])
+test('đóng tab: không gọi claude, thư mục instance còn nguyên, mở lại được; tab cuối và tab đang chạy thì không; tab lạ báo không còn', async () => {
+  const { home, dir, a, add, spawns, out, get } = world({ script: async function* (o) { const s = o.abortController.signal; await new Promise(r => s.aborted ? r() : s.addEventListener('abort', r)); }, who: env => env.CLAUDE_CONFIG_DIR ? { email: 'b@c.d' } : { tokenSource: 'none' } });
+  assert.match((await a.handle['acct-remove']({ acct: 'claude' })).message, /tab cuối cùng/);
+  assert.equal(a.handle['acct-logout'], undefined, 'không còn đăng xuất');
+  for (const t of ['acct-remove', 'acct-set', 'acct-login', 'acct-cancel', 'acct-check']) for (const acct of ['lạ', 'main', undefined, '__proto__', ['claude']])
     assert.match((await a.handle[t]({ acct, name: 'x', color: 'peri', kind: 'claude' })).message, /không còn/);
-  const id = await add();
+  const id = await add('claude-w'), d = path.join(home, '.claude-w');
+  fs.writeFileSync(path.join(d, '.credentials.json'), 'bí mật');
+  await until(() => get(id).auth === true, 'đã đăng nhập');
   assert.deepEqual(await a.of(id).ask({ text: 'x', cfg: CFG, msg: randomUUID() }), { ok: true });
-  for (const t of ['acct-remove', 'acct-logout']) assert.match((await a.handle[t]({ acct: id })).message, /đang chạy/);
-  assert.equal(spawns.length, 0);
+  assert.match((await a.handle['acct-remove']({ acct: id })).message, /đang chạy/);
   assert.equal(out.find(m => m.t === 'root').acct, id);
-  a.disconnectAll(); hold?.();
-});
-
-test('đăng xuất và xóa: chỉ thư mục của tài khoản đó mất; đăng xuất hỏng thì chưa xóa', async () => {
-  const { a, add, get, spawns, dir, w } = world({ who: env => env.CLAUDE_CONFIG_DIR ? { email: 'b@c.d' } : { tokenSource: 'none' } });
-  const one = await add(), two = await add();
-  await until(() => get(one).auth && get(two).auth, 'cả hai đã đăng nhập');
-  const exit = code => until(() => spawns.at(-1) && !spawns.at(-1).over, 'gọi claude').then(() => { const c = spawns.at(-1); c.over = true; c.emit('exit', code); });
-  let r = a.handle['acct-remove']({ acct: one }); await exit(1);
-  assert.match((await r).message, /chưa xóa/);
-  assert.ok(get(one) && fs.existsSync(path.join(dir, 'accounts', one)));
-  r = a.handle['acct-logout']({ acct: one }); w.who = () => ({ tokenSource: 'none' }); await exit(0);
-  assert.deepEqual(await r, { ok: true });
-  assert.deepEqual([spawns.at(-1).args, spawns.at(-1).opts.env.CLAUDE_CONFIG_DIR, get(one).auth], [['auth', 'logout'], path.join(dir, 'accounts', one), false]);
-  // xóa luôn đăng xuất lại: daemon có thể đang tưởng là chưa đăng nhập trong khi vừa đăng nhập xong. Lúc đó đăng xuất hỏng không chặn xóa
-  r = a.handle['acct-remove']({ acct: one }); await exit(1);
-  assert.deepEqual(await r, { ok: true });
-  assert.deepEqual(spawns.at(-1).args, ['auth', 'logout']);
-  assert.deepEqual([fs.readdirSync(path.join(dir, 'accounts')), a.list().map(x => x.id), a.of(one)], [[two], ['main', two], undefined]);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).list.map(x => x.id), ['main', two]);
+  a.disconnectAll(); await a.idle();
+  assert.deepEqual(await a.handle['acct-remove']({ acct: id }), { ok: true });
+  assert.deepEqual([spawns.length, a.list().map(x => x.id), a.of(id), fs.readdirSync(d), fs.readFileSync(path.join(d, '.credentials.json'), 'utf8'), fs.statSync(d).mode & 0o777],
+    [0, ['claude'], undefined, ['.credentials.json'], 'bí mật', 0o700]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).list.map(x => x.id), ['claude']);
+  assert.match((await a.handle['acct-remove']({ acct: id })).message, /không còn/, 'tin đóng thứ hai');
+  assert.equal(await add('claude-w'), id);
+  await until(() => get(id).auth === true, 'mở lại: vẫn đăng nhập');
+  assert.equal(fs.readFileSync(path.join(d, '.credentials.json'), 'utf8'), 'bí mật');
+  // đóng tab đang chờ đăng nhập: dừng tiến trình đăng nhập, không gọi gì thêm
+  const w2 = world(), id2 = await w2.add();
+  await until(() => w2.get(id2).auth === false, 'chưa đăng nhập');
+  await w2.a.handle['acct-login']({ acct: id2, kind: 'claude' });
+  assert.deepEqual(await w2.a.handle['acct-remove']({ acct: id2 }), { ok: true });
+  assert.deepEqual([w2.spawns.length, w2.spawns[0].killed, w2.spawns[0].args], [1, 'SIGTERM', ['auth', 'login', '--claudeai']]);
 });
 
 test('hai tài khoản cùng một thư mục: lượt sau chờ thư mục; id card không trùng; tin mang đúng acct', async () => {
@@ -181,12 +250,12 @@ test('hai tài khoản cùng một thư mục: lượt sau chờ thư mục; id 
     await new Promise((_, rej) => sig.aborted ? rej(new Error('hủy')) : sig.addEventListener('abort', () => rej(new Error('hủy'))));
   } });
   const id = await add(), cfg = { ...CFG, folder: work };
-  await a.of('main').ask({ text: 'A', cfg, msg: randomUUID() });
+  await a.of('claude').ask({ text: 'A', cfg, msg: randomUUID() });
   await new Promise(r => setTimeout(r, 20));
   await a.of(id).ask({ text: 'B', cfg, msg: randomUUID() });
   await until(() => out.some(m => m.t === 'update' && m.patch.busy === 'đang chờ thư mục (nhánh khác đang làm)…'), 'tab hai chờ thư mục');
   const roots = out.filter(m => m.t === 'root');
-  assert.deepEqual(roots.map(m => [m.acct, m.id]), [['main', 'd1'], [id, id + '-d1']]);
+  assert.deepEqual(roots.map(m => [m.acct, m.id]), [['claude', 'd1'], [id, id + '-d1']]);
   assert.equal(out.find(m => m.patch?.busy?.startsWith('đang chờ thư mục')).card, id + '-d1');
   assert.deepEqual(a.list().map(x => x.folders), [[work], [work]]);
   a.disconnectAll(); await a.idle();

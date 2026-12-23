@@ -71,6 +71,24 @@ export function folderMenu(anchor, current, folders, onPick, onBrowse) {
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
 
+// The `+` of the account tabs: pick an instance that is not open, or type the name of a new one after `claude-` and press Enter.
+// html: addMenuHtml(list) · parse(typed) → {id} | {error}: newInstance (both in src/desks.js). A wrong name keeps the menu open.
+export function addMenu(anchor, html, parse, onPick, onError) {
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu ui';
+  m.innerHTML = html;
+  const inp = m.querySelector('input');
+  m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.inst); } };
+  inp.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const r = parse(inp.value);
+    if (r.error) return onError(r.error);
+    closeMenu(); onPick(r.id);
+  };
+  show(m, anchor); open = m; inp.focus();
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+}
+
 // top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
 export function initTopBar(el) {
   const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${esc(label(k, c[k]))}<span class="car">▾</span></button>`).join(''); };

@@ -8,8 +8,8 @@ import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md, blocks, reveal } from './md.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
 import { KINDS, lineDiff, frameDoc } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName } from './controls.js';
-import { tabsHtml, notice, dotStyle, initial, GEAR, MAX } from './desks.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
+import { tabsHtml, notice, dotStyle, initial, GEAR, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -66,7 +66,7 @@ let cur=settings.desk,accts=null; // the desk on show · the accounts as the bac
 function layer(id){
  let l=layers.get(id);if(l)return l;
  const el=document.createElement('div'),svg=document.createElementNS(NS,'svg');el.className='desk'+(id===cur?'':' off');svg.setAttribute('class','edges');
- el.append(svg);world.append(el);layers.set(id,l={el,svg,cam:{x:0,y:0,k:1},ctx:MOCK&&id==='main'?42:0,used:false}); // the mock's first desk starts with a demo value
+ el.append(svg);world.append(el);layers.set(id,l={el,svg,cam:{x:0,y:0,k:1},ctx:MOCK&&id==='claude'?42:0,used:false}); // the mock's first desk starts with a demo value
  return l;
 }
 const here=()=>[...cards.values()].filter(c=>c.desk===cur);
@@ -796,8 +796,10 @@ function dropDesk(id){ // its account is gone, and the backend dropped its cards
  layers.get(id).el.remove();layers.delete(id);if(mcard&&!alive(mcard))closeModal();
 }
 tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
-$('#tabadd').onclick=e=>{const b=e.currentTarget;b.disabled=true; // a double click makes one account
- backend.desks.add().then(id=>{showDesk(id);togglePanel(true,'acct')},e=>toast(e.message)).finally(()=>{b.disabled=false})}; // a new tab opens on its account page, to sign in
+// `+`: a tab for a Claude Code instance, one that is on the machine or a new one. Locked while the backend answers: a double click opens one
+$('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return p.catch(e=>toast(e.message)).finally(()=>{b.disabled=false})};
+ wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list),newInstance,
+  inst=>wait(backend.desks.add(inst).then(id=>{showDesk(id);togglePanel(true,'acct')})),toast)))}; // a new tab opens on its account page, to sign in if it has to
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(mArt&&mcard)return openModal(mcard,null); // first Esc: from the artifact back to its card
   closeComposer();closeModal();select([])}
@@ -952,9 +954,8 @@ function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard
 applyCam();drawCtx();
 // the accounts, now and whenever one changes. Last: a backend may answer at once, and this touches everything above
 backend.desks.on(list=>{
- accts=list;const has=id=>list.some(a=>a.id===id);
- if(!has(cur))showDesk('main');
+ const has=id=>list.some(a=>a.id===id),near=list[accts?.findIndex(a=>a.id===cur)-1]??list[0];accts=list;
+ if(!has(cur))showDesk(near.id); // its tab was closed: the one to its left · the saved desk is not a tab any more: the first one
  for(const id of [...layers.keys()])if(id!==cur&&!has(id))dropDesk(id);
- if(!MOCK&&Object.keys(settings.desks).some(id=>!has(id)))set({desks:Object.fromEntries(Object.entries(settings.desks).filter(([id])=>has(id)))});
  syncDesk();
 });

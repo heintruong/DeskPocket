@@ -74,16 +74,29 @@ test('413 khi tin quá lớn; tin bị bỏ dở; tin hỏng', async () => {
 });
 
 test('không có trang nào đang nối thì không nhận tin; nối rồi thì nhận; tin hỏng trả 400', async () => {
-  const m = { t: 'close', acct: 'main', card: 'x', req: 1 };
+  const m = { t: 'close', acct: 'claude', card: 'x', req: 1 };
   assert.equal((await post(m)).code, 409);
   const sse = await req('/events', { headers: { cookie, 'sec-fetch-site': 'same-origin' }, keep: true });
   assert.equal(sse.code, 200);
   assert.match(String(await new Promise(r => sse.res.once('data', r))), /"t":"welcome"/);
   assert.equal((await post(m)).code, 200);
   for (const bad of ['{', 'null', '[]', '{"t":"constructor","req":1}', '{"t":"folders","req":1}', '{"t":"busy","req":1}', '{"t":"close","card":"x","req":1}']) assert.equal((await post(bad)).code, 400, bad);
-  for (const acct of ['lạ', '__proto__', 'constructor', ['main'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
-  assert.match((await post({ t: 'acct-login', acct: 'main', kind: 'x', req: 2 })).text, /không hợp lệ/);
-  assert.match((await post({ t: 'acct-remove', acct: 'main', req: 3 })).text, /của máy/);
+  for (const acct of ['lạ', 'main', '__proto__', 'constructor', ['claude'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
+  assert.match((await post({ t: 'acct-login', acct: 'claude', kind: 'x', req: 2 })).text, /không hợp lệ/);
+  assert.match((await post({ t: 'acct-remove', acct: 'claude', req: 3 })).text, /tab cuối cùng/);
+  assert.equal((await post({ t: 'acct-logout', acct: 'claude', req: 4 })).code, 400, 'không còn tin đăng xuất');
+  // instance: tên sai không tạo gì; liệt kê và mở instance có sẵn trong HOME tạm; `files` chạy được khi tab đầu không phải `claude`
+  for (const inst of ['../x', 'claude/../x', 'Claude-A', 'claude-', ['claude-a']]) assert.match((await post({ t: 'acct-add', inst, req: 5 })).text, /Tên instance/, String(inst));
+  assert.deepEqual([fs.readdirSync(home).filter(n => n.startsWith('.claude-') || n === 'x'), fs.existsSync(path.join(home, '..', 'x'))], [[], false]); // ~/.claude ở đây là do chính Claude Code tạo khi được hỏi
+  fs.mkdirSync(path.join(home, '.claude-có-sẵn')); fs.mkdirSync(path.join(home, '.claude-w', 'projects'), { recursive: true }); fs.mkdirSync(path.join(home, '.claude-mem')); // thư mục của công cụ khác: không mời
+  assert.deepEqual(JSON.parse((await post({ t: 'acct-list', req: 6 })).text), { t: 'ok', req: 6, list: ['claude-w'] });
+  assert.deepEqual(JSON.parse((await post({ t: 'acct-add', inst: 'claude-w', req: 7 })).text), { t: 'ok', req: 7, id: 'claude-w' });
+  assert.deepEqual(JSON.parse((await post({ t: 'acct-remove', acct: 'claude', req: 8 })).text), { t: 'ok', req: 8 });
+  assert.deepEqual(JSON.parse((await post({ t: 'files', folder: home, req: 9 })).text), { t: 'ok', req: 9 });
+  assert.deepEqual(JSON.parse((await post({ t: 'acct-add', inst: 'claude', req: 10 })).text), { t: 'ok', req: 10, id: 'claude' });
+  assert.deepEqual(JSON.parse((await post({ t: 'acct-remove', acct: 'claude-w', req: 11 })).text), { t: 'ok', req: 11 });
+  assert.ok(fs.statSync(path.join(home, '.claude-w')).isDirectory(), 'đóng tab không xóa gì');
+  Object.assign(m, { req: 12 });
   sse.res.destroy(); // đứt giữa chừng
   await new Promise(r => setTimeout(r, 50));
   assert.equal((await post(m)).code, 409);
@@ -95,7 +108,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 3, [['main', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 4, [['claude', true]]]);
   res.destroy();
   await new Promise(r => setTimeout(r, 50));
   const again = await req('/events', { headers: { cookie }, keep: true });

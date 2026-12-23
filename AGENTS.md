@@ -5,7 +5,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 ## 1. Dự án đang ở đâu
 
 - DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Giai đoạn hiện tại: đã nối Claude thật (lát 1), mỗi card là một việc (lát 2, [plan](docs/plans/2026-12-22-lat-2-card-la-mot-viec.md)), và mỗi tab một tài khoản với bàn riêng ([plan](docs/plans/2026-12-23-tai-khoan.md)).** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Chưa có: lưu bàn làm việc, devlog, gửi ảnh.
+- **Giai đoạn hiện tại: đã nối Claude thật (lát 1), mỗi card là một việc (lát 2, [plan](docs/plans/2026-12-22-lat-2-card-la-mot-viec.md)), và mỗi tab một tài khoản với bàn riêng ([plan](docs/plans/2026-12-23-tai-khoan.md)); tab là một instance Claude Code ở thư mục nhà ([plan](docs/plans/2026-12-23-instance-claude.md)).** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Chưa có: lưu bàn làm việc, devlog, gửi ảnh.
 - Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
 - **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
 - `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
@@ -29,7 +29,7 @@ node --test daemon/           # kiểm tra daemon (bảo mật, không gọi Cla
 
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.
 - Cổng 5173 trên máy này đang bị một app khác chiếm. Đừng đổi về 5173.
-- Daemon thật ghi danh sách tài khoản và đăng nhập của các tab vào `~/.deskpocket/`. Test không được đụng thư mục đó (dùng thư mục tạm, `HOME` tạm). **Không** tự bấm Đăng xuất hay Xóa tài khoản khi thử với daemon thật nếu chủ dự án chưa đồng ý.
+- Mỗi tab của daemon thật là một instance Claude Code của máy: `~/.claude` hoặc `~/.claude-<tên>`, cũng là đăng nhập mà terminal đang dùng. Danh sách tab nằm ở `~/.deskpocket/`. Test **không được đụng** `~/.claude*` và `~/.deskpocket` thật: dùng thư mục tạm làm thư mục nhà giả (`home` của `createAccounts`, hoặc `HOME` tạm), không chạy `claude auth` thật.
 - **Không có test tự động cho giao diện.** Một thay đổi chỉ được coi là xong khi:
   1. `node scripts/check.mjs` báo hợp lệ;
   2. đã mở app trên trình duyệt và **chạy thử đúng luồng bị ảnh hưởng**, xem console không có lỗi;
@@ -83,7 +83,7 @@ Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ d�
 
 - Card ↔ session Claude: **đã chốt nguyên tắc** mỗi card một session ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 2). Chi tiết từng loại card, và đóng card thì session ra sao, nằm trong plan tích hợp.
 - Devlog là gì: file trong repo, Jira, Linear hay GitHub Issues; card task tạo từ đâu.
-- Nhiều tài khoản: **đã chốt** mỗi tab một tài khoản, một bàn riêng ([docs/UI-SPEC.md](docs/UI-SPEC.md) mục 4). Còn mở: ô dán API key, cách đăng nhập khi phát hành cho người khác.
+- Nhiều tài khoản: **đã chốt** mỗi tab một tài khoản, một bàn riêng; tab là một instance Claude Code ([docs/UI-SPEC.md](docs/UI-SPEC.md) mục 4). Còn mở: ô dán API key, cách đăng nhập khi phát hành cho người khác.
 - Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết.
 - Lưu trữ: bố cục bàn, lịch sử card, nhiều dự án.
 - Mức tương đương Claude Code ở bản đầu.

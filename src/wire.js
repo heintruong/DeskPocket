@@ -1,21 +1,22 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 3;
+export const VERSION = 4;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
-// `split.items`: [{title, detail, ref}], mảng rỗng là rẽ nhánh. `acct`: id tài khoản (tab) mà tin này thuộc về.
+// `split.items`: [{title, detail, ref}], mảng rỗng là rẽ nhánh. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
+// Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
 export const FROM_UI = {
   ask: ['acct', 'text', 'cfg', 'msg'], prompt: ['acct', 'card', 'text', 'cfg', 'msg'], split: ['acct', 'card', 'turn', 'items'], stop: ['acct', 'card'], retry: ['acct', 'card', 'cfg'],
-  answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tài khoản main
-  'acct-add': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
-  'acct-cancel': ['acct'], 'acct-logout': ['acct'], 'acct-check': ['acct'],
+  answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tab đầu danh sách
+  'acct-add': ['inst'], 'acct-list': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
+  'acct-cancel': ['acct'], 'acct-check': ['acct'],
 };
 
 // Một phần tử của `accounts`: {id, name, color, main, auth: true|false|null (đang hỏi lần đầu), email, plan, models: [{id, name}],
 // folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
 export const FROM_DAEMON = {
   welcome: ['version', 'accounts'], accounts: ['list'],
-  ok: ['req'], err: ['req', 'message'], // `ok` của acct-add có thêm `id`
+  ok: ['req'], err: ['req', 'message'], // `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
   root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],

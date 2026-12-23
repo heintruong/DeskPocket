@@ -179,16 +179,18 @@ export const backend = {
   /** Tài khoản: mỗi tài khoản một tab, một bàn. Lệnh bị từ chối thì Promise bị từ chối kèm lý do. */
   desks: {
     on(fn) { onDesks = fn; tell(); }, // fn(list) mỗi khi có gì đổi; mỗi phần tử như trong src/wire.js, thêm `limits`
-    async add() { // → id của tab mới, khi nó đã có trong danh sách: `accounts` (SSE) có thể tới trước hoặc sau `ok` (POST)
-      const { id } = await post({ t: 'acct-add' });
+    /** Các instance Claude Code có trên máy mà chưa mở thành tab: ['claude', 'claude-worker'…]. */
+    instances: async () => (await post({ t: 'acct-list' })).list ?? [],
+    /** Mở tab cho instance `inst` (chưa có thì daemon tạo) → id của tab, khi nó đã có trong danh sách: `accounts` (SSE) có thể tới trước hoặc sau `ok` (POST). */
+    async add(inst) {
+      const { id } = await post({ t: 'acct-add', inst });
       if (!accts?.some(a => a.id === id)) await new Promise((ok, no) => adding.add({ id, ok, no }));
       return id;
     },
     set: (id, { name, color }) => post({ t: 'acct-set', acct: id, name, color }),
-    remove: id => post({ t: 'acct-remove', acct: id }),
+    remove: id => post({ t: 'acct-remove', acct: id }), // đóng tab: đăng nhập của instance giữ nguyên
     login: (id, kind) => post({ t: 'acct-login', acct: id, kind }), // kind: 'claude' | 'console'
     cancel: id => post({ t: 'acct-cancel', acct: id }),
-    logout: id => post({ t: 'acct-logout', acct: id }),
     check: id => post({ t: 'acct-check', acct: id }),
   },
   /** Thư mục gần đây của bàn `on`. */
