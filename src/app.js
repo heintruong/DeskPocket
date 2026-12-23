@@ -21,6 +21,7 @@ let conn={connected:true}; // the backend's connection (backend.onStatus); a bac
 /* ===== icons ===== */
 const I={
  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+ minus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
  send:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
  close:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
  expand:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg>',
@@ -130,13 +131,16 @@ function spawnChild(p,o){
 function subBottom(c){return Math.max(c.y+c.el.offsetHeight,...kids(c).map(subBottom))}
 function shift(c,dy){c.y+=dy;place(c);kids(c).forEach(k=>shift(k,dy))}
 const GAP=76; // vertical space between sibling cards: leaves room for the character sitting on the lower card
-function settle(){ // push siblings (with their subtrees) down so nothing overlaps
+// Push cards (with their subtrees) down so nothing overlaps. Only cards that stand in the same column push each other, and a card you
+// dragged (c.moved) stays where you put it: you tidy the desk once, and work going on does not undo it.
+const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
+function settle(){
  const tops=[...cards.values()].filter(c=>c.type==='work'&&!c.parent).sort((a,b)=>a.y-b.y); // first cards too, when they share a column: a chat grows where it stands
  tops.forEach((b,i)=>tops.slice(0,i).forEach(a=>{
-  if(a.desk!==b.desk||a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth)return;
+  if(b.moved||a.desk!==b.desk||apart(a,b))return;
   const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)}));
  for(const p of cards.values()){const ks=kids(p).sort((a,b)=>a.y-b.y);
-  for(let i=1;i<ks.length;i++){const need=subBottom(ks[i-1])+GAP-ks[i].y;if(need>0)shift(ks[i],need)}}
+  ks.forEach((b,i)=>{if(!b.moved)ks.slice(0,i).forEach(a=>{if(apart(a,b))return;const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)})})}
 }
 const alive=c=>cards.has(c.id);
 const chip=(cls,t)=>`<span class="chip ${cls}">${t}</span>`;
@@ -188,9 +192,10 @@ function endNote(c,t){ // how a turn that is over ended, when it did not just en
  return h+(t.error&&!(t===last(c)&&c.status==='error')?logLine('✕ '+t.error):'');
 }
 // A list Claude made (desk.list): one row per piece of work, each can become its own card. Its text is Claude's, so reveal() it.
+const rowsOpen=l=>l.items.map((i,n)=>n).filter(n=>!l.items[n].asked&&!cards.get(l.items[n].card)); // rows that are not a card yet
 function listTpl(t,l){
- const kid=i=>cards.get(i.card),btn=i=>kid(i)?html`<button class="wgo" data-act="lgo" title="Tới card này">${unsafeHTML(stChip(kid(i).status))}</button>`:html`<button class="btn" data-act="lsplit" ?disabled=${i.asked}>Tách ra</button>`;
- return html`<div class="wl" data-turn=${t.id} data-l=${l.id}><div class="wlh"><b>${unsafeHTML(reveal(l.title))}</b><span class="sp"></span>${l.sel.size>1?html`<button class="btn pri" data-act="lsplitsel">Tách ${l.sel.size} dòng đã chọn</button>`:html`<small>${l.items.length} việc</small>`}</div>
+ const kid=i=>cards.get(i.card),open=rowsOpen,btn=i=>kid(i)?html`<button class="wgo" data-act="lgo" title="Tới card này">${unsafeHTML(stChip(kid(i).status))}</button>`:html`<button class="btn" data-act="lsplit" ?disabled=${i.asked}>Tách ra</button>`;
+ return html`<div class="wl" data-turn=${t.id} data-l=${l.id}><div class="wlh" title=${l.title}><small>${l.items.length} việc</small><span class="sp"></span>${open(l).length>1?html`<button class="btn" data-act="lall">${open(l).every(n=>l.sel.has(n))?'Bỏ chọn':'Chọn hết'}</button>`:nothing}${l.sel.size>1?html`<button class="btn pri" data-act="lsplitsel">Tách ${l.sel.size} dòng đã chọn</button>`:nothing}</div>
   ${l.items.map((i,n)=>html`<div class="wr" data-i=${n}><button class="wsel" role="checkbox" data-act="lpick" aria-checked=${l.sel.has(n)} aria-label="Chọn dòng này" ?disabled=${i.asked||!!kid(i)}><i></i></button><div class="wt">${i.ref?html`<span class="chip id">${unsafeHTML(reveal(i.ref))}</span>`:nothing}${unsafeHTML(reveal(i.title))}${i.detail?html`<small>${unsafeHTML(reveal(i.detail))}</small>`:nothing}</div>${btn(i)}</div>`)}</div>`;
 }
 const turnTpl=(c,t,all)=>{const a=answer(t);
@@ -269,7 +274,7 @@ const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
 const AICON={md:I.doc,html:I.web,diff:I.doc},AKIND={md:'Tài liệu',html:'HTML',diff:'Thành quả'};
 const artChips=c=>c.artifacts?.length||c.changes?.length?`<div class="arts">${(c.artifacts||[]).map(a=>`<button class="art" data-act="art" data-a="${esc(a.id)}" title="${esc(a.path||a.title)}">${AICON[a.kind]}<span>${esc(a.title)}</span>${a.versions.length>1?`<small>v${a.versions.length}</small>`:''}</button>`).join('')}${c.changes?.length?`<button class="art" data-act="art" data-a="changes">${I.doc}<span>Thành quả</span><small>${c.changes.length} file</small></button>`:''}</div>`:'';
 // a card's artifact by id; 'changes' is the files a card changed, shown in the same viewer (no versions)
-const artOf=(c,id)=>id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
+const artOf=(c,id)=>id==='progress'?worked(c)&&{id,kind:'progress',title:nameOf(c),versions:[{content:''}]}:id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
 const docArt=d=>artOf(cards.get(d.src),d.art);
 // changed files: [{path, from?, status, lines, add?, del?}] (docs/UI-SPEC.md §2)
 const FST={modified:['M','Sửa'],added:['A','Thêm'],deleted:['D','Xóa'],renamed:['R','Đổi tên']};
@@ -288,18 +293,41 @@ const syncSend=el=>el.querySelectorAll('.send').forEach(b=>b.disabled=!conn.conn
 const workTpl=c=>html`${unsafeHTML(`<div class="head">${stChip(c.status)}${c.ref?chip('id',reveal(c.ref)):''}${folderChip(c)}${headBtns(c)}</div>
   ${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
 const SOME=8; // files listed on a Thành quả card; the rest are one click away
+// Thành quả và Tiến độ không chép lại tên việc: card nguồn ở ngay bên cạnh, tên nằm ở title của đầu card
 function docHtml(c){ // a pinned artifact: always its latest version
+ if(c.art==='progress')return progHtml(c);
  const a=docArt(c),v=a?.versions.at(-1),s=cards.get(c.src),said=c.art==='changes'&&s?.changed?.body; // what Claude said in the turn that last changed the files
- return c.art==='changes'?`<div class="head">${chip('id',AKIND.diff)}<span class="sp"></span>${a?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
-  <div class="title">${esc(s?.title||'Kết quả')}</div>${said?`<div class="planbox md docbox said">${md(said)}</div>`:''}
+ return c.art==='changes'?`<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id',AKIND.diff)}${a?`<span class="time">${a.changes.length} file</span>`:''}<span class="sp"></span>${a?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
+  ${said?`<div class="planbox md docbox said">${md(said)}</div>`:''}
   ${a?`<div class="flist">${a.changes.slice(0,SOME).map(f=>`<div>${fStat(f)}<code title="${fPath(f)}">${fPath(f)}</code><span class="sp"></span>${fNums(f)}</div>`).join('')}${a.changes.length>SOME?`<button class="art" data-act="expand">và ${a.changes.length-SOME} file nữa</button>`:''}</div>`:'<div class="sum">Không còn thay đổi nào: các file đã về như trước khi card này sửa.</div>'}`
   :a?`<div class="head">${chip('id',AKIND[a.kind])}${a.versions.length>1?`<span class="time">v${a.versions.length}</span>`:''}<span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
   <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
   ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
 }
+/* BẢN THỬ (chưa có plan): card Tiến độ. Mỗi mốc của một việc là một dòng trên một card đi kèm, tự ra bàn như Thành quả.
+   Mốc lấy từ những gì bàn đã biết: câu bạn nhờ, quyết định của bạn, todo xong, file đổi, tài liệu, lượt xong / dừng / lỗi. */
+const MK={ask:'peri',you:'butter',todo:'mint',files:'peach',doc:'peri',done:'mint',bad:'rose'};
+const worked=c=>!!c?.marks?.some(m=>!['ask','done','bad'].includes(m.k)); // a plain question and its answer need no such card
+function mark(c,k,t){
+ if(!alive(c)||c.type!=='work')return;const m=c.marks??=[];
+ if(k==='files'&&m.at(-1)?.k==='files')m.pop(); // the count grows: one line
+ m.push({k,t:String(t).replace(/\s+/g,' ').slice(0,120),at:Date.now()});
+}
+const hhmm=t=>new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+function progHtml(c){
+ const s=cards.get(c.src),ms=s?.marks||[],busy=s&&stateOf(s.status).busy;
+ return `<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id','Tiến độ')}<span class="time">${ms.length} mốc</span><span class="sp"></span><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
+  <div class="marksw"><div class="marks">${ms.map((m,i,l)=>`<div class="mk${i===l.length-1&&!busy?' cur':''}" style="--c:var(--${MK[m.k]})"><i></i><span>${esc(m.t)}</span><time>${hhmm(m.at)}</time></div>`).join('')}${
+   busy?`<div class="mk cur run" style="--c:var(--${stateOf(s.status).color})"><i></i><span>${esc(s.decide?'Đang chờ bạn…':s.busy||busy)}</span></div>`:''}</div></div>`;
+}
+// a long list scrolls in its box and follows the newest mark until you scroll up; "⋯" at an edge says there is more that way
+const markEdges=m=>{const w=m.parentElement;w.classList.toggle('up',m.scrollTop>2);w.classList.toggle('down',m.scrollHeight-m.scrollTop-m.clientHeight>2)};
+document.addEventListener('scroll',e=>{const m=e.target;if(!m.matches?.('.marks'))return;const c=cardOf(m);if(c){c.mfree=m.scrollHeight-m.scrollTop-m.clientHeight>24;c.mtop=m.scrollTop}markEdges(m)},true);
 const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
-// what you type on a pinned artifact goes to the card that made it (onPrompt)
-const docFoot=c=>html`<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${c.art==='changes'?'Sửa thêm hay commit…':'Hỏi hoặc nhờ sửa tài liệu này…'}></textarea><button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+// A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
+// Thành quả and Tiến độ have no box: typing there would add nothing to typing on the card itself.
+const docAsk=c=>c.type==='doc'&&!['changes','progress'].includes(c.art);
+const docFoot=c=>html`<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea><button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wire it once
  const inp=root.querySelector('.prompt');if(!inp||inp.dataset.wired)return;inp.dataset.wired=1;
  attachInput(inp,{commands,files:()=>filesIn(c()?.cfg.folder),onCommand});
@@ -309,10 +337,12 @@ function render(c){
  if(c.status!==c.was){c.fresh=c.status==='done'&&c.type==='work';c.was=c.status;rows(c)}
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
- paint(c.type==='work'?workTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docFoot(c)}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
+ paint(c.type==='work'?workTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
  syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'?cards.get(c.src):c));stick(c.inner);
+ {const m=c.art==='progress'&&c.inner.querySelector('.marks');if(m){m.scrollTop=c.mfree?c.mtop:m.scrollHeight;markEdges(m)}}
  relayout();
- if(settings.autoPin&&(c.artifacts?.length||c.changes?.length))requestAnimationFrame(()=>autoPin(c));
+ if(settings.autoPin&&(c.artifacts?.length||c.changes?.length||worked(c)))requestAnimationFrame(()=>autoPin(c));
+ {const p=cards.get(c.pins?.progress);if(p)soon(p)} // its Tiến độ card says what it is doing now
 }
 const rows=c=>{const p=cards.get(c.parent);if(p?.turns.some(t=>t.lists.length))soon(p)}; // the list a card came from shows its state
 const soon=c=>{c.sq||=requestAnimationFrame(()=>{c.sq=0;if(alive(c))render(c)})}; // text and log lines as they come: at most one drawing per frame
@@ -398,7 +428,7 @@ const desk={
   if(parent.forking){parent.forking=false;focusPrompt(c)} // you asked for this branch: type right away
   return c;
  },
- turn(c,t){if(alive(c)){begin(c,t);c.fresh=false;render(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
+ turn(c,t){if(alive(c)){begin(c,t);mark(c,'ask',t.text||'Bắt đầu');c.fresh=false;render(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
   const mine=c.queue.find(q=>q.id===id);let ts;
@@ -409,10 +439,11 @@ const desk={
   if(!alive(c))return;
   if(patch.status&&patch.status!=='wait')c.decide?.settle(c.decide.cancel); // no longer waiting on you
   const {body,todos,...rest}=patch,t=last(c);Object.assign(c,rest); // body and todos belong to the last turn; error to the card and, below, to the turn it ended
-  if(t&&todos)t.todos=todos;
-  if(patch.changes)c.changed=t;
+  if(t&&todos){const was=new Set(t.todos.filter(x=>x.done).map(x=>x.t));todos.filter(x=>x.done&&!was.has(x.t)).forEach(x=>mark(c,'todo',x.t));t.todos=todos}
+  if(patch.changes){c.changed=t;if(patch.changes.length)mark(c,'files',`Đã đổi ${patch.changes.length} file`)}
   if(t&&body!=null){t.body=body;t.stream=''} // the final text replaces what streamed
-  if(t?.state==='running'&&['done','error'].includes(patch.status))finish(c,patch.status==='error'?'error':body==null?'stopped':'done',{body,error:patch.error}); // done without an answer: stopped
+  if(t?.state==='running'&&['done','error'].includes(patch.status)){const how=patch.status==='error'?'error':body==null?'stopped':'done';finish(c,how,{body,error:patch.error}); // done without an answer: stopped
+   mark(c,how==='done'?'done':'bad',how==='done'?'Xong lượt này':how==='stopped'?'Đã dừng':patch.error||'Có lỗi')}
   if(patch.context!=null)setContext(patch.context,c.desk);render(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
  },
@@ -444,7 +475,7 @@ function attach(c,{id,kind,title,content,path}){
  const list=c.artifacts??=[];let a=id!=null&&list.find(x=>x.id===String(id));
  if(!a)list.push(a={id:String(id??'a'+(++aseq)),kind,title:title||'Không tên',path,versions:[]});
  else Object.assign(a,{kind,title:title||a.title,path:path??a.path});
- if(a.versions.at(-1)?.content!==String(content??''))a.versions.push({content:String(content??''),at:Date.now()});
+ if(a.versions.at(-1)?.content!==String(content??'')){a.versions.push({content:String(content??''),at:Date.now()});mark(c,'doc',`${AKIND[a.kind]}: ${a.title}${a.versions.length>1?` · v${a.versions.length}`:''}`)}
  render(c);
  const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
  return a.id;
@@ -454,9 +485,9 @@ function attach(c,{id,kind,title,content,path}){
 const OUT=3;
 function autoPin(c){
  if(!settings.autoPin||!alive(c)||c.type==='doc')return;
- const ids=[...(c.artifacts||[]).map(a=>a.id).filter(id=>id!=='plan'),...(c.changes?.length?['changes']:[])],pins=c.pins??={},t=last(c)?.id;
+ const ids=[...(c.artifacts||[]).map(a=>a.id).filter(id=>id!=='plan'),...(c.changes?.length?['changes']:[]),...(worked(c)?['progress']:[])],pins=c.pins??={},t=last(c)?.id;
  if(c.outTurn!==t){c.outTurn=t;c.outN=0}
- for(const id of ids)if(!(id in pins))pins[id]=id==='changes'||c.outN++<OUT?spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true}).id:null;
+ for(const id of ids)if(!(id in pins))pins[id]=id==='changes'||id==='progress'||c.outN++<OUT?spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true}).id:null;
 }
 onChange(()=>cards.forEach(autoPin)); // turning it on brings out what is already on the desk
 function pin(c,id){ // put an artifact on the desk, next to its card; once only
@@ -472,7 +503,7 @@ function openDecision(c,kind,data,cancel){
  return new Promise(res=>{
   const d={kind,...data,cancel,done:false,opened:performance.now()},t=last(c),keep=e=>t?.events.push({...e,at:t.logs.length}); // stays in the turn's history
   d.settle=(v,note)=>{if(d.done)return;d.done=true;if(c.decide===d)c.decide=null;res(v);
-   if(!alive(c))return;if(note){keep({k:'decide',t:note});c.status='working'}render(c)};
+   if(!alive(c))return;if(note){keep({k:'decide',t:note});mark(c,'you',note);c.status='working'}render(c)};
   const {sel,...asked}=data;keep({k:'ask',kind,...asked});
   c.decide=d;c.status='wait';render(c);
  });
@@ -524,10 +555,10 @@ const focusPrompt=c=>{if(!typing())c.el.querySelector('.prompt')?.focus({prevent
 // user typed into a card, busy or not: it waits in the card until the backend says Claude reads it (desk.turn)
 function onPrompt(c,text,typed){
  if(!alive(c))return;
- if(c.type==='doc'){ // a pinned artifact runs nothing: its card answers, and has to know which document you mean
-  const s=cards.get(c.src),a=docArt(c);if(!s||blocked(s))return;
+ if(c.type==='doc'){ // a pinned document runs nothing: its card answers, and has to know which document you mean
+  const s=cards.get(c.src),a=docArt(c);if(!s||!a||!docAsk(c)||blocked(s))return;
   draft(c,'');toast(`Đã gửi vào card “${nameOf(s)}”`);
-  return onPrompt(s,a&&a.kind!=='diff'?`Về tài liệu "${a.path||a.title}": ${text}`:text);
+  return onPrompt(s,`Về tài liệu "${a.path||a.title}": ${text}`);
  }
  if(blocked(c))return;
  if(typed)draft(c,'');
@@ -557,6 +588,7 @@ const ACT={
  start:(c,b)=>onPrompt(c,draftOf(c),true), // what you typed goes along; the backend puts the work itself in front
  lpick:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.has(i)?l.sel.delete(i):l.sel.add(i);render(c)},
  lsplit:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.delete(i);splitOff(c,b.closest('.wl').dataset.turn,[l.items[i]])},
+ lall:(c,b)=>{const l=listOf(c,b),o=rowsOpen(l);o.every(n=>l.sel.has(n))?l.sel.clear():o.forEach(n=>l.sel.add(n));render(c)}, // every row that is not a card yet, or none
  lsplitsel:(c,b)=>{const l=listOf(c,b),is=[...l.sel].sort((x,y)=>x-y).map(i=>l.items[i]);l.sel.clear();splitOff(c,b.closest('.wl').dataset.turn,is)},
  lgo:(c,b)=>{const k=cards.get(listOf(c,b).items[+b.closest('.wr').dataset.i].card);if(k){closeModal();goTo(k)}},
  bottom:(c,b)=>stick(b.parentElement,true),
@@ -631,7 +663,7 @@ board.addEventListener('pointermove',e=>{
  else if(drag.size)resize(drag.size,drag.w+dx/cam.k,Math.abs(dy)>3&&drag.h?drag.h+dy/cam.k:0);
  else if(drag.box){const r=board.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;drag.ex=x;drag.ey=y;
   Object.assign(marquee.style,{left:Math.min(x,drag.sx)+'px',top:Math.min(y,drag.sy)+'px',width:Math.abs(x-drag.sx)+'px',height:Math.abs(y-drag.sy)+'px'})}
- else{for(const g of drag.group){g.c.x=g.ox+dx/cam.k;g.c.y=g.oy+dy/cam.k;place(g.c)}drawEdges()}
+ else{for(const g of drag.group){g.c.x=g.ox+dx/cam.k;g.c.y=g.oy+dy/cam.k;g.c.moved=true;place(g.c)}drawEdges()}
 });
 board.addEventListener('pointerup',()=>{
  if(drag?.box&&drag.ex!=null){ // every card the box touches, in world coordinates
@@ -648,7 +680,7 @@ function resize(c,w,h){
 }
 world.addEventListener('dblclick',e=>{if(e.target.closest('.rsz'))resize(cardOf(e.target))});
 const scrolls=el=>el&&(el.matches('.planbox')||el.scrollHeight>el.clientHeight);
-function* inScroll(el){while(el=el.closest('.prompt,.thread,.planbox,.decide .cmd,.decide .diff')){yield el;el=el.parentElement}}
+function* inScroll(el){while(el=el.closest('.prompt,.thread,.planbox,.marks,.decide .cmd,.decide .diff')){yield el;el=el.parentElement}}
 board.addEventListener('wheel',e=>{
  if(!e.ctrlKey&&!e.metaKey&&[...inScroll(e.target)].some(scrolls))return; // a chat, a long plan or command scrolls by itself
  e.preventDefault();const r=board.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;
@@ -720,7 +752,10 @@ const drawTop=initTopBar($('#cfgbar'));
 $('#tb-new').innerHTML=I.plus+'Hỏi Claude';$('#tb-new').onclick=openComposer;
 $('#tb-note').innerHTML=I.note+'Ghi chú';
 $('#tb-note').onclick=()=>{const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);const n=addCard({type:'note',x:p.x,y:p.y,text:''});setTimeout(()=>n.el.querySelector('.txt').focus(),60)};
-$('#tb-fit').innerHTML=I.fit+'Vừa màn hình';$('#tb-fit').onclick=fitView;
+// zoom cluster (bottom left): − · the level, a click on it goes back to 100% · + · fit the desk on show. Zooms about the middle of the screen
+function zoomTo(k){k=Math.min(1.6,Math.max(.35,k));const mx=board.clientWidth/2,my=board.clientHeight/2,w=toWorld(mx,my);cam.k=k;cam.x=mx-w.x*k;cam.y=my-w.y*k;applyCam(true)}
+$('#zout').innerHTML=I.minus;$('#zout').onclick=()=>zoomTo(cam.k/1.2);$('#zin').innerHTML=I.plus;$('#zin').onclick=()=>zoomTo(cam.k*1.2);$('#zoomlbl').onclick=()=>zoomTo(1);
+$('#tb-fit').innerHTML=I.fit;$('#tb-fit').onclick=fitView;
 const syncMode=()=>{$('#theme').innerHTML=document.documentElement.dataset.mode==='dark'?I.sun:I.moon};
 $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'?'light':'dark'});
 onChange(syncMode);syncMode();

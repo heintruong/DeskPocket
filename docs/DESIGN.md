@@ -31,7 +31,7 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 │                                                                      │
 │      canvas lưới: card nối với nhau, kéo để dời bàn, ⌘/Ctrl+cuộn zoom │
 │                                                                      │
-│ 100%            ( + Hỏi Claude · Ghi chú · Vừa màn hình )   (♪ radio) │ ← thanh công cụ, radio
+│ (− 100% + ⛶)        ( + Hỏi Claude · Ghi chú )              (♪ radio) │ ← thu phóng, thanh công cụ, radio
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -43,7 +43,7 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 
 ## 3. Card
 
-Card là thành phần quan trọng nhất. Card làm việc rộng **380px**, kéo góc để đổi từ 320 tới 720px (card sản phẩm ghim và ghi chú có cỡ riêng). Bo góc `var(--radius)`, nền `card`, bóng `shadow`. Từ trên xuống:
+Card là thành phần quan trọng nhất. Card làm việc rộng **380px**, kéo góc để đổi từ 320 tới 720px (card sản phẩm ghim và ghi chú có cỡ riêng). Bo góc `var(--radius)`, nền `card`, bóng `shadow`. Card việc, từ trên xuống:
 
 | Vùng | Nội dung | Ghi chú |
 |---|---|---|
@@ -57,7 +57,11 @@ Card là thành phần quan trọng nhất. Card làm việc rộng **380px**, k
 | Chân card | Ô gõ có chip model và nút gửi; khi bận thì thêm dòng "đang làm…" phía trên và nút **Dừng** cạnh nút gửi | Ô gõ luôn mở |
 
 - **Nhân vật** ngồi ở góc trên phải, đè lên mép card, bong bóng chữ phía trên. Không bao giờ che nút.
-- **Card ghi chú** (vàng `note`) và **card để xem** (tài liệu, Thành quả) là hai kiểu riêng, không có trạng thái. Card để xem nối với card nguồn bằng **nét đứt**: nét liền là việc, nét đứt là thứ để xem.
+- **Card ghi chú** (vàng `note`) và **card đi kèm** (tài liệu, Thành quả, Tiến độ) là hai kiểu riêng, không có trạng thái. Card đi kèm nối với card nguồn bằng **nét đứt**: nét liền là việc, nét đứt là thứ để xem.
+- **Card việc nổi, card đi kèm nằm phẳng.** Card việc là thứ bạn làm cùng Claude nên nổi trên bàn: nền `card`, bóng `shadow`, dải màu trạng thái. Card đi kèm chỉ để xem nên lùi lại như tờ giấy đặt trên bàn: nền gần màu bàn (`--paper`), viền mảnh (`--rim`), không dải màu, **không bóng** trừ khi đang kéo. Nhìn lướt là biết đâu là việc. Ở chế độ tối bóng gần như không thấy, nên nền và viền phải đủ để phân biệt.
+  - **Không hộp trong hộp:** chữ nằm thẳng trên giấy. Chỉ code, ảnh thu nhỏ HTML và ô gõ có nền hoặc viền riêng; code và ô gõ dùng nền `card` để nổi lên khỏi giấy.
+  - **Chữ phụ** trên giấy đậm hơn `muted` thường (pha thêm `text`), đạt ít nhất 4.5:1 ở cả hai chế độ.
+  - `--paper`, `--rim` pha từ token có sẵn ngay tại `.card.doc` trong `index.html`, không phải token của theme.
 - **Card mới** hiện bằng khoảnh khắc `appear`; card đóng thì cả nhánh cháy dọc đường nối (`fuse`).
 
 ## 4. Màu
