@@ -45,19 +45,21 @@ export function orth(x1,y1,x2,y2,top,bot){
  return rounded([[x1,y1],[ax,y1],[ax,ym],[bx,ym],[bx,y2],[x2,y2]]);
 }
 export function drawEdges(){
- const seen=new Set();
- for(const c of cards.values()){
-  const p=cards.get(c.parent);if(!p)continue;const id='e-'+c.id;seen.add(id);
+ // measure every card first, then write: a size read after a write makes the browser lay out the whole desk again, once per edge
+ const lines=[],seen=new Set();
+ for(const c of cards.values()){const p=cards.get(c.parent);if(p)lines.push([c,p,p.el.offsetWidth,c.el.offsetHeight])}
+ for(const [c,p,pw,ch] of lines){
+  const id='e-'+c.id;seen.add(id);
   let g=edgeEls.get(id);
   if(!g){g=document.createElementNS(NS,'g');
    g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
    layer(c.desk).svg.appendChild(g);edgeEls.set(id,g);
    g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}
-  const x1=p.x+p.el.offsetWidth,y1=p.y+36,x2=c.x,y2=c.y+36;
-  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+c.el.offsetHeight));
+  const x1=p.x+pw,y1=p.y+36,x2=c.x,y2=c.y+36;
+  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+ch));
   const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
   const cls=['eg'];if(c.type==='doc')cls.push('doc'); // dashed: a thing to look at, not work
- if(g.dataset.fresh)cls.push('fresh');
+  if(g.dataset.fresh)cls.push('fresh');
   if(stateOf(c.status).flow)cls.push('active');
   if(g.classList.contains('fading'))cls.push('fading');
   g.setAttribute('class',cls.join(' '));
