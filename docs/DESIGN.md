@@ -124,7 +124,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
 | Tab tài khoản | `#tabs`, `.tab` (`.dot` chấm màu, `.tn` tên, `.tc` số việc, `.tr` chấm đang chạy) | Mỗi tài khoản một tab trên thanh trên cùng. Chấm là chữ cái đầu trên nền nhạt 32% của màu tài khoản, chữ dùng token `-t` của màu đó (như chip trạng thái), đọc rõ ở cả sáng và tối. Tab ẩn hiện **số việc Cần bạn** (màu nhóm Cần bạn), không có thì **một chấm nhấp nháy** khi có card đang chạy (màu nhóm Đang chạy; giảm chuyển động thì đứng yên). Tab đang mở hiện **bánh răng nhỏ**: bấm lần nữa là mở trang cài đặt tài khoản. Tên dài cắt bằng `…`; nhiều tab thì hàng tab cuộn ngang, không đẩy mất phần bên phải |
 
-Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/app.js`, cỡ 12–15px, dùng `currentColor`. Không trộn bộ icon khác.
+Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12–15px, dùng `currentColor`. Không trộn bộ icon khác.
 
 ## 8. Chuyển động và âm thanh
 

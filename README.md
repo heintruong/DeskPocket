@@ -18,6 +18,7 @@ Mở http://localhost:5180. Daemon dùng đăng nhập Claude Code sẵn có tr�
 ```
 index.html              khung trang và CSS (mọi màu đọc từ token của theme)
 src/app.js              canvas, card, đường nối, camera, và `desk` API
+src/ui.js                icon, hàm DOM nhỏ, chip, thông báo nhanh
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
 src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
 src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
