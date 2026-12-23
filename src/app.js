@@ -3,6 +3,7 @@
 import { settings, set, apply, onChange, sound, roster, pack, charAt, DEFAULTS } from './look.js';
 import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
+import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { I, $, esc, sleep, NS, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
@@ -16,11 +17,10 @@ import { mountWidgets } from './widgets.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 apply();
-const MOCK=new URLSearchParams(location.search).has('mock');
 const {backend}=await import(MOCK?'./mock.js':'./bridge.js');
 let conn={connected:true}; // the backend's connection (backend.onStatus); a backend without one is always there
 
-const board=$('#board'),world=$('#world');
+const board=$('#board');
 
 /* ===== chibi (sprite from the active character pack, assets/characters/; editable in settings) ===== */
 function setChibi(c,state,bubble){
@@ -33,20 +33,10 @@ function setChibi(c,state,bubble){
  if(bubble){if(b.textContent!==bubble){b.textContent=bubble;b.style.animation='none';b.offsetWidth;b.style.animation=''}b.style.display=''}else b.style.display='none';
 }
 
-/* ===== desks: one per account (tab). Each is a layer of #world with its own cards, edges, camera and context ring ===== */
-const layers=new Map();
-let cur=settings.desk,accts=null; // the desk on show · the accounts as the backend lists them (null: not heard yet)
-function layer(id){
- let l=layers.get(id);if(l)return l;
- const el=document.createElement('div'),svg=document.createElementNS(NS,'svg');el.className='desk'+(id===cur?'':' off');svg.setAttribute('class','edges');
- el.append(svg);world.append(el);layers.set(id,l={el,svg,cam:{x:0,y:0,k:1},ctx:MOCK&&id==='claude'?42:0,used:false}); // the mock's first desk starts with a demo value
- return l;
-}
-const here=()=>[...cards.values()].filter(c=>c.desk===cur);
+let accts=null; // the accounts as the backend lists them (null: not heard yet)
 const acct=()=>accts?.find(a=>a.id===cur);
 
 /* ===== camera ===== */
-let cam=layer(cur).cam; // the camera of the desk on show: changing desk points this at the other desk's
 function applyCam(anim){
  world.classList.toggle('anim',!!anim);board.classList.toggle('anim',!!anim);
  world.style.transform=`translate(${cam.x}px,${cam.y}px) scale(${cam.k})`;
@@ -77,7 +67,7 @@ function fitView(){
 }
 
 /* ===== cards ===== */
-const cards=new Map();let seq=0;
+let seq=0;
 function addCard(o){
  const par=cards.get(o.parent);
  // a card made by hand starts from the top bar; a card made from another one copies that card's settings (docs/UI-SPEC.md §4)
@@ -93,7 +83,6 @@ function addCard(o){
  if(!c.quiet)ensureVisible(c);return c;
 }
 function place(c){c.el.style.left=c.x+'px';c.el.style.top=c.y+'px'}
-const kids=c=>[...cards.values()].filter(k=>k.parent===c.id);
 function spawnChild(p,o){
  const ks=kids(p);const y=ks.length?Math.max(...ks.map(k=>subBottom(k)))+GAP:p.y;
  // children of a first card take the next roster slot (2, 3, 4, then wrap); deeper cards keep their parent's slot
@@ -114,7 +103,6 @@ function settle(){
  for(const p of cards.values()){const ks=kids(p).sort((a,b)=>a.y-b.y);
   ks.forEach((b,i)=>{if(!b.moved)ks.slice(0,i).forEach(a=>{if(apart(a,b))return;const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)})})}
 }
-const alive=c=>cards.has(c.id);
 // who a task is assigned to; color is a token name ('peri'), anything else gets no color
 const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(--${a.color});--ct:var(--${a.color}-t)"`:''}>${esc(a.name[0])}</span>${esc(a.name)}`;
 /* ===== a card's chat: one block per turn, the same on the card and in the expanded panel ===== */
@@ -188,7 +176,6 @@ const taskBox=c=>`<div class="perm">${c.summary?`<div class="cmd ask"><span>${re
 const titleOf=c=>`<div class="title${isTask(c)?' all':''}" title="${esc(c.turns[0]?.text??nameOf(c))}">${isTask(c)?reveal(c.title):esc(nameOf(c))}</div>`;
 // what a card says before its first turn: the work itself
 const brief=c=>c.turns.length?'':(isTask(c)?taskBox(c):c.summary?`<div class="sum brief">${esc(c.summary)}</div>`:'')+(c.assignee||c.file?`<div class="meta">${c.assignee?who(c.assignee):''}<span class="sp"></span>${c.file?`<code>${esc(c.file)}</code>`:''}</div>`:'');
-const nameOf=c=>c.title||(c.meta?'Nhánh mới':'Việc mới');
 const planBtns=`<button class="btn pri" data-act="approve" data-mode="edits">Duyệt · tự nhận sửa file</button><button class="btn" data-act="approve" data-mode="ask">Duyệt · hỏi từng lần</button>`;
 // A permission request, the same on the card, in the strip and in the history: a verb that fits the tool, then exactly what it will do.
 // d = {tool, command, change?} (docs/UI-SPEC.md §5); reveal() spells out characters that would not show.
@@ -541,7 +528,6 @@ const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu
 const cfgOf=(c,text='',images=[])=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[],images});
 
 /* ===== interactions ===== */
-const cardOf=el=>cards.get(el.closest('.card')?.dataset.id);
 const typedIn=b=>b.closest('.decide')?.querySelector('.other-in')?.value.trim()??'';
 // a row (or several, or the words you selected) becomes a card that waits for you: nothing runs yet
 const listOf=(c,b)=>{const w=b.closest('.wl');return c.turns.find(t=>t.id===w.dataset.turn).lists.find(l=>l.id===w.dataset.l)};
@@ -781,7 +767,7 @@ function syncDesk(){setModels(acct()?.models);$('#empty').classList.toggle('gone
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
  closeModal();closeMenu();agOpen=null;select([]);drag=null;board.classList.remove('panning'); // a pan in progress must not move the other desk
- layer(cur).el.classList.add('off');cur=id;cam=layer(id).cam;layer(id).el.classList.remove('off');
+ showLayer(id);
  // model, mode, effort and folder are per desk: `settings.claude` is always the ones of the desk on show
  set({desks:{...settings.desks,[settings.desk]:settings.claude},desk:id,claude:{...DEFAULTS.claude,...settings.desks[id]}});
  applyCam();syncDesk();
