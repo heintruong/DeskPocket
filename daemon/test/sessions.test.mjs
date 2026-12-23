@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createSessions, cleanEnv, outsideCwd, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { GUIDE } from '../guide.js';
 import { FolderLock, Limiter } from '../queue.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
 
@@ -1334,13 +1335,36 @@ test('hai card cùng thư mục, cùng file: Thành quả của card nào chỉ 
   assert.deepEqual(marks, { A: ['-1', '+A'], B: ['-3', '+B'] });
 });
 
-test('công cụ của bàn: chỉ `document` và `list` được cho phép không hỏi, tên lạ cùng tiền tố vẫn hỏi; có cả khi Không thư mục', async () => {
-  const got = []; const r = await asking(async can => { got.push(await can('mcp__desk__document', { title: 'a' })); await can('mcp__desk__list', {}); got.push(await can('mcp__desk__khac', {})); });
+test('công cụ của bàn: chỉ `document`, `list` và `mark` được cho phép không hỏi, tên lạ cùng tiền tố vẫn hỏi; có cả khi Không thư mục', async () => {
+  const got = []; const r = await asking(async can => { got.push(await can('mcp__desk__document', { title: 'a' })); await can('mcp__desk__list', {}); await can('mcp__desk__mark', {}); got.push(await can('mcp__desk__khac', {})); });
   const a = await r.reply(false);
   await until(() => doneOf(r.out, r.card));
   assert.deepEqual([got[0], a.data.tool, got[1].behavior], [{ behavior: 'allow', updatedInput: { title: 'a' } }, 'mcp__desk__khac', 'deny']);
   assert.deepEqual(Object.keys(r.calls[0].options.mcpServers), ['desk']);
   assert.equal(r.calls[0].options.strictMcpConfig, true);
+});
+
+test('mốc Claude đặt: thành tin `mark` của đúng card, tối đa 20 mỗi lượt; câu gõ thêm trong cùng lần chạy là lượt mới nên đếm lại', async () => {
+  let go; const gate = new Promise(r => { go = r; }), errs = [];
+  const r = chat({ dài: async function* (call, o, sid) {
+    const mark = async t => (await o.mcpServers.desk.instance._registeredTools.mark.handler({ text: t }, {})).isError === true;
+    yield init(sid);
+    for (let i = 1; i <= 21; i++) errs.push(await mark('mốc ' + i));
+    yield said('U1', text('một')); await gate;
+    yield replay(await call.read()); errs.push(await mark('lượt hai'));
+    yield said('U2', text('hai')); yield ok;
+  } });
+  const id = await r.askNow('dài'); await r.post(id, 'thêm'); go();
+  await until(() => doneOf(r.out, id));
+  const seen = r.out.filter(m => ['turn', 'mark'].includes(m.t) && m.card === id).map(m => m.text);
+  assert.deepEqual(seen, ['dài', ...Array.from({ length: 20 }, (_, i) => 'mốc ' + (i + 1)), 'thêm', 'lượt hai']);
+  assert.deepEqual(errs, [...Array(20).fill(false), true, false]);
+});
+
+test('bộ hướng dẫn: mọi lượt đều có, kể cả Không thư mục; là prompt tùy biến, không phải preset claude_code; lần hỏi tài khoản thì không', async () => {
+  for (const folder of [true, false]) assert.equal(optionsFor({ cwd: os.tmpdir(), folder }, { mode: 'ask' }).systemPrompt, GUIDE);
+  let o; await probeAccount(a => { o = a.options; return { accountInfo: async () => ({}), supportedModels: async () => [] }; });
+  assert.equal(o.systemPrompt, undefined);
 });
 
 test('`@đường-dẫn` không được tự đọc: chữ do Claude viết cũng thành câu hỏi (dòng danh sách, đoạn trích), mà `@` thì không đi qua hook', () => {

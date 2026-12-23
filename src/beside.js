@@ -3,8 +3,9 @@
 import { cards, alive, nameOf, cardOf } from './state.js';
 import { stateOf } from './life.js';
 import { I, esc, chip } from './ui.js';
-import { md } from './md.js';
+import { md, reveal } from './md.js';
 import { frameDoc } from './artifact.js';
+import { worth } from './marks.js';
 import { html } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
@@ -38,21 +39,17 @@ export function docHtml(c){ // a pinned artifact: always its latest version
   <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
   ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
 }
-/* BẢN THỬ (chưa có plan): card Tiến độ. Mỗi mốc của một việc là một dòng trên một card đi kèm, tự ra bàn như Thành quả.
-   Mốc lấy từ những gì bàn đã biết: câu bạn nhờ, quyết định của bạn, todo xong, file đổi, tài liệu, lượt xong / dừng / lỗi. */
-const MK={ask:'peri',you:'butter',todo:'mint',files:'peach',doc:'peri',done:'mint',bad:'rose'};
-export const worked=c=>!!c?.marks?.some(m=>!['ask','done','bad'].includes(m.k)); // a plain question and its answer need no such card
-export function mark(c,k,t){
- if(!alive(c)||c.type!=='work')return;const m=c.marks??=[];
- if(k==='files'&&m.at(-1)?.k==='files')m.pop(); // the count grows: one line
- m.push({k,t:String(t).replace(/\s+/g,' ').slice(0,120),at:Date.now()});
-}
+/* ===== Tiến độ: what happened to a piece of work, one line each (docs/UI-SPEC.md §2). The desk notes most of it by itself; Claude adds
+   what the desk cannot see (desk.mark). Claude's own lines have a hollow dot, so its words never pass for something the desk saw. ===== */
+const MK={ask:'peri',you:'butter',todo:'mint',files:'peach',doc:'peri',done:'mint',bad:'rose',claude:'peri'};
+export const worked=c=>worth(c?.marks);
+export const mark=(c,add,...a)=>{if(alive(c)&&c.type==='work')add(c.marks??=[],...a)}; // add: one of the functions of src/marks.js
 const hhmm=t=>new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
 function progHtml(c){
  const s=cards.get(c.src),ms=s?.marks||[],busy=s&&stateOf(s.status).busy;
  return `<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id','Tiến độ')}<span class="time">${ms.length} mốc</span><span class="sp"></span><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
-  <div class="marksw"><div class="marks">${ms.map((m,i,l)=>`<div class="mk${i===l.length-1&&!busy?' cur':''}" style="--c:var(--${MK[m.k]})"><i></i><span>${esc(m.t)}</span><time>${hhmm(m.at)}</time></div>`).join('')}${
-   busy?`<div class="mk cur run" style="--c:var(--${stateOf(s.status).color})"><i></i><span>${esc(s.decide?'Đang chờ bạn…':s.busy||busy)}</span></div>`:''}</div></div>`;
+  <div class="marksw"><div class="marks">${ms.map((m,i,l)=>`<div class="mk${m.k==='claude'?' ai':''}${i===l.length-1&&!busy?' cur':''}" style="--c:var(--${MK[m.k]})" title="${m.k==='claude'?'Claude ghi: ':''}${esc(m.t)}"><i></i><span>${reveal(m.t)}</span><time>${hhmm(m.at)}</time></div>`).join('')}${
+   busy?`<div class="mk cur now" style="--c:var(--${stateOf(s.status).color})"><i></i><span>${esc(s.decide?'Đang chờ bạn…':s.busy||busy)}</span></div>`:''}</div></div>`;
 }
 // a long list scrolls in its box and follows the newest mark until you scroll up; "⋯" at an edge says there is more that way
 export const markEdges=m=>{const w=m.parentElement;w.classList.toggle('up',m.scrollTop>2);w.classList.toggle('down',m.scrollHeight-m.scrollTop-m.clientHeight>2)};

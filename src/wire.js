@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 4;
+export const VERSION = 5;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref}], mảng rỗng là rẽ nhánh. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
@@ -19,7 +19,7 @@ export const FROM_DAEMON = {
   ok: ['req'], err: ['req', 'message'], // `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
   root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],
-  attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
+  attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'], mark: ['card', 'text'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
   status: ['acct', 'auth', 'limits', 'queue'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],

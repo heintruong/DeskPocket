@@ -20,7 +20,7 @@ const D = s => s.split('\n').map(l => ({ k: l[0], t: l.slice(2) }));
 const TASKS = [
   { card: { ref: 'DEV-142', title: 'Fix login redirect loop', summary: 'OAuth callback làm mất returnTo khi cookie session refresh trên Safari.',
             assignee: { name: 'Minh', color: 'peach' }, file: 'auth/callback.ts' },
-    work: { grep: 'returnTo', diff: D(`  @@ -31,7 +31,12 @@
+    work: { found: 'Tìm ra nguyên nhân: Safari làm mới cookie giữa chừng nên mất returnTo', chose: 'Chọn cách mang returnTo trong OAuth state, cookie chỉ để dự phòng', grep: 'returnTo', diff: D(`  @@ -31,7 +31,12 @@
 - const returnTo = req.cookies.returnTo
 + // Safari ITP refreshes the session cookie mid-flow: carry returnTo in OAuth state
 + const returnTo = decodeState(req.query.state).returnTo
@@ -34,7 +34,7 @@ const TASKS = [
             report: { title: 'Fix redirect loop', summary: 'Giữ returnTo qua lần refresh cookie, thêm test cho Safari ITP.' } } },
   { card: { ref: 'DEV-150', title: 'Add CSV export to reports', summary: 'Stream các dòng analytics đã lọc ra CSV chuẩn RFC-4180, có UTF-8 BOM cho Excel.',
             assignee: { name: 'An', color: 'peri' }, file: 'src/reports/export.ts' },
-    work: { grep: 'exportReport', diff: D(`  @@ -14,9 +14,16 @@
+    work: { found: 'Hàm cũ nối chuỗi bằng dấu phẩy nên vỡ khi ô có dấu phẩy', chose: 'Dùng csv-stringify có sẵn trong dự án, stream từng dòng', grep: 'exportReport', diff: D(`  @@ -14,9 +14,16 @@
 - return rows.map(r => Object.values(r).join(','))
 + import { stringify } from 'csv-stringify'
 + const BOM = '\\uFEFF'
@@ -47,7 +47,7 @@ const TASKS = [
             report: { title: 'CSV export added', summary: 'Dùng csv-stringify có sẵn, stream không buffer toàn bộ dữ liệu, kèm BOM cho Excel.' } } },
   { card: { ref: 'DEV-153', title: 'Update onboarding copy', summary: 'Làm mới tooltip empty-state và checklist chào mừng cho đợt launch Q4.',
             file: 'docs/welcome.md' }, // nobody assigned: a task card does not need an owner
-    work: { grep: 'welcome', diff: D(`  @@ -3,6 +3,6 @@
+    work: { found: '14 chuỗi cần viết lại, key i18n giữ nguyên', chose: 'Viết lại theo giọng của trang chào mừng', grep: 'welcome', diff: D(`  @@ -3,6 +3,6 @@
 -   "empty.title": "No data yet",
 +   "empty.title": "Bắt đầu với dự án đầu tiên",
 -   "empty.body": "Create something to get started.",
@@ -288,6 +288,7 @@ async function files(c, desk, go, { cfg }) {
   const tick = i => { todos[i].done = true; desk.update(c, { todos: [...todos] }); };
   desk.update(c, { busy: 'đang làm…', todos: [...todos] }); desk.mood(c, 'type', 'làm nè!');
   await read(c, desk, go, '› Glob **/*desk* · 6 file'); tick(0);
+  desk.mark(c, 'Có 6 file cần dời, 2 chỗ import trỏ tới chúng');
   if (!['edits', 'bypass'].includes(cfg?.mode)) { // auto-accept and bypass skip the question
     await go.step(600); desk.mood(c, 'wait', 'cần bạn duyệt!');
     const ok = await desk.permission(c, { tool: 'Bash', command: 'mkdir -p desk && git mv notes/desk*.md sessions/desk-*.jsonl desk/' });
@@ -297,6 +298,7 @@ async function files(c, desk, go, { cfg }) {
   desk.mood(c, 'type', 'dời nè…');
   await read(c, desk, go, '› Bash mkdir -p desk'); tick(1);
   await read(c, desk, go, '› Bash git mv … · 6 file'); tick(2);
+  desk.mark(c, 'Dời bằng git mv để giữ lịch sử, đã sửa lại import');
   await finish(c, desk, go, 'Đã tạo `desk/`, dời 6 file cùng session chat vào đó và sửa 2 đường dẫn import.', { next: COMMIT, changes: [
       { path: 'desk/desk-idea.md', from: 'notes/desk-idea.md', status: 'renamed' },
       { path: 'desk/desk-plan.md', from: 'notes/desk-plan.md', status: 'renamed' },
@@ -325,11 +327,13 @@ async function task(c, desk, go, { text, cfg }) {
   const { card: k, work: w } = TASKS.find(t => text.toUpperCase().includes(t.card.ref)) ?? TASKS[0];
   desk.mood(c, 'type', 'typing!');
   await read(c, desk, go, `› Read ${k.file}`, `› Grep "${w.grep}" · 6 kết quả`);
+  desk.mark(c, w.found);
   const side = s => ({ text: w.diff.filter(l => (l.k === ' ' && !l.t.startsWith('@@')) || l.k === s).map(l => l.t).join('\n'), more: 0 });
   const ask = async data => { desk.mood(c, 'wait', 'cần bạn duyệt!'); const ok = await desk.permission(c, data); go.check(); desk.mood(c, 'type', 'typing!'); return ok; };
   if (!['edits', 'bypass'].includes(cfg?.mode) && !await ask({ tool: 'Edit', command: w.edit, change: { old: side('-'), new: side('+') } }))
     return failed(c, desk, 'Chưa sửa được file: bạn đã từ chối.');
   desk.log(c, `› Edit ${w.edit}  +${w.add} −${w.del}`);
+  desk.mark(c, w.chose);
   await go.step(600);
   const test = await ask({ tool: 'Bash', command: 'npm test' });
   await read(c, desk, go, ...(test ? ['› Bash npm test', '✓ 42 passed · 0 failed'] : ['✕ Bỏ qua test (bạn đã từ chối)']), `› Đọc lại ${w.edit}`);

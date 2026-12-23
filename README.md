@@ -25,6 +25,7 @@ src/state.js            mọi card và các bàn (tab): camera, vòng ngữ cả
 src/layout.js           tự xếp chỗ card, đường nối
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
+src/marks.js            mốc của một việc: ghi, gộp, cắt (hàm thuần)
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
 src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
 src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
@@ -49,7 +50,8 @@ daemon/server.js        daemon local: phục vụ giao diện, SSE + POST
 daemon/security.js      kiểm tra Host, Origin, token, đường dẫn file, thư mục
 daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
-daemon/desk-tools.js    công cụ `document` và `list` để Claude đưa tài liệu, danh sách việc lên bàn
+daemon/desk-tools.js    công cụ `document`, `list`, `mark` để Claude đưa tài liệu, danh sách việc, mốc tiến độ lên bàn
+daemon/guide.js         bộ hướng dẫn cho Claude: cách dùng bàn, đi kèm mọi lượt
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
 daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng

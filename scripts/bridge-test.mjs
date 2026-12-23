@@ -27,7 +27,7 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 4, accounts: two });
+const welcome = () => got('welcome', { version: 5, accounts: two });
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
@@ -135,6 +135,11 @@ assert.deepEqual(calls.filter(c => c[0] === 'list'), [['list', r, { id: 'list:V'
 await backend.split(r, { turn: 'u1', items: [rows[0]] }, desk);
 got('child', { id: 'd9', parent: 'd2', data: { type: 'work', status: 'todo', title: rows[0].title, ref: 'D-1', summary: rows[0].detail } }); await tick();
 assert.deepEqual(sent.map(m => [m.t, m.turn, m.items]), [['split', 'u1', [rows[0]]]], 'tách ra không tự chạy gì');
+
+// mốc Claude đặt: tới đúng card, nguyên văn; card đã đóng thì bỏ qua
+desk.mark = (c, t) => calls.push(['mark', c, t]);
+got('mark', { card: 'd2', text: '<b>Tìm ra' }); got('mark', { card: 'lạ', text: 'x' });
+assert.deepEqual(calls.filter(c => c[0] === 'mark'), [['mark', r, '<b>Tìm ra']]);
 
 // bàn thứ hai: hỏi gửi đúng tài khoản, card về đúng bàn, tin về card mang tài khoản của card
 const W = B + '-d1';

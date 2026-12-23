@@ -7,7 +7,7 @@ import { I, esc, chip, stChip } from './ui.js';
 import { md, blocks, reveal } from './md.js';
 import { last } from './turns.js';
 import { lineDiff } from './artifact.js';
-import { artChips } from './beside.js';
+import { artChips, worked } from './beside.js';
 import { label, modeTitle, folderName } from './controls.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -26,7 +26,7 @@ export function foot(c){
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
 const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude chỉ trò chuyện')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
-const headBtns=c=>`<span class="sp"></span>${c.type==='work'?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Đóng">${I.close}</button>`;
+const headBtns=c=>`${c.type==='work'?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Đóng">${I.close}</button>`;
 const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':l[0]==='✕'?'bad':''}">${reveal(l)}</div>`;
 // The answer as markdown blocks. A finished block keeps its DOM while the next ones stream in, so a selection in it survives;
 // the block being written is plain text, one text node per word.
@@ -137,7 +137,9 @@ function nextBox(c){
 export const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
 // The card's regions are lit parts: a region whose string did not change keeps its DOM (focus, typed text, iframes).
 // The old string helpers escape themselves, so they go in through unsafeHTML.
-export const workTpl=c=>html`${unsafeHTML(`<div class="head">${stChip(c.status)}${c.ref?chip('id',reveal(c.ref)):''}${folderChip(c)}${headBtns(c)}</div>
-  ${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
-export const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
+// Is its Tiến độ card on the desk? Only once there is something to see there. A lit part, so the box keeps the keyboard focus
+const progTick=c=>worked(c)?html`<label class="tick" title="Hiện card Tiến độ trên bàn"><input type="checkbox" data-act="prog" .checked=${cards.has(c.pins?.progress)}>Tiến độ</label>`:nothing;
+export const workTpl=c=>html`<div class="head">${unsafeHTML(stChip(c.status)+(c.ref?chip('id',reveal(c.ref)):'')+folderChip(c)+'<span class="sp"></span>')}${progTick(c)}${unsafeHTML(headBtns(c))}</div>
+  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
+export const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span><span class="sp"></span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
 export const diffRows=(ls,out=esc)=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${out(l.t)}</div>`).join('');

@@ -21,6 +21,7 @@ node scripts/md-test.mjs      # kiểm tra bộ hiển thị markdown
 node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sandbox
 node scripts/wire-test.mjs    # kiểm tra hợp đồng tin src/wire.js
 node scripts/turns-test.mjs   # kiểm tra danh sách lượt src/turns.js
+node scripts/marks-test.mjs    # kiểm tra ghi và gộp mốc Tiến độ src/marks.js
 node scripts/folders-test.mjs # kiểm tra hộp chọn thư mục src/folders.js
 node scripts/radio-test.mjs   # kiểm tra radio src/radio.js
 node scripts/layout-test.mjs  # kiểm tra xếp chỗ card và đường nối src/layout.js

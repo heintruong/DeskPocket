@@ -10,7 +10,8 @@ import { createTranslator, short } from './translate.js';
 import { resolveFolder } from './security.js';
 import { HOME, real, inside, listFiles, listDirs } from './paths.js';
 import { createChanges } from './changes.js';
-import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
+import { deskTools, DESK_TOOLS, MAX_DOC, MAX_MARKS } from './desk-tools.js';
+import { GUIDE } from './guide.js';
 
 const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
   'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
@@ -195,12 +196,13 @@ const locked = (cwd) => ({
 
 /**
  * @param {{cwd: string, folder: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
- *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, allowBypass?: boolean}} t
+ *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, mark?: (text: string) => boolean, allowBypass?: boolean}} t
  * @param {{model?: string, effort?: string, mode?: string}} cfg
  */
 export function optionsFor(t, cfg) {
   return {
     ...locked(t.cwd),
+    systemPrompt: GUIDE, // prompt tùy biến; không đặt thì SDK gửi chuỗi rỗng, nên chỉ thêm một khối. Preset `claude_code` đổi cách Claude làm mọi việc
     model: cfg.model,
     effort: cfg.effort,
     permissionMode: MODES[/** @type {keyof MODES} */ (cfg.mode)] ?? 'default',
@@ -208,7 +210,7 @@ export function optionsFor(t, cfg) {
     includePartialMessages: true,
     extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
     tools: t.folder ? TOOLS : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
-    ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
+    ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list, mark: t.mark }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
     canUseTool: t.canUseTool,
     abortController: t.abortController,
     hooks: {
@@ -557,8 +559,10 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     const busy = (/** @type {string} */ b) => update({ busy: b });
     const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null });
     /** @type {Turn} */ let t;
+    let marks = 0; // mốc Claude đã đặt trong lượt `t`
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null });
+      marks = 0;
       send({ t: 'turn', card: e.id, id: x.id, text: x.text });
       if (Array.isArray(x.cfg.images) && x.cfg.images.length) send({ t: 'log', card: e.id, line: 'Ảnh chưa được gửi ở bản này' });
     };
@@ -575,6 +579,12 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
         planning: () => e.mode === 'plan', before: (tool, id) => before(e, tool, id),
         document: (d) => send({ t: 'attach', card: e.id, ...d, path: null }),
         list: (l) => send({ t: 'list', card: e.id, ...l }),
+        mark: (text) => {
+          if (marks >= MAX_MARKS) return false;
+          marks++;
+          send({ t: 'mark', card: e.id, text });
+          return true;
+        },
         settled: async () => {
           for (let p; p !== e.changing;) await (p = e.changing);
           if (ac.signal.aborted) throw aborted();

@@ -27,12 +27,26 @@ Mọi card có các trường chung do giao diện quản lý: `id`, `type`, `pa
 
 **Danh sách việc:** khi câu trả lời là từ hai việc trở lên mà bạn có thể làm riêng (việc chưa làm, lỗi tìm được, đề xuất), Claude đưa ra một danh sách qua công cụ `list`. Danh sách nằm trong lượt đã tạo ra nó: `turn.lists [{id, title, items:[{title, detail, ref}]}]`, tối đa 100 dòng; tên 200 ký tự, chi tiết 2.000, mã (`ref`) 40. Quá thì daemon trả lại cho Claude sửa, **không cắt bớt**. Luật ở mục 3, luật 11.
 
+**Mốc** (`marks [{k, t, at, n?, cmd?}]`, `src/marks.js`): mỗi điều đã xảy ra với việc này là một dòng, hiện trên card **Tiến độ**. Dữ liệu của card `work`, do giao diện giữ; một dòng, tối đa 120 ký tự (dài hơn thì cắt kèm "…"), giữ 500 mốc cuối.
+
+| `k` | Khi nào | Lời |
+|---|---|---|
+| `ask` | `desk.turn` | Câu bạn nhờ; câu trống là "Bắt đầu" |
+| `you` | Bạn trả lời một quyết định | Lời trong lịch sử lượt ("Bạn đã duyệt kế hoạch · …"). Cho phép liên tiếp thì gộp một dòng: "Bạn đã cho phép 4 lần, gần nhất: npm test" (`n` là số lần, `cmd` là lệnh gần nhất) |
+| `todo` | Một todo chuyển từ chưa xong sang xong trong lượt; todo đã xong mang từ lượt trước sang thì không ghi lại | Tên todo |
+| `files` | Thành quả đổi | "Đã đổi N file", mỗi lượt một dòng, số mới thay số cũ |
+| `doc` | Tài liệu hoặc phiên bản mới | "Tài liệu: tên · v2" |
+| `done` · `bad` | Lượt xong · dừng, lỗi | "Xong lượt này" · "Đã dừng", lời lỗi |
+| `claude` | Claude gọi công cụ `mark` (`desk.mark`) | Chữ của Claude, nguyên văn |
+
+Mọi loại trừ `claude` do bàn tự ghi, backend không gửi.
+
 Card làm việc (`work`) còn có các **vùng trên card** do backend bật qua `desk`: vùng quyết định, các bước chạy, bước tiếp theo, todo, lỗi (mục 3, luật 10).
 
 | Loại | Dùng cho | Dữ liệu riêng (backend cung cấp) | Người dùng làm được |
 |---|---|---|---|
 | `work` | Một việc: khung chat đầy đủ với Claude. Card câu hỏi đầu tiên, card nhánh và card tách ra từ danh sách là cùng một loại | `title` (tên việc, từ câu hỏi đầu), `meta` (dòng nguồn của card nhánh, ví dụ "Nhánh từ: …"); việc có mô tả sẵn: `summary`, `ref`, `assignee {name, color}` (`color` là tên token màu, ví dụ `'peri'`; giá trị khác thì chấm không màu), `file`, hiện tới khi có lượt đầu; `changes [{path, status, from?, lines?, add?, del?}]` (các file đã đổi: `status` là `modified`│`added`│`deleted`│`renamed`; `from` là đường dẫn cũ khi đổi tên; `lines [{k:'+'│'-'│' ', t}]` là diff, có thể bỏ trống; `add`/`del` mặc định đếm từ `lines`; `via: 'bash'` là file đổi qua lệnh; `hidden`: `'lon'` (quá lớn) hoặc `'nhiphan'`, file không có diff để hiện thì ghi lý do thay cho số dòng), gọi là **Thành quả**: chỉ gồm file **card này** đã đổi, so từ trước lần sửa đầu tiên của card tới bây giờ (file bạn tự lưu không bị tính, trừ khi lưu đúng lúc một lệnh Bash của card đang chạy), hiện thành chip **Thành quả · N file** | Gõ tiếp (cả khi Claude đang chạy), rẽ nhánh từ một lượt, đổi cỡ, mở rộng, đóng |
-| `doc` | Một sản phẩm, hoặc **Thành quả** của một card, nằm trên bàn. Do giao diện tạo (tự ra, hoặc nút Ghim ra bàn), không phải backend; là card con của card nguồn, nối bằng **nét đứt** | `src` (id card nguồn), `art` (id sản phẩm, hoặc `'changes'` cho Thành quả). Thành quả hiện câu trả lời của **lượt gần nhất có làm đổi danh sách file** (hỏi thêm mà không sửa gì thì câu này đứng yên) và danh sách file (8 file đầu, còn lại bấm để mở); mọi file đã về như cũ thì nói rõ. **Thành quả và Tiến độ không lặp tiêu đề:** đầu card chỉ có nhãn loại và số file hoặc số mốc; tên việc nằm ở chú thích khi rê chuột vào đầu card. Luôn hiện bản mới nhất: `md` thu nhỏ cuộn được, `html` là ảnh thu nhỏ không nhận chuột; có bản mới thì nháy viền. Không có trạng thái, không vào dải "Việc của bạn" | **Tài liệu ghim có ô gõ:** câu được gửi về **card nguồn**, kèm tên hoặc đường dẫn của tài liệu để Claude biết bạn nói về cái nào. **Thành quả không có ô gõ:** gõ ở đó không thêm được gì so với gõ ở card nguồn ngay bên cạnh. Mở rộng (mở thẳng trình xem), đóng (bỏ ghim) |
+| `doc` | Một sản phẩm, hoặc **Thành quả** của một card, nằm trên bàn. Do giao diện tạo (tự ra, hoặc nút Ghim ra bàn), không phải backend; là card con của card nguồn, nối bằng **nét đứt** | `src` (id card nguồn), `art` (id sản phẩm, `'changes'` cho Thành quả, `'progress'` cho Tiến độ). **Tiến độ** hiện mốc của card nguồn, mỗi mốc một dòng có chấm màu, chữ và giờ; mốc mới nhất in đậm, đang chạy thì thêm dòng nhấp nháy ghi việc đang làm. Mốc của Claude có **chấm rỗng** và chú thích "Claude ghi: …", để chữ Claude viết không lẫn với điều bàn tự thấy. Dài quá khung thì cuộn, bám mốc mới nhất tới khi bạn cuộn lên; đầu nào còn mốc khuất thì đầu đó hiện "⋯". Thành quả hiện câu trả lời của **lượt gần nhất có làm đổi danh sách file** (hỏi thêm mà không sửa gì thì câu này đứng yên) và danh sách file (8 file đầu, còn lại bấm để mở); mọi file đã về như cũ thì nói rõ. **Thành quả và Tiến độ không lặp tiêu đề:** đầu card chỉ có nhãn loại và số file hoặc số mốc; tên việc nằm ở chú thích khi rê chuột vào đầu card. Luôn hiện bản mới nhất: `md` thu nhỏ cuộn được, `html` là ảnh thu nhỏ không nhận chuột; có bản mới thì nháy viền. Không có trạng thái, không vào dải "Việc của bạn" | **Tài liệu ghim có ô gõ:** câu được gửi về **card nguồn**, kèm tên hoặc đường dẫn của tài liệu để Claude biết bạn nói về cái nào. **Thành quả và Tiến độ không có ô gõ:** gõ ở đó không thêm được gì so với gõ ở card nguồn ngay bên cạnh. Mở rộng (mở thẳng trình xem; Tiến độ không có), đóng (bỏ ghim) |
 | `note` | Ghi chú tay, không gọi Claude | `text` | Gõ chữ trực tiếp, đóng |
 
 ### Trạng thái
@@ -55,7 +69,8 @@ Khi `working`/`wait`, card có thêm dòng bận (`busy` của card nếu có, k
 
 1. **Nối:** card con xuất hiện bên phải card cha, cách 110px. Các con cùng cha xếp dọc, cách nhau 76px để nhân vật ngồi trên card dưới không đè lên card trên. Nhánh nào cao lên thì các nhánh anh em bên dưới tự dịch xuống. Các card câu hỏi đầu tiên cũng vậy khi chúng nằm cùng cột; card đã kéo sang cột khác thì đứng yên.
 2. **Hỏi tiếp ở lại trong card:** gõ vào card là thêm một **lượt** vào chính card đó. Không card nào thành chỉ đọc. Card mới chỉ xuất hiện khi có thứ để xem hoặc khi bạn tách việc.
-   **Thứ để xem tự ra bàn** (cài đặt "Tự đưa ra bàn", mặc định bật): tài liệu và Thành quả mọc cạnh card nguồn, **không** làm trượt camera. Mỗi lượt tối đa 3 tài liệu, còn lại nằm thành nút trên card. Mỗi thứ chỉ tự ra một lần: đóng rồi thì không tự bật lại, kể cả khi có bản mới. Kế hoạch không tự ra, vì nó đang chờ bạn ngay trên card.
+   **Thứ để xem tự ra bàn** (cài đặt "Tự đưa ra bàn", mặc định bật): tài liệu, Thành quả và Tiến độ mọc cạnh card nguồn, **không** làm trượt camera. Mỗi lượt tối đa 3 tài liệu, còn lại nằm thành nút trên card. Mỗi thứ chỉ tự ra một lần: đóng rồi thì không tự bật lại, kể cả khi có bản mới. Kế hoạch không tự ra, vì nó đang chờ bạn ngay trên card. Mỗi card việc có tối đa **một** card Tiến độ, và chỉ khi có ít nhất một mốc ngoài `ask`, `done`, `bad`: hỏi đáp thường không sinh card này.
+   **Ô tick "Tiến độ"** trên hàng đầu card việc: có tick nghĩa là card Tiến độ của nó đang trên bàn. Đóng card đó bằng ✕ thì mất tick; bỏ tick thì card đóng; tick lại thì card ra bàn lại với đủ mốc, vì mốc vẫn ghi khi card đang ẩn. Đã bỏ tick thì mốc mới không tự bật card lại. Ô chỉ hiện khi có gì để xem (cùng điều kiện với card Tiến độ). Tắt "Tự đưa ra bàn" thì ô có đó nhưng chưa tick.
 3. **Gõ khi Claude đang chạy:** câu mới hiện mờ ở cuối khung chat với chữ "Đang chờ Claude đọc". Claude đọc ở chỗ nghỉ kế tiếp, lúc đó câu thành một lượt. Nếu Claude đọc câu mới giữa chừng và trả lời gộp thì lượt trước ghi "Claude trả lời gộp ở lượt sau". **Dừng**, lỗi hoặc mất kết nối thì các câu chưa đọc quay về ô gõ, đứng trước chữ bạn đang gõ dở. Câu bị từ chối cũng quay về ô gõ, kèm thông báo nhanh nói lý do; trạng thái card không đổi.
 4. **Đóng:** đóng một card là đóng **cả nhánh** của nó. Đóng card đang có vùng quyết định (hoặc nhánh chứa nó) được tính là **hủy**: xin quyền trả `false`, câu hỏi lựa chọn trả `null`, kế hoạch trả `{ok:false}`.
    Về logic, cả nhánh rời bàn **ngay** (`desk.alive` trả `false`). Về hình ảnh, nhánh biến mất **như dây cháy**: card bị đóng chạy `disappear`, một tia lửa chạy dọc từng đường nối tới card con, chạm tới đâu card đó biến mất tới đó; các nhánh anh em cháy song song. Mỗi đoạn dây khoảng 350ms, nhánh sâu thì nhanh hơn để cả nhánh xong trong khoảng 2,5 giây. Giảm chuyển động: không có tia lửa. Xem [THEMES.md](THEMES.md) mục 4 (`fuse`).
@@ -138,6 +153,7 @@ Backend **chỉ** thay đổi bàn làm việc qua object `desk` (định nghĩa
 | `desk.choose(card, {question, options:[{label, hint?}], multi?, at?}) → Promise<string│string[]│null>` | Câu hỏi lựa chọn trên card. Trả nhãn đã chọn (mảng nếu `multi`, gồm cả chữ gõ thêm), hoặc chữ người dùng gõ ở ô "Khác…"; `null` khi hủy. `at` (`'1/2'`): câu thứ mấy trong một lần hỏi nhiều câu |
 | `desk.attach(card, {id?, kind, title, content, path?}) → id│null` | Gắn sản phẩm vào card (mục 2). `kind`: `'md'` hoặc `'html'`; loại khác bị bỏ qua kèm cảnh báo console một lần. Cùng `id` thì thêm phiên bản (nội dung y hệt bản cuối thì bỏ qua); bỏ `id` thì giao diện tự đặt. Trả `id`, hoặc `null` nếu card đã đóng hay loại lạ |
 | `desk.list(card, {id, title, items})` | Đưa danh sách việc vào lượt cuối (mục 2). Cùng `id` trong một lượt thì thay danh sách cũ |
+| `desk.mark(card, text)` | Thêm một mốc do Claude đặt vào card Tiến độ của `card` (mục 2, `k: 'claude'`). Một dòng chữ thường, không markdown; ký tự ẩn hiện thành mã. Chữ trống thì bỏ qua |
 | `desk.approve(card, {plan}) → Promise<{ok, mode?, note?}>` | Kế hoạch (markdown) trên card, đồng thời là sản phẩm `id:'plan'` (mỗi lần gọi lại là một phiên bản). Duyệt: `{ok:true, mode:'edits'│'ask'}` (giao diện đã đặt `card.cfg.mode`). Sửa: `{ok:false, note}`. Hủy: `{ok:false}` |
 | `desk.run(card, {label, steps}) → {step(i), done(result)}` | Các bước chạy trên card (card chuyển `working`; `done` chuyển `done`) |
 | `desk.close(card)` | Đóng card và cả nhánh |
@@ -147,6 +163,7 @@ Backend **chỉ** thay đổi bàn làm việc qua object `desk` (định nghĩa
 
 Giao diện tự lo những việc sau, backend **không** phải làm:
 - Vị trí card, đường nối, hiệu ứng xuất hiện và biến mất (cả dây cháy), âm thanh `appear`/`disappear`/`send`/`wait`/`fuse`.
+- Mốc lớp nền của card Tiến độ (mục 2), và việc card Tiến độ tự ra bàn.
 - Ghi quyết định vào `events` của lượt; xếp câu vừa gõ vào `queue`; đặt `wait` khi vùng quyết định mở và `working` khi người dùng trả lời.
 - Xóa `next` và các bước chạy cũ khi người dùng gửi câu mới lúc card không bận.
 - Cấu hình `cfg` của card và các lệnh `/`.

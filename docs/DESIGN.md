@@ -115,6 +115,8 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Nội dung sẽ ghi | `.diff.ask`, `.cut`, `.uc` | Trong vùng xin quyền: dòng cũ/mới · cảnh báo (còn phần chưa hiện, bị cắt, ngoài thư mục) · ký tự ẩn hiện thành mã |
 | Khung chat | `.thread`, `.turn` | Dùng chung cho card và khung chi tiết. Nút **Rẽ nhánh từ đây** hiện khi rê chuột, chỗ của nó luôn được chừa để chữ không nhảy |
 | Danh sách việc | `.wl`, `.wr`, `.wsel`, `.wgo` | Trong một lượt: mỗi dòng có ô chọn, mã, tên, chi tiết thu gọn hai dòng, nút **Tách ra**; đã tách thì thay bằng chip trạng thái của card đó |
+| Mốc tiến độ | `.marksw` > `.marks` > `.mk` (`.cur` mới nhất, `.now` đang làm, `.ai` do Claude ghi) | Card Tiến độ: đường dọc nối các chấm, chữ một dòng 12.5px, giờ 11px. Chấm đặc là điều bàn tự ghi, **chấm rỗng** là chữ của Claude; màu theo loại mốc. Chỉ dòng mới nhất đậm và được xuống dòng. Dòng đang làm nhấp nháy, giảm chuyển động thì đứng yên. Khung cao tối đa 184px, "⋯" ở đầu còn mốc khuất |
+| Ô tick | `.tick` | Bật tắt một thứ ngay trên hàng đầu card (Tiến độ). `<input type="checkbox">` thật trong `<label>`, ô vuông cùng kiểu với ô chọn dòng `.wsel`, chữ 11.5px `muted`, không co: thư mục và mã co trước |
 | Thanh bôi đen | `#qbar` | Nổi cạnh đoạn đang bôi: Hỏi về đoạn này · Tách thành việc riêng |
 | Chữ đang chạy | `.stream` | Đoạn Claude đang viết dở, chữ thô 13px (khung chi tiết 13.5px). Đoạn đã xong thành markdown ngay và không vẽ lại nữa |
 | Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |

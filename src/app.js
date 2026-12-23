@@ -11,6 +11,7 @@ import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
+import { addMark, addAllowed, addTurn, addTodos, DONE } from './marks.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
@@ -116,6 +117,7 @@ function closeCard(c){
  for(const x of all){x.confirm?.cancel();cards.delete(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');
   const g=edgeEls.get('e-'+x.id);if(g){g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
  backend.close?.(c,desk);
+ if(c.art==='progress'&&alive(cards.get(c.src)))soon(cards.get(c.src)); // its box on the card loses the tick
  drawAgenda();if(mcard&&!alive(mcard))closeModal();
  if(c.desk!==cur){for(const x of all){x.el.remove();edgeEls.get('e-'+x.id)?.remove();edgeEls.delete('e-'+x.id)}rows(c);return} // not on show: no effects
  const own=edgeEls.get('e-'+c.id);if(own){own.classList.replace('burning','fading');setTimeout(()=>{own.remove();edgeEls.delete('e-'+c.id)},300)}
@@ -146,7 +148,7 @@ const desk={
   if(parent.forking){parent.forking=false;focusPrompt(c)} // you asked for this branch: type right away
   return c;
  },
- turn(c,t){if(alive(c)){begin(c,t);mark(c,'ask',t.text||'Bắt đầu');c.fresh=false;render(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
+ turn(c,t){if(alive(c)){mark(c,addTurn,last(c),t);begin(c,t);c.fresh=false;render(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
   const mine=c.queue.find(q=>q.id===id);let ts;
@@ -157,15 +159,16 @@ const desk={
   if(!alive(c))return;
   if(patch.status&&patch.status!=='wait')c.decide?.settle(c.decide.cancel); // no longer waiting on you
   const {body,todos,...rest}=patch,t=last(c);Object.assign(c,rest); // body and todos belong to the last turn; error to the card and, below, to the turn it ended
-  if(t&&todos){const was=new Set(t.todos.filter(x=>x.done).map(x=>x.t));todos.filter(x=>x.done&&!was.has(x.t)).forEach(x=>mark(c,'todo',x.t));t.todos=todos}
-  if(patch.changes){c.changed=t;if(patch.changes.length)mark(c,'files',`Đã đổi ${patch.changes.length} file`)}
+  if(t&&todos){mark(c,addTodos,t.todos,todos);t.todos=todos.map(x=>({...x}))} // a copy: a backend may go on changing its own
+  if(patch.changes){c.changed=t;if(patch.changes.length)mark(c,addMark,'files',`Đã đổi ${patch.changes.length} file`)}
   if(t&&body!=null){t.body=body;t.stream=''} // the final text replaces what streamed
   if(t?.state==='running'&&['done','error'].includes(patch.status)){const how=patch.status==='error'?'error':body==null?'stopped':'done';finish(c,how,{body,error:patch.error}); // done without an answer: stopped
-   mark(c,how==='done'?'done':'bad',how==='done'?'Xong lượt này':how==='stopped'?'Đã dừng':patch.error||'Có lỗi')}
+   mark(c,addMark,how==='done'?'done':'bad',how==='done'?DONE:how==='stopped'?'Đã dừng':patch.error||'Có lỗi')}
   if(patch.context!=null)setContext(patch.context,c.desk);render(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
  },
  list(c,l){if(alive(c)){putList(c,l);render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
+ mark(c,text){if(alive(c)){mark(c,addMark,'claude',text);soon(c)}}, // a milestone Claude sets, on the card's Tiến độ (docs/UI-SPEC.md §5)
  stream(c,text){const t=last(c);if(alive(c)&&t){t.stream+=text;soon(c)}},
  log(c,line){const t=last(c);if(alive(c)&&t){t.logs.push(line);soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
@@ -193,7 +196,7 @@ function attach(c,{id,kind,title,content,path}){
  const list=c.artifacts??=[];let a=id!=null&&list.find(x=>x.id===String(id));
  if(!a)list.push(a={id:String(id??'a'+(++aseq)),kind,title:title||'Không tên',path,versions:[]});
  else Object.assign(a,{kind,title:title||a.title,path:path??a.path});
- if(a.versions.at(-1)?.content!==String(content??'')){a.versions.push({content:String(content??''),at:Date.now()});mark(c,'doc',`${AKIND[a.kind]}: ${a.title}${a.versions.length>1?` · v${a.versions.length}`:''}`)}
+ if(a.versions.at(-1)?.content!==String(content??'')){a.versions.push({content:String(content??''),at:Date.now()});mark(c,addMark,'doc',`${AKIND[a.kind]}: ${a.title}${a.versions.length>1?` · v${a.versions.length}`:''}`)}
  render(c);
  const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
  return a.id;
@@ -205,7 +208,7 @@ function autoPin(c){
  if(!settings.autoPin||!alive(c)||c.type==='doc')return;
  const ids=[...(c.artifacts||[]).map(a=>a.id).filter(id=>id!=='plan'),...(c.changes?.length?['changes']:[]),...(worked(c)?['progress']:[])],pins=c.pins??={},t=last(c)?.id;
  if(c.outTurn!==t){c.outTurn=t;c.outN=0}
- for(const id of ids)if(!(id in pins))pins[id]=id==='changes'||id==='progress'||c.outN++<OUT?spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true}).id:null;
+ for(const id of ids)if(!(id in pins)){pins[id]=id==='changes'||id==='progress'||c.outN++<OUT?spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true}).id:null;if(id==='progress')soon(c)} // soon: its box gets the tick
 }
 onChange(()=>cards.forEach(autoPin)); // turning it on brings out what is already on the desk
 function pin(c,id){ // put an artifact on the desk, next to its card; once only
@@ -221,7 +224,7 @@ function openDecision(c,kind,data,cancel){
  return new Promise(res=>{
   const d={kind,...data,cancel,done:false,opened:performance.now()},t=last(c),keep=e=>t?.events.push({...e,at:t.logs.length}); // stays in the turn's history
   d.settle=(v,note)=>{if(d.done)return;d.done=true;if(c.decide===d)c.decide=null;res(v);
-   if(!alive(c))return;if(note){keep({k:'decide',t:note});mark(c,'you',note);c.status='working'}render(c)};
+   if(!alive(c))return;if(note){keep({k:'decide',t:note});kind==='perm'&&v?mark(c,addAllowed,data.command):mark(c,addMark,'you',note);c.status='working'}render(c)};
   const {sel,...asked}=data;keep({k:'ask',kind,...asked});
   c.decide=d;c.status='wait';render(c);
  });
@@ -311,6 +314,7 @@ const ACT={
  bottom:(c,b)=>stick(b.parentElement,true),
  close:c=>c.type==='doc'?closeCard(c):askClose(c), // user ✕ asks first (a pinned artifact runs nothing: it just goes); desk.close (backend) does not
  art:(c,b)=>openModal(c,b.dataset.a),
+ prog:c=>{const p=cards.get(c.pins?.progress);p?closeCard(p):pin(c,'progress');render(c)}, // the Tiến độ box on the card's head
  expand:c=>openModal(c),
  allow:c=>c.decide?.settle(true,`Bạn đã cho phép: ${c.decide.command}`),
  deny:c=>c.decide?.settle(false,`Bạn đã từ chối: ${c.decide.command}`),
@@ -330,7 +334,7 @@ const ACT={
 const SEE=500,ANSWER=['allow','pick','pickgo','approve'];let answered=-SEE;
 function act(c,b,e){
  const a=b.dataset.act,d=c.decide;
- if(e.detail>1||ANSWER.includes(a)&&performance.now()-Math.max(answered,d?.opened??0)<SEE)return;
+ if(e.detail>1||ANSWER.includes(a)&&performance.now()-Math.max(answered,d?.opened??0)<SEE)return e.preventDefault(); // a checkbox must not flip either
  ACT[a]?.(c,b);
  if(d&&c.decide!==d)answered=performance.now();
 }
@@ -364,7 +368,7 @@ board.addEventListener('pointerdown',e=>{
  const cardEl=e.target.closest('.card');
  if(cardEl){const c=cardOf(cardEl);if(!c)return;
   if(e.target.closest('.rsz')){const th=c.el.querySelector('.thread');drag={size:c,sx:e.clientX,sy:e.clientY,w:c.el.offsetWidth,h:th?.offsetHeight};e.preventDefault();capture(e);return}
-  if(e.target.closest('input,textarea,button,select,a,summary,[contenteditable],.thread,.planbox,.decide .cmd,.decide .diff'))return;
+  if(e.target.closest('input,textarea,button,select,label,a,summary,[contenteditable],.thread,.planbox,.decide .cmd,.decide .diff'))return;
   if(e.metaKey||e.ctrlKey){selected.has(c.id)?selected.delete(c.id):selected.add(c.id);cardEl.classList.toggle('selected',selected.has(c.id));return}
   if(!selected.has(c.id))select([]);
   const group=selected.size?[...selected].map(id=>cards.get(id)).filter(Boolean):[c];
