@@ -22,6 +22,7 @@ node scripts/artifact-test.mjs  # kiểm tra diff theo dòng và khung HTML sand
 node scripts/wire-test.mjs    # kiểm tra hợp đồng tin src/wire.js
 node scripts/turns-test.mjs   # kiểm tra danh sách lượt src/turns.js
 node scripts/folders-test.mjs # kiểm tra hộp chọn thư mục src/folders.js
+node scripts/radio-test.mjs   # kiểm tra radio src/radio.js
 node scripts/bridge-test.mjs  # kiểm tra cầu nối src/bridge.js với daemon giả
 node scripts/desks-test.mjs   # kiểm tra tab và trang tài khoản src/desks.js
 node --test daemon/           # kiểm tra daemon (bảo mật, không gọi Claude thật)
@@ -88,7 +89,7 @@ Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ d�
 - Lưu trữ: bố cục bàn, lịch sử card, nhiều dự án.
 - Mức tương đương Claude Code ở bản đầu.
 - Các loại card còn thiếu: terminal, preview, trình duyệt của agent. (Câu hỏi lựa chọn, plan, lỗi đã có, là vùng trên card.)
-- Nguồn nhạc cho radio.
+- Nguồn nhạc cho radio: tạm thời stream 7 tuyến trên jazzplaylist.com của Purrple Cat, CC BY 4.0; nguồn chính thức còn mở.
 - Nguồn nhân vật chất lượng cao: đặt họa sĩ, mua gói có giấy phép, hay tạo bằng AI (đang cân nhắc `gykim80/perfectpixel-studio`, chưa thử).
 
 Danh sách gốc: [docs/UI-SPEC.md](docs/UI-SPEC.md) mục 7.

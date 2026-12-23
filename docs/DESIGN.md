@@ -118,6 +118,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Thanh bôi đen | `#qbar` | Nổi cạnh đoạn đang bôi: Hỏi về đoạn này · Tách thành việc riêng |
 | Chữ đang chạy | `.stream` | Đoạn Claude đang viết dở, chữ thô 13px (khung chi tiết 13.5px). Đoạn đã xong thành markdown ngay và không vẽ lại nữa |
 | Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |
+| Radio | `#lofi` (`#rpick.vinyl` đĩa, cũng là nút mở menu kênh, `#rch` tên kênh, `#rname` tên bài, `#rby` link ghi công, `#rnote` trạng thái) | Ba dòng chữ nhỏ, bề ngang cố định để dải không co giãn khi đổi bài. Đĩa có vành `accent-soft` khi rê chuột hoặc khi menu mở. Menu kênh dùng `.menu` chung (`pickMenu` trong `src/controls.js`). Dòng dưới là link ghi công, tạm nhường chỗ cho trạng thái (chữ thường, `aria-live`); lỗi dùng `rose-t`. Không bỏ dòng ghi công: giấy phép CC BY yêu cầu |
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
 | Hộp chọn thư mục | `.fpick` | `<dialog>` giữa màn hình, cùng nền mờ với khung chi tiết. Một nút chính, ghi tên thứ sẽ được chọn |
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, một dòng |
@@ -129,7 +130,7 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/app.js`, cỡ 12�
 
 - Mọi hiệu ứng vòng đời card đi qua `life` và **phong cách hiệu ứng** đang chọn (`pop`, `fade`, `pixel`), theo [THEMES.md](THEMES.md) mục 4. Không gắn animation thẳng vào card.
 - **Thời lượng:** phản hồi tức thì 150–200ms (hover, mở danh sách); chuyển cảnh 250–600ms; ăn mừng có thể dài hơn nhưng không chặn thao tác.
-- **Chuyển động liên tục** chỉ cho thứ đang chạy thật: chấm sáng trên đường nối của card đang làm, đĩa radio khi phát, nhân vật đang làm việc. Card nằm yên thì đứng yên.
+- **Chuyển động liên tục** chỉ cho thứ đang chạy thật: chấm sáng trên đường nối của card đang làm, đĩa và cột sóng radio khi nhạc thật sự chạy (đang tải thì đứng yên), nhân vật đang làm việc. Card nằm yên thì đứng yên.
 - **Giảm chuyển động** (`prefers-reduced-motion`) là bắt buộc. Hiệu ứng thay bằng đổi màu hoặc viền tĩnh, logo màn hình tải đứng yên. `life.js` đã có lưới an toàn; thành phần mới phải tự tôn trọng nếu có animation riêng.
 - **Âm thanh** chỉ cho khoảnh khắc vòng đời và việc cần bạn (`appear`, `done`, `wait`, `send`, `disappear`, `fuse`). Có lựa chọn tắt. Mặc định là gói `soft`, nhẹ, không làm giật mình.
 

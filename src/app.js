@@ -8,9 +8,10 @@ import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md, blocks, reveal } from './md.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
 import { KINDS, lineDiff, frameDoc } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, pickMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, GEAR, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
+import { CHANNELS, CREDIT, createRadio } from './radio.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 apply();
@@ -798,14 +799,21 @@ function drawNotice(){
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
-/* radio: UI only for now — stations have no audio source yet (to be chosen) */
-const STATIONS=[{name:'Lofi beats to code to',mood:'84 BPM · chill'},{name:'Synthwave đêm muộn',mood:'100 BPM · retro'},{name:'Mưa và cà phê',mood:'ambient'},{name:'8-bit adventure',mood:'chiptune'}];
-let st=0,playing=false;
-function syncRadio(){$('#lofi').classList.toggle('playing',playing);$('#rname').textContent=STATIONS[st].name;$('#lofi').title=`${STATIONS[st].name} · ${STATIONS[st].mood}${playing?'':' · tạm dừng'} (chưa phát nhạc thật)`;$('#rplay').innerHTML=playing?I.pause:I.play}
+/* radio: the player is src/radio.js; here is only the bar */
+const radio=createRadio(new Audio(),syncRadio,settings.radio);
+function syncRadio(){const t=radio.track,ch=radio.channel.name,st=$('#rnote'),play=$('#rplay'),label=radio.on?'Tạm dừng':'Phát';
+ const note=radio.failed?'Không tải được nhạc':radio.busy?(radio.skipping?'Bài lỗi, thử bài khác…':'Đang tải…'):'';
+ $('#lofi').classList.toggle('playing',radio.on&&!radio.busy);$('#rname').textContent=t.name;$('#rch').textContent=ch;$('#rpick').setAttribute('aria-label',`Chọn kênh nhạc, đang chọn ${ch}`);
+ $('#lofi').title=`${ch}: ${t.name} · ${t.album}\nMusic by ${CREDIT.by}, ${CREDIT.license}, jazzplaylist.com`;
+ $('#rby').hidden=!!note;st.textContent=note;st.classList.toggle('bad',radio.failed);
+ play.innerHTML=radio.on?I.pause:I.play;play.title=label;play.setAttribute('aria-label',label);
+ if(radio.failed)toast('Radio không tải được nhạc. Kiểm tra mạng rồi bấm phát lại.')}
+$('#rby').href=CREDIT.source;$('#rby').textContent=`${CREDIT.by} · ${CREDIT.license}`;
+$('#rpick').onclick=()=>pickMenu($('#rpick'),'Kênh nhạc',CHANNELS.map(c=>({id:c.id,name:c.name,note:`${c.tracks.length} bài`})),radio.channel.id,id=>{if(id!==radio.channel.id){set({radio:id});radio.tune(id)}},$('#lofi'));
 $('#rprev').innerHTML=I.prev;$('#rnext').innerHTML=I.next;
-$('#rprev').onclick=()=>{st=(st+STATIONS.length-1)%STATIONS.length;syncRadio()};
-$('#rnext').onclick=()=>{st=(st+1)%STATIONS.length;syncRadio()};
-$('#rplay').onclick=()=>{playing=!playing;syncRadio()};
+$('#rprev').onclick=()=>radio.step(-1);
+$('#rnext').onclick=()=>radio.step(1);
+$('#rplay').onclick=()=>radio.toggle();
 syncRadio();
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),1800)}
 

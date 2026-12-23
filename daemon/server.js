@@ -27,7 +27,7 @@ const MAX_BODY = 1024 * 1024;
  */
 const APP = {
   'Content-Security-Policy': ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com',
-    "img-src 'self' data:", "connect-src 'self'", "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
+    "img-src 'self' data:", "connect-src 'self'", 'media-src https://purrplecat-audio.pages.dev', "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
   'X-Frame-Options': 'DENY',
 };
 const FRAME = {

@@ -27,10 +27,12 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 
 /* one floating menu at a time, closed by a click outside or Esc */
-let open = null;
-const outside = e => { if (open && !open.contains(e.target)) closeMenu(); };
+let open = null, opener = null; // opener: the button of a pickMenu, which gets the focus back
+const outside = e => { if (open && !open.contains(e.target) && !opener?.contains(e.target)) closeMenu(); }; // the opener's own click closes its menu (pickMenu)
 const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); } };
 export function closeMenu() {
+  const back = opener; opener = null;
+  if (back) { back.setAttribute('aria-expanded', 'false'); if (open?.contains(document.activeElement)) back.focus(); }
   open?.remove(); open = null;
   document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true);
 }
@@ -50,6 +52,28 @@ export function cfgMenu(anchor, cfg, onPick, note = '') {
     `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${esc(v)}">${esc(l)}${RISK[v] ? `<small${v === 'bypass' ? ' class="warn"' : ''}>${RISK[v]}</small>` : ''}</button>`).join('')).join('');
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { onPick({ [b.dataset.k]: b.dataset.v }); closeMenu(); } };
   show(m, anchor); open = m;
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+}
+
+// One choice out of a short list: items = [{id, name, note}]; place: what the menu sits next to, when that is not the button. ↑ ↓ Home End move, Tab closes.
+export function pickMenu(anchor, title, items, current, onPick, place = anchor) {
+  if (opener === anchor) return closeMenu(); // a second click on the button
+  closeMenu();
+  const held = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); return e.defaultPrevented; }; // a held Enter would open, pick, open…
+  anchor.onkeydown = e => { held(e); }; // returns nothing: `false` from an on… handler would cancel every key
+  const m = document.createElement('div'); m.className = 'menu ui sugg'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
+  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" role="menuitemradio" aria-checked="${o.id === current}" data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
+  const all = [...m.querySelectorAll('.mi')];
+  m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
+  m.onkeydown = e => {
+    if (held(e)) return e.stopPropagation();
+    if (e.key === 'Tab') return closeMenu();
+    const i = all.indexOf(document.activeElement), n = all.length, to = { ArrowDown: (i + 1) % n, ArrowUp: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); all[to].focus(); }
+    e.stopPropagation(); // the desk's own shortcuts wait
+  };
+  show(m, place); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
+  (m.querySelector('.on') || all[0]).focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
 

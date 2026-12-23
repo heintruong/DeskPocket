@@ -24,6 +24,7 @@ src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp,
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
 src/folders.js          hộp chọn thư mục làm việc
 src/md.js               markdown nhỏ cho câu trả lời (escape trước khi định dạng)
+src/radio.js            radio: 7 kênh, danh sách bài và điều khiển thẻ `<audio>`
 src/artifact.js         sản phẩm của agent: diff theo dòng, khung HTML sandbox
 src/frame.html          khung chạy HTML của agent, tách khỏi quyền của app
 src/splash.js           logo màn hình tải
@@ -55,6 +56,7 @@ scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/wire-test.mjs   kiểm tra src/wire.js
 scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
+scripts/radio-test.mjs  kiểm tra radio với thẻ audio giả (src/radio.js)
 scripts/serve.py        server dev (tắt cache)
 scripts/draw-people.py  vẽ hai bộ office và workers, xuất sprite sheet PNG
 scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (mẫu cho họa sĩ)
@@ -68,6 +70,12 @@ scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (m�
 - [docs/THEMES.md](docs/THEMES.md): viết theme, danh sách token, viết hiệu ứng và gói âm thanh.
 - [docs/CHARACTERS.md](docs/CHARACTERS.md): bộ nhân vật, chuẩn asset, JSON nhân vật, vẽ bộ phận, tư thế và cả bộ mới.
 
+## Nhạc của radio
+
+Music by **Purrple Cat** ([purrplecat.com](https://purrplecat.com)), cả 7 tuyến trên [jazzplaylist.com](https://jazzplaylist.com/jazz-playlists/) (Late Night Jazz, Rainy Day Jazz, Morning Coffee Jazz, Cozy Fireside Jazz, Study Jazz, City Jazz After Dark, Upbeat Jazz; 105 bài), giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (theo [trang giới thiệu](https://jazzplaylist.com/about/), xem ngày 23/12/2026). Nhạc giữ nguyên, không chỉnh sửa.
+
+Repo không chứa file nhạc: app **tạm thời** phát thẳng từ máy chủ của họ. Trước khi phát hành cho người khác phải chép file về hoặc hỏi nghệ sĩ.
+
 ## Kiểm tra
 
 ```bash
@@ -77,6 +85,7 @@ node scripts/artifact-test.mjs         # diff theo dòng, khung HTML sandbox (sr
 node scripts/wire-test.mjs             # hợp đồng tin trình duyệt ↔ daemon (src/wire.js)
 node scripts/bridge-test.mjs           # cầu nối với daemon giả (src/bridge.js)
 node scripts/desks-test.mjs            # tab và trang tài khoản (src/desks.js)
+node scripts/radio-test.mjs            # radio: đổi bài, đổi kênh, bỏ qua bài lỗi (src/radio.js)
 node --test daemon/                    # daemon: bảo mật, không gọi Claude thật
 node scripts/check.mjs nhan-vat.json [--pack <id-bộ>]   # kiểm tra thêm một file nhân vật
 ```
