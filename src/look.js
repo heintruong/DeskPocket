@@ -10,7 +10,7 @@ import { packs, play } from './sfx.js';
 import { PACKS } from '../assets/characters/index.js';
 
 const KEY = 'deskpocket.settings';
-export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, characters: {}, radio: 'auto',
+export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, characters: {}, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
   claude: { model: 'opus', mode: 'ask', effort: 'high' }, // defaults for cards made by hand (top bar, src/controls.js)
   desk: 'claude', desks: {} }; // the desk (account tab, named after its Claude Code instance) on show; `claude` is that desk's, the other desks' wait in `desks` (showDesk in src/app.js)
 let saved = {};
@@ -21,6 +21,8 @@ settings.claude = { ...DEFAULTS.claude, ...settings.claude };
 if (typeof settings.desk !== 'string' || !settings.desks || typeof settings.desks !== 'object') Object.assign(settings, { desk: 'claude', desks: {} });
 if (settings.desk === 'main') settings.desk = 'claude'; // saved before tabs were instances: the machine's own sign-in was `main`
 if (settings.desks.main) { settings.desks = { claude: settings.desks.main, ...settings.desks }; delete settings.desks.main; }
+if (!settings.widgets || typeof settings.widgets !== 'object') settings.widgets = {};
+if ('radio' in settings) { settings.widgets = { radio: { channel: settings.radio }, ...settings.widgets }; delete settings.radio; } // the channel was a setting of its own before widgets
 if (settings.pack !== 'auto' && !PACKS[settings.pack]) settings.pack = 'auto'; // the saved pack was removed → follow the theme
 
 export const themes = {};

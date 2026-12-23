@@ -127,6 +127,32 @@ for (const t of Object.values(look.themes)) {
     if (!(t.defaults?.[k] in reg)) err(where, `defaults.${k} "${t.defaults?.[k]}" chưa được đăng ký`);
 }
 
+/* ---------- widgets (src/widgets.js): CSS from tokens only, nothing outside the widget's own box ---------- */
+const { WIDGETS } = await import(pathToFileURL(join(root, 'src/widgets.js')));
+export function widgetProblems(w) {
+  const bad = [], css = String(w.css ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+  if (!/^[a-z][a-z0-9-]*$/.test(w.id ?? '')) bad.push('id chỉ gồm chữ thường, số, gạch nối');
+  if (typeof w.mount !== 'function') bad.push('thiếu mount(el, ctx)');
+  const hard = css.match(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|[:\s,(](?:white|black|red|green|blue|gray|grey)\b(?!-)/i);
+  if (hard) bad.push(`CSS có màu cứng "${hard[0].trim()}": dùng token (docs/THEMES.md)`);
+  if (/data-(mode|theme)/.test(css)) bad.push('CSS không được viết riêng cho data-mode hay data-theme');
+  if (/@import|url\(/i.test(css)) bad.push('CSS không được tải gì từ ngoài');
+  let depth = 0, head = '';
+  for (const ch of css) { // rules at the top level
+    if (ch === '{') { if (!depth++) { const h = head.trim(); if (!(h.startsWith('@keyframes ') ? h.slice(11).startsWith(`w-${w.id}-`) : h.split(',').every(s => new RegExp(`^\\.w-${w.id}(?![\\w-])`).test(s.trim())))) bad.push(`luật "${h}" phải nằm trong .w-${w.id} (keyframes: tên bắt đầu bằng w-${w.id}-)`); } head = ''; }
+    else if (ch === '}') { depth--; head = ''; }
+    else head += ch;
+  }
+  return bad;
+}
+for (const w of WIDGETS) {
+  widgetProblems(w).forEach(m => err(`tiện ích "${w.id}"`, m));
+  if (WIDGETS.filter(x => x.id === w.id).length > 1) err(`tiện ích "${w.id}"`, 'id bị trùng');
+}
+// the check itself: each of these has to be caught
+for (const css of ['.w-x{color:#fff}', '.w-x{color:white}', '.card{color:var(--text)}', '.w-xy{gap:0}', '.w-x{[data-mode=dark] &{gap:0}}', '@keyframes spin{}', '.w-x{background:url(a.png)}'])
+  if (!widgetProblems({ id: 'x', css, mount() {} }).length) err('luật CSS tiện ích', `không bắt được: ${css}`);
+
 /* ---------- card lifecycle (src/life.js) ---------- */
 for (const [id, st] of Object.entries(life.STATES)) {
   const where = `trạng thái "${id}"`;
@@ -145,4 +171,4 @@ for (const [id, s] of Object.entries(fx.styles)) {
 }
 
 if (errors.length) { console.error(`✕ ${errors.length} lỗi:\n  ` + errors.join('\n  ')); process.exit(1); }
-console.log(`✓ Hợp lệ: bộ nhân vật ${Object.keys(PACKS).join(', ')} · theme ${themes.join(', ')} · phong cách ${Object.keys(fx.styles).join(', ')} · trạng thái ${Object.keys(life.STATES).join(', ')}`);
+console.log(`✓ Hợp lệ: bộ nhân vật ${Object.keys(PACKS).join(', ')} · theme ${themes.join(', ')} · phong cách ${Object.keys(fx.styles).join(', ')} · tiện ích ${WIDGETS.map(w => w.id).join(', ')} · trạng thái ${Object.keys(life.STATES).join(', ')}`);
