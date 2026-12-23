@@ -5,12 +5,13 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, GAP, edgeEls, drawEdges, relayout } from './layout.js';
+import { AKIND, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, worked, mark, markEdges, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md, blocks, reveal } from './md.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
-import { KINDS, lineDiff, frameDoc } from './artifact.js';
+import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
@@ -212,64 +213,12 @@ function nextBox(c){
  return `<div class="next">${n.ask?`<div class="nq">${esc(n.ask)}</div>`:''}<div class="btns wrap">${n.actions.map((a,i)=>`<button class="btn${i?'':' pri'}" data-act="next" data-i="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
 }
 const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
-// what the agent made (desk.attach): one chip each, opens the viewer in the expanded card
-const AICON={md:I.doc,html:I.web,diff:I.doc},AKIND={md:'Tài liệu',html:'HTML',diff:'Thành quả'};
-const artChips=c=>c.artifacts?.length||c.changes?.length?`<div class="arts">${(c.artifacts||[]).map(a=>`<button class="art" data-act="art" data-a="${esc(a.id)}" title="${esc(a.path||a.title)}">${AICON[a.kind]}<span>${esc(a.title)}</span>${a.versions.length>1?`<small>v${a.versions.length}</small>`:''}</button>`).join('')}${c.changes?.length?`<button class="art" data-act="art" data-a="changes">${I.doc}<span>Thành quả</span><small>${c.changes.length} file</small></button>`:''}</div>`:'';
-// a card's artifact by id; 'changes' is the files a card changed, shown in the same viewer (no versions)
-const artOf=(c,id)=>id==='progress'?worked(c)&&{id,kind:'progress',title:nameOf(c),versions:[{content:''}]}:id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
-const docArt=d=>artOf(cards.get(d.src),d.art);
-// changed files: [{path, from?, status, lines, add?, del?}] (docs/UI-SPEC.md §2)
-const FST={modified:['M','Sửa'],added:['A','Thêm'],deleted:['D','Xóa'],renamed:['R','Đổi tên']};
-const fAdd=f=>f.add??f.lines?.filter(l=>l.k==='+').length??0,fDel=f=>f.del??f.lines?.filter(l=>l.k==='-').length??0;
-const fStat=f=>{const [k,t]=FST[f.status]||FST.modified;return `<span class="fst ${f.status||'modified'}" title="${t}">${k}</span>`};
-const fPath=f=>f.from?`${esc(f.from)} → ${esc(f.path)}`:esc(f.path);
-const NOLINES={lon:['file lớn','File quá lớn để so từng dòng.'],nhiphan:['nhị phân','File nhị phân, không so từng dòng được.'],bash:['qua lệnh','Đổi qua lệnh, không có bản cũ để so.']};
-const noLines=f=>f.lines?.length?null:NOLINES[f.hidden||f.via]; // why a changed file has no diff to show
-const fNums=f=>noLines(f)?`<small>${noLines(f)[0]}</small>`:f.status==='renamed'&&!f.lines?.length?'':`<span class="add">+${fAdd(f)}</span><span class="del">−${fDel(f)}</span>`; // a pure rename has no numbers to show
-// An agent's HTML runs in src/frame.html (its own origin and CSP, never the desk's): the frame asks for its document once it is up.
-const frame=(cls,a,v)=>`<iframe class="${cls}" sandbox="allow-scripts" title="${esc(a.title)}" src="src/frame.html" data-doc="${esc(frameDoc(v.content))}"${cls==='thumbf'?' tabindex="-1"':''}></iframe>`;
-addEventListener('message',e=>{if(e.data!=='dp-frame')return;const f=[...document.querySelectorAll('iframe[data-doc]')].find(f=>f.contentWindow===e.source);f?.contentWindow.postMessage(f.dataset.doc,'*')});
 // The card's regions are lit parts: a region whose string did not change keeps its DOM (focus, typed text, iframes).
 // The old string helpers escape themselves, so they go in through unsafeHTML.
 const syncSend=el=>el.querySelectorAll('.send').forEach(b=>b.disabled=!conn.connected); // by hand, not in the string
 const workTpl=c=>html`${unsafeHTML(`<div class="head">${stChip(c.status)}${c.ref?chip('id',reveal(c.ref)):''}${folderChip(c)}${headBtns(c)}</div>
   ${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
-const SOME=8; // files listed on a Thành quả card; the rest are one click away
-// Thành quả và Tiến độ không chép lại tên việc: card nguồn ở ngay bên cạnh, tên nằm ở title của đầu card
-function docHtml(c){ // a pinned artifact: always its latest version
- if(c.art==='progress')return progHtml(c);
- const a=docArt(c),v=a?.versions.at(-1),s=cards.get(c.src),said=c.art==='changes'&&s?.changed?.body; // what Claude said in the turn that last changed the files
- return c.art==='changes'?`<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id',AKIND.diff)}${a?`<span class="time">${a.changes.length} file</span>`:''}<span class="sp"></span>${a?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
-  ${said?`<div class="planbox md docbox said">${md(said)}</div>`:''}
-  ${a?`<div class="flist">${a.changes.slice(0,SOME).map(f=>`<div>${fStat(f)}<code title="${fPath(f)}">${fPath(f)}</code><span class="sp"></span>${fNums(f)}</div>`).join('')}${a.changes.length>SOME?`<button class="art" data-act="expand">và ${a.changes.length-SOME} file nữa</button>`:''}</div>`:'<div class="sum">Không còn thay đổi nào: các file đã về như trước khi card này sửa.</div>'}`
-  :a?`<div class="head">${chip('id',AKIND[a.kind])}${a.versions.length>1?`<span class="time">v${a.versions.length}</span>`:''}<span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
-  <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
-  ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
-}
-/* BẢN THỬ (chưa có plan): card Tiến độ. Mỗi mốc của một việc là một dòng trên một card đi kèm, tự ra bàn như Thành quả.
-   Mốc lấy từ những gì bàn đã biết: câu bạn nhờ, quyết định của bạn, todo xong, file đổi, tài liệu, lượt xong / dừng / lỗi. */
-const MK={ask:'peri',you:'butter',todo:'mint',files:'peach',doc:'peri',done:'mint',bad:'rose'};
-const worked=c=>!!c?.marks?.some(m=>!['ask','done','bad'].includes(m.k)); // a plain question and its answer need no such card
-function mark(c,k,t){
- if(!alive(c)||c.type!=='work')return;const m=c.marks??=[];
- if(k==='files'&&m.at(-1)?.k==='files')m.pop(); // the count grows: one line
- m.push({k,t:String(t).replace(/\s+/g,' ').slice(0,120),at:Date.now()});
-}
-const hhmm=t=>new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
-function progHtml(c){
- const s=cards.get(c.src),ms=s?.marks||[],busy=s&&stateOf(s.status).busy;
- return `<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id','Tiến độ')}<span class="time">${ms.length} mốc</span><span class="sp"></span><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
-  <div class="marksw"><div class="marks">${ms.map((m,i,l)=>`<div class="mk${i===l.length-1&&!busy?' cur':''}" style="--c:var(--${MK[m.k]})"><i></i><span>${esc(m.t)}</span><time>${hhmm(m.at)}</time></div>`).join('')}${
-   busy?`<div class="mk cur run" style="--c:var(--${stateOf(s.status).color})"><i></i><span>${esc(s.decide?'Đang chờ bạn…':s.busy||busy)}</span></div>`:''}</div></div>`;
-}
-// a long list scrolls in its box and follows the newest mark until you scroll up; "⋯" at an edge says there is more that way
-const markEdges=m=>{const w=m.parentElement;w.classList.toggle('up',m.scrollTop>2);w.classList.toggle('down',m.scrollHeight-m.scrollTop-m.clientHeight>2)};
-document.addEventListener('scroll',e=>{const m=e.target;if(!m.matches?.('.marks'))return;const c=cardOf(m);if(c){c.mfree=m.scrollHeight-m.scrollTop-m.clientHeight>24;c.mtop=m.scrollTop}markEdges(m)},true);
 const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
-// A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
-// Thành quả and Tiến độ have no box: typing there would add nothing to typing on the card itself.
-const docAsk=c=>c.type==='doc'&&!['changes','progress'].includes(c.art);
-const docFoot=c=>html`<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea><button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wire it once
  const inp=root.querySelector('.prompt');if(!inp||inp.dataset.wired)return;inp.dataset.wired=1;
  attachInput(inp,{commands,files:()=>filesIn(c()?.cfg.folder),onCommand});
