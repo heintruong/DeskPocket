@@ -5,11 +5,12 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, GAP, edgeEls, drawEdges, relayout } from './layout.js';
+import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, worked, mark, markEdges, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
-import { md, blocks, reveal } from './md.js';
+import { md } from './md.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
@@ -90,135 +91,7 @@ function spawnChild(p,o){
  const charSlot=o.charSlot??(p.parent?p.charSlot:(ks.length+1)%roster().length);
  return addCard({...o,parent:p.id,x:p.x+p.el.offsetWidth+110,y,charSlot});
 }
-// who a task is assigned to; color is a token name ('peri'), anything else gets no color
-const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(--${a.color});--ct:var(--${a.color}-t)"`:''}>${esc(a.name[0])}</span>${esc(a.name)}`;
-/* ===== a card's chat: one block per turn, the same on the card and in the expanded panel ===== */
-const canRetry=c=>c.retry??!!last(c); // the backend can say so itself (c.retry)
-const errBox=c=>c.status==='error'?`<div class="errbox"><span>${esc(c.error||'Có lỗi xảy ra')}</span>${canRetry(c)?'<button class="btn" data-act="retry">Thử lại</button>':''}</div>`:'';
-// Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
-function foot(c){
- const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
- const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
- return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}
-  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
-}
-// the folder a card (and its whole branch) works in; fixed once the question is sent
-const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude chỉ trò chuyện')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
-const headBtns=c=>`<span class="sp"></span>${c.type==='work'?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Đóng">${I.close}</button>`;
-const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':l[0]==='✕'?'bad':''}">${reveal(l)}</div>`;
-// The answer as markdown blocks. A finished block keeps its DOM while the next ones stream in, so a selection in it survives;
-// the block being written is plain text, one text node per word.
-function answer(t){
- const src=t.stream||t.body||'',run=t.state==='running'&&!!t.stream;
- if(t.ans?.src===src&&t.ans.run===run)return t.ans;
- const bs=blocks(src),tail=run?bs.pop()??'':'',old=t.ans?.done??[];
- return t.ans={src,run,tail,done:bs.map((b,i)=>old[i]?.b===b?old[i]:{b,h:md(b)})};
-}
-// What Claude did in a turn, in order: tools and decisions. Running: the last lines (all of them in the panel). Over: folded.
-const ASKED={plan:'Kế hoạch',choice:'Câu hỏi',perm:'Xin quyền'};
-const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}</div>${
- e.kind==='plan'?`<div class="planbox md">${md(e.plan)}</div>`
- :e.kind==='choice'?`<div class="dq">${esc(e.question)}</div><div class="opts">${e.options.map(o=>`<div class="opt"><b>${esc(o.label)}</b>${o.hint?`<small>${esc(o.hint)}</small>`:''}</div>`).join('')}</div>`
- :permBody(e)}</div>`;
-function ops(t,all){
- const run=t.state==='running',rows=[];let e=0;
- const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(!run)rows.push(askBody(x))}};
- t.logs.forEach((l,i)=>{till(i);rows.push(logLine(l))});till(Infinity);
- if(run)return rows.length?`<div class="log">${rows.slice(all?0:-6).join('')}</div>`:'';
- const n=t.logs.filter(l=>l[0]==='›').length,d=t.events.filter(x=>x.k==='decide').length;
- if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('');
- return `<details class="ops"><summary>${[n&&`${n} thao tác`,d&&`${d} quyết định`].filter(Boolean).join(' · ')}</summary><div class="log">${rows.join('')}</div></details>`;
-}
-function endNote(c,t){ // how a turn that is over ended, when it did not just end well
- if(t.state==='running')return '';
- if(t.state==='done'&&!t.body&&t!==last(c))return logLine('· Claude trả lời gộp ở lượt sau'); // it read your next text half way and answered both there
- const l=t.logs.at(-1),h=l&&l[0]!=='›'?logLine(l):'';
- return h+(t.error&&!(t===last(c)&&c.status==='error')?logLine('✕ '+t.error):'');
-}
-// A list Claude made (desk.list): one row per piece of work, each can become its own card. Its text is Claude's, so reveal() it.
-const rowsOpen=l=>l.items.map((i,n)=>n).filter(n=>!l.items[n].asked&&!cards.get(l.items[n].card)); // rows that are not a card yet
-function listTpl(t,l){
- const kid=i=>cards.get(i.card),open=rowsOpen,btn=i=>kid(i)?html`<button class="wgo" data-act="lgo" title="Tới card này">${unsafeHTML(stChip(kid(i).status))}</button>`:html`<button class="btn" data-act="lsplit" ?disabled=${i.asked}>Tách ra</button>`;
- return html`<div class="wl" data-turn=${t.id} data-l=${l.id}><div class="wlh" title=${l.title}><small>${l.items.length} việc</small><span class="sp"></span>${open(l).length>1?html`<button class="btn" data-act="lall">${open(l).every(n=>l.sel.has(n))?'Bỏ chọn':'Chọn hết'}</button>`:nothing}${l.sel.size>1?html`<button class="btn pri" data-act="lsplitsel">Tách ${l.sel.size} dòng đã chọn</button>`:nothing}</div>
-  ${l.items.map((i,n)=>html`<div class="wr" data-i=${n}><button class="wsel" role="checkbox" data-act="lpick" aria-checked=${l.sel.has(n)} aria-label="Chọn dòng này" ?disabled=${i.asked||!!kid(i)}><i></i></button><div class="wt">${i.ref?html`<span class="chip id">${unsafeHTML(reveal(i.ref))}</span>`:nothing}${unsafeHTML(reveal(i.title))}${i.detail?html`<small>${unsafeHTML(reveal(i.detail))}</small>`:nothing}</div>${btn(i)}</div>`)}</div>`;
-}
-const turnTpl=(c,t,all)=>{const a=answer(t);
- return html`<div class="turn" data-turn=${t.id}><div class="ubub">${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${t.lists.map(l=>listTpl(t,l))}${unsafeHTML(endNote(c,t))}${t.state==='running'?nothing
-  :html`<div class="tfoot"><button class="fork" data-act="fork" data-turn=${t.id} title="Mở card mới, Claude nhớ tới hết lượt này">${unsafeHTML(I.branch)}Rẽ nhánh từ đây</button></div>`}</div>`};
-// ponytail: turns are keyed by their place in the list, which never changes (they are only added, or the last one starts over)
-const threadTpl=(c,all)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex="0" role="log" aria-label="Hội thoại">${c.turns.map(t=>turnTpl(c,t,all))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
-// at the bottom, new text scrolls along; once you scroll up, it stays where you read (th.free) and "Xuống cuối" shows
-const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
-function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}
-document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thread'))return;th.free=!atEnd(th);th.nextElementSibling.hidden=!th.free},true);
-function todos(t){
- const l=t?.todos||[];if(!l.length)return '';const n=l.filter(x=>x.done).length;
- if(n===l.length)return `<div class="todos all">${I.check}${n}/${n} việc</div>`;
- return `<div class="todos">${l.map(x=>`<div class="td${x.done?' ok':''}"><span class="s">${x.done?I.check:''}</span>${esc(x.t)}</div>`).join('')}</div>`;
-}
-// A card split off from another one, not started yet. Its text came from Claude and will be sent as your words, so all of it is here to
-// read before you press Bắt đầu: nothing is cut, and a box that scrolls says so (the same note as on a permission request).
-const isTask=c=>c.status==='todo'&&!c.turns.length&&!c.meta&&!!c.title;
-const taskBox=c=>`<div class="perm">${c.summary?`<div class="cmd ask"><span>${reveal(c.summary)}</span></div>${FOLD}`:''}${c.queue.length?'':'<div class="btns"><button class="btn pri" data-act="start">Bắt đầu</button></div>'}</div>`;
-const titleOf=c=>`<div class="title${isTask(c)?' all':''}" title="${esc(c.turns[0]?.text??nameOf(c))}">${isTask(c)?reveal(c.title):esc(nameOf(c))}</div>`;
-// what a card says before its first turn: the work itself
-const brief=c=>c.turns.length?'':(isTask(c)?taskBox(c):c.summary?`<div class="sum brief">${esc(c.summary)}</div>`:'')+(c.assignee||c.file?`<div class="meta">${c.assignee?who(c.assignee):''}<span class="sp"></span>${c.file?`<code>${esc(c.file)}</code>`:''}</div>`:'');
-const planBtns=`<button class="btn pri" data-act="approve" data-mode="edits">Duyệt · tự nhận sửa file</button><button class="btn" data-act="approve" data-mode="ask">Duyệt · hỏi từng lần</button>`;
-// A permission request, the same on the card, in the strip and in the history: a verb that fits the tool, then exactly what it will do.
-// d = {tool, command, change?} (docs/UI-SPEC.md §5); reveal() spells out characters that would not show.
-const VERB={Bash:'chạy lệnh',Write:'ghi file',Edit:'sửa file',NotebookEdit:'sửa notebook',Read:'đọc file',WebFetch:'mở trang web',WebSearch:'tìm trên web'};
-const CELL={insert:'thêm ô vào notebook',delete:'xóa ô trong notebook'};
-const FOLD='<div class="cut fold-note">Khung trên còn phần chưa hiện: cuộn trong khung để xem hết.</div>';
-const cutNote=v=>v?.more?`<div class="cut">Còn ${v.more} dòng không hiện hết ở đây</div>`:'';
-// What is below the fold gets approved too, so a box that overflows says so, right above the buttons. Only the real layout knows:
-// the note starts visible and is hidden once every box is measured to show all of its text. The observer runs again whenever a box
-// or its text changes size (first paint, window, browser zoom, late font, a panel that opens); no size yet means not measured.
-const fits=b=>b.clientHeight>0&&b.scrollHeight<=b.clientHeight&&b.scrollWidth<=b.clientWidth;
-const fitNote=p=>{const n=p?.querySelector('.fold-note');if(n)n.hidden=[...p.querySelectorAll('.ask')].every(fits)};
-const sizes=new ResizeObserver(es=>new Set(es.map(e=>e.target.closest('.perm'))).forEach(fitNote));
-const watchPerm=root=>root.querySelectorAll('.perm:not([data-seen])').forEach(p=>{p.dataset.seen=1;p.querySelectorAll('.ask,.ask>*').forEach(b=>sizes.observe(b))});
-function permBody(d){
- const h=d.change,verb=h?.over?'ghi đè file':CELL[h?.mode]??VERB[d.tool]??'dùng công cụ';
- const top=`<div class="sum">Claude muốn ${verb}:</div><code class="cmd ask"><span>${reveal(d.command)}</span></code>`;
- const all=b=>`<div class="perm">${b}${FOLD}</div>`;
- if(!h)return all(top);
- const rows=(k,v)=>v?.text?v.text.split('\n').map(t=>({k,t})):[];
- const block=ls=>ls.length?`<div class="diff ask"><div>${diffRows(ls,reveal)}</div></div>`:'';
- // a cut side would make a false diff: then the old text and the new one are shown apart, each with its own note
- const body=h.old?.more||h.new.more?block(rows('-',h.old))+cutNote(h.old)+block(rows('+',h.new))+cutNote(h.new)
-  :block(rows('-',h.old).length&&rows('+',h.new).length?lineDiff(h.old.text,h.new.text):[...rows('-',h.old),...rows('+',h.new)]);
- return all(top+(h.outside?`<div class="cut">Nằm ngoài thư mục làm việc: <span class="ltr">${reveal(h.outside)}</span></div>`:'')+(h.cell?`<div class="sum">Ô ${reveal(h.cell)}</div>`:'')
-  +(h.all?'<div class="sum">Thay mọi chỗ khớp trong file</div>':'')+(body||(h.mode==='delete'?'':'<div class="sum">Nội dung trống</div>')));
-}
-// what waits on the user, what runs in steps, what Claude suggests next: all on the card itself (docs/UI-SPEC.md §3)
-function decideBox(c){
- const d=c.decide;if(!d)return '';
- if(d.kind==='perm')return `<div class="decide"><div class="dh">${stChip('wait','Xin quyền')}${chip('id',esc(d.tool))}</div>
-  ${permBody(d)}
-  <div class="btns"><button class="btn pri" data-act="allow">Cho phép</button><button class="btn danger" data-act="deny">Từ chối</button></div></div>`;
- if(d.kind==='choice')return `<div class="decide"><div class="dq">${d.at?chip('id','Câu '+esc(d.at)):''}${esc(d.question)}</div>
-  <div class="opts">${d.options.map((o,i)=>`<button class="opt${d.sel?.has(i)?' on':''}" data-act="pick" data-i="${i}"><b>${esc(o.label)}</b>${o.hint?`<small>${esc(o.hint)}</small>`:''}</button>`).join('')}</div>
-  <div class="other"><input class="other-in" placeholder="Khác… (gõ rồi Enter)" value="${esc(d.other??'')}">${d.multi?`<button class="btn pri" data-act="pickgo" ${d.sel?.size?'':'disabled'}>Gửi</button>`:''}</div></div>`;
- if(d.kind==='plan')return `<div class="decide"><div class="dh">${stChip('wait','Kế hoạch')}</div><div class="planbox md">${md(d.plan)}</div>
-  ${d.editing?`<div class="other"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`:`<div class="btns wrap">${planBtns}<button class="btn" data-act="planedit">Sửa</button></div>`}</div>`;
- return '';
-}
-function runBox(c){
- const r=c.run;if(!r)return '';
- return `<div class="run"><div class="dh">${chip('id',esc(r.label))}</div><div class="steps">${r.steps.map((s,i)=>`<div class="step ${i<r.step?'ok':i===r.step?'cur':''}"><span class="s">${i<r.step?I.check:''}</span>${esc(s)}</div>`).join('')}</div>
-  <div class="bar"><i style="width:${Math.round(100*r.step/r.steps.length)}%"></i></div>${r.result?`<div class="result">${esc(r.result)}</div>`:''}</div>`;
-}
-function nextBox(c){
- const n=c.next;if(!n?.actions?.length||stateOf(c.status).busy)return '';
- return `<div class="next">${n.ask?`<div class="nq">${esc(n.ask)}</div>`:''}<div class="btns wrap">${n.actions.map((a,i)=>`<button class="btn${i?'':' pri'}" data-act="next" data-i="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
-}
-const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
-// The card's regions are lit parts: a region whose string did not change keeps its DOM (focus, typed text, iframes).
-// The old string helpers escape themselves, so they go in through unsafeHTML.
 const syncSend=el=>el.querySelectorAll('.send').forEach(b=>b.disabled=!conn.connected); // by hand, not in the string
-const workTpl=c=>html`${unsafeHTML(`<div class="head">${stChip(c.status)}${c.ref?chip('id',reveal(c.ref)):''}${folderChip(c)}${headBtns(c)}</div>
-  ${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
-const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
 function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wire it once
  const inp=root.querySelector('.prompt');if(!inp||inp.dataset.wired)return;inp.dataset.wired=1;
  attachInput(inp,{commands,files:()=>filesIn(c()?.cfg.folder),onCommand});
@@ -725,7 +598,6 @@ const modal=$('#modal');let mcard=null,mQ=0,mArt=null; // mArt: the artifact on 
 const viewKey=()=>mArt?`${mArt.id}:${mArt.v}:${mArt.cmp}`:'';
 const crumbName=c=>c.type==='doc'?docArt(c)?.title||'Bản ghim':c.ref||nameOf(c);
 const forCard=(c,h)=>h?`<div data-card="${c.id}">${h}</div>`:''; // actions in the panel run on this card through ACT
-const diffRows=(ls,out=esc)=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${out(l.t)}</div>`).join('');
 // an artifact in the panel: versions, compare with the one before, pin to the desk
 function diffView(a){ // file list on the left, the chosen file's diff on the right; ↑ ↓ moves between files
  const fs=a.changes,i=Math.min(mArt.f||0,fs.length-1),f=fs[i];
