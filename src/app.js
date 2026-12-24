@@ -4,7 +4,7 @@ import { settings, set, apply, onChange, sound, roster, pack, charAt, DEFAULTS }
 import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
-import { place, subBottom, GAP, edgeEls, drawEdges, relayout } from './layout.js';
+import { place, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout } from './layout.js';
 import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
@@ -12,9 +12,9 @@ import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
 import { last, enqueue, claim, resumable } from './turns.js';
-import { apply as record, readCard } from './record.js';
+import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js';
@@ -135,16 +135,18 @@ let held=null; // what you were at when the desk was taken down: the box you typ
 const prog=c=>{const p=cards.get(c.pins?.progress);if(p)soon(p)}; // its Tiến độ card shows the same list
 const rows=c=>{const p=cards.get(c.parent);if(p?.turns.some(t=>t.lists.length))soon(p)}; // the list a card came from shows its state
 const soon=c=>{c.sq||=requestAnimationFrame(()=>{c.sq=0;if(alive(c))render(c)})}; // text and log lines as they come: at most one drawing per frame
-function closeCard(c){
- const all=[];(function walk(x){all.push(x);kids(x).forEach(walk)})(c);
+const branchOf=c=>[c,...kids(c).flatMap(branchOf)];
+function closeCard(c,told){ // told: the backend already knows (askClose)
+ const all=branchOf(c),lines=new Map(); // the edges of this branch: ours from now on, the same cards may be back before they have burned
+ const dropLine=id=>{const g=lines.get(id);g?.remove();if(g&&edgeEls.get('e-'+id)===g)edgeEls.delete('e-'+id)};
  // the whole branch leaves the desk now (backend sees it gone, decisions resolve); only the picture takes its time
- for(const x of all){x.confirm?.cancel();cards.delete(x.id);notify.drop(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');
-  const g=edgeEls.get('e-'+x.id);if(g){g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
- backend.close?.(c,desk);
+ for(const x of all){x.confirm?.cancel();cards.delete(x.id);notify.drop(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');delete x.el.dataset.id;
+  const g=edgeEls.get('e-'+x.id);if(g){lines.set(x.id,g);g.querySelector('path').removeAttribute('id');g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
+ if(!told)Promise.resolve(backend.close?.(c,desk,all)).catch(()=>{});
  if(c.art==='progress'&&alive(cards.get(c.src)))soon(cards.get(c.src)); // its box on the card loses the tick
  drawAgenda();if(mcard&&!alive(mcard))closeModal();
- if(c.desk!==cur){for(const x of all){x.el.remove();edgeEls.get('e-'+x.id)?.remove();edgeEls.delete('e-'+x.id)}rows(c);return} // not on show: no effects
- const own=edgeEls.get('e-'+c.id);if(own){own.classList.replace('burning','fading');setTimeout(()=>{own.remove();edgeEls.delete('e-'+c.id)},300)}
+ if(c.desk!==cur){for(const x of all){x.el.remove();dropLine(x.id)}rows(c);return} // not on show: no effects
+ const own=lines.get(c.id);if(own){own.classList.replace('burning','fading');setTimeout(()=>dropLine(c.id),300)}
  const p=cards.get(c.parent);if(p)refreshModal(p);rows(c);
  // fuse: the card goes, a spark runs down each edge, the child goes when it is reached (docs/THEMES.md §4)
  const under=x=>all.filter(k=>k.parent===x.id);
@@ -153,7 +155,7 @@ function closeCard(c){
  const heard=new Set(),loud=d=>!heard.has(d)&&heard.add(d); // one disappear and one fuse sound per tier
  const burn=(x,d)=>Promise.all([
   life.disappear(x.el,{silent:!loud('d'+d)}).then(()=>x.el.remove()),
-  ...under(x).map(async k=>{const g=edgeEls.get('e-'+k.id);if(g){await life.fuse(g,seg,{silent:!loud('f'+d)});g.remove();edgeEls.delete('e-'+k.id)}return burn(k,d+1)}),
+  ...under(x).map(async k=>{const g=lines.get(k.id);if(g){await life.fuse(g,seg,{silent:!loud('f'+d)});dropLine(k.id)}return burn(k,d+1)}),
  ]);
  burn(c,0);
 }
@@ -188,7 +190,7 @@ const desk={
  },
  restore(data,{on,parent=null,at={},locked}){ // locked: why this card takes no text, in the backend's words. → the card, or null for data nobody can show
   const r=readCard(data);if(!r||r.type!=='work'||cards.has(r.id))return null;
-  delete r.parent;
+  delete r.parent;edgeEls.delete('e-'+r.id); // reopened while its old edge still burns: closeCard removes that one
   for(const a of r.artifacts??[])a.title||=UNNAMED(a.id);
   const o={...r,charSlot:at.slot,was:r.status,fresh:!!at.fresh,still:true,quiet:true,...(locked&&{locked,retry:false})};
   try{
@@ -199,8 +201,9 @@ const desk={
     const d=spawnChild(c,{type:'doc',src:c.id,art:a,quiet:true,still:true,charSlot:p.slot});putBack(d,p);c.pins[a]=d.id;
    }
    autoPin(c,true);render(c); // the box of its Tiến độ card gets its tick
-   if(held?.open?.id===c.id)openModal(c,held.open.art);
-   if(held?.type?.id===c.id&&!typing()){const b=boxes(held.type.art?cards.get(c.pins[held.type.art])??c:c).at(-1);b?.focus({preventScroll:true});b?.setSelectionRange(held.type.s,held.type.e)}
+   rows(c);
+   if(held?.open?.id===c.id){openModal(c,held.open.art);held.open=null} // once: a card reopened later stays as it is
+   if(held?.type?.id===c.id&&!typing()){const b=boxes(held.type.art?cards.get(c.pins[held.type.art])??c:c).at(-1);b?.focus({preventScroll:true});b?.setSelectionRange(held.type.s,held.type.e);held.type=null}
    return c;
   }catch(e){console.warn(`[desk.restore] bỏ qua card ${r.id}:`,e);pull(c=>c.id===r.id||c.src===r.id);return null} // its pinned cards too
  },
@@ -249,6 +252,7 @@ const desk={
  alive,
  children:kids,
  focus:(...cs)=>ensureVisible(...cs),
+ returned:c=>{if(alive(c)){clearOf(c);relayout();ensureVisible(c)}}, // the root of a branch reopened from "Đã đóng", once all of it is back
 };
 
 // something the agent made, on the card that made it; the same id again is a new version of it
@@ -288,16 +292,21 @@ function openDecision(c,kind,data,cancel,told){
  });
 }
 
-/* ===== destroying a card: the character asks, you hold to smash ===== */
-const HOLD=900; // ms of holding to destroy
+/* ===== closing a card: the character asks, you hold the button. Its branch goes to "Đã đóng"; a note or an empty branch is gone for good ===== */
+const HOLD=900; // ms of holding
+let undo=()=>{};
+const reopen=(on,id)=>{if(!conn.connected)return toast('Đang mất kết nối nên chưa mở lại được. Việc này vẫn nằm trong Đã đóng.');undo();backend.closed.reopen(on,id).catch(e=>toast(e.message))};
 function askClose(c){
  if(c.confirm)return;
- const n=(function count(x){return 1+kids(x).reduce((a,k)=>a+count(k),0)})(c)-1;
+ const work=branchOf(c).filter(x=>x.type==='work'),n=work.length-1; // what is pinned next to a card goes with it, it is not work
+ const keep=!!backend.closed&&c.type==='work'&&work.some(x=>worth({...x,draft:draftOf(x)}));
+ const W=keep?{q:'Cất card này vào Đã đóng?',b:'Giữ nút để cất',go:'Giữ để cất',m:'wait',ask:'cất mình đi hả?',hold:'vào ngăn đây…',off:'ở lại thêm chút nè'}
+  :{q:c.type==='note'?'Bỏ ghi chú này?':'Bỏ card này?',b:'Không mở lại được. Giữ nút để bỏ',go:'Giữ để bỏ',m:'panic',ask:'bỏ thật hả?!',hold:'á á á!',off:'phù… suýt nữa'};
  const had=c.mood;
- setChibi(c,'panic','Hủy thật hả?!'); // the card's character shows up to ask, even if it wasn't there
+ setChibi(c,W.m,W.ask); // the card's character shows up to ask, even if it wasn't there
  const box=document.createElement('div');box.className='confirm';
- box.innerHTML=`<div class="cq"><b class="q">Hủy card này? </b>Giữ nút để xóa card${n?`, kèm <b>${n}</b> card nối sau`:''}.</div>
-  <div class="cb"><button class="btn" data-no>Thôi</button><button class="btn hold" data-hold><i></i><span>Giữ để xóa</span></button></div>`;
+ box.innerHTML=`<div class="cq"><b class="q">${W.q}</b>${W.b}${n>0?`, kèm <b>${n}</b> card nối sau`:''}.</div>
+  <div class="cb"><button class="btn" data-no>Thôi</button><button class="btn hold${keep?' keep':''}" data-hold><i></i><span>${W.go}</span></button></div>`;
  c.el.appendChild(box);
  const btn=box.querySelector('[data-hold]'),fill=btn.querySelector('i'),charge=life.charge(c.el); // the effect style decides how a card under threat looks; life adds the crack sound
  let p=0,holding=false,last=0,raf=0;
@@ -308,12 +317,17 @@ function askClose(c){
   if(p>=1)return finish();
   raf=holding||p?requestAnimationFrame(loop):0;
  };
- const start=()=>{if(holding)return;holding=true;setChibi(c,'panic','á á á!');last=performance.now();if(!raf)raf=requestAnimationFrame(loop)};
- const stop=()=>{if(!holding)return;holding=false;if(p<1)setChibi(c,'panic','phù… suýt nữa')};
- const cleanup=final=>{cancelAnimationFrame(raf);charge.end(!!final);box.remove();c.confirm=null;
+ const start=()=>{if(holding)return;holding=true;setChibi(c,keep?'type':'panic',W.hold);last=performance.now();if(!raf)raf=requestAnimationFrame(loop)};
+ const stop=()=>{if(!holding)return;holding=false;if(p<1)setChibi(c,W.m,W.off)};
+ const cleanup=()=>{cancelAnimationFrame(raf);box.remove();c.confirm=null;
   document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',onEsc)};
- const cancel=()=>{cleanup();if(alive(c))had?setChibi(c,had.s,had.b):setChibi(c,null)};
- const finish=()=>{cleanup(true);closeCard(c)};
+ const cancel=()=>{cleanup();charge.end(false);if(alive(c))had?setChibi(c,had.s,had.b):setChibi(c,null)};
+ const finish=async()=>{ // the backend answers first (a few ms): when it cannot keep the branch, the card stays
+  const on=c.desk;let id;cleanup();c.confirm={cancel(){}};
+  try{id=await backend.close?.(c,desk,branchOf(c))}catch(e){c.confirm=null;charge.end(false);if(alive(c))setChibi(c,had?.s??null,had?.b);return toast(e.message)}
+  c.confirm=null;charge.end(true);if(alive(c))closeCard(c,true);
+  if(id)undo=toast('Đã cất vào Đã đóng',{label:'Hoàn tác',run:()=>reopen(on,id)});
+ };
  const outside=e=>{if(!box.contains(e.target))cancel()};
  const onEsc=e=>{if(e.key==='Escape')cancel()};
  btn.addEventListener('pointerdown',e=>{e.preventDefault();try{btn.setPointerCapture(e.pointerId)}catch{}start()});
@@ -565,6 +579,14 @@ const drawTop=initTopBar($('#cfgbar'));
 $('#tb-new').innerHTML=I.plus+'Hỏi Claude';$('#tb-new').onclick=openComposer;
 $('#tb-note').innerHTML=I.note+'Ghi chú';
 $('#tb-note').onclick=()=>{const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);const n=addCard({type:'note',x:p.x,y:p.y,text:''});setTimeout(()=>n.el.querySelector('.txt').focus(),60)};
+// what you closed on this desk, when the backend keeps it (backend.closed)
+const shut=new Map();let shutMenu=()=>{};
+function drawClosed(){
+ const b=$('#tb-closed'),l=shut.get(cur)??[],inside=!!document.activeElement?.closest('.menu.shut');
+ b.innerHTML=`${I.box}Đã đóng (${l.length})`;b.hidden=!l.length;shutMenu(l);if(b.hidden&&inside)$('#tb-note').focus(); // its button is gone
+}
+$('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)}})};
+backend.closed?.on((on,list)=>{shut.set(on,list);if(on===cur)drawClosed()});
 // zoom cluster (bottom left): − · the level, a click on it goes back to 100% · + · fit the desk on show. Zooms about the middle of the screen
 function zoomTo(k){k=Math.min(1.6,Math.max(.35,k));const mx=board.clientWidth/2,my=board.clientHeight/2,w=toWorld(mx,my);cam.k=k;cam.x=mx-w.x*k;cam.y=my-w.y*k;applyCam(true)}
 $('#zout').innerHTML=I.minus;$('#zout').onclick=()=>zoomTo(cam.k/1.2);$('#zin').innerHTML=I.plus;$('#zin').onclick=()=>zoomTo(cam.k*1.2);$('#zoomlbl').onclick=()=>zoomTo(1);
@@ -621,7 +643,7 @@ function drawTabs(counts){
  if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view
 }
 // everything outside the canvas that speaks about the desk on show
-function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda()}
+function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed()}
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
  closeModal();closeMenu();agOpen=null;select([]);drag=null;board.classList.remove('panning'); // a pan in progress must not move the other desk

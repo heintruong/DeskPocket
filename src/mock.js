@@ -9,12 +9,14 @@
 //   backend.retry(card, desk, cfg, atts)       user pressed Retry on a card in error
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
+//   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · plain Q&A.
 
 import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
 import { SAY } from './attach.js';
+import { pack, readCard, revive, worth } from './record.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -143,8 +145,28 @@ const desks = {
   check: on(() => {}),
 };
 
+// "Đã đóng" until the page is reloaded. ponytail: a branch comes back as a first card even when its parent is still there; the daemon links it again
+const shut = new Map(), boxOf = on => shut.get(on) ?? shut.set(on, []).get(on); let hear = () => {}, seq = 0, table;
+const tellShut = on => hear(on, boxOf(on).map(({ cards, ...x }) => x));
+const closed = {
+  on(fn) { hear = fn; },
+  async reopen(on, item) {
+    const l = boxOf(on), i = l.findIndex(x => x.id === item); if (i < 0) throw new Error('Việc này không còn trong Đã đóng.');
+    const made = new Map(); for (const { data, parent, at } of l.splice(i, 1)[0].cards) made.set(data.id, table.restore(data, { on, parent: made.get(parent), at }));
+    table.returned(made.get(item)); tellShut(on);
+  },
+  async forget(on, item) { shut.set(on, item === null ? [] : boxOf(on).filter(x => x.id !== item)); tellShut(on); },
+};
+
 export const backend = {
-  desks,
+  desks, closed,
+  async close(c, desk, all) {
+    const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
+    const ids = new Map(work.map(x => [x.id, 'd' + ++seq])), id = ids.get(c.id); table = desk; // the ids a saved card has
+    boxOf(c.desk).unshift({ id, at: Date.now(), count: work.length, name: [c.ref, c.title || c.meta].filter(Boolean).join(' · '), folder: c.cfg.folder ?? null,
+      cards: work.map(x => ({ parent: ids.get(x.parent), at: { x: x.x, y: x.y, moved: true, slot: x.charSlot }, data: pack(revive(readCard({ ...pack(x), id: ids.get(x.id) }))) })) });
+    tellShut(c.desk); return id;
+  },
   commands: [{ name: '/review', hint: 'Review thay đổi hiện tại' }, { name: '/security-review', hint: 'Soát lỗi bảo mật' }, { name: '/init', hint: 'Viết CLAUDE.md cho repo' }],
   samples: [
     { label: 'Hỏi đáp', text: 'nên làm canvas hay sidebar? phân tích giúp' },

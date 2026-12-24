@@ -198,7 +198,7 @@ type: { fps: 8, frames: [ { arms: 'typeA', prop: 'laptop' }, { arms: 'typeB', pr
 
 | Trạng thái | Khi nào | Không có thì |
 |---|---|---|
-| `panic` | Người dùng đang định hủy card (bấm ✕, đang giữ nút xóa) | Dùng `idle` |
+| `panic` | Người dùng đang định bỏ hẳn một ghi chú hay card trống (bấm ✕, đang giữ nút). Cất card vào Đã đóng thì dùng `wait` rồi `type` | Dùng `idle` |
 
 Bạn có thể thêm trạng thái mới khác, nhưng giao diện chỉ dùng tới khi phần điều khiển (backend) gọi tên đó. Xem `desk.mood()` trong [UI-SPEC.md](UI-SPEC.md).
 

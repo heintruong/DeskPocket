@@ -36,6 +36,8 @@ assert.equal(notice({ connected: true }, undefined).text, 'Đã nối với Desk
 for (const [saved, say] of [['corrupt', /bị hỏng/], ['newer', /mới hơn/], ['unread', /sẽ không được lưu/], ['view-too-big', /quá dài/], ['view-bad', /chưa lưu được/]]) {
   const n = notice(on, { ...me, saved }); assert.match(n.text, say); assert.deepEqual([n.show, n.action], [true, 'saved']);
 }
+{ const t = notice(on, { ...me, saved: 'unread', savedClosed: 'closed-unread' }).text; assert.match(t, /sẽ không được lưu/); assert.match(t, /không đóng được card nào/); }
+assert.equal(notice(on, { ...me, savedClosed: 'closed-corrupt' }).action, 'saved');
 for (const saved of [null, undefined, 'lạ', 'constructor']) assert.equal(notice(on, { ...me, saved }).show, false);
 assert.equal(notice(on, { auth: false, saved: 'corrupt' }).action, 'login', 'chưa đăng nhập được báo trước');
 

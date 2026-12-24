@@ -164,7 +164,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 10, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 11, [['claude', true]]]);
   res.destroy();
   await new Promise(r => setTimeout(r, 50));
   const again = await req('/events', { headers: { cookie }, keep: true });

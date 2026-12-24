@@ -139,7 +139,7 @@ appear ──► [todo ⇄ working ⇄ wait ⇄ done …]  ──► celebrate (
 |---|---|---|---|---|
 | **appear** | Card vừa được tạo, đã nằm đúng chỗ trong DOM | `appear(el) → Promise` | `appear` | Kết thúc với card hiển thị bình thường, không để lại `opacity`/`transform`/`visibility` inline |
 | **celebrate** | Một việc trên card vừa xong (`desk.celebrate`) | `celebrate(el)` | `done` | Bắn rồi quên. Không đổi layout card |
-| **charge** | Người dùng đang giữ nút "Giữ để xóa": `p` tăng 0→1, tụt dần nếu buông | `charge(el) → { set(p), end(final) }` | `crack` ở mỗi 1/4 khi `p` tăng | `set(p)` được gọi mỗi khung hình. `end(true)`: card sắp bị hủy, giữ nguyên dáng vẻ hiện tại. `end(false)`: bị hủy thao tác, phải trả card về y nguyên |
+| **charge** | Người dùng đang giữ nút "Giữ để cất" hoặc "Giữ để bỏ": `p` tăng 0→1, tụt dần nếu buông | `charge(el) → { set(p), end(final) }` | `crack` ở mỗi 1/4 khi `p` tăng | `set(p)` được gọi mỗi khung hình. `end(true)`: card sắp bị hủy, giữ nguyên dáng vẻ hiện tại. `end(false)`: bị hủy thao tác, phải trả card về y nguyên |
 | **disappear** | Card bị xoá (người dùng giữ đủ, hoặc backend đóng). Cả nhánh: lần lượt từ cha tới con theo dây cháy | `disappear(el) → Promise` | `disappear` (một lần mỗi tầng của nhánh) | Làm card biến mất; giao diện tự xoá phần tử khi promise xong. Nên dưới 400ms; hiệu ứng dài thì vẽ trên lớp riêng |
 
 Âm thanh do `life` phát, phong cách **không** tự phát.
@@ -267,7 +267,7 @@ bubble: { label: 'Bong bóng',
 | `send` | Người dùng gửi prompt vào card |
 | `wait` | Claude cần người dùng quyết định (xin quyền, câu hỏi, kế hoạch) |
 | `done` | Khoảnh khắc `celebrate`: một việc hoàn thành |
-| `crack` | Khoảnh khắc `charge`: mỗi 1/4 khi người dùng giữ nút "Giữ để xóa" |
+| `crack` | Khoảnh khắc `charge`: mỗi 1/4 khi người dùng giữ nút "Giữ để cất" hoặc "Giữ để bỏ" |
 | `fuse` | Dây cháy khi đóng nhánh: một lần mỗi tầng (tiếng xèo ngắn) |
 
 `tone()` (sóng sine, square…) và `noise()` (tiếng nổ, tiếng vỡ) là hai hàm dựng sẵn trong `sfx.js`. Bạn cũng có thể phát file âm thanh nếu muốn, chỉ cần giữ âm lượng theo tham số `vol`.

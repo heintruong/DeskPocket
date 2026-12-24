@@ -67,8 +67,8 @@ test('ghi trễ: yên 2 giây thì ghi, đổi liên tục thì chậm nhất 5 
   saved.take({ t: 'turn', card: 'd1', id: 'a', text: 'a' }, e); saved.take({ t: 'update', card: 'd1', patch: { status: 'done', body: 'x' } }, e);
   saved.take({ t: 'usage', card: 'd1', context: 9 }, e);
   await go(0); assert.equal(wrote.length, 3, 'lượt xong: ghi ngay, tin theo sau không đẩy lùi');
-  saved.gone('d1'); await go(0); assert.deepEqual(wrote[3], { n: 1, view: { cards: {}, notes: [] }, cards: [] }, 'đóng card: ghi ngay');
-  saved.take({ t: 'accounts', list: [] }); saved.take({ t: 'log', card: 'd9', line: 'x' }); await saved.flush(); assert.equal(wrote.length, 4);
+  saved.close('d1'); await go(0); assert.deepEqual([wrote[3].items.map(x => x.id), wrote[4]], [['d1'], { n: 1, view: { cards: {}, notes: [] }, cards: [] }], 'đóng card: ghi ngay, kho trước rồi mới tới bàn');
+  saved.take({ t: 'accounts', list: [] }); saved.take({ t: 'log', card: 'd9', line: 'x' }); await saved.flush(); assert.equal(wrote.length, 5);
 });
 
 test('mất kết nối giữa chừng: card còn trong file, chữ dở và câu chưa đọc còn đủ; câu hỏi mới sau đó đứng cạnh card cũ; id đếm tiếp', async () => {
@@ -110,7 +110,7 @@ test('dòng danh sách đã tách nhớ card của nó; đóng card rồi tách 
   for (const m of [{ t: 'root', id: 'd1', data: { type: 'work' } }, { t: 'turn', card: 'd1', id: 'a', text: 'a' }, { t: 'list', card: 'd1', id: 'l', title: 'L', items: [{ title: 'Một' }, item] }]) saved.take(m, p);
   const cards = async () => { await saved.flush(); return doc.cards[0].turns[0].lists[0].items.map(i => i.card); };
   await saved.flush(); saved.take({ t: 'child', id: 'd2', parent: 'd1', data }, kid); assert.deepEqual(await cards(), [null, 'd2']);
-  saved.gone('d2'); saved.take({ t: 'child', id: 'd3', parent: 'd1', data }, kid); assert.deepEqual(await cards(), [null, 'd3']);
+  saved.close('d2'); saved.take({ t: 'child', id: 'd3', parent: 'd1', data }, kid); assert.deepEqual(await cards(), [null, 'd3']);
 });
 
 test('file đính kèm: chỉ lưu tên và loại', async () => {
@@ -165,8 +165,8 @@ test('một card không gói được: chỉ thiếu card đó, báo một dòng
 
 test('đóng card không có trong bàn, hay không đóng gì: không ghi', async () => {
   const { saved, wrote, root } = bare();
-  saved.gone('d9'); saved.gone(undefined); await saved.flush(); assert.equal(wrote.length, 0);
-  root('d1'); await saved.flush(); saved.gone('d9'); await saved.flush(); assert.equal(wrote.length, 1);
+  saved.close('d9'); saved.close(undefined); await saved.flush(); assert.equal(wrote.length, 0);
+  root('d1'); await saved.flush(); saved.close('d9'); await saved.flush(); assert.equal(wrote.length, 1);
 });
 
 test('ghi lỗi thì tự ghi lại, tối đa 3 lần; ghi được thì thôi; tab đã đóng thì không ghi lại', async t => {
@@ -257,7 +257,7 @@ test('card hỏng trong file: chỉ bỏ card đó, vẫn giữ nó trong file; 
   t.mock.method(console, 'error', () => {}); const wrote = [];
   const ok = { id: 'd5', type: 'work', status: 'done', turns: [] }, bad = { id: 'd3', type: 'work' }, other = { ...ok, id: 'claude-b-d9' };
   const s = createSaved({ key: 'desk-claude', store: { read: async () => ({ doc: { version: 1, n: 2, cards: [bad, ok, other], view: 'lạ' }, note: null }), write: async (_, d) => { wrote.push(JSON.parse(JSON.stringify(d))); } } });
-  await s.ready; assert.deepEqual([s.top(), s.play().map(m => m.id)], [5, [undefined, 'd5']]);
+  await s.ready; assert.deepEqual([s.top(), s.play().map(m => m.id ?? m.t)], [5, ['desk', 'd5', 'closed']]);
   assert.equal(s.look({ cards: { d5: { x: 1 } }, notes: [] }), null); await s.flush();
   assert.deepEqual([wrote[0].cards, wrote[0].view.cards], [[{ ...ok, queue: [] }, other, bad], { d5: { x: 1 } }]);
 });
@@ -272,7 +272,7 @@ const DONE = { type: 'work', status: 'done', turns: [] };
 test('id và `n` trong file bị sửa tay: quá lớn thì bỏ qua; card không đọc được vẫn giữ chỗ id của nó; hai card trùng id thì giữ cả hai trong file', async t => {
   t.mock.method(console, 'error', () => {});
   const huge = { ...DONE, id: 'd' + '9'.repeat(23) };
-  for (const n of [Number.MAX_SAFE_INTEGER, 1e23, -1, 2.5, '7', null]) { const { s } = from({ n, cards: [huge, { ...DONE, id: 'd4' }] }); await s.ready; assert.deepEqual([s.top(), s.play().length], [4, 2], String(n)); }
+  for (const n of [Number.MAX_SAFE_INTEGER, 1e23, -1, 2.5, '7', null]) { const { s } = from({ n, cards: [huge, { ...DONE, id: 'd4' }] }); await s.ready; assert.deepEqual([s.top(), s.play().length], [4, 3], String(n)); }
   const bad = { id: 'd9', type: 'work' }, twin = { ...DONE, id: 'd4', title: 'bản hai' };
   const { s, wrote } = from({ n: 1, cards: [{ ...DONE, id: 'd4', title: 'bản một' }, bad, twin, huge, null] }); await s.ready;
   assert.deepEqual([s.top(), s.play()[1].data.title], [9, 'bản một']);
@@ -289,7 +289,7 @@ test('bố cục trong file: chỉ giữ chỗ của card có trên bàn, bỏ k
 test('file quá nhiều card: coi như không đọc được, không bao giờ ghi đè; mã báo ở mọi lần nối', async t => {
   t.mock.method(console, 'error', () => {});
   const { s, wrote } = from({ cards: Array.from({ length: 5001 }, (_, i) => ({ ...DONE, id: 'd' + (i + 1) })) }); await s.ready;
-  assert.deepEqual([s.play().length, s.play()[0].note], [1, 'unread']); s.look({ cards: {}, notes: [] }); await s.flush(); assert.equal(wrote.length, 0);
+  assert.deepEqual([s.play().length, s.play()[0].note], [2, 'unread']); s.look({ cards: {}, notes: [] }); await s.flush(); assert.equal(wrote.length, 0);
 });
 
 test('câu chưa đọc ở lại trong bản lưu tới khi trang báo bố cục có card đó', async () => {

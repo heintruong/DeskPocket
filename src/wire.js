@@ -1,9 +1,10 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 10;
+export const VERSION = 11;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
+// `close`: cất cả nhánh vào kho "Đã đóng"; `ok` có thêm `id` là mục vừa cất, không có khi nhánh trống nên bỏ hẳn.
 // `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
 // Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
 // `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
@@ -12,12 +13,15 @@ export const FROM_UI = {
   answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tab đầu danh sách
   'acct-add': ['inst'], 'acct-list': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
   'acct-cancel': ['acct'], 'acct-check': ['acct'], view: ['acct', 'view'],
+  reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
 };
 
 // Một phần tử của `accounts`: {id, name, color, main, auth: true|false|null (đang hỏi lần đầu), email, plan, models: [{id, name}],
 // folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
 // Mỗi lần trang nối vào, và khi một tab vừa mở: mỗi tab một `desk` rồi một `restore` cho mỗi card đã lưu, cha trước con. Trang gỡ card cũ của bàn khi có
 // `desk`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu; `code` (tùy chọn): 'folder-gone', 'folder-own' khi card chỉ còn để xem.
+// `restore.at` (tùy chọn): chỗ của card, khi nó vừa được mở lại từ kho "Đã đóng" (lúc dựng cả bàn thì chỗ nằm trong `desk.view`).
+// `closed.list`: cả kho "Đã đóng" của tab, mới nhất trước: [{id, name, count, folder: string|null, at: ms}]; gửi sau loạt `restore` và mỗi khi kho đổi. `closed.note` chỉ có ở tin đi sau loạt `restore`: null hoặc mã `closed-…` của SAVED_CODES.
 export const FROM_DAEMON = {
   welcome: ['version', 'accounts'], accounts: ['list'],
   ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
@@ -26,7 +30,7 @@ export const FROM_DAEMON = {
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
-  status: ['acct', 'auth', 'limits', 'queue'], desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],
+  status: ['acct', 'auth', 'limits', 'queue'], desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],
 };
 
 // File đính kèm: `POST /blob`, thân là byte thô, header `dp-acct` (id tab) và `dp-name` (tên file, encodeURIComponent) → {id, kind, size}.
@@ -38,12 +42,15 @@ export const MAX_OTHER = 50 * 1024 * 1024, MAX_CARD = 200 * 1024 * 1024;
 // quá tổng cỡ · card quá tổng cỡ loại khác · card không có thư mục nên không nhận loại khác · file hết hạn, đã dùng hoặc không phải của tab này.
 export const ATT_CODES = ['att-too-big', 'att-huge', 'att-empty', 'att-full', 'att-disk', 'att-offline', 'att-tab', 'att-many', 'att-sum', 'att-card', 'att-folder', 'att-gone'];
 
+// `closed-…`: cùng chuyện đó với file kho "Đã đóng", nằm ở `closed.note` để không che mã của bàn.
 // Bản lưu của bàn: file hỏng · do bản DeskPocket mới hơn ghi (cả hai được để sang bên) · không đọc được nên không ghi đè. `view` bị từ chối: quá cỡ · sai hình dạng.
-export const SAVED_CODES = ['corrupt', 'newer', 'unread'], VIEW_CODES = ['view-too-big', 'view-bad'];
+export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'closed-newer', 'closed-unread'], VIEW_CODES = ['view-too-big', 'view-bad'];
 
 // Card không chạy tiếp như cũ được: thư mục làm việc không còn (từ chối câu, hoặc `restore.code`) · Claude Code đã dọn session cũ (nằm ở `error` của card và của lượt).
+// Từ chối `reopen`: `closed-gone`: mục không còn trong kho · `closed-busy`: tiến trình cũ của nhánh chưa thoát · `closed-stay`: dựng lại hỏng, mục còn trong kho.
+// Từ chối `close`, card ở lại bàn: `closed-shut`: kho không ghi được trong lần chạy này · `closed-big`: nhánh lớn hơn file kho · `closed-stuck`: có card không gói được.
 // `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
-export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone'];
+export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck'];
 
 const MAGIC = [['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46, 0x38]], ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]]];
 // Loại file theo nội dung, không theo tên hay Content-Type: {kind: 'image'|'pdf'|'text'|'other', mime}; file trống thì null. `bytes`: cả file.

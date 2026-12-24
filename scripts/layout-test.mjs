@@ -18,7 +18,7 @@ globalThis.document = { documentElement: el(), createElement: el, createElementN
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.location = { search: '?mock' };
 const { cards, layer } = await import('../src/state.js');
-const { orth, settle, subBottom, GAP, drawEdges, edgeEls } = await import('../src/layout.js');
+const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls } = await import('../src/layout.js');
 
 const put = (id, x, y, h, more = {}) => {
   const c = { id, type: 'work', status: 'todo', desk: 'claude', x, y, ...more, el: { offsetWidth: 300, offsetHeight: h, style: {} } };
@@ -39,6 +39,14 @@ assert.equal(orth(300, 36, 400, 36, 0, 100), 'M300 36H400', 'ngang hàng: một 
 }
 assert.ok(!orth(0, 36, 60, 236, 200, 300).includes('Q24 '), 'cách 60px: còn đủ chỗ đi thẳng sang');
 for (const gap of [59, 30, 0]) assert.ok(orth(0, 36, gap, 236, 200, 300).includes('Q24 176 '), `cách ${gap}px: quá sát, đi vòng`);
+
+// ---- nhánh mở lại về chỗ đã có card khác, cả hai đều từng được kéo
+desk(() => {
+  const x = put('x', 100, 50, 200, { moved: true }), y = put('y', 420, 350, 100, { moved: true }), note = put('n', 0, 0, 900, { type: 'note' }), far = put('f', 0, 0, 100, { desk: 'b' });
+  const r = put('r', 0, 0, 100, { moved: true }), k = put('k', 420, 0, 100, { parent: 'r', moved: true });
+  clearOf(r); assert.deepEqual([r.y, k.y, x.y, y.y, note.y, far.y], [350 + 100 + GAP, 350 + 100 + GAP, 50, 350, 0, 0], 'cả nhánh dời xuống, giữ dáng; card khác đứng yên');
+  clearOf(r); assert.equal(r.y, 350 + 100 + GAP, 'chỗ trống thì không dời');
+});
 
 // ---- vẽ đường nối lên bàn
 desk(() => { // cổng ra ở mép PHẢI cha (bề ngang), đường vòng né mép DƯỚI con (bề cao)

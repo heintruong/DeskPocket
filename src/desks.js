@@ -25,6 +25,9 @@ const SAVED = { // vì sao bàn đã lưu không về được (SAVED_CODES, VIE
   corrupt: 'File lưu bàn này bị hỏng nên bàn bắt đầu trống. File cũ vẫn được giữ trong ~/.deskpocket.',
   newer: 'Bàn này do bản DeskPocket mới hơn lưu nên chưa mở được ở đây. File cũ vẫn được giữ trong ~/.deskpocket.',
   unread: 'Không đọc được file lưu bàn này, hoặc file quá lớn. File được để yên, việc mới trên bàn sẽ không được lưu trong lần chạy này.',
+  'closed-corrupt': 'File lưu Đã đóng của bàn này bị hỏng nên danh sách bắt đầu trống. File cũ vẫn được giữ trong ~/.deskpocket.',
+  'closed-newer': 'Danh sách Đã đóng của bàn này do bản DeskPocket mới hơn lưu nên chưa mở được ở đây. File cũ vẫn được giữ trong ~/.deskpocket.',
+  'closed-unread': 'Không đọc được file lưu Đã đóng của bàn này, hoặc file quá lớn. File được để yên, và trong lần chạy này không đóng được card nào.',
   'view-too-big': 'Ghi chú và chữ đang gõ trên bàn này quá dài nên chỗ sắp xếp mới chưa được lưu. Hãy bớt chữ.',
   'view-bad': 'Chỗ sắp xếp mới của bàn này chưa lưu được.',
 };
@@ -33,7 +36,8 @@ export function notice(conn, acct) {
   if (conn.connected === false) return { color: 'rose', text: conn.note, show: true, action: null };
   if (conn.connected === null) return { color: 'butter', text: conn.note, show: false, action: null };
   if (acct?.auth === false) return { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' };
-  if (Object.hasOwn(SAVED, acct?.saved ?? '')) return { color: 'butter', text: SAVED[acct.saved], show: true, action: 'saved' };
+  const kept = [acct?.saved, acct?.savedClosed].filter(k => Object.hasOwn(SAVED, k ?? '')).map(k => SAVED[k]).join(' '); // của bàn và của Đã đóng: không che nhau
+  if (kept) return { color: 'butter', text: kept, show: true, action: 'saved' };
   return { color: 'mint', show: false, action: null,
     text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}` };
 }

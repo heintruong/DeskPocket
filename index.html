@@ -213,13 +213,16 @@ body.no-chars .chibi{display:none}
 .confirm{position:absolute;top:44px;right:10px;z-index:6;width:236px;background:var(--card);border:1px solid var(--line);border-radius:12px;
   box-shadow:var(--shadow-hi);padding:10px;cursor:default;animation:hop .3s cubic-bezier(.34,1.56,.64,1)}
 .cq{font-size:12px;color:var(--muted);margin-bottom:9px;line-height:1.45}.cq b{color:var(--text)}
-.cq .q{display:none}body.no-chars .cq .q{display:inline}
+.cq .q{display:block}
 .cb{display:flex;gap:6px}.cb .btn{flex:1}
 .btn.hold{position:relative;overflow:hidden;background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border:2px solid var(--rose-t);
   box-shadow:2px 2px 0 var(--rose-t);user-select:none;touch-action:none}
 .btn.hold:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--rose-t)}
 .btn.hold i{position:absolute;inset:0 auto 0 0;width:0;background:var(--rose-t);opacity:.3}
 .btn.hold span{position:relative}
+.btn.hold.keep{background:var(--accent-soft);color:var(--peri-t);border-color:var(--peri-t);box-shadow:2px 2px 0 var(--peri-t)} /* it is put away, not destroyed */
+.btn.hold.keep:active{box-shadow:1px 1px 0 var(--peri-t)}
+.btn.hold.keep i{background:var(--peri-t)}
 .cracks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;border-radius:inherit}
 body.fx-quake #world{animation:quake .26s steps(3)}
 @keyframes quake{0%{translate:4px -3px}33%{translate:-4px 2px}66%{translate:2px 2px}100%{translate:0 0}}
@@ -252,6 +255,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 
 #toolbar{left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi)}
 #toolbar button{height:34px;padding:0 12px;border:0;border-radius:10px;background:none;display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--muted)}
+#toolbar button[hidden]{display:none}
 #toolbar button:hover{background:var(--code);color:var(--text)}
 #toolbar button.on{background:var(--accent-soft);color:var(--peri-t)}
 #toolbar svg{width:15px;height:15px}
@@ -261,6 +265,9 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 #dock{right:18px;bottom:18px;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px;pointer-events:none}
 #dock>*{pointer-events:auto}
 @media (max-width:920px){#dock{bottom:76px}} /* narrow window: sit above the toolbar instead of under it */
+@media (max-width:1200px){body:has(#tb-closed:not([hidden])) #dock{bottom:76px}} /* "Đã đóng" makes the toolbar wider */
+@media (max-width:800px){body:has(#tb-closed:not([hidden])) #zoom{bottom:76px}#toolbar{width:max-content}#toolbar button{white-space:nowrap}}
+@media (max-width:520px){body:has(#tb-closed:not([hidden])) #zoom{bottom:134px}}
 
 #zoom{left:18px;bottom:18px;display:flex;align-items:center;gap:2px;padding:4px;background:var(--card);border-radius:12px;box-shadow:var(--shadow)}
 #zoom button{height:28px;min-width:28px;padding:0;border:0;border-radius:8px;background:none;display:grid;place-items:center;font-size:12px;font-weight:500;color:var(--muted)}
@@ -276,6 +283,9 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 #notice span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--rose)}
 #notice:not([hidden])~#toast{top:166px}
 #toast.on{opacity:1;transform:translate(-50%,0)}
+#toast button{pointer-events:auto;margin:-4px -6px -4px 10px;padding:4px 8px;border:0;border-radius:7px;background:color-mix(in srgb,var(--bg) 18%,transparent);color:inherit;font:inherit;font-weight:600}
+#toast button:hover{background:color-mix(in srgb,var(--bg) 30%,transparent)}
+#toast button:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
 
 /* customize drawer */
 #panel{top:62px;right:14px;width:340px;max-height:calc(100vh - 80px);overflow:auto;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow-hi);z-index:25;
@@ -389,6 +399,19 @@ body.no-chars #modal{padding:0}
 .menu .mnew span{color:var(--muted)}
 .menu .mnew input{flex:1;min-width:0;border:0;padding:0;background:none;color:var(--text);font:inherit;outline:none}
 .menu .mtip{padding:0 8px 5px;font-size:11px;color:var(--muted);max-width:230px}
+.menu.shut{width:min(400px,calc(100vw - 16px));padding-bottom:0}
+.menu.shut ul{list-style:none;margin:0;padding:0}
+.menu.shut li{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px}
+.menu.shut li:hover,.menu.shut li:focus-within{background:var(--code)}
+.menu.shut li div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.menu.shut li span,.menu.shut li small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu.shut li span{font-size:12.5px}
+.menu.shut li small{font-size:11px;color:var(--muted)}
+.menu.shut .btn{flex:none;white-space:nowrap}
+.menu.shut .btn[data-do=forget],.menu.shut .btn[data-do=all]{min-width:104px}
+.menu.shut .btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}
+.menu.shut .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.menu.shut .mfoot{position:sticky;bottom:0;display:flex;justify-content:flex-end;margin-top:4px;padding:8px;background:var(--card);border-top:1px solid var(--hair)}
 .menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
 .menu .mi[role]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .menu .mi[aria-checked=true]::after{content:'✓';margin-left:auto}
@@ -662,6 +685,7 @@ body.no-chars #modal{padding:0}
 <nav id="toolbar" class="ui">
   <button id="tb-new"></button>
   <button id="tb-note"></button>
+  <button id="tb-closed" aria-haspopup="dialog" aria-expanded="false" hidden></button>
 </nav>
 
 <div id="dock" class="ui"></div>

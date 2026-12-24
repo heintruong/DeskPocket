@@ -24,7 +24,7 @@ export const errBox=c=>{
  return text?`<div class="errbox" style="--c:var(--${s.color});--ct:var(--${c.status==='error'?s.color+'-t':'text'})"><span>${esc(text)}</span>${go?`<button class="btn" data-act="${go[0]}">${go[1]}</button>`:''}</div>`:'';
 };
 // the mode is on the button below; what was chosen before does not carry over by itself
-const LOWERED='DeskPocket vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
+const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
  const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED); // without a folder there is nothing to allow

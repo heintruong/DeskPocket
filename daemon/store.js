@@ -5,7 +5,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { goodId } from './paths.js';
 
-const MAX_FILE = 128 * 1024 * 1024; // byte. Đọc cả file vào bộ nhớ rồi phát cho trang: lớn hơn thì treo cả hai. Khoảng 64 card ở trần 2 MB
+export const MAX_FILE = 128 * 1024 * 1024; // byte. Đọc cả file vào bộ nhớ rồi phát cho trang: lớn hơn thì treo cả hai. Khoảng 64 card ở trần 2 MB
 export const FORMAT = 1; // bản của tài liệu; đổi hình dạng mà bản cũ đọc sai thì tăng
 
 /** @param {number} pid */

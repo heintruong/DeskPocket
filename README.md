@@ -2,7 +2,7 @@
 
 Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
 
-> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), thông báo hệ thống khi bạn ở tab hoặc cửa sổ khác (bật trong Cài đặt), **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Bàn được lưu trong `~/.deskpocket` và về lại khi mở app; card cũ hỏi tiếp được, và việc dừng lúc tắt có nút Tiếp tục tất cả. Chưa có: kho "Đã đóng", devlog.
+> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), thông báo hệ thống khi bạn ở tab hoặc cửa sổ khác (bật trong Cài đặt), **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Bàn được lưu trong `~/.deskpocket` và về lại khi mở app; card cũ hỏi tiếp được, và việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được. Chưa có: devlog.
 
 ## Chạy
 
@@ -61,6 +61,7 @@ daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình ch�
 daemon/blobs.js         kho file đính kèm: ảnh, PDF, chữ trong bộ nhớ, loại khác trên đĩa; hạn, trần
 daemon/rundir.js        thư mục tạm của lần chạy, dọn thư mục daemon chết để lại; chỗ làm việc cố định của card "Không thư mục"
 daemon/saved.js         bản lưu của mỗi bàn: dựng card từ tin đã phát, ghi trễ, đọc lại và phát cho trang
+daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh sách, luật dọn
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test daemon/`)

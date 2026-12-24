@@ -14,6 +14,7 @@ export const I={
  check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>',
  note:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></svg>',
  stop:'<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+ box:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16v10H4zM3 5h18v4H3zM10 13h4"/></svg>',
  folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
  clip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>',
  fit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
@@ -35,4 +36,10 @@ export const NS='http://www.w3.org/2000/svg';
 export const chip=(cls,t)=>`<span class="chip ${cls}">${t}</span>`;
 // chip in a state's colors; label defaults to the state's own (src/life.js)
 export const stChip=(id,t)=>{const s=stateOf(id);return `<span class="chip st ${s.id}" style="--c:var(--${s.color});--ct:var(--${s.color}-t)">${t??s.label}</span>`};
-export function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),Math.max(1800,t.length*50))} // long enough to read
+// long enough to read · act {label, run}: one button in it; it then stays longer, and does not leave while you are on it · → takes it away when it is still there
+export function toast(t,act){
+ const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);
+ if(act){const b=document.createElement('button');b.textContent=act.label;b.onclick=()=>{off(true);act.run()};el.append(b)}
+ const off=now=>{if(act&&!now&&el.matches(':hover,:focus-within'))return el._t=setTimeout(off,1500);clearTimeout(el._t);el.classList.remove('on');$('button',el)?.remove()};
+ el._t=setTimeout(off,act?8000:Math.max(1800,t.length*50));return()=>act&&$('button',el)&&el.firstChild.data===t&&off(true);
+}

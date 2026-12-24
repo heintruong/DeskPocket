@@ -31,7 +31,7 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 10, accounts: two });
+const welcome = () => got('welcome', { version: 11, accounts: two });
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
@@ -275,10 +275,11 @@ welcome(); assert.ok(st.connected);
 
 // bàn đã lưu: gỡ rồi dựng lại, card chỉ để xem; bố cục gửi đi khi đổi, và không bao giờ trước khi bàn về
 const until = async (f, w) => { for (let i = 0; !f(); i++) { assert.ok(i < 400, 'chờ mãi: ' + w); await new Promise(r => setTimeout(r, 10)); } };
-let look = { cards: {}, notes: [] }; const cleared = [], back = [];
+let look = { cards: {}, notes: [] }; const cleared = [], back = [], gone = [];
 Object.assign(desk, {
   layout: () => structuredClone(look),
   clear(on, view) { cleared.push([on, view]); for (const c of [...live]) if (c.desk === on) live.delete(c); },
+  returned: c => gone.push(c.id),
   restore(data, o) { if (data.bad) return null; const c = make({ ...data, desk: o.on, parent: o.parent, at: o.at }); back.push([c, o]); return c; },
 });
 backend.open(desk); reply = ok; sent = [];
@@ -326,6 +327,24 @@ backend.desks.seen('claude'); assert.equal(dl.find(a => a.id === 'claude').saved
 got('desk', { acct: 'claude', view: { cards: 'x' }, note: null }); assert.deepEqual(cleared.at(-1)[1].notes, [], 'bố cục hỏng không làm hỏng bàn');
 // đóng card cũ vẫn báo cho daemon; lời ghi quyết định đi cùng câu trả lời
 bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(-1).t, sent.at(-1).card], ['close', 'd1']);
+// kho "Đã đóng": close trả id mục; danh sách theo bàn; mở lại dùng chỗ gửi kèm và đưa gốc nhánh vào tầm nhìn; bị từ chối thì có lời
+{ const lists = []; backend.closed.on((on, l) => lists.push([on, l.length]));
+  bring(); reply = m => ({ t: 'ok', req: m.req, id: 'd1' }); assert.equal(await backend.close(back.at(-2)[0]), 'd1'); reply = ok; bring(); assert.equal(await backend.close(back.at(-2)[0]), null, 'nhánh trống'); assert.equal(await backend.close({}), null, 'ghi chú: daemon không biết');
+  got('closed', { acct: B, list: [{ id: 'x' }] }); assert.deepEqual(lists.at(-1), [B, 1]); let late; backend.closed.on((on, l) => { late = [on, l.length]; }); assert.deepEqual(late, [B, 1], 'nghe muộn vẫn nhận');
+  await backend.closed.reopen('claude', 'd50'); assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, sent.at(-1).item], ['reopen', 'claude', 'd50']);
+  const data = id => ({ id, type: 'work', status: 'done', turns: [] }), n = back.length;
+  got('restore', { acct: 'claude', id: 'd50', parent: null, at: { x: 3, y: 4 }, data: data('d50') }); got('restore', { acct: 'claude', id: 'd51', parent: 'd50', at: { x: 'lạ' }, data: data('d51') });
+  got('closed', { acct: 'claude', list: [{ id: 'd50' }] }); got('closed', { acct: B, list: [] }); assert.deepEqual(gone, [], 'mục còn trong kho, hay tin của tab khác: chưa phải lúc');
+  got('closed', { acct: 'claude', list: [] }); got('closed', { acct: 'claude', list: [] }); assert.deepEqual([back.length - n, back.at(-2)[1].at, back.at(-1)[1].at, gone], [2, { x: 3, y: 4 }, undefined, ['d50']]);
+  await backend.closed.reopen('claude', 'd60'); got('restore', { acct: 'claude', id: 'd60', parent: null, data: { bad: true } }); got('closed', { acct: 'claude', list: [] }); got('restore', { acct: 'claude', id: 'd60', parent: null, data: data('d60') }); got('closed', { acct: 'claude', list: [] }); assert.deepEqual(gone, ['d50'], 'gốc hỏng: thôi chờ nó');
+  // kho và bàn mỗi bên một mã, không che nhau; đã đọc thì nối lại không nhắc
+  const me = () => dl.find(a => a.id === 'claude'), codes = () => [me().saved, me().savedClosed]; got('desk', { acct: 'claude', view: kept, note: 'unread' }); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), ['unread', 'closed-unread']);
+  got('closed', { acct: 'claude', list: [] }); assert.equal(me().savedClosed, 'closed-unread'); backend.desks.seen('claude'); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), [null, null]);
+  // không cất được thì từ chối: card ở lại bàn
+  bring(); reply = m => ({ t: 'err', req: m.req, message: 'closed-shut', code: 'closed-shut' }); await assert.rejects(backend.close(back.at(-2)[0]), /vẫn ở trên bàn/); reply = ok;
+  await backend.closed.forget('claude', null); assert.deepEqual([sent.at(-1).t, sent.at(-1).item], ['forget', null]);
+  reply = m => ({ t: 'err', req: m.req, message: 'closed-gone', code: 'closed-gone' }); await assert.rejects(backend.closed.reopen('claude', 'd9'), /không còn trong Đã đóng/); reply = ok;
+  const c = back.at(-2)[0]; es.readyState = 0; es.onerror(); await assert.rejects(backend.close({ ...c, type: 'work' }), /mất kết nối/); assert.equal(await backend.close({ type: 'note' }), null); welcome(); bring(); }
 { let say; desk.permission = (c, d, told) => new Promise(r => { say = v => { told('Bạn đã cho phép'); r(v); }; });
   got('root', { acct: 'claude', id: 'd7', data: { type: 'work', status: 'wait' } }); assert.equal([...live].at(-1).id, 'd7');
   got('ask', { acct: 'claude', ask: 'a7', card: 'd7', kind: 'perm', data: {} }); say(true); await tick();

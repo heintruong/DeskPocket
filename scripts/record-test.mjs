@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the data of a card (src/record.js), one case per row of the tables in docs/plans/2026-12-24-lat-3-luu-tru.md: node scripts/record-test.mjs
 import assert from 'node:assert/strict';
-import { apply, pack, readCard, readCards, revive, trim, sizeOf, forPage, readView, isId, hold } from '../src/record.js';
+import { apply, pack, readCard, readCards, revive, trim, sizeOf, forPage, readView, isId, hold, worth } from '../src/record.js';
 import { last, enqueue, resumable } from '../src/turns.js';
 
 const card = (f = {}) => ({ id: 'd1', type: 'work', status: 'working', turns: [], queue: [], ...f });
@@ -161,4 +161,12 @@ for (const id of ['d', 'e1', 'd1"', 'd1 ', 'D1', 'x d1', 'd' + '9'.repeat(16), 1
     [p.turns.map(t => t.text), p.turns.map(t => t.sid), ['u1', 'u2', 'u3', undefined], p.turns[0].tasks, p.turns[0].todos, 2, 1, '7', p.from], 'câu hỏi, session, danh sách việc luôn còn');
   assert.ok(readCard(json(x)), 'cắt xong vẫn đọc lại được');
 }
-console.log('✓ record: apply, pack, readCard, revive, forPage, readView, trim');
+/* ---------- Đã đóng: cái gì đáng cất, chỗ nối của nhánh ---------- */
+{
+  const c = { turns: [], queue: [] };
+  assert.deepEqual([c, { ...c, queue: undefined }, { ...c, title: 'x' }, { ...c, draft: 'x' }, { ...c, queue: [{}] }, { ...c, turns: [{}] }].map(worth), [false, false, true, true, true, true]);
+  const ok = { id: 'd1', type: 'work', status: 'done', turns: [] }, base = { sid: 's', lastUuid: 'u', tasks: [['1', { t: 'a', done: true }]] };
+  const r = readCard({ ...ok, base }); assert.deepEqual(json(pack(r)).base, base); assert.ok(!('base' in forPage(json(pack(r)))), 'mã session không ra trang');
+  for (const b of ['x', { sid: 1, lastUuid: 'u', tasks: [] }, { sid: 's', lastUuid: 'u' }]) assert.equal(readCard({ ...ok, base: b }), null);
+}
+console.log('✓ record: apply, pack, readCard, revive, forPage, readView, trim, worth, base');

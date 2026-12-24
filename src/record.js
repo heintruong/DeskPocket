@@ -6,6 +6,7 @@
 //   revive(card)            a card that was at work when it was saved is a stopped one
 //   forPage(packed)         what of a packed card the page gets: not the session ids, nor the rest that only the daemon needs
 //   readView(json)          how a desk is laid out (what the page tells the daemon), or null; hold(view, id, text) keeps unread text as a draft
+//   worth(card)             is there anything in it to come back to? An empty branch is not kept when you close it
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
 import { last, begin, settle, finish, putList, unqueue } from './turns.js';
@@ -66,11 +67,12 @@ const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k =
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
 const STEP = shape({ t: str }, { done: bool, now: bool });
+const TASKS = arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && STEP(v[1]));
 // Every field that is kept, with its type. What is not here lives on the page only: el, decide, busy, sel, thumb…
 const TURN = {
   must: { id: str, text: str, state: v => ['running', 'done', 'stopped', 'error'].includes(v), atts: arr(ATT), logs: arr(str), events: arr(EVENT), lists: arr(LIST) },
   // sid, lastUuid, cut, lost, tasks: the daemon's own, to go on with the session (daemon/sessions.js, `Turn`)
-  may: { body: str, error: str, todos: arr(STEP), sid: str, lastUuid: str, cut: bool, lost: bool, tasks: arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && STEP(v[1])) },
+  may: { body: str, error: str, todos: arr(STEP), sid: str, lastUuid: str, cut: bool, lost: bool, tasks: TASKS },
 };
 // The id of a card, as the daemon makes them: `d1`, or `<tab>-d1`. It goes into the page as it is. The digits have an end, or counting on from them stops being exact
 export const isId = v => str(v) && /^([a-z0-9-]+-)?d\d{1,15}$/.test(v);
@@ -83,6 +85,7 @@ const CARD = {
     lowered: bool, // its permission mode went back to asking when the app was opened again
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
     recount: one('old', 'new'), // `changes` after the app was opened again: the list from before · a new one, counted from then
+    base: v => obj(v) && str(v.sid) && str(v.lastUuid) && TASKS(v.tasks), // where a branch goes on from when the card it came from is not on the desk
     cfg: shape({ model: str, effort: str, mode: str }, { folder: str }), from: shape({ card: str, turn: str }, { list: str, row: num }) }, // the daemon's own (the page gets cfg)
 };
 const only = (o, { must, may }) => { const out = {}; for (const k of [...Object.keys(must), ...Object.keys(may)]) if (o[k] != null) out[k] = o[k]; return out; };
@@ -98,10 +101,11 @@ export function pack(c) {
   }));
   out.queue = (c.queue ?? []).map(q => ({ ...q, atts: attsOf(q.atts) }));
   if (c.changed) out.changed = c.changed.id; // a turn of this card
+  if (c.base) out.base = { ...c.base, tasks: [...c.base.tasks] };
   return out;
 }
 
-export function forPage({ from, draft, ...c }) { // draft: goes with the layout (hold)
+export function forPage({ from, base, draft, ...c }) { // draft: goes with the layout (hold)
   return { ...c, turns: c.turns.map(({ sid, lastUuid, cut, lost, tasks, ...t }) => t) };
 }
 
@@ -111,9 +115,12 @@ export function readCard(j) {
   c.turns = c.turns.map(t => ({ body: null, todos: null, error: null, ...only(t, TURN), stream: '', ...(t.state === 'running' && { stream: t.body ?? '', body: null }), ...(t.tasks ? { tasks: new Map(t.tasks) } : {}),
     lists: t.lists.map(l => ({ ...l, sel: new Set(), items: l.items.map(i => ({ ...i, card: i.card ?? null, asked: false })) })) }));
   c.queue ??= [];
+  if (c.base) c.base = { ...c.base, tasks: new Map(c.base.tasks) };
   if (c.changed) c.changed = c.turns.find(t => t.id === c.changed);
   return c;
 }
+
+export const worth = c => !!(c.turns.length || c.title || c.draft || c.queue?.length);
 
 // A parent always comes before its children. One that is not there, for whatever reason: the card stands on its own.
 // rest: gets the elements that were not taken (odd, or an id that is there already), as they are

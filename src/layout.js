@@ -19,6 +19,14 @@ export function settle(){
   ks.forEach((b,i)=>{if(!b.moved)ks.slice(0,i).forEach(a=>{if(apart(a,b))return;const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)})})}
 }
 
+// A branch that came back: when other cards now stand where it was, the whole branch moves down to a free place, dragged or not
+export function clearOf(root){
+ const mine=[root];for(const c of mine)mine.push(...kids(c));
+ const rest=[...cards.values()].filter(b=>b.desk===root.desk&&b.type!=='note'&&!mine.includes(b));
+ const hit=()=>{for(const a of mine)for(const b of rest)if(!apart(a,b)&&a.y<b.y+b.el.offsetHeight&&b.y<a.y+a.el.offsetHeight)return b.y+b.el.offsetHeight+GAP-a.y;return 0};
+ for(let dy;(dy=hit())>0;)shift(root,dy); // only ever down, so it ends
+}
+
 // settle cards and redraw edges once per frame, however many cards rendered (R9)
 let layQ=0;
 export const relayout=()=>{cancelAnimationFrame(layQ);layQ=requestAnimationFrame(()=>{settle();drawEdges()})};

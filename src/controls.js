@@ -78,6 +78,54 @@ export function pickMenu(anchor, title, items, current, onPick, place = anchor) 
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
 
+// What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Deleting takes two presses; a double click is not two (AGAIN).
+// ↑ ↓ Home End move between rows, Tab between buttons and out. → update(list): the list changed; does nothing once the menu is gone
+const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
+export const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'vừa cất' : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
+const AGAIN = 300; // ms the confirm words must have been there before a press counts as the second one
+export function closedMenu(anchor, list, { reopen, forget }) {
+  if (opener === anchor) { closeMenu(); return () => {}; }
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu ui shut'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Đã đóng');
+  let armed = null, timer = 0, since = 0; // since: when the button began to say "Bấm lần nữa"
+  const say = (b, on) => { b.classList.toggle('sure', on); b.textContent = on ? 'Bấm lần nữa' : b.dataset.t; b.setAttribute('aria-label', on ? `Bấm lần nữa để ${b.dataset.l[0].toLowerCase()}${b.dataset.l.slice(1)}` : b.dataset.l); };
+  const calm = () => { clearTimeout(timer); if (armed) say(armed, false); armed = null; };
+  const btn = (act, t, l) => `<button class="btn" data-do="${act}" data-t="${t}" data-l="${esc(l)}" aria-label="${esc(l)}">${t}</button>`;
+  const rows = () => [...m.querySelectorAll('li')];
+  const draw = l => {
+    armed = null; clearTimeout(timer);
+    m.innerHTML = '<div class="mh" aria-hidden="true">Đã đóng</div><ul>' + l.map(x => { const n = x.name || 'Việc mới';
+      return `<li data-id="${esc(x.id)}"><div><span title="${esc(n)}">${esc(n)}</span><small title="${esc(x.folder ?? '')}">${x.count > 1 ? `${x.count} card · ` : ''}${esc(folderName(x.folder))} · ${ago(x.at)}</small></div>${btn('reopen', 'Mở lại', `Mở lại: ${n}`)}${btn('forget', 'Xóa hẳn', `Xóa hẳn: ${n}`)}</li>`; }).join('')
+      + `</ul><div class="mfoot">${btn('all', 'Dọn hết', `Dọn hết ${l.length} mục, không mở lại được`)}</div>`;
+  };
+  m.onclick = e => {
+    const b = e.target.closest('[data-do]'); if (!b) return;
+    const id = b.closest('li')?.dataset.id;
+    if (armed === b) { if (performance.now() - since < AGAIN) return; calm(); return forget(id ?? null); }
+    if (e.detail > 1) return; // the rest of a double click, perhaps on a row that just moved up
+    if (b.dataset.do === 'reopen') { closeMenu(); return reopen(id); }
+    calm(); armed = b; since = performance.now(); say(b, true); timer = setTimeout(calm, 4000);
+  };
+  m.onkeydown = e => {
+    if (e.repeat && ['Enter', ' '].includes(e.key)) e.preventDefault(); // a held key is one press
+    const l = rows(), i = l.indexOf(document.activeElement.closest('li')), n = l.length, act = document.activeElement.dataset.do;
+    const to = { ArrowDown: Math.min(i + 1, n - 1), ArrowUp: i < 0 ? n - 1 : Math.max(i - 1, 0), Home: 0, End: n - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); l[to].querySelector(`[data-do="${act === 'forget' ? act : 'reopen'}"]`).focus(); }
+    e.stopPropagation(); // the desk's own shortcuts wait
+  };
+  m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && !m.contains(e.relatedTarget) && open === m) closeMenu(); });
+  draw(list); show(m, anchor); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
+  m.querySelector('button').focus();
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+  return l => {
+    if (open !== m) return;
+    if (!l.length) return closeMenu();
+    const a = document.activeElement, i = m.contains(a) ? rows().indexOf(a.closest('li')) : -1, act = a.dataset?.do, top = m.scrollTop;
+    draw(l); show(m, anchor); m.scrollTop = top;
+    if (i >= 0) rows()[Math.min(i, l.length - 1)].querySelector(`[data-do="${act}"]`).focus({ preventScroll: true }); else if (act) m.querySelector('[data-do="all"]').focus();
+  };
+}
+
 // Work folder of a root card: one folder per root, its whole branch works there (cfg.folder).
 // null = no folder (Claude only talks, reads and edits no files); undefined = not chosen yet.
 export const folderName = f => f === null ? 'Không thư mục' : f ? f.split('/').filter(Boolean).at(-1) : 'Chọn thư mục';

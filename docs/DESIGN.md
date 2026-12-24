@@ -72,7 +72,7 @@ Toàn bộ danh sách token ở [THEMES.md](THEMES.md) mục 2. Luật dùng mà
 - **Ý nghĩa màu cố định trong mọi theme và cả hai chế độ:** `peach` Todo, Đã dừng (việc còn dở) · `peri` Đang làm · `mint` Xong · `butter` Chờ bạn · `rose` Lỗi. Không dùng màu trạng thái để trang trí.
 - **Chữ trên nền nhạt của màu trạng thái** dùng biến thể `-t` (ví dụ `mint-t`). Không đặt chữ `text` lên nền pastel.
 - **`accent`** chỉ dành cho: nút chính, ô đang focus, đường nối đang chạy, thứ đang được chọn. Một vùng không có hai nút accent.
-- **Hành động nguy hiểm** (Từ chối, đóng hẳn) dùng `rose`/`rose-t` nhạt, không dùng đỏ đậm toàn khối. Riêng nút giữ để phá card dùng viền `rose-t` đậm hơn.
+- **Hành động nguy hiểm** (Từ chối, đóng hẳn) dùng `rose`/`rose-t` nhạt, không dùng đỏ đậm toàn khối. Riêng nút giữ để bỏ card dùng viền `rose-t` đậm hơn; giữ để **cất** card thì mở lại được, nên dùng màu nhấn (`accent-soft`, `peri-t`).
 - Nền lồng bên trong card (log, ô gõ, code) dùng `code`; đường kẻ mảnh dùng `hair`; viền nút và ô nhập dùng `line`.
 - **Không viết màu cứng** trong CSS hay trong template JS. Cần màu mới thì thêm token (theo [AGENTS.md](../AGENTS.md) mục 3).
 
@@ -148,13 +148,14 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 - **Báo lỗi** nói chuyện gì đã xảy ra và làm gì được tiếp: "Không dời được file: bạn đã từ chối lệnh." kèm nút **Thử lại**.
 - **Tính năng chưa có** báo thật thà bằng thông báo nhanh ("có ở bản thật"), không giả vờ chạy.
 - **Thông báo hệ thống:** tiêu đề là trạng thái ("Cần bạn duyệt", "Có lỗi", "Xong"), thân là tên việc, không gì khác. Mất kết nối: "Mất kết nối với DeskPocket", thân là số việc đã dừng. Nó hiện cả ở màn hình khóa nên không ghi lệnh, đường dẫn hay câu trả lời. Giọng nghiêm túc, không emoji.
-- **Bong bóng nhân vật** được phép tinh nghịch, rất ngắn, viết thường: "đọc nè…", "cần bạn duyệt!", "xong ✨". Chỉ ở bong bóng; nút, nhãn và lỗi giữ giọng nghiêm túc.
+- **Bong bóng nhân vật** được phép tinh nghịch, rất ngắn, viết thường: "đọc nè…", "cần bạn duyệt!", "xong ✨", "cất mình đi hả?". Chỉ ở bong bóng; nút, nhãn và lỗi giữ giọng nghiêm túc.
+- **Cất, bỏ, xóa hẳn** là ba việc khác nhau: "cất" thì mở lại được trong Đã đóng; "bỏ" là mất (ghi chú, card trống), phải ghi "Không mở lại được"; "xóa hẳn" là bỏ khỏi Đã đóng. Không dùng "hủy" hay "xóa" cho việc cất.
 - Giữ thuật ngữ quen thuộc của Claude Code khi người dùng đã biết (Plan mode, `/compact`, `@file`), không dịch gượng.
 
 ## 10. Tương tác và trợ năng
 
 - **Bàn phím:** `N` hỏi Claude, `G` tới việc cần bạn, `Esc` đóng lớp nổi (từng lớp một), `↑ ↓ Enter Tab` trong menu và trình xem diff. Danh sách đầy đủ ở [UI-SPEC.md](UI-SPEC.md) mục 4.
-- **Hành động khó hoàn tác** phải hỏi lại: đóng card đang làm thì nhân vật hỏi, giữ nút để phá. Bấm đúp không được kích hoạt hai hành động liên tiếp.
+- **Hành động khó hoàn tác** phải hỏi lại: đóng card thì nhân vật hỏi, giữ nút để cất hoặc bỏ; xóa hẳn khỏi Đã đóng thì bấm hai lần tại chỗ, không hộp thoại. Việc hoàn tác được thì thông báo nhanh kèm nút **Hoàn tác**. Bấm đúp không được kích hoạt hai hành động liên tiếp.
 - **Rê chuột lên card** làm sáng cả nhánh, làm mờ phần còn lại, để thấy quan hệ.
 - **Không dựng lại phần đang được thao tác** (ô đang gõ, chữ đang bôi đen, nút đang bấm). Cập nhật đúng chỗ đổi.
 - **Tương phản:** chữ `-t` trên nền pastel đạt khoảng 4.5:1. Chữ `muted` chỉ cho thông tin phụ.
