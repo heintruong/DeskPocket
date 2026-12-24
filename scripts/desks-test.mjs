@@ -33,6 +33,12 @@ assert.equal(notice(on, { ...me, limits: { status: 'rejected' } }).text, 'Đã n
 assert.equal(notice(on, { auth: null, email: null }).show, false, 'đang hỏi Claude Code: chưa báo gì');
 assert.equal(notice({ connected: true }, undefined).text, 'Đã nối với DeskPocket', 'mock: không có onStatus, danh sách chưa về');
 
+for (const [saved, say] of [['corrupt', /bị hỏng/], ['newer', /mới hơn/], ['unread', /sẽ không được lưu/], ['view-too-big', /quá dài/], ['view-bad', /chưa lưu được/]]) {
+  const n = notice(on, { ...me, saved }); assert.match(n.text, say); assert.deepEqual([n.show, n.action], [true, 'saved']);
+}
+for (const saved of [null, undefined, 'lạ', 'constructor']) assert.equal(notice(on, { ...me, saved }).show, false);
+assert.equal(notice(on, { auth: false, saved: 'corrupt' }).action, 'login', 'chưa đăng nhập được báo trước');
+
 /* trang Tài khoản */
 const CFG = { model: [['opus', 'Opus 5.6'], ['fable', 'Fable 5.2']], mode: [['ask', 'Hỏi từng lần'], ['bypass', 'Bỏ qua quyền']], effort: [['low', 'Thấp'], ['xhigh', 'Rất cao']] };
 const acct = more => ({ id: 'claude-worker', name: 'Worker', color: 'mint', main: false, auth: false, email: null, plan: null, login: null, error: null, ...more });
@@ -92,7 +98,7 @@ assert.ok(page({}, [], { risk: 'Claude chạy mọi lệnh, không hỏi' }).inc
 
 h = page({ auth: true }, undefined, { asking: true });
 assert.equal(dos(h), 'check keep remove');
-assert.ok(h.includes('Đóng tab này? Card trong tab sẽ mất. Đăng nhập của instance giữ nguyên.') && h.includes('>Thôi<') && h.includes('btn danger" data-do="remove">Đóng<'));
+assert.ok(h.includes('Đóng tab này? Card được giữ lại, mở lại tab thì xem lại được. Đăng nhập của instance giữ nguyên.') && h.includes('>Thôi<') && h.includes('btn danger" data-do="remove">Đóng<'));
 assert.ok(h.trimStart().startsWith('<label class="fld"><span>Tên</span><input data-acct="name"'), 'ô tên là phần tử đầu: src/panel.js dựa vào đó');
 
 /* menu của nút + */

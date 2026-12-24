@@ -5,13 +5,14 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { goodId } from './paths.js';
 
+const MAX_FILE = 128 * 1024 * 1024; // byte. Đọc cả file vào bộ nhớ rồi phát cho trang: lớn hơn thì treo cả hai. Khoảng 64 card ở trần 2 MB
 export const FORMAT = 1; // bản của tài liệu; đổi hình dạng mà bản cũ đọc sai thì tăng
 
 /** @param {number} pid */
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
 
-/** @param {string} dir thư mục gốc; chưa có thì tạo lúc ghi, thư mục chứa nó phải có sẵn */
-export function createStore(dir) {
+/** @param {string} dir thư mục gốc; chưa có thì tạo lúc ghi, thư mục chứa nó phải có sẵn @param {number} [max] */
+export function createStore(dir, max = MAX_FILE) {
   /** Khóa thành tên file nên chỉ nhận đúng hai dạng, tên tab đúng dạng instance. @param {string} key */
   function fileOf(key) {
     const m = /^(?:desk|closed)-(.+)$/s.exec(key);
@@ -33,6 +34,7 @@ export function createStore(dir) {
       if (m && goodId(m[1]) && !alive(Number(m[2]))) await fsp.rm(path.join(dir, f), { force: true });
     }
   }
+  const tooBig = () => Object.assign(new Error('File lưu quá lớn.'), { code: 'EFBIG' });
   /** @type {Promise<any>} */ let turn = sweep().catch(() => {}); // lần lượt từng việc: hai lần ghi cùng khóa không đè nhau sai thứ tự
   /** @template T @param {() => Promise<T>} f @returns {Promise<T>} */
   const queue = (f) => (turn = turn.then(f, f));
@@ -40,14 +42,14 @@ export function createStore(dir) {
 
   return {
     /**
-     * Không có file thì `doc` null. File hỏng, hoặc do bản DeskPocket mới hơn ghi, thì được để sang bên (đổi tên), không mất. Lỗi đọc khác (quyền, đĩa) thì ném.
+     * Không có file thì `doc` null. File hỏng, hoặc do bản DeskPocket mới hơn ghi, thì được để sang bên (đổi tên), không mất. Lỗi đọc khác (quyền, đĩa, quá `max` byte) thì ném, file để yên.
      * @param {string} key @returns {Promise<{doc: any, note: null|'corrupt'|'newer'}>}
      */
     read: async (key) => {
       const file = fileOf(key);
       return queue(async () => {
         let text, doc;
-        try { text = await fsp.readFile(file, 'utf8'); } catch (e) { if (/** @type {any} */ (e).code === 'ENOENT') return { doc: null, note: null }; throw e; }
+        try { if ((await fsp.stat(file)).size > max) throw tooBig(); text = await fsp.readFile(file, 'utf8'); } catch (e) { if (/** @type {any} */ (e).code === 'ENOENT') return { doc: null, note: null }; throw e; }
         try { doc = JSON.parse(text); } catch {}
         const ok = doc && typeof doc === 'object' && Number.isInteger(doc.version);
         if (ok && doc.version <= FORMAT) return { doc, note: null };
@@ -56,10 +58,11 @@ export function createStore(dir) {
         return { doc: null, note: ok ? 'newer' : 'corrupt' };
       });
     },
-    /** Ghi cả tài liệu, nguyên tử: chết giữa chừng thì file cũ còn nguyên. @param {string} key @param {object} doc */
+    /** Ghi cả tài liệu, nguyên tử: chết giữa chừng thì file cũ còn nguyên. Quá `max` byte thì ném: không ghi ra thứ mà lần sau không đọc lại được. @param {string} key @param {object} doc */
     write: async (key, doc) => {
       const file = fileOf(key), text = JSON.stringify({ version: FORMAT, ...doc }), tmp = `${file}.${process.pid}-${++n}.tmp`;
       return queue(async () => {
+        if (Buffer.byteLength(text) > max) throw tooBig();
         await ready();
         try {
           await fsp.writeFile(tmp, text, { mode: 0o600, flag: 'wx', flush: true });

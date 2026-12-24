@@ -72,6 +72,7 @@ function events(req, res) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   sse = res;
   send(res, { t: 'welcome', version: VERSION, accounts: accounts.list() });
+  accounts.play(); // bàn đã lưu, tới trước mọi tin về card mới
   accounts.refresh(3600_000); // tab chưa đăng nhập thì hỏi lại ngay (có thể vừa đăng nhập trong terminal); còn lại mỗi giờ, để thấy model mới
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
   res.on('close', () => {

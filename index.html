@@ -104,6 +104,7 @@ code,.mono{font-family:var(--mono)}
 .ico svg{width:14px;height:14px}
 .title{font-weight:600;font-size:14.5px;letter-spacing:-.005em;margin-bottom:4px}
 .sum{color:var(--muted);font-size:12.5px;line-height:1.5}
+.sum.why{margin-top:8px}
 /* a card's chat (threadTpl in src/card-view.js): the turns scroll, everything you act on stays below it */
 .tw{position:relative;margin:8px -14px 0;border-block:1px solid var(--hair)}
 .thread{max-height:420px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain;padding:12px 14px 6px;outline:none;user-select:text;cursor:text}
@@ -271,6 +272,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 #toast{z-index:41;left:50%;top:110px;transform:translate(-50%,-10px);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:10px;font-size:12.5px;opacity:0;transition:.25s;pointer-events:none}
 #notice{left:50%;top:114px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 8px 7px 14px;min-height:30px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi);font-size:12.5px;font-weight:500}
 #notice[hidden]{display:none}
+#notice .btn{flex:none;white-space:nowrap}
 #notice span::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--rose)}
 #notice:not([hidden])~#toast{top:166px}
 #toast.on{opacity:1;transform:translate(-50%,0)}

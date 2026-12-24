@@ -4,6 +4,8 @@
 //   pack(card)              the part of a card worth keeping, as plain JSON (no page state, no Map or Set)
 //   readCard(json)          the card again, or null when the JSON is not one; readCards(list) does a whole desk
 //   revive(card)            a card that was at work when it was saved is a stopped one
+//   forPage(packed)         what of a packed card the page gets: not the session ids, nor the rest that only the daemon needs
+//   readView(json)          how a desk is laid out (what the page tells the daemon), or null; hold(view, id, text) keeps unread text as a draft
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
 import { last, begin, settle, finish, putList, unqueue } from './turns.js';
@@ -54,23 +56,31 @@ export const apply = (c, m) => APPLY[m.t]?.(c, m);
 
 /* ===== to JSON and back ===== */
 const str = v => typeof v === 'string', obj = v => !!v && typeof v === 'object' && !Array.isArray(v), arr = f => v => Array.isArray(v) && v.every(f);
-const num = v => typeof v === 'number', bool = v => typeof v === 'boolean';
+const num = Number.isFinite, one = (...l) => v => l.includes(v), bool = v => typeof v === 'boolean';
 const shape = (must, may = {}) => v => obj(v) && Object.keys(must).every(k => must[k](v[k])) && Object.keys(may).every(k => v[k] == null || may[k](v[k]));
-const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: str, t: str });
+const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: one('+', '-', ' '), t: str });
+// What a card shows goes through these, field by field: a file on the disk is not to be trusted, and one odd value would break the drawing of the card
+const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str }), choice: shape({ question: str, options: arr(shape({ label: str }, { hint: str })) }),
+  perm: shape({ command: str }, { tool: str, change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
+const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
+const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
 // Every field that is kept, with its type. What is not here lives on the page only: el, decide, busy, sel, thumb…
 const TURN = {
-  must: { id: str, text: str, state: v => ['running', 'done', 'stopped', 'error'].includes(v), atts: arr(ATT), logs: arr(str), events: arr(shape({ k: str, at: num })), lists: arr(LIST) },
+  must: { id: str, text: str, state: v => ['running', 'done', 'stopped', 'error'].includes(v), atts: arr(ATT), logs: arr(str), events: arr(EVENT), lists: arr(LIST) },
   // sid, lastUuid, cut, tasks: the daemon's own, to go on with the session (daemon/sessions.js, `Turn`)
-  may: { body: str, error: str, todos: arr(shape({ t: str })), sid: str, lastUuid: str, cut: bool, tasks: arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && obj(v[1])) },
+  may: { body: str, error: str, todos: arr(shape({ t: str }, { done: bool, now: bool })), sid: str, lastUuid: str, cut: bool, tasks: arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && obj(v[1])) },
 };
+// The id of a card, as the daemon makes them: `d1`, or `<tab>-d1`. It goes into the page as it is. The digits have an end, or counting on from them stops being exact
+export const isId = v => str(v) && /^([a-z0-9-]+-)?d\d{1,15}$/.test(v);
 const CARD = {
-  must: { id: str, type: str, status: str, turns: arr(shape(TURN.must, TURN.may)) },
-  may: { parent: str, title: str, summary: str, meta: str, ref: str, file: str, assignee: obj, error: str, next: obj, context: num, retry: bool, changed: str, draft: str,
-    changes: arr(shape({ path: str, status: str }, { lines: arr(DIFF) })), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
-    artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }))(v) && v.length > 0 }, { path: str })),
+  must: { id: isId, type: str,
+    status: str, turns: arr(shape(TURN.must, TURN.may)) },
+  may: { parent: str, title: str, summary: str, meta: str, ref: str, file: str, assignee: shape({ name: v => str(v) && v !== '' }, { color: str }), error: str, next: shape({ actions: arr(shape({ label: str }, { prompt: str })) }, { ask: str }), context: num, retry: bool, changed: str, draft: str,
+    changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
+    artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str })),
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
-    cfg: obj, seed: str, from: shape({ card: str, turn: str }) }, // the daemon's own
+    cfg: shape({ model: str, effort: str, mode: str }, { folder: str }), seed: str, from: shape({ card: str, turn: str }) }, // the daemon's own (the page gets cfg)
 };
 const only = (o, { must, may }) => { const out = {}; for (const k of [...Object.keys(must), ...Object.keys(may)]) if (o[k] != null) out[k] = o[k]; return out; };
 const attsOf = l => (l ?? []).map(({ name, kind }) => ({ name, kind })); // never the content, nor the thumbnail made from it
@@ -88,6 +98,10 @@ export function pack(c) {
   return out;
 }
 
+export function forPage({ seed, from, draft, ...c }) { // draft: goes with the layout (hold)
+  return { ...c, turns: c.turns.map(({ sid, lastUuid, cut, tasks, ...t }) => t) };
+}
+
 export function readCard(j) {
   if (!shape(CARD.must, CARD.may)(j)) return null;
   const c = only(structuredClone(j), CARD);
@@ -99,10 +113,11 @@ export function readCard(j) {
 }
 
 // A parent always comes before its children. One that is not there, for whatever reason: the card stands on its own.
-export function readCards(list) {
+// rest: gets the elements that were not taken (odd, or an id that is there already), as they are
+export function readCards(list, rest) {
   const out = new Map();
   for (const j of Array.isArray(list) ? list : []) {
-    const c = readCard(j); if (!c || out.has(c.id)) continue;
+    const c = readCard(j); if (!c || out.has(c.id)) { rest?.push(j); continue; }
     if (!out.has(c.parent)) delete c.parent;
     out.set(c.id, c);
   }
@@ -113,13 +128,38 @@ export function readCards(list) {
 export function revive(c) {
   const l = last(c);
   if (['working', 'wait'].includes(c.status)) {
-    if (l?.state === 'running') { finish(c, 'stopped'); c.halted = true; }
+    const answered = l?.body != null && !l.stream; // as in settle and pack: only other texts were still waiting
+    if (l?.state === 'running') { finish(c, answered ? 'done' : 'stopped'); if (!answered) c.halted = true; }
     c.status = l?.state ?? 'todo'; // its last text never started: the card is what it was before
   }
   if (c.status === 'error' && l?.atts.length) c.retry = false; // its files are gone
   const back = unqueue(c).map(q => q.text);
   if (back.length) c.draft = [...back, c.draft].filter(Boolean).join('\n');
   return c;
+}
+
+/* ===== how a desk is laid out: {cam?, cards: {[id]: place}, notes}. The page says it, the daemon keeps it (docs/ARCHITECTURE.md §6) ===== */
+export const MAX_VIEW = 256 * 1024;
+const at = v => num(v) && Math.abs(v) < 1e7;
+// w, h: only when you changed the size · pins: artifact id → the place of its card, null for one you closed (it does not come out again)
+const PLACE = { must: {}, may: { x: at, y: at, w: at, h: at, moved: bool, slot: v => Number.isInteger(v) && v >= 0 && v < 100, fresh: bool, draft: str } };
+const NOTE = { must: { x: at, y: at, text: str }, may: {} }, CAM = { must: { x: at, y: at, k: v => num(v) && v >= .1 && v <= 4 }, may: {} };
+const read = (v, s) => shape(s.must, s.may)(v) ? only(v, s) : undefined;
+const all = (o, f) => { const l = obj(o) && Object.entries(o).filter(([k]) => !(k in {})).map(([k, v]) => [k, f(v)]); return l && l.every(([, v]) => v !== undefined) ? Object.fromEntries(l) : undefined; };
+function place(v) {
+  const p = read(v, PLACE); if (!p || v.pins == null) return p;
+  const pins = all(v.pins, x => x === null ? null : read(x, PLACE));
+  return pins && { ...p, pins };
+}
+export function readView(j) {
+  if (!obj(j) || !Array.isArray(j.notes)) return null;
+  const cam = j.cam == null ? null : read(j.cam, CAM), cards = all(j.cards, place), notes = j.notes.map(n => read(n, NOTE));
+  return cam === undefined || !cards || notes.includes(undefined) ? null : { ...(cam && { cam }), cards, notes };
+}
+// Text Claude never read goes in front of what you typed since: there it stays until you send it or change it
+export function hold(view, id, text) {
+  const p = view.cards[id] ??= {};
+  p.draft = [text, p.draft].filter(Boolean).join('\n');
 }
 
 /* ===== a card that got too big ===== */

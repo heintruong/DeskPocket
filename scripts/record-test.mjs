@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the data of a card (src/record.js), one case per row of the tables in docs/plans/2026-12-24-lat-3-luu-tru.md: node scripts/record-test.mjs
 import assert from 'node:assert/strict';
-import { apply, pack, readCard, readCards, revive, trim, sizeOf } from '../src/record.js';
+import { apply, pack, readCard, readCards, revive, trim, sizeOf, forPage, readView, isId, hold } from '../src/record.js';
 import { last, enqueue, resumable } from '../src/turns.js';
 
 const card = (f = {}) => ({ id: 'd1', type: 'work', status: 'working', turns: [], queue: [], ...f });
@@ -82,7 +82,12 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
 { // thiếu `turns` hoặc sai kiểu: bỏ riêng card đó; cha không có thì thành card đầu
   const ok = json(pack(asked())), t = ok.turns[0], bad = [null, 1, [], {}, { ...ok, turns: undefined }, { ...ok, turns: {} }, { ...ok, id: 3 }, { ...ok, title: {} }, { ...ok, turns: [null] }, { ...ok, turns: [{ ...t, text: 1 }] },
     { ...ok, turns: [{ ...t, state: 'lạ' }] }, { ...ok, turns: [{ ...t, logs: [1] }] }, { ...ok, turns: [{ ...t, tasks: [['1']] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'exe', title: '', versions: [{ content: '' }] }] },
-    { ...ok, changes: [{}] }, { ...ok, queue: 'x' }, { ...ok, from: {} }];
+    { ...ok, changes: [{}] }, { ...ok, queue: 'x' }, { ...ok, from: {} },
+    // thứ vẽ thẳng lên trang: id, trạng thái file, số dòng, dấu của dòng diff, sự kiện, nút gợi ý
+    { ...ok, id: 'd1" onclick="x' }, { ...ok, id: 'D1' }, { ...ok, id: 'c1' }, ...[{ status: '<b>' }, { add: '<b>' }, { del: 'x' }, { lines: [{ k: '<b>', t: '' }] }].map(f => ({ ...ok, changes: [{ path: 'a', status: 'added', ...f }] })),
+    ...[{ k: 'ask', kind: 'constructor', at: 0 }, { k: 'ask', kind: 'choice', question: 'q', at: 0 }, { k: 'ask', kind: 'plan', at: 0 }, { k: 'decide', at: 0 }, { k: 'lạ', at: 0 }, { k: 'ask', kind: 'perm', command: 'x', change: { new: { text: '', more: '<b>' } }, at: 0 }].map(e => ({ ...ok, turns: [{ ...t, events: [e] }] })),
+    { ...ok, next: { actions: 'x' } }, { ...ok, assignee: 'x' }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [{ content: {} }] }] }];
+  for (const id of ['d12', 'claude-a-d1']) assert.equal(readCard({ ...ok, id }).id, id);
   for (const b of bad) assert.equal(readCard(b), null, JSON.stringify(b));
   const l = readCards([...bad, ok, { ...ok, id: 'd2', parent: 'd1' }, { ...ok, id: 'd3', parent: 'd9' }, { ...ok, id: 'd4', parent: 'd4' }, ok]);
   assert.deepEqual(l.map(c => [c.id, c.parent]), [['d1', undefined], ['d2', 'd1'], ['d3', undefined], ['d4', undefined]]);
@@ -108,6 +113,33 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   const t = revive(again(card({ seed: 'Việc: x' }))); assert.deepEqual([t.status, t.halted, t.seed], ['todo', undefined, 'Việc: x']);
 }
 
+{ // nối lại cùng daemon (chưa qua pack) hay khởi động lại: Claude đã trả lời thì đều là Xong
+  const c = asked(); upd(c, { body: 'trả lời rồi' }); enqueue(c, { id: 'q', text: 'chờ' }); const r = revive(c);
+  assert.deepEqual([r.status, last(r).state, r.halted, r.draft], ['done', 'done', undefined, 'chờ']);
+}
+for (const id of ['d1', 'claude-b-d12', 'd' + '9'.repeat(15)]) assert.ok(isId(id), id);
+for (const id of ['d', 'e1', 'd1"', 'd1 ', 'D1', 'x d1', 'd' + '9'.repeat(16), 1, null]) assert.ok(!isId(id), String(id));
+
+/* ---------- forPage: trang không nhận thứ chỉ daemon cần ---------- */
+{
+  const c = asked({ seed: 'S', from: { card: 'd0', turn: 'z' }, cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: '/x' } });
+  Object.assign(last(c), { sid: 's', lastUuid: 'u', cut: true, tasks: new Map([['1', { t: 'x', done: false }]]) });
+  const p = json(forPage(pack(c)));
+  assert.deepEqual([p.seed, p.from, p.cfg, ...['sid', 'lastUuid', 'cut', 'tasks'].map(k => p.turns[0][k])], [undefined, undefined, c.cfg, undefined, undefined, undefined, undefined]);
+  assert.ok(readCard(p));
+}
+
+/* ---------- readView, hold ---------- */
+{
+  const v = { cam: { x: 1, y: -2, k: .5 }, cards: { d1: { x: 1, y: 2, w: 300, h: 200, moved: true, slot: 3, fresh: true, draft: 'nháp', pins: { plan: { x: 5, y: 6 }, changes: null } }, d2: {} }, notes: [{ x: 0, y: 0, text: 'n' }] };
+  assert.deepEqual(readView(json(v)), v); assert.deepEqual(readView({ cards: {}, notes: [] }), { cards: {}, notes: [] }, 'chưa có camera');
+  assert.deepEqual(readView({ ...v, lạ: 1, cam: { ...v.cam, z: 1 }, cards: { d1: { x: 1, el: '<b>' } } }), { cam: v.cam, cards: { d1: { x: 1 } }, notes: v.notes }, 'trường lạ bị bỏ');
+  for (const bad of [null, 'x', [], {}, { cards: {} }, { notes: [] }, { cards: [], notes: [] }, { ...v, cam: { x: 1, y: 2 } }, { ...v, cam: { x: 0, y: 0, k: 0 } }, { ...v, cam: { x: NaN, y: 0, k: 1 } }, { ...v, cam: 'x' },
+    ...[{ x: 'a' }, { x: 1e9 }, { w: '1px' }, { slot: 1.5 }, { slot: -1 }, { fresh: 1 }, { draft: {} }, { pins: [] }, { pins: { a: 1 } }, { pins: { a: { x: '1' } } }, 1, null].map(p => ({ ...v, cards: { d1: p } })), { ...v, notes: [{ x: 0, y: 0 }] }, { ...v, notes: {} }])
+    assert.equal(readView(bad), null, JSON.stringify(bad));
+  const h = readView(json(v)); hold(h, 'd1', 'chờ'); hold(h, 'd9', 'mới'); assert.deepEqual([h.cards.d1.draft, h.cards.d9.draft], ['chờ\nnháp', 'mới']);
+}
+
 /* ---------- trim: đúng thứ tự, dừng khi vừa ---------- */
 {
   const big = 'x'.repeat(1000), c = asked({ from: { card: 'p', turn: 'q' } }, 't0');
@@ -129,4 +161,4 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
     [p.turns.map(t => t.text), p.turns.map(t => t.sid), ['u1', 'u2', 'u3', undefined], p.turns[0].tasks, p.turns[0].todos, 2, 1, '7', p.from], 'câu hỏi, session, danh sách việc luôn còn');
   assert.ok(readCard(json(x)), 'cắt xong vẫn đọc lại được');
 }
-console.log('✓ record: apply, pack, readCard, revive, trim');
+console.log('✓ record: apply, pack, readCard, revive, forPage, readView, trim');

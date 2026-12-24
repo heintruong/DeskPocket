@@ -21,11 +21,19 @@ export function tabsHtml(list, cur, counts = {}) {
   }).join('');
 }
 
+const SAVED = { // vì sao bàn đã lưu không về được (SAVED_CODES, VIEW_CODES của src/wire.js)
+  corrupt: 'File lưu bàn này bị hỏng nên bàn bắt đầu trống. File cũ vẫn được giữ trong ~/.deskpocket.',
+  newer: 'Bàn này do bản DeskPocket mới hơn lưu nên chưa mở được ở đây. File cũ vẫn được giữ trong ~/.deskpocket.',
+  unread: 'Không đọc được file lưu bàn này, hoặc file quá lớn. File được để yên, việc mới trên bàn sẽ không được lưu trong lần chạy này.',
+  'view-too-big': 'Ghi chú và chữ đang gõ trên bàn này quá dài nên chỗ sắp xếp mới chưa được lưu. Hãy bớt chữ.',
+  'view-bad': 'Chỗ sắp xếp mới của bàn này chưa lưu được.',
+};
 /** Kết nối chung (backend.onStatus) gộp với tài khoản đang xem → chấm kết nối và viên thuốc báo. show: có hiện viên thuốc không. */
 export function notice(conn, acct) {
   if (conn.connected === false) return { color: 'rose', text: conn.note, show: true, action: null };
   if (conn.connected === null) return { color: 'butter', text: conn.note, show: false, action: null };
   if (acct?.auth === false) return { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' };
+  if (Object.hasOwn(SAVED, acct?.saved ?? '')) return { color: 'butter', text: SAVED[acct.saved], show: true, action: 'saved' };
   return { color: 'mint', show: false, action: null,
     text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}` };
 }
@@ -79,6 +87,6 @@ export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' }
     ${risk ? `<p class="hint${claude.mode === 'bypass' ? ' warn' : ''}">${esc(risk)}.</p>` : ''}
     ${pick('effort', 'Mức suy nghĩ')}
     ${list.length < 2 ? '' : asking
-      ? `<div class="adel"><p>Đóng tab này? Card trong tab sẽ mất. Đăng nhập của instance giữ nguyên.</p><div class="row2">${btn('keep', 'Thôi')}${btn('remove', 'Đóng', ' danger')}</div></div>`
+      ? `<div class="adel"><p>Đóng tab này? Card được giữ lại, mở lại tab thì xem lại được. Đăng nhập của instance giữ nguyên.</p><div class="row2">${btn('keep', 'Thôi')}${btn('remove', 'Đóng', ' danger')}</div></div>`
       : btn('ask', 'Đóng tab này', ' wide quiet')}`;
 }

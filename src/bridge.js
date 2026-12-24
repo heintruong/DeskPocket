@@ -1,14 +1,17 @@
 // Backend thật: nối với daemon (daemon/server.js) qua SSE `/events` + `POST /msg` (docs/ARCHITECTURE.md mục 6).
 // Chỉ đổi bàn qua `desk`. Camera, nhân vật, ăn mừng suy ra từ trạng thái card ở đây; daemon không biết tới chúng.
 import { VERSION, FROM_DAEMON, MAX_FILE, check, cleanPatch } from './wire.js';
+import { readView, isId } from './record.js';
 import { SAY } from './attach.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const CUT = 'Mất kết nối giữa chừng, lượt này đã dừng. Hãy hỏi một câu mới.';
 const ENDED = 'Phiên của card này đã kết thúc. Hãy hỏi một câu mới.';
+const SAVED = 'Card này được mở lại từ bản lưu nên bản này chỉ cho xem, chưa hỏi tiếp được. Hãy hỏi một câu mới.';
+const LOOK = 1000; // ms giữa hai lần xem bố cục có đổi không
 const reload = { label: 'Tải lại trang', run: () => location.reload() };
 
-let desk = null;           // giao diện đưa vào ở mỗi lần gọi; tin về card chỉ đến sau `ask` đầu tiên
+let desk = null;           // giao diện đưa vào lúc mở (`backend.open`), trước mọi tin về card
 let es = null, req = 0;
 let byId = new Map();      // id của daemon → card
 let idOf = new WeakMap();  // card → id của daemon
@@ -22,6 +25,14 @@ const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới:
 const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
+const old = new WeakSet(); // card dựng lại từ bản lưu: chỉ để xem
+const views = new Map();   // id tài khoản → bố cục đang dùng để dựng lại bàn
+const shown = new Set();   // bàn mà bố cục ở trang này là mới nhất: đã dựng xong từ `desk`, và chưa tab khác nào chiếm
+const looks = new Map();   // id tài khoản → bố cục gần nhất daemon đã trả lời: nhận, hoặc từ chối (JSON)
+const flying = new Map();  // id tài khoản → bố cục đang gửi
+const read = new Map();    // id tài khoản → mã về bản lưu mà người dùng đã bấm "Đã hiểu"
+const notes = new Map();   // id tài khoản → mã về bản lưu mà người dùng cần biết (src/desks.js, `notice`)
+
 /* ===== trạng thái kết nối: connected null = đang nối ===== */
 const st = { connected: null, note: 'Đang nối với DeskPocket…', action: null };
 let listener = () => {}, onDesks = () => {}, onFiles = () => {}, opened;
@@ -31,11 +42,12 @@ function status(patch) {
   if (st.connected) st.note = 'Đã nối với DeskPocket'; // email, giới hạn, chưa đăng nhập: giao diện ghép từ tài khoản đang xem
   listener({ ...st });
 }
-const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, limits: limits.get(a.id) ?? null }))); };
+const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, limits: limits.get(a.id) ?? null, saved: notes.get(a.id) ?? null }))); };
 function setAccounts(list) {
   accts = list; checked.clear();
   const has = id => list.some(a => a.id === id);
   for (const [k, c] of byId) if (!has(c.desk)) { byId.delete(k); idOf.delete(c); } // tab đã bị xóa: daemon đã bỏ card của nó
+  for (const m of [shown, looks, notes, read]) for (const id of [...m.keys()]) if (!has(id)) m.delete(id);
   for (const w of adding) if (has(w.id)) { adding.delete(w); w.ok(w.id); }
   tell();
 }
@@ -61,7 +73,7 @@ function stale() { // daemon chạy lại nên token mới: cookie của trang n
   es?.close(); es = null;
   lost('DeskPocket vừa khởi động lại', reload);
 }
-const send = msg => fetch('/msg', { method: 'POST', body: JSON.stringify(msg) });
+const send = (msg, more) => fetch('/msg', { method: 'POST', body: JSON.stringify(msg), ...more });
 
 function connect(quiet) { // quiet: tự thử lại, giữ nguyên thông báo mất kết nối
   es?.close();
@@ -72,6 +84,7 @@ function connect(quiet) { // quiet: tự thử lại, giữ nguyên thông báo 
     let m; try { m = JSON.parse(e.data); } catch {}
     const bad = check(FROM_DAEMON, m);
     if (bad) return console.warn(`[bridge] bỏ qua tin từ daemon: ${bad}`);
+    if (['root', 'child', 'restore'].includes(m.t) && !isId(m.id)) return console.warn('[bridge] bỏ qua card có id lạ'); // id vào thẳng trang
     ON[m.t]?.(m);
   };
   me.onerror = async () => {
@@ -85,8 +98,30 @@ function connect(quiet) { // quiet: tự thử lại, giữ nguyên thông báo 
   };
 }
 
+/* ===== bố cục: xem theo nhịp thay vì móc vào từng chỗ làm nó đổi, nên không sót chỗ nào ===== */
+function saveLooks(leaving = false) {
+  if (!st.connected) return;
+  for (const on of shown) {
+    const view = desk.layout(on), j = JSON.stringify(view);
+    if (j === looks.get(on) || j === flying.get(on) || flying.has(on) && !leaving) continue; // từng tin một: tin cũ không tới sau tin mới
+    flying.set(on, j);
+    const over = code => { // daemon đã trả lời: không gửi lại đúng bố cục này. Không tới được daemon thì nhịp sau gửi lại
+      looks.set(on, j);
+      const now = notes.get(on), mine = m => !!m?.startsWith('view-');
+      if (!code && mine(read.get(on))) read.delete(on);
+      if (now !== code && (code ? !now && read.get(on) !== code : mine(now))) { notes.set(on, code); tell(); } // lời khác đang chờ đọc thì không đè
+    };
+    post({ t: 'view', acct: on, view }, { keepalive: leaving && j.length < 20000 }) // keepalive chỉ nhận thân nhỏ
+      .then(() => over(null), e => { if (e.code?.startsWith('view-')) over(e.code); })
+      .finally(() => { if (flying.get(on) === j) flying.delete(on); });
+  }
+}
+setInterval(() => saveLooks(), LOOK);
+globalThis.addEventListener?.('pagehide', () => saveLooks(true));
+globalThis.document?.addEventListener('visibilitychange', () => { if (document.hidden) saveLooks(true); });
+
 /* ===== trình duyệt → daemon ===== */
-const post = async msg => { const m = await reply(send({ ...msg, req: ++req })); if (m.t !== 'ok') throw new Error('DeskPocket gặp lỗi. Hãy thử lại.'); return m; };
+const post = async (msg, more) => { const m = await reply(send({ ...msg, req: ++req }, more)); if (m.t !== 'ok') throw new Error('DeskPocket gặp lỗi. Hãy thử lại.'); return m; };
 /** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã. */
 async function reply(sent) {
   const r = await sent.catch(() => null);
@@ -107,7 +142,7 @@ const sendBig = (file, headers, tick) => new Promise((ok, no) => {
 /** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
 async function to(card, msg) {
   const id = idOf.get(card);
-  if (!id) throw new Error(ENDED);
+  if (!id || old.has(card)) throw new Error(id ? SAVED : ENDED);
   await post({ ...msg, acct: card.desk, card: id });
 }
 
@@ -134,9 +169,9 @@ function born(id, card, data) {
   if (data.status) effects(card, data);
 }
 const ASK = {
-  perm: [(c, d) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change }), 'cần bạn duyệt!'],
-  plan: [(c, d) => desk.approve(c, { plan: d.plan }), 'duyệt giúp nha!'],
-  choice: [(c, d) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }), 'hỏi bạn nè!'],
+  perm: [(c, d, told) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change }, told), 'cần bạn duyệt!'],
+  plan: [(c, d, told) => desk.approve(c, { plan: d.plan }, told), 'duyệt giúp nha!'],
+  choice: [(c, d, told) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }, told), 'hỏi bạn nè!'],
 };
 const ON = {
   welcome(m) {
@@ -148,12 +183,27 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   bye() {
+    shown.clear(); // từ đây bố cục của tab kia mới là mới nhất
     es.close(); es = null; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
     lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác. Hãy hỏi một câu mới.', true);
   },
   status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
-  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root(d, m.acct), d); },
-  child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, d), d); },
+  // Bàn đã lưu: gỡ hết card đang có rồi dựng lại, nên nối lại bao nhiêu lần cũng không nhân đôi. Vừa đứt mạng thì chỗ sắp xếp và chữ đang gõ ở trang này mới hơn bản lưu
+  desk(m) {
+    const on = m.acct, own = shown.has(on) ? desk.layout(on) : null, kept = readView(m.view) ?? { cards: {}, notes: [] };
+    const view = own ? { ...own, cards: { ...kept.cards, ...own.cards } } : kept;
+    for (const [k, c] of byId) if (c.desk === on) byId.delete(k);
+    views.set(on, view); shown.add(on); looks.delete(on);
+    if (m.note && m.note !== read.get(on)) notes.set(on, m.note); // daemon báo một lần: lời chưa đọc thì ở lại
+    desk.clear(on, view); tell();
+  },
+  restore(m) {
+    const c = m.data?.id === m.id && desk.restore(m.data, { on: m.acct, parent: byId.get(m.parent), at: views.get(m.acct)?.cards[m.id], locked: SAVED });
+    if (!c) return console.warn(`[bridge] không dựng lại được card ${m.id}`);
+    byId.set(c.id, c); idOf.set(c, c.id); old.add(c); last.set(c, c.status);
+  },
+  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id }, m.acct), d); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
+  child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, { ...d, id: m.id }), d); },
   update(m) {
     const p = cleanPatch(m.patch);
     if (p.status) p.retry = undefined; // Thử lại theo luật chung của giao diện
@@ -177,9 +227,10 @@ const ON = {
     const [open, bubble] = ASK[m.kind] ?? [];
     if (!open) return console.warn(`[bridge] loại quyết định lạ: ${m.kind}`);
     desk.mood(c, 'wait', bubble);
-    const value = await open(c, m.data ?? {});
+    let note; // lời ghi quyết định, để bản lưu ở daemon cũng có
+    const value = await open(c, m.data ?? {}, t => { note = t; });
     // `acct` của tin hỏi, không phải tab đang mở: hai tài khoản có thể cùng có quyết định `a1`
-    if (st.connected) post({ t: 'answer', acct: m.acct, ask: m.ask, value }).catch(() => {}); // daemon có thể đã tự hủy quyết định này
+    if (st.connected) post({ t: 'answer', acct: m.acct, ask: m.ask, value, note }).catch(() => {}); // daemon có thể đã tự hủy quyết định này
   },
   files(m) { lists.set(m.folder, m.list); onFiles(); },
   dirs(m) { dirs.get(m.folder)?.({ path: m.path, home: m.home, list: m.list }); dirs.delete(m.folder); },
@@ -188,6 +239,7 @@ const ON = {
 const ids = atts => atts.map(a => a.id);
 export const backend = {
   commands: [], samples: [],
+  open(d) { desk = d; }, // giao diện đã sẵn sàng: từ đây card đã lưu lên bàn được
   ready,
   onStatus(fn) { listener = fn; fn({ ...st }); }, // chỉ trạng thái kết nối: {connected, note, action}
   onFiles(fn) { onFiles = fn; },
@@ -202,6 +254,7 @@ export const backend = {
       if (!accts?.some(a => a.id === id)) await new Promise((ok, no) => adding.add({ id, ok, no }));
       return id;
     },
+    seen(id) { read.set(id, notes.get(id)); notes.delete(id); tell(); }, // đã đọc lời báo về bản lưu
     set: (id, { name, color }) => post({ t: 'acct-set', acct: id, name, color }),
     remove: id => post({ t: 'acct-remove', acct: id }), // đóng tab: đăng nhập của instance giữ nguyên
     login: (id, kind) => post({ t: 'acct-login', acct: id, kind }), // kind: 'claude' | 'console'
@@ -226,7 +279,7 @@ export const backend = {
   prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
-  blocked: card => idOf.has(card) ? null : ENDED,
+  blocked: card => old.has(card) ? SAVED : idOf.has(card) ? null : ENDED,
   stop(card) {
     const id = idOf.get(card);
     if (id) post({ t: 'stop', acct: card.desk, card: id }).catch(e => idOf.has(card) && apply(card, { status: 'error', busy: null, error: e.message }));

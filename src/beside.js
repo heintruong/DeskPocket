@@ -27,13 +27,15 @@ export const fNums=f=>noLines(f)?`<small>${noLines(f)[0]}</small>`:f.status==='r
 export const frame=(cls,a,v)=>`<iframe class="${cls}" sandbox="allow-scripts" title="${esc(a.title)}" src="src/frame.html" data-doc="${esc(frameDoc(v.content))}"${cls==='thumbf'?' tabindex="-1"':''}></iframe>`;
 addEventListener('message',e=>{if(e.data!=='dp-frame')return;const f=[...document.querySelectorAll('iframe[data-doc]')].find(f=>f.contentWindow===e.source);f?.contentWindow.postMessage(f.dataset.doc,'*')});
 
+// what Thành quả counts from: the files as they were before the app was closed are not kept
+export const since=c=>c?.back?'<div class="sum">Danh sách này có từ trước. Thay đổi mới sẽ tính từ lúc mở lại.</div>':'';
 const SOME=8; // files listed on a Thành quả card; the rest are one click away
 // Thành quả (và Tiến độ) không chép lại tên việc: card nguồn ở ngay bên cạnh, tên nằm ở title của đầu card
 export function docHtml(c){ // a pinned artifact: always its latest version
  const a=docArt(c),v=a?.versions.at(-1),s=cards.get(c.src),said=c.art==='changes'&&s?.changed?.body; // what Claude said in the turn that last changed the files
  return c.art==='changes'?`<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id',AKIND.diff)}${a?`<span class="time">${a.changes.length} file</span>`:''}<span class="sp"></span>${a?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
   ${said?`<div class="planbox md docbox said">${md(said)}</div>`:''}
-  ${a?`<div class="flist">${a.changes.slice(0,SOME).map(f=>`<div>${fStat(f)}<code title="${fPath(f)}">${fPath(f)}</code><span class="sp"></span>${fNums(f)}</div>`).join('')}${a.changes.length>SOME?`<button class="art" data-act="expand">và ${a.changes.length-SOME} file nữa</button>`:''}</div>`:'<div class="sum">Không còn thay đổi nào: các file đã về như trước khi card này sửa.</div>'}`
+  ${since(s)}${a?`<div class="flist">${a.changes.slice(0,SOME).map(f=>`<div>${fStat(f)}<code title="${fPath(f)}">${fPath(f)}</code><span class="sp"></span>${fNums(f)}</div>`).join('')}${a.changes.length>SOME?`<button class="art" data-act="expand">và ${a.changes.length-SOME} file nữa</button>`:''}</div>`:'<div class="sum">Không còn thay đổi nào: các file đã về như trước khi card này sửa.</div>'}`
   :a?`<div class="head">${chip('id',AKIND[a.kind])}${a.versions.length>1?`<span class="time">v${a.versions.length}</span>`:''}<span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
   <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
   ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
@@ -53,4 +55,4 @@ export function progTpl(c){
 // A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
 // Thành quả and Tiến độ have no box: typing there would add nothing to typing on the card itself.
 export const docAsk=c=>c.type==='doc'&&!['changes','progress'].includes(c.art);
-export const docFoot=c=>html`${attsTpl(c.atts,true)}<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea><button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button><button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+export const docFoot=c=>html`${attsTpl(c.atts,true)}<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea>${cards.get(c.src)?.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;

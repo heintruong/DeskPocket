@@ -306,13 +306,13 @@ export async function probeAccount(query) {
  * @typedef {{id: string, text: string, cfg: any, atts: import('./blobs.js').Blob[], uuid?: string}} Item một câu người dùng gửi; `uuid` gửi cho Claude Code nếu khác `id`;
  * `atts`: file đính kèm, đang được giữ trong kho cho câu này
  *
- * @typedef {{id: string, parent: string|null, cwd: string, folder: boolean, turns: Turn[], from: {card: string, turn: string}|null,
+ * @typedef {{id: string, parent: string|null, cwd: string, folder: boolean, turns: Turn[], from: {card: string, turn: string, list?: string, row?: number}|null,
  *   seed: string, titled: boolean, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
  *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
- * `from`: lượt mà card này rẽ ra · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
+ * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
  * `changes`: file card này đã đổi, `sent` là bản đã gửi; `docs`: file card này tạo ra và đang là tài liệu trên bàn ·
@@ -340,8 +340,9 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
 
   /** @param {Partial<Card>} f @returns {Card} */
   function add(f) {
+    n = Math.max(n, saved?.top() ?? 0) + 1; // đếm tiếp từ bản lưu
     /** @type {Card} */
-    const c = { id: prefix + 'd' + ++n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', titled: false, ids: new Set(), pending: new Map(), flying: null,
+    const c = { id: prefix + 'd' + n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', titled: false, ids: new Set(), pending: new Map(), flying: null,
       waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
@@ -732,6 +733,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     async ask({ text, cfg, msg, atts = [] }) {
       const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID), g = gen;
       if (no) return fail(no);
+      await saved?.ready; // bàn cũ được phát lại trước, card mới đứng sau và mang id mới
       const r = await resolveFolder(cfg.folder);
       if (g !== gen) return fail(LEFT);
       if (r.error) return fail(r.error);
@@ -771,16 +773,17 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       if (!e) return fail(GONE);
       if (!t) return fail('Không tìm thấy lượt này.');
       const str = (/** @type {any} */ v, /** @type {number} */ max) => typeof v === 'string' && v.length <= max;
-      if (!Array.isArray(items) || items.length > 100 || !items.every((i) => i && str(i.title, 200) && i.title.trim() && str(i.ref ?? '', 40) && str(i.detail ?? '', 2000)))
+      if (!Array.isArray(items) || items.length > 100 || !items.every((i) => i && str(i.title, 200) && i.title.trim() && str(i.ref ?? '', 40) && str(i.detail ?? '', 2000)
+        && (i.list === undefined && i.row === undefined || str(i.list, 400) && Number.isInteger(i.row) && i.row >= 0)))
         return fail('Danh sách việc không hợp lệ.');
       const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
         const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, ...f });
         emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data } });
       };
       if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });
-      for (const { ref, title, detail } of items) {
+      for (const { ref, title, detail, list, row } of items) {
         make({ title, ...(ref ? { ref } : {}), ...(detail ? { summary: detail } : {}) },
-          { titled: true, seed: `Việc: ${ref ? ref + ' ' : ''}${title}${detail ? '\n' + detail : ''}` });
+          { ...(list === undefined ? {} : { from: { card, turn, list, row } }), titled: true, seed: `Việc: ${ref ? ref + ' ' : ''}${title}${detail ? '\n' + detail : ''}` });
       }
       return OK;
     },
@@ -837,17 +840,25 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       return OK;
     },
 
-    /** @param {{ask: string, value: any}} m */
-    async answer({ ask, value }) {
-      return decisions.answer(ask, value) ? OK : fail('Quyết định này không còn.');
+    /** `note`: lời ghi quyết định, chỉ để lưu. @param {{ask: string, value: any, note?: any}} m */
+    async answer({ ask, value, note }) {
+      if (!decisions.opened.has(ask)) return fail('Quyết định này không còn.');
+      saved?.decided(ask, note); // trước khi quyết định kế tiếp của card mở ra
+      decisions.answer(ask, value);
+      return OK;
     },
 
-    /** @param {{card: string}} m */
+    /** Đóng cả nhánh, kể cả card đọc lại từ bản lưu. @param {{card: string}} m */
     async close({ card }) {
-      const list = branch(card);
-      drop(list);
-      saved?.gone(list.map((e) => e.id));
+      drop(branch(card));
+      saved?.gone(card);
       return OK;
+    },
+
+    /** Bố cục của bàn, để lưu. @param {{view: any}} m */
+    async view({ view }) {
+      const code = saved?.look(view);
+      return code ? failCode(code) : OK;
     },
 
     /** @param {{folder: string|null}} m */

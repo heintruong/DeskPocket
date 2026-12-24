@@ -77,3 +77,10 @@ test('mở kho: dọn file tạm của daemon đã chết; của daemon còn s�
   fs.mkdirSync(dir); for (const f of [`${KEY}.json.${dead}-1.tmp`, `closed-claude-b.json.${dead}-12.tmp`, live, other, KEY + '.json.hong-1']) fs.writeFileSync(path.join(dir, f), 'x');
   await createStore(dir).read(KEY); assert.deepEqual(ls(), [other, live, KEY + '.json.hong-1'].sort());
 });
+
+test('quá trần: đọc thì ném và để yên file, ghi thì ném và file cũ còn nguyên', async () => {
+  const { dir, file, store } = world();
+  await store.write(KEY, { a: 1 }); const was = fs.readFileSync(file, 'utf8'), small = createStore(dir, 10);
+  await assert.rejects(small.read(KEY), { code: 'EFBIG' }); await assert.rejects(small.write(KEY, { b: 'x'.repeat(20) }), { code: 'EFBIG' });
+  assert.deepEqual([fs.readdirSync(dir), fs.readFileSync(file, 'utf8')], [[KEY + '.json'], was]);
+});

@@ -6,13 +6,13 @@ import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, GAP, edgeEls, drawEdges, relayout } from './layout.js';
 import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
-import { AKIND, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
+import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
 import { last, enqueue, claim, resumable } from './turns.js';
-import { apply as record } from './record.js';
+import { apply as record, readCard } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
@@ -98,7 +98,7 @@ function addCard(o){
  c.inner=document.createElement('div');c.el.appendChild(c.inner);
  const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);if(c.desk===cur)$('#empty').classList.add('gone'); // the desk has work on it now
  render(c);place(c);
- if(c.desk===cur)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a desk that is not on show
+ if(c.desk===cur&&!c.still)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a desk that is not on show
  if(!c.quiet)ensureVisible(c);return c;
 }
 function spawnChild(p,o){
@@ -124,6 +124,13 @@ function render(c){
  relayout();
  if(settings.autoPin&&(c.artifacts?.length||c.changes?.length||worked(c)))requestAnimationFrame(()=>autoPin(c));
 }
+// how a desk is laid out, and back: `place` is what src/record.js calls a place; sizes only when you changed them
+const placeOf=c=>({x:c.x,y:c.y,w:parseInt(c.el.style.width)||undefined,h:parseInt(c.el.style.getPropertyValue('--th'))||undefined,moved:c.moved||undefined,slot:c.charSlot,fresh:c.fresh||undefined,draft:boxes(c).at(-1)?.value||undefined});
+function putBack(c,at){
+ if(at.x!=null&&at.y!=null){c.x=at.x;c.y=at.y;place(c)}
+ c.moved=at.moved;if(at.w||at.h)resize(c,at.w,at.h);if(at.draft)draft(c,at.draft);
+}
+let held=null; // what you were at when the desk was taken down: the box you typed in, the open panel
 const prog=c=>{const p=cards.get(c.pins?.progress);if(p)soon(p)}; // its Tiến độ card shows the same list
 const rows=c=>{const p=cards.get(c.parent);if(p?.turns.some(t=>t.lists.length))soon(p)}; // the list a card came from shows its state
 const soon=c=>{c.sq||=requestAnimationFrame(()=>{c.sq=0;if(alive(c))render(c)})}; // text and log lines as they come: at most one drawing per frame
@@ -156,7 +163,45 @@ const desk={
   const l=[...cards.values()].filter(k=>k.desk===on);let x,y;
   if(!l.length){const p=toWorld(90,Math.max(110,board.clientHeight/2-310),layer(on).cam);x=p.x;y=p.y} // a full chat is about 620px tall: its prompt box stays in view
   else{x=Math.min(...l.map(k=>k.x));y=Math.max(...l.map(subBottom))+120}
-  return addCard({type:'work',...data,x,y,charSlot:0,desk:on});
+  return addCard({type:'work',...data,x,y,charSlot:data.charSlot??0,desk:on});
+ },
+ // The desk as it was saved (docs/UI-SPEC.md §5): layout says how it is laid out, clear takes it down and sets the camera and the notes, restore
+ // puts one card back. All of it is quiet: no effects, no sound, no news, the camera stays where it was saved
+ layout(on){
+  const v={cam:{...layer(on).cam},cards:{},notes:[]};
+  for(const c of cards.values())if(c.desk===on){
+   if(c.type==='note')v.notes.push({x:c.x,y:c.y,text:c.text||''});
+   else if(c.type==='work')v.cards[c.id]={...placeOf(c),pins:c.pins&&Object.fromEntries(Object.entries(c.pins).map(([a,id])=>[a,cards.has(id)?placeOf(cards.get(id)):null]))};
+  }
+  return v;
+ },
+ clear(on,view){
+  const box=document.activeElement?.matches?.('.prompt,.txt')?document.activeElement:null,k=box&&(modal.contains(box)?mcard:cardOf(box));
+  const note=k?.type==='note'&&k.desk===on?[...cards.values()].filter(c=>c.type==='note'&&c.desk===on).indexOf(k):-1;
+  held={type:k?.desk===on&&note<0?{id:k.src??k.id,art:k.src&&k.art,s:box.selectionStart,e:box.selectionEnd}:null,open:mcard?.desk===on?{id:mcard.id,art:mArt?.id??null}:null};
+  takeDown(on);if(on===cur)drag=null;
+  const L=layer(on);L.used=!!(Object.keys(view.cards).length||view.notes.length);if(on===cur)$('#empty').classList.toggle('gone',L.used);
+  if(view.cam){Object.assign(L.cam,view.cam);if(on===cur)applyCam()}
+  view.notes.forEach((n,i)=>{const c=addCard({type:'note',...n,desk:on,quiet:true,still:true});if(i===note){const t=$('.txt',c.el);t.focus({preventScroll:true});getSelection().selectAllChildren(t);getSelection().collapseToEnd()}}); // the caret goes to the end
+  drawAgenda();
+ },
+ restore(data,{on,parent=null,at={},locked}){ // locked: why this card takes no text, in the backend's words. → the card, or null for data nobody can show
+  const r=readCard(data);if(!r||r.type!=='work'||cards.has(r.id))return null;
+  delete r.parent;
+  for(const a of r.artifacts??[])a.title||=UNNAMED(a.id);
+  const o={...r,charSlot:at.slot,was:r.status,fresh:!!at.fresh,still:true,quiet:true,back:true,...(locked&&{locked,retry:false})};
+  try{
+   const c=parent&&alive(parent)?spawnChild(parent,o):desk.root(o,on);
+   putBack(c,at);
+   c.pins={};for(const [a,p] of Object.entries(at.pins??{})){
+    c.pins[a]=null;if(!p||!(artOf(c,a)||a==='changes'&&c.changes))continue;
+    const d=spawnChild(c,{type:'doc',src:c.id,art:a,quiet:true,still:true,charSlot:p.slot});putBack(d,p);c.pins[a]=d.id;
+   }
+   autoPin(c,true);render(c); // the box of its Tiến độ card gets its tick
+   if(held?.open?.id===c.id)openModal(c,held.open.art);
+   if(held?.type?.id===c.id&&!typing()){const b=boxes(held.type.art?cards.get(c.pins[held.type.art])??c:c).at(-1);b?.focus({preventScroll:true});b?.setSelectionRange(held.type.s,held.type.e)}
+   return c;
+  }catch(e){console.warn(`[desk.restore] bỏ qua card ${r.id}:`,e);pull(c=>c.id===r.id||c.src===r.id);return null} // its pinned cards too
  },
  child(parent,data,opts={}){
   if(!alive(parent))return null;const c=spawnChild(parent,{...data,...opts});
@@ -189,9 +234,10 @@ const desk={
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
  celebrate:c=>alive(c)&&c.desk===cur&&life.celebrate(c.el), // confetti draws over the screen: none for a desk that is not on show
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
- permission:(c,{tool,command,change})=>openDecision(c,'perm',{tool,command,change},false),
- choose:(c,{question,options,multi=false,at})=>openDecision(c,'choice',{question,options,multi,at,sel:new Set()},null),
- approve:(c,{plan})=>{if(alive(c))attach(c,{id:'plan',kind:'md',title:'Kế hoạch',content:plan});return openDecision(c,'plan',{plan},{ok:false})}, // a plan is also an artifact: its versions stay
+ // told(words): what the history says about the answer, before the promise resolves; not called for a cancel
+ permission:(c,{tool,command,change},told)=>openDecision(c,'perm',{tool,command,change},false,told),
+ choose:(c,{question,options,multi=false,at},told)=>openDecision(c,'choice',{question,options,multi,at,sel:new Set()},null,told),
+ approve:(c,{plan},told)=>{if(alive(c))attach(c,{id:'plan',kind:'md',title:UNNAMED('plan'),content:plan});return openDecision(c,'plan',{plan},{ok:false},told)}, // a plan is also an artifact: its versions stay
  attach:(c,a)=>alive(c)?attach(c,a):null,
  run(c,{label,steps}){ // steps shown on the card; returns null if the card is gone
   if(!alive(c))return null;c.run={label,steps,step:0,result:null};c.status='working';render(c);
@@ -205,10 +251,10 @@ const desk={
 };
 
 // something the agent made, on the card that made it; the same id again is a new version of it
-let aseq=0;const odd=new Set();
+let aseq=0;const odd=new Set(),UNNAMED=id=>id==='plan'?'Kế hoạch':'Không tên';
 function attach(c,{id,kind,title,content,path}){
  if(!KINDS.includes(kind)){if(!odd.has(kind)){odd.add(kind);console.warn(`[desk.attach] loại "${kind}" chưa có trình xem, bỏ qua`)}return null}
- const a=record(c,{t:'attach',id,as:id==null?'a'+(++aseq):null,kind,title,content,path});a.title||='Không tên';
+ const a=record(c,{t:'attach',id,as:id==null?'a'+(++aseq):null,kind,title,content,path});a.title||=UNNAMED(a.id);
  render(c);
  const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
  return a.id;
@@ -216,26 +262,26 @@ function attach(c,{id,kind,title,content,path}){
 // setting "Tự đưa ra bàn": documents and the changed files go to the desk by themselves, once, without moving the camera; one you close stays
 // closed. At most OUT documents per turn, the rest stay buttons on the card. A plan waits for you on its own card, so it does not come out.
 const OUT=3;
-function autoPin(c){
+function autoPin(c,still){
  if(!settings.autoPin||!alive(c)||c.type==='doc')return;
  const ids=[...(c.artifacts||[]).map(a=>a.id).filter(id=>id!=='plan'),...(c.changes?.length?['changes']:[]),...(worked(c)?['progress']:[])],pins=c.pins??={},t=last(c)?.id;
  if(c.outTurn!==t){c.outTurn=t;c.outN=0}
- for(const id of ids)if(!(id in pins)){pins[id]=id==='changes'||id==='progress'||c.outN++<OUT?spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true}).id:null;if(id==='progress')soon(c)} // soon: its box gets the tick
+ for(const id of ids)if(!(id in pins)){pins[id]=id==='changes'||id==='progress'||c.outN++<OUT?spawnChild(c,{type:'doc',src:c.id,art:id,quiet:true,still}).id:null;if(id==='progress')soon(c)} // soon: its box gets the tick
 }
-onChange(()=>cards.forEach(autoPin)); // turning it on brings out what is already on the desk
+onChange(()=>cards.forEach(c=>autoPin(c))); // turning it on brings out what is already on the desk
 function pin(c,id){ // put an artifact on the desk, next to its card; once only
  if(!artOf(c,id))return;closeModal();
  const had=cards.get(c.pins?.[id]);if(had)return goTo(had);
  (c.pins??={})[id]=spawnChild(c,{type:'doc',src:c.id,art:id}).id;
 }
 // one open decision per card: the card waits (status 'wait'); an answer puts it back to work, a cancel just resolves
-function openDecision(c,kind,data,cancel){
+function openDecision(c,kind,data,cancel,told){
  if(!alive(c))return Promise.resolve(cancel);
  c.decide?.settle(c.decide.cancel);
  sound('wait');
  return new Promise(res=>{
   const d={kind,...data,cancel,done:false,opened:performance.now()},turn=last(c)??null; // both the question and the answer stay in the turn's history
-  d.settle=(v,note)=>{if(d.done)return;d.done=true;if(c.decide===d)c.decide=null;res(v);
+  d.settle=(v,note)=>{if(d.done)return;d.done=true;if(c.decide===d)c.decide=null;if(note)told?.(note);res(v);
    if(!alive(c))return;record(c,{t:'decide',note,turn});render(c)};
   record(c,{t:'ask',kind,data});c.decide=d;render(c);
  });
@@ -307,13 +353,15 @@ const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu
 const cfgOf=(c,text='')=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[]});
 /* files along with a question (src/attach.js): `c` is the card whose box they go to, null the composer */
 // other kinds than pictures, PDF and text need a work folder; a pinned document has the one of its card
+const noFiles=c=>c&&backend.blocked?.(c.type==='doc'?cards.get(c.src):c); // why this card takes none: nothing goes up for a question that cannot be sent
 const hasFolder=c=>!!(c?(c.type==='doc'?cards.get(c.src):c)?.cfg.folder:settings.claude.folder);
 function addFiles(c,files){
+ const why=noFiles(c);if(why)return toast(why);
  (c?boxes(c).at(-1):ctext)?.focus({preventScroll:true});
  add(c??cbox,files,{folder:hasFolder(c),on:c?.desk??cur,upload:backend.upload,draw:()=>c?alive(c)&&render(c):syncComposer(),say:toast});
  if(c&&mcard!==c)ensureVisible(c); // the chips push its prompt box down
 }
-let clipTo=null;const pickFiles=c=>{clipTo=c;$('#cfile').click()};
+let clipTo=null;const pickFiles=c=>{const why=noFiles(c);if(why)return toast(why);clipTo=c;$('#cfile').click()};
 // files that cannot go now: still on their way up, too many since a question came back to the box with its own, or the composer lost its folder
 const notYet=(atts,folder)=>{const why=uploading(atts)?'Đang tải file lên, chờ một chút':SAY[admit([],atts,folder).why[0]];if(why)toast(why);return !!why};
 const sendBox=(c,v)=>{if(v)onPrompt(c,v,true);else if(c.atts?.length)toast(NOTEXT)},NOTEXT='Viết câu hỏi cho file rồi gửi';
@@ -322,10 +370,10 @@ const sendBox=(c,v)=>{if(v)onPrompt(c,v,true);else if(c.atts?.length)toast(NOTEX
 const typedIn=b=>b.closest('.decide')?.querySelector('.other-in')?.value.trim()??'';
 // a row (or several, or the words you selected) becomes a card that waits for you: nothing runs yet
 const listOf=(c,b)=>{const w=b.closest('.wl');return c.turns.find(t=>t.id===w.dataset.turn).lists.find(l=>l.id===w.dataset.l)};
-function splitOff(c,turn,items){
+function splitOff(c,turn,items,l){ // l: the list these rows are in, if they are rows
  if(blocked(c))return;
  items.forEach(i=>i.asked=true);render(c);
- backend.split(c,{turn,items:items.map(({title,detail,ref})=>({title,detail,ref}))},desk)?.catch(e=>{items.forEach(i=>i.asked=false);if(alive(c))render(c);toast(e.message)});
+ backend.split(c,{turn,items:items.map(i=>({title:i.title,detail:i.detail,ref:i.ref,...(l&&{list:l.id,row:l.items.indexOf(i)})}))},desk)?.catch(e=>{items.forEach(i=>i.asked=false);if(alive(c))render(c);toast(e.message)});
 }
 const sendPicks=(d,other)=>{const v=[...[...d.sel].sort((a,b)=>a-b).map(i=>d.options[i].label),...(other?[other]:[])];d.settle(v,`Bạn chọn: ${v.join(', ')}`)}; // several picks, and what you typed yourself
 const RESUME='Tiếp tục việc đang làm dở, từ chỗ vừa dừng.'; // sent like something you typed: the session knows the rest
@@ -336,9 +384,9 @@ const ACT={
  fork:(c,b)=>{if(offline())return;c.forking=true;backend.split(c,{turn:b.dataset.turn,items:[]},desk)?.catch(e=>{c.forking=false;toast(e.message)})},
  start:(c,b)=>onPrompt(c,draftOf(c),true), // what you typed goes along; the backend puts the work itself in front
  lpick:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.has(i)?l.sel.delete(i):l.sel.add(i);render(c)},
- lsplit:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.delete(i);splitOff(c,b.closest('.wl').dataset.turn,[l.items[i]])},
+ lsplit:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.delete(i);splitOff(c,b.closest('.wl').dataset.turn,[l.items[i]],l)},
  lall:(c,b)=>{const l=listOf(c,b),o=rowsOpen(l);o.every(n=>l.sel.has(n))?l.sel.clear():o.forEach(n=>l.sel.add(n));render(c)}, // every row that is not a card yet, or none
- lsplitsel:(c,b)=>{const l=listOf(c,b),is=[...l.sel].sort((x,y)=>x-y).map(i=>l.items[i]);l.sel.clear();splitOff(c,b.closest('.wl').dataset.turn,is)},
+ lsplitsel:(c,b)=>{const l=listOf(c,b),is=[...l.sel].sort((x,y)=>x-y).map(i=>l.items[i]);l.sel.clear();splitOff(c,b.closest('.wl').dataset.turn,is,l)},
  lgo:(c,b)=>{const k=cards.get(listOf(c,b).items[+b.closest('.wr').dataset.i].card);if(k){closeModal();goTo(k)}},
  bottom:(c,b)=>stick(b.parentElement,true),
  close:c=>c.type==='doc'?closeCard(c):askClose(c), // user ✕ asks first (a pinned artifact runs nothing: it just goes); desk.close (backend) does not
@@ -477,9 +525,9 @@ $('#catt').onclick=e=>{const b=e.target.closest('[data-act=unatt]');if(b){cbox.a
 initDrop(t=>{
  const to=(el,c)=>({el,take:fs=>{if(!c&&!comp.classList.contains('on'))openComposer();addFiles(c,fs)}});
  if(t.closest('#composer'))return to(comp,null);
- if(t.closest('#modal'))return mcard&&modal.querySelector('.prompt')?to(modal.querySelector('.panel'),mcard):null;
+ if(t.closest('#modal'))return mcard&&modal.querySelector('.prompt')&&!noFiles(mcard)?to(modal.querySelector('.panel'),mcard):null;
  const c=t.closest('.card')&&cardOf(t);
- if(t.closest('.card'))return c?.el.querySelector('.prompt')?to(c.el,c):null;
+ if(t.closest('.card'))return c?.el.querySelector('.prompt')&&!noFiles(c)?to(c.el,c):null;
  return t.closest('#board,#empty')?to(board,null):null;
 });
 attachInput(ctext,{commands,files:()=>filesIn(settings.claude.folder),onCommand:n=>runCommand(n,null),onFiles:fs=>addFiles(null,fs)});
@@ -556,7 +604,7 @@ function drawNotice(){
  const n=notice(conn,acct()),dot=$('#conn'),el=$('#notice'),b=$('button',el);
  dot.title=n.text;dot.setAttribute('aria-label',n.text);dot.style.setProperty('--c',`var(--${n.color})`);
  el.hidden=!n.show;$('span',el).textContent=n.text;
- const a=n.action==='login'?{label:'Đăng nhập',run:()=>togglePanel(true,'acct')}:conn.action;
+ const a=n.action==='login'?{label:'Đăng nhập',run:()=>togglePanel(true,'acct')}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
  b.hidden=!a;if(a){b.textContent=a.label;b.onclick=a.run}
 }
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
@@ -581,10 +629,12 @@ function showDesk(id){ // the composer stays as it is, with what you typed
  set({desks:{...settings.desks,[settings.desk]:settings.claude},desk:id,claude:{...DEFAULTS.claude,...settings.desks[id]}});
  applyCam();syncDesk();
 }
-function dropDesk(id){ // its account is gone, and the backend dropped its cards already: they leave at once, no effects
- for(const c of [...cards.values()])if(c.desk===id){c.confirm?.cancel();cards.delete(c.id);notify.drop(c.id);selected.delete(c.id);c.decide?.settle(c.decide.cancel);edgeEls.delete('e-'+c.id)}
- layers.get(id).el.remove();layers.delete(id);if(mcard&&!alive(mcard))closeModal();
+const takeDown=id=>pull(c=>c.desk===id);
+function pull(which){ // these cards leave at once, no effects; the backend knows already
+ for(const c of [...cards.values()])if(which(c)){c.confirm?.cancel();cards.delete(c.id);notify.drop(c.id);selected.delete(c.id);c.decide?.settle(c.decide.cancel);c.el.remove();edgeEls.get('e-'+c.id)?.remove();edgeEls.delete('e-'+c.id)}
+ if(mcard&&!alive(mcard))closeModal();
 }
+function dropDesk(id){takeDown(id);layers.get(id).el.remove();layers.delete(id)} // its account is gone
 tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
 // `+`: a tab for a Claude Code instance, one that is on the machine or a new one. Locked while the backend answers: a double click opens one
 $('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return p.catch(e=>toast(e.message)).finally(()=>{b.disabled=false})};
@@ -659,7 +709,7 @@ const forCard=(c,h)=>h?`<div data-card="${c.id}">${h}</div>`:''; // actions in t
 // an artifact in the panel: versions, compare with the one before, pin to the desk
 function diffView(a){ // file list on the left, the chosen file's diff on the right; ↑ ↓ moves between files
  const fs=a.changes,i=Math.min(mArt.f||0,fs.length-1),f=fs[i];
- return `<div class="dv"><div class="dvl">${fs.map((x,j)=>`<button data-f="${j}"${j===i?' class="on"':''} title="${fPath(x)}">${fStat(x)}<span>${esc(x.path.split('/').pop())}</span>${fNums(x)}</button>`).join('')}</div>
+ return `${since(mcard)}<div class="dv"><div class="dvl">${fs.map((x,j)=>`<button data-f="${j}"${j===i?' class="on"':''} title="${fPath(x)}">${fStat(x)}<span>${esc(x.path.split('/').pop())}</span>${fNums(x)}</button>`).join('')}</div>
   <div class="dvr" data-path="${esc(f.path)}"><div class="dvh">${fStat(f)}<code>${fPath(f)}</code></div>${f.lines?.length?`<div class="diff">${diffRows(f.lines)}</div>`:`<div class="sum">${noLines(f)?.[1]??(f.status==='renamed'?'Chỉ đổi tên, nội dung giữ nguyên.':'Không có dòng nào để hiện.')}</div>`}</div></div>`;
 }
 function artView(a){
@@ -752,6 +802,7 @@ qbar.addEventListener('click',e=>{
 function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null;clearTimeout(pGone);pGone=setTimeout(()=>mcard||seatPanel(),200)} // the character goes once the panel has faded out
 
 applyCam();drawCtx();
+backend.open?.(desk); // from here on the backend may put cards on the desk by itself: the saved ones
 // the accounts, now and whenever one changes. Last: a backend may answer at once, and this touches everything above
 backend.desks.on(list=>{
  const has=id=>list.some(a=>a.id===id),near=list[accts?.findIndex(a=>a.id===cur)-1]??list[0];accts=list;

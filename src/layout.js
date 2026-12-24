@@ -54,7 +54,7 @@ export function drawEdges(){
   if(!g){g=document.createElementNS(NS,'g');
    g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
    layer(c.desk).svg.appendChild(g);edgeEls.set(id,g);
-   g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}
+   if(!c.still){g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}}
   const x1=p.x+pw,y1=p.y+36,x2=c.x,y2=c.y+36;
   g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+ch));
   const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);

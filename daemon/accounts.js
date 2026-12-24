@@ -62,6 +62,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
+  /** @type {Map<string, Promise<void>>} */ const closing = new Map(); // tab vừa đóng còn đang ghi: mở lại thì chờ, để đọc đúng bản cuối
   let sent = '';
 
   /** @param {{id: string, name: string, color: string}} row @returns {Acct} */
@@ -123,6 +124,9 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     emit({ t: 'accounts', list: l });
   }
 
+  /** Phát bàn đã lưu của `a` cho trang đang nối. @param {Acct} a */
+  const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play()) emit({ ...m, acct: a.id }); });
+
   /** Hỏi Claude Code về tài khoản này. Lần hỏi sau thắng lần trước; không hỏi được thì giữ điều đã biết. @param {Acct} a */
   function probe(a) {
     const n = ++a.seq;
@@ -164,6 +168,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     /** Mở tab cho instance `inst`; chưa có trên đĩa thì tạo thư mục của nó. */
     'acct-add': async (/** @type {any} */ { inst: id }) => {
       if (!goodId(id)) return fail('Tên instance chỉ gồm chữ thường không dấu, số và dấu gạch nối, tối đa 40 ký tự.');
+      await closing.get(id);
       if (accts.has(id)) return fail('Instance này đang mở ở một tab.');
       if (accts.size >= MAX) return fail(`Tối đa ${MAX} tab.`);
       if (!usable(id, true)) return fail(`Không dùng được ~/.${id}: phải là một thư mục thật trong thư mục nhà.`);
@@ -171,6 +176,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       const a = open({ id, name: firstName(id), color: COLORS.find((c) => !taken.has(c)) ?? COLORS[accts.size % COLORS.length] });
       save();
       publish();
+      play(a);
       probe(a);
       return { ok: true, id };
     },
@@ -226,7 +232,9 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       accts.delete(a.id); // từ đây lần hỏi đang chạy không ghi gì nữa
       save();
       publish();
-      await a.saved.stop(); // file của bàn ở lại trên đĩa; ghi xong đã, để tab mở lại không gặp lần ghi cũ
+      const wrote = a.saved.stop(); // file của bàn ở lại trên đĩa
+      closing.set(a.id, wrote);
+      await wrote;
       return OK;
     }),
     'acct-check': on((a) => { probe(a); return OK; }),
@@ -246,6 +254,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     blobs: (id) => accts.get(id)?.store,
     /** Hỏi lại các tài khoản có lần hỏi gần nhất cũ hơn `maxAgeMs`, hoặc đang chưa đăng nhập (có thể vừa đăng nhập ở terminal). */
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
+    /** Một trang vừa nối: phát lại mọi bàn. Gọi trước khi trang gửi được câu nào. */
+    play: () => Promise.all([...accts.values()].map(play)),
     disconnectAll() { for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
     idle: async () => { await Promise.all([...accts.values()].flatMap((a) => [a.sessions.idle(), a.saved.flush()])); },
