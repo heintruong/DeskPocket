@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks the radio (src/radio.js) with a fake <audio>: node scripts/radio-test.mjs
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
 import { CHANNELS, trackUrl, createRadio } from '../src/radio.js';
 
 assert.deepEqual(CHANNELS.map((c) => c.name), ['Late Night Jazz', 'Rainy Day Jazz', 'Morning Coffee Jazz', 'Cozy Fireside Jazz', 'Study Jazz', 'City Jazz After Dark', 'Upbeat Jazz']);
@@ -14,11 +15,15 @@ function setup(id) {
   const audio = Object.assign(new EventTarget(), {
     paused: true, ended: false, loads: [], reject: null,
     play() { this.paused = false; return this.reject ? Promise.reject(this.reject) : Promise.resolve(); },
-    pause() { this.paused = true; fire('pause'); },
+    pause() { this.paused = true; fire('timeupdate'); fire('pause'); },
   });
-  Object.defineProperty(audio, 'src', { set(u) { audio.loads.push(u); audio.paused = true; audio.ended = false; } });
-  const fire = (n) => audio.dispatchEvent(new Event(n));
-  return { audio, fire, r: createRadio(audio, () => {}, id) };
+  // như spec: đặt `currentTime` trước khi có metadata thì thành vị trí bắt đầu mặc định, và đổi `src` không xóa nó
+  let meta = false, pos = 0, first = 0;
+  Object.defineProperty(audio, 'src', { set(u) { audio.loads.push(u); audio.paused = true; audio.ended = false; meta = false; pos = 0; } });
+  Object.defineProperty(audio, 'currentTime', { get: () => meta ? pos : first, set(t) { if (meta) pos = t; else first = t; } });
+  const fire = (n) => { if (n === 'playing' && !meta) { meta = true; pos = first; first = 0; } audio.dispatchEvent(new Event(n)); };
+  const x = { audio, fire, draws: 0 };
+  return Object.assign(x, { r: createRadio(audio, () => { x.draws++; }, id) });
 }
 
 { // chưa bấm phát thì không tải gì, kể cả khi đổi bài
@@ -93,4 +98,47 @@ function setup(id) {
   r.toggle(); for (let k = 0; k < 9; k++) fire('error');
   assert.equal(audio.loads.length, 3); assert.ok(r.failed);
 }
+// chờ tải quá 20 giây, đồng hồ giả
+mock.timers.enable({ apis: ['setTimeout'] });
+const tick = (s) => mock.timers.tick(s * 1000);
+{ // tải lần đầu mà treo: dừng, báo đúng một lần, không nhảy bài; bấm phát thì tải lại đúng bài
+  const x = setup(), { audio, fire, r } = x;
+  r.toggle(); fire('waiting'); tick(19); assert.ok(r.on && r.busy && !r.failed);
+  const n = x.draws; tick(1); assert.ok(!r.on && !r.busy && r.failed && audio.paused); assert.equal(x.draws, n + 1);
+  assert.equal(r.i, 0); assert.deepEqual(audio.loads, [url(0)]); tick(100); assert.equal(x.draws, n + 1);
+  r.toggle(); assert.ok(r.on && r.busy && !r.failed); assert.deepEqual(audio.loads, [url(0), url(0)]);
+  tick(20); assert.ok(r.failed, 'vẫn treo thì lại báo');
+}
+{ // treo giữa bài: `waiting` lặp lại không kéo dài hạn; phát lại từ chỗ đang nghe; sang bài khác thì từ đầu
+  const { audio, fire, r } = setup();
+  r.toggle(); fire('playing'); tick(100); assert.ok(r.on);
+  audio.currentTime = 42; fire('waiting'); tick(15); fire('waiting'); tick(5); assert.ok(r.failed);
+  r.toggle(); assert.equal(audio.currentTime, 42); assert.equal(audio.loads.length, 2);
+  tick(20); r.step(1); assert.ok(!r.failed); r.toggle(); assert.equal(audio.currentTime, 0); assert.equal(audio.loads.at(-1), url(1));
+}
+for (const [go, i] of [[(x) => x.fire('error'), 1], [(x) => x.r.step(1), 1], [(x) => x.r.tune('study-jazz'), 0]]) { // treo ở giây 42, bấm phát, rồi sang bài khác trước khi có metadata: bài mới từ đầu
+  const x = setup(), { audio, fire, r } = x;
+  r.toggle(); fire('playing'); audio.currentTime = 42; fire('waiting'); tick(20);
+  r.toggle(); assert.equal(audio.currentTime, 42); fire('timeupdate'); go(x); assert.equal(r.i, i); assert.equal(audio.currentTime, 0); fire('playing'); assert.equal(audio.currentTime, 0);
+}
+{ // vẫn mất mạng khi bấm phát: lỗi hết vòng, bấm lần nữa vẫn đúng bài, đúng giây. Đã phát được thì quên chỗ cũ
+  const { audio, fire, r } = setup();
+  r.toggle(); fire('playing'); r.step(3); fire('playing'); audio.currentTime = 42; fire('waiting'); tick(20);
+  for (let n = 0; n < 2; n++) { r.toggle(); assert.equal(audio.currentTime, 42); fire('timeupdate'); for (let k = 0; k < N; k++) fire('error'); assert.ok(r.failed); assert.equal(r.i, 3); }
+  r.toggle(); fire('playing'); audio.currentTime = 100; fire('timeupdate'); r.toggle(); fire('error');
+  r.toggle(); assert.equal(audio.currentTime, 0);
+}
+{ // có mạng lại trước hạn thì phát tiếp; lần treo sau tính lại từ đầu
+  const { audio, fire, r } = setup();
+  r.toggle(); fire('playing'); fire('waiting'); tick(19); fire('playing'); tick(60); assert.ok(r.on && !r.busy && !r.failed);
+  fire('waiting'); tick(19); assert.ok(r.on); tick(1); assert.ok(r.failed); assert.equal(audio.loads.length, 1);
+}
+{ // tạm dừng (nút, phím nhạc), không được phép phát: hủy hẹn. Đổi bài, đổi kênh, bài lỗi: hẹn lại từ đầu, không còn hẹn cũ
+  for (const stop of [(x) => x.r.toggle(), (x) => x.audio.pause()]) { const x = setup(); x.r.toggle(); tick(10); stop(x); tick(60); assert.ok(!x.r.on && !x.r.failed); }
+  const no = setup(); no.audio.reject = Object.assign(new Error(), { name: 'NotAllowedError' }); no.r.toggle(); await new Promise((f) => setImmediate(f)); tick(60); assert.ok(!no.r.on && !no.r.failed);
+  for (const go of [(x) => x.r.step(1), (x) => x.r.tune('study-jazz'), (x) => x.fire('error')]) {
+    const x = setup(); x.r.toggle(); tick(15); go(x); tick(15); assert.ok(x.r.on && !x.r.failed); tick(5); assert.ok(x.r.failed);
+  }
+}
+mock.timers.reset();
 console.log('radio: OK');

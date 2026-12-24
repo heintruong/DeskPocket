@@ -112,7 +112,7 @@ Thử Haiku thật cho thấy hỏi tiếp trong cùng card làm mất danh sác
    `--sub` có sẵn ở `.card.doc`, nay khai báo ở `html` để card việc dùng chung; không phải token của theme.
 4. **Hiệu năng:** card Tiến độ chỉ vẽ lại khi có lượt mới, `todos` hoặc `status`; đo được 0 thay đổi trên card khi chữ đang chạy.
 
-**Chưa đo với Claude thật:** sau khi fork (rẽ nhánh, tách việc, Thử lại), Claude Code giữ danh sách, bỏ đi hay đánh số lại. Nếu nó bỏ đi thì card nhánh hiện danh sách của card gốc cho tới khi Claude tạo việc mới (id trùng thì bỏ bản cũ) hoặc gọi `TaskList`.
+**Đã đo với Claude thật (24/12, Haiku 5.5, macOS):** sau khi rẽ nhánh, Claude Code không giữ danh sách mà lập danh sách mới, đánh số từ 1. Card nhánh hiện danh sách của card gốc cho tới khi Claude tạo việc mới; daemon thấy id trùng thì bỏ bản cũ, và card hiện đúng danh sách mới.
 
 ## Bổ sung (24/12, nhánh `fix/bon-viec-nho`)
 

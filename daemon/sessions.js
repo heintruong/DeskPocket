@@ -393,9 +393,10 @@ export async function probeAccount(query) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
+ * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
@@ -433,7 +434,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     if (!f.id) n = Math.max(n, saved?.top() ?? 0) + 1; // đếm tiếp từ bản lưu
     /** @type {Card} */
     const c = { id: prefix + 'd' + n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', title: '', ids: new Set(), pending: new Map(), flying: null,
-      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, ...f };
+      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
     return c;
@@ -618,11 +619,12 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
   function route(e, text, again) {
     /** @type {Said[]} */ const said = [];
     /** @type {{resume?: string, forkSession?: boolean, resumeSessionAt?: string}} */ let session = {};
-    let gone = false; // có câu nằm trong session mà Claude Code đã dọn
+    let gone = false; // có câu nằm trong session không nối lại được
     const context = () => gone ? lostContext(said, text) : withContext(said, text);
     for (const { c, t, tip, open } of path(e)) {
       if (open) continue; // lượt nguồn còn đang chạy: chưa trả lời, cũng chưa bị hủy
-      if (t.sid && t.lastUuid) {
+      const shunned = !!t.sid && e.shun.has(t.sid);
+      if (t.sid && t.lastUuid && !shunned) {
         const own = c === e && tip && !again && !t.cut;
         session = own ? { resume: t.sid } : { resume: t.sid, forkSession: true, resumeSessionAt: t.lastUuid };
         return { session, tasks: t.tasks, text: context() };
@@ -630,7 +632,8 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       // file trên đĩa của chính card này thì Claude còn mở được; của card mà nó rẽ ra thì không
       const saved = c === e ? t.saved.flatMap((b) => b.file ? { name: b.name, file: b.file } : []) : [];
       const kept = recorded(c.id, t.id);
-      gone ||= !!t.lost;
+      gone ||= !!t.lost || shunned;
+      if (!t.id) continue; // `base`: không có câu nào để kèm
       said.unshift({ text: t.text, files: t.files - saved.length, saved, state: kept?.state, body: kept?.body });
     }
     return { session, tasks: undefined, text: context() };
@@ -785,9 +788,9 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
           if (late && m.type !== 'result') continue;
           if (m.type === 'user' && m.tool_use_result) noteFile(e, m, send);
           if (m.type === 'result') await showChanges(e); // có Thành quả rồi mới báo xong
-          const lost = m.type === 'result' && session.resume && !stopper.signal.aborted
-            && (m.subtype === 'error_during_execution' && m.errors?.some((/** @type {any} */ x) => String(x).includes(LOST)) || m.is_error && !begun);
-          if (lost) forget(session.resume);
+          const sure = m.subtype === 'error_during_execution' && m.errors?.some((/** @type {any} */ x) => String(x).includes(LOST));
+          const lost = m.type === 'result' && session.resume && !stopper.signal.aborted && (sure || m.is_error && !begun);
+          if (lost) forget(session.resume, sure ? null : e);
           tr.feed(lost ? { ...m, errors: ['session-gone'], result: undefined } : m, e.pending.size > 0);
           if (!late && !lost) Object.assign(t, { sid: tr.sessionId(), lastUuid: tr.lastUuid() });
           if (m.type !== 'result') continue;
@@ -807,7 +810,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       } catch (err) {
         // nối session mà tiến trình thoát ngay, chưa mở được gì: coi như session không còn, không thì card kẹt ở lỗi này mãi. Không khởi động được
         // tiến trình (thiếu file chạy…) thì không phải: session vẫn còn đó
-        if (!e.ended && session.resume && !begun && !stopper.signal.aborted && !ac.signal.aborted && EXITED.test(String(/** @type {any} */ (err)?.message))) { forget(session.resume); throw new Error('session-gone'); }
+        if (!e.ended && session.resume && !begun && !stopper.signal.aborted && !ac.signal.aborted && EXITED.test(String(/** @type {any} */ (err)?.message))) { forget(session.resume, e); throw new Error('session-gone'); }
         if (!e.ended) throw err; // SDK ném lỗi ngay sau mỗi result lỗi: result đã báo rồi
       } finally {
         input.close();
@@ -828,10 +831,16 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     overs.add(over);
   }
 
-  /** Session `sid` không còn: mọi lượt nằm trong đó, kể cả của card khác, không nối lại được nữa. Câu sau mở session mới, kèm các câu cũ (`route`). @param {string|undefined} sid */
-  function forget(sid) {
-    for (const c of cards.values()) if (c.base?.sid === sid) c.base = null;
-    for (const c of cards.values()) for (const t of c.turns) if (t.sid === sid) { t.sid = t.lastUuid = null; t.lost = true; saved?.touch(c.id); }
+  /**
+   * Không nối lại session `sid` nữa: câu sau mở session mới, kèm các câu cũ (`route`). Claude Code nói rõ là không còn thì bỏ ở mọi card. Lỗi khác
+   * chỉ là đoán, nên chỉ bỏ ở card gặp lỗi (`only`); lượt của card khác mà nó nối tiếp thì để nguyên. `base` không bị xóa, `shun` che nó: xóa thì
+   * không còn gì cho biết nhánh này từng nối tiếp một session. @param {string} sid @param {Card|null} only
+   */
+  function forget(sid, only) {
+    for (const c of only ? [only] : cards.values()) {
+      c.shun.add(sid);
+      for (const t of c.turns) if (t.sid === sid) { t.sid = t.lastUuid = null; t.lost = true; saved?.touch(c.id); }
+    }
   }
 
   /** Chạy các câu trong `e.waiting` khi tiến trình cũ đã thoát. Câu gõ thêm trong lúc chờ đi cùng. @param {Card} e */
@@ -949,7 +958,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
         && (i.list === undefined && i.row === undefined || str(i.list, 400) && Number.isInteger(i.row) && i.row >= 0)))
         return fail('Danh sách việc không hợp lệ.');
       const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
-        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, ...f });
+        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, shun: new Set(e.shun), ...f });
         emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data } });
       };
       if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });

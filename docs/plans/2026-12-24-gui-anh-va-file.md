@@ -74,10 +74,10 @@ Trạng thái: **đã duyệt** (24/12), cả ba điểm theo đề xuất: đư
 - **Review:** không thấy lỗ hổng ở `/blob` hay kho file. Đã sửa theo review: file không kẹt khi có lỗi sau lúc giữ, mọi lỗi của `/blob` đi bằng mã, mã riêng cho quá số file và quá tổng cỡ, ảnh mang tên tới Claude, báo Claude khi file của câu bị dừng không còn.
 
 **Giới hạn đã biết, chưa xử lý:**
-- Lịch sử session được gửi lại mỗi lượt, nên nhiều file lớn dồn trong một card có thể vượt trần yêu cầu của API (khoảng 32 MB). Chưa thử.
+- Lịch sử session được gửi lại mỗi lượt, nên nhiều file lớn dồn trong một card có thể vượt trần yêu cầu của API (khoảng 32 MB). Đo 24/12 (Haiku 5.5, macOS): 12 ảnh PNG nhiễu, tổng 52 MB, qua ba lượt trong một session (mỗi lượt khoảng 17 MB) đều chạy, không vượt trần. Chưa đo với PDF lớn.
 - PDF chỉ nhận theo byte đầu. PDF hỏng, có mật khẩu hay quá dài thì Claude Code báo lỗi; đã thử PDF hỏng: Claude Code tự gỡ tài liệu, báo lỗi gọn, card dùng tiếp được.
 
-**Chưa thử:** kéo thả bằng chuột thật, hộp chọn file của máy, card "Không thư mục" với Claude thật, và dòng báo Claude về file không còn.
+**Chưa thử:** kéo thả bằng chuột thật, hộp chọn file của máy, và dòng báo Claude về file không còn. Card "Không thư mục": đã thử 24/12 ca từ chối file loại khác (`.xlsx`).
 
 ## Bổ sung: file loại khác (đã duyệt 24/12; xong B1–B4)
 
@@ -104,7 +104,7 @@ Chủ dự án: "claude hay agent nhận file gì thì chúng ta nên nhận fil
 **Các việc:**
 - [x] **B1. Daemon:** nhận loại "khác", ghi đĩa, trần, hạn, dọn khi đóng card, xóa tab, thoát; khối đường dẫn gửi Claude; ngoại lệ đọc. Test: cách ly card và tab, tên file độc hại (`../`, ký tự điều khiển), symlink, quá cỡ, dọn dẹp, card "Không thư mục" từ chối ở cả daemon.
 - [x] **B2. Giao diện:** nhận file loại khác khi card có thư mục, lời từ chối khi không, giới hạn 50 MB, tiến độ tải lên cho file lớn. `scripts/attach-test.mjs`.
-- [x] **B3. Thử thật với Haiku** (phiên chính, macOS, mới thử `.zip`; `.docx`, `.xlsx`, `.ipynb` chưa): file nằm ở `att/card-…/<uuid>.zip` trong thư mục tạm của daemon. `Bash` trong sandbox đọc được (`unzip -l`, giải nén ra `$TMPDIR` của sandbox), Claude đọc đúng nội dung; ghi vào thư mục đính kèm thì bị chặn (`touch: Operation not permitted`). Lệnh vẫn hiện thẻ xin quyền, đúng phạm vi đã duyệt.
+- [x] **B3. Thử thật với Haiku** (phiên chính, macOS; đã thử `.zip` và `.xlsx`, chưa thử `.docx`, `.ipynb`): file nằm ở `att/card-…/<uuid>.zip` trong thư mục tạm của daemon. `Bash` trong sandbox đọc được (`unzip -l`, giải nén ra `$TMPDIR` của sandbox), Claude đọc đúng nội dung; ghi vào thư mục đính kèm thì bị chặn (`touch: Operation not permitted`). Lệnh vẫn hiện thẻ xin quyền, đúng phạm vi đã duyệt. `.xlsx` ở card có thư mục đọc đúng, ở card "Không thư mục" bị từ chối; file 49 MB tải lên được, 51 MB bị từ chối.
 - [x] **B4. Tài liệu và review:** `docs/ARCHITECTURE.md` (ghi đĩa, ngoại lệ đọc), `docs/UI-SPEC.md`, `AGENTS.md`; review độc lập soi phần ghi đĩa và ngoại lệ đọc.
 
 **Tiến độ 24/12:** xong B1, B2 và phần tài liệu của B4, chưa commit. B3 và review do phiên chính làm, đã sửa theo review. Ghi chú khi làm:

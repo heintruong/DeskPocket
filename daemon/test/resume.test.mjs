@@ -248,6 +248,50 @@ test('nối session hỏng trước khi mở được gì (chuỗi lỗi khác, 
   }
 });
 
+test('nhánh nối session hỏng: lỗi chỉ là đoán thì card gốc và nhánh khác còn nguyên, chính nhánh đó mở session mới kèm bối cảnh; đúng "No conversation found" thì bỏ ở mọi card', async () => {
+  let how; const h = home(async function* (c) {
+    if (!c.options.resume || !how) return;
+    if (how === 'result') { yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Session file is corrupted'] }; return true; }
+    if (how === 'lost') { yield lost(c.options.resume); return true; }
+    throw new Error(how); });
+  const one = { text: 'một', files: 0, state: 'done', body: 'ok' }, two = { text: 'hai', files: 0, state: 'error' };
+  for (const [k, sure] of [['result', false], ['Claude Code process exited with code 1', false], ['lost', true]]) {
+    how = null; const w = await h.open(), last = () => h.calls.at(-1); await w.ask('một'); const { id } = w.out.findLast(m => m.t === 'root'); await w.status(id, 'done'); await w.s.idle();
+    const { sid, uuid } = last(), turn = w.out.findLast(m => m.t === 'turn' && m.card === id).id, fork = async () => { await w.s.split({ card: id, turn, items: [] }); return w.out.findLast(m => m.t === 'child').id; };
+    const b = await fork(), b2 = await fork(); assert.notEqual(b, b2);
+    how = k; await w.prompt(b, 'hai'); await w.status(b, 'error'); assert.equal(w.patch(b).error, 'session-gone', k); await w.s.idle();
+    assert.equal(last().options.resume, sid); how = null;
+    await w.prompt(b, 'ba'); await w.status(b, 'done'); await w.s.idle(); assert.deepEqual(sent(last()), [lostContext([one, two], 'ba'), undefined, undefined, undefined], k); const own = last().sid;
+    await w.prompt(b, 'bốn'); await until(() => last().text === 'bốn', 'lượt bốn'); await w.status(b, 'done'); await w.s.idle(); assert.deepEqual(sent(last()), ['bốn', own, undefined, undefined], k);
+    await w.prompt(b2, 'rẽ'); await w.status(b2, 'done'); assert.deepEqual(sent(last()), sure ? [lostContext([one], 'rẽ'), undefined, undefined, undefined] : ['rẽ', sid, true, uuid], k);
+    await w.prompt(id, 'tiếp'); await until(() => last().text?.endsWith('tiếp'), 'card gốc'); await w.status(id, 'done'); assert.deepEqual(sent(last()), sure ? [lostContext([one], 'tiếp'), undefined, undefined, undefined] : ['tiếp', sid, undefined, undefined], k);
+    await w.shut(); assert.equal(h.doc().cards.find(c => c.id === id).turns[0].sid ?? null, sure ? null : sid, k);
+  }
+});
+
+test('nhánh của nhánh hỏng không vấp lại; đóng nhánh, đóng cha, mở lại nhánh: thử nối lại một lần, hỏng nữa (đoán hay mất thật) thì câu sau và Thử lại đều kèm bối cảnh, không có câu rỗng', async () => {
+  const err = text => ({ text, files: 0, state: 'error' });
+  for (const k of ['đoán', 'mất']) {
+    let on = false; const h = home(async function* (c) { if (on && c.options.resume) { yield k === 'mất' && on === 2 ? lost(c.options.resume) : { ...lost('x'), errors: ['Session file is corrupted'] }; return true; } });
+    let w = await h.open(); const last = () => h.calls.at(-1), go = async (id, text, st) => { const n = h.calls.length; await w.prompt(id, text); await until(() => h.calls[n]?.text, text); await w.s.idle(); assert.equal(w.patch(id).status, st, text); };
+    const fork = async id => { await w.s.split({ card: id, turn: w.out.findLast(m => m.t === 'turn' && m.card === id).id, items: [] }); return w.out.findLast(m => m.t === 'child').id; };
+    await w.ask('một'); await w.status('d1', 'done'); await w.s.idle(); const { sid, uuid } = last(), b = await fork('d1');
+    on = 1; await go(b, 'hai', 'error'); const bb = await fork(b); await go(bb, 'cháu', 'done');
+    assert.deepEqual(sent(last()), [lostContext([{ text: 'một', files: 0, state: 'done', body: 'ok' }, err('hai')], 'cháu'), undefined, undefined, undefined], k);
+    await w.s.close({ card: b }); await w.s.close({ card: 'd1' }); await w.s.reopen({ item: b });
+    if (k === 'đoán') { on = false; await go(b, 'lành', 'done'); assert.deepEqual(sent(last()).slice(1), [sid, true, uuid], 'đoán sai thì nối lại được'); await w.shut(); continue; }
+    on = 2; await go(b, 'ba', 'error'); assert.equal(last().options.resume, sid); assert.equal(w.patch(b).error, 'session-gone');
+    await w.s.retry({ card: b, cfg: CFG }); await w.s.idle(); assert.deepEqual(sent(last()), [lostContext([err('hai')], 'ba'), undefined, undefined, undefined]); await w.shut();
+  }
+  // nhánh mở lại chưa có lượt nào, nối bằng `base`: đoán cũng vậy, và file vẫn giữ `base`
+  let on = false; const h = home(async function* (c) { if (on && c.options.resume) { yield { ...lost('x'), errors: ['Session file is corrupted'] }; return true; } }), w = await h.open();
+  await w.ask('một'); await w.status('d1', 'done'); await w.s.split({ card: 'd1', turn: w.out.find(m => m.t === 'turn').id, items: [{ title: 'Việc' }] }); const { sid } = h.calls[0];
+  await w.s.close({ card: 'd2' }); await w.s.close({ card: 'd1' }); await w.s.reopen({ item: 'd2' });
+  on = true; await w.prompt('d2', 'hai'); await w.status('d2', 'error'); await w.s.idle(); assert.equal(h.calls.at(-1).options.resume, sid);
+  await w.prompt('d2', 'ba'); await w.status('d2', 'done'); await w.s.idle(); assert.equal(h.calls.at(-1).options.resume, undefined);
+  assert.equal(h.calls.at(-1).text, lostContext([{ text: 'Việc: Việc\n\nhai', files: 0, state: 'error' }], 'ba')); await w.shut(); assert.equal(h.doc().cards.find(c => c.id === 'd2').base.sid, sid);
+});
+
 test('lời giao việc của card Todo: dựng lại từ chữ hiện trên card, không lấy từ file; card đã có lượt, nhánh, hay chữ quá dài thì không có, và câu trống bị từ chối', async () => {
   const h = home(); let w = await h.open(); await w.ask('một'); await w.status('d1', 'done'); const turn = w.out.find(m => m.t === 'turn').id;
   await w.s.split({ card: 'd1', turn, items: [{ ref: 'D-1', title: 'Việc A', detail: 'chi tiết' }, { title: 'Việc B' }] }); await w.s.split({ card: 'd1', turn, items: [] }); await w.shut();

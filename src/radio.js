@@ -127,19 +127,24 @@ export const CHANNELS = [
 const channelOf = (id) => CHANNELS.find((c) => c.id === id);
 export const trackUrl = (t) => `${HOST}${t.file}.mp3`;
 
+const WAIT = 20000; // ms
+
 /**
  * Phát lần lượt, hết kênh thì quay lại đầu. Bài lỗi thì sang bài sau; lỗi liền cả một vòng thì dừng.
+ * Chờ tải quá `WAIT` thì cũng dừng, không sang bài sau: mạng rớt thì bài nào cũng treo. Bấm phát thì tải lại đúng bài, từ chỗ đang nghe.
  * Không tải gì trước lần bấm phát đầu tiên.
- * @param {HTMLAudioElement} audio @param {() => void} changed gọi mỗi khi trạng thái đổi @param {string} id kênh lúc đầu, không có thì Rainy Day Jazz
+ * @param {HTMLAudioElement} audio @param {() => void} draw gọi mỗi khi trạng thái đổi @param {string} id kênh lúc đầu, không có thì Rainy Day Jazz
  */
-export function createRadio(audio, changed, id) {
+export function createRadio(audio, draw, id) {
   let fails = 0, loaded = false;
+  /** @type {{track: object, at: number}|null} */ let held = null; // bài và giây đang nghe lúc mạng treo, giữ tới khi có bài phát được hoặc người dùng đổi bài
+  /** @type {ReturnType<typeof setTimeout>|undefined} */ let timer;
   const r = {
     channel: channelOf(id) ?? channelOf('rainy-day-jazz') ?? CHANNELS[0],
     i: 0,         // bài thứ mấy trong kênh
     on: false,     // người dùng muốn nghe
     busy: false,   // đang chờ tải
-    failed: false, // đã thử hết một vòng mà không bài nào phát được
+    failed: false, // đã dừng vì hết một vòng không bài nào phát được, hoặc chờ quá lâu
     get track() { return r.channel.tracks[r.i]; },
     get skipping() { return fails > 0; },
     toggle() {
@@ -147,21 +152,35 @@ export function createRadio(audio, changed, id) {
       else { fails = 0; start(); }
     },
     /** @param {number} d 1 là bài sau, -1 là bài trước */
-    step(d) { fails = 0; move(d); if (r.on) start(); else changed(); },
+    step(d) { fails = 0; held = null; move(d); if (r.on) start(); else changed(); },
     /** Sang kênh khác, từ bài đầu; id lạ thì bỏ qua. @param {string} id */
     tune(id) { const c = channelOf(id); if (c && c !== r.channel) { r.channel = c; r.i = 0; r.step(0); } },
+  };
+  /** Mọi thay đổi trạng thái đi qua đây: chỉ có hẹn giờ khi đang chờ tải, và chỉ một cái. */
+  const changed = () => {
+    if (!r.busy) { clearTimeout(timer); timer = undefined; } else timer ??= setTimeout(stuck, WAIT);
+    draw();
+  };
+  const stuck = () => {
+    held = { track: r.track, at: audio.currentTime }; loaded = false;
+    r.on = false; r.busy = false; r.failed = true; // trước `pause()`, để sự kiện `pause` không báo thêm lần nữa
+    audio.pause(); changed();
   };
   const move = (d) => { r.i = (r.i + d + r.channel.tracks.length) % r.channel.tracks.length; loaded = false; r.failed = false; };
   const start = () => {
     r.on = true; r.busy = true; r.failed = false;
-    if (!loaded) { audio.src = trackUrl(r.track); loaded = true; }
+    clearTimeout(timer); timer = undefined; // bài mới thì chờ lại từ đầu
+    if (!loaded) {
+      audio.src = trackUrl(r.track); loaded = true;
+      audio.currentTime = held?.track === r.track ? held.at : 0; // luôn gán: vị trí đặt trước khi có metadata không mất khi đổi `src`
+    }
     // Đổi bài giữa chừng làm play() cũ bị hủy (AbortError), file lỗi thì có sự kiện `error` lo. Chỉ còn trường hợp trình duyệt không cho phát.
     audio.play().catch((e) => { if (e.name === 'NotAllowedError') { r.on = false; r.busy = false; changed(); } });
     changed();
   };
   audio.addEventListener('playing', () => { r.busy = false; changed(); });
   // chạy được vài giây mới tính là bài tốt: bài nào cũng kêu một chút rồi lỗi thì vẫn phải dừng sau một vòng
-  audio.addEventListener('timeupdate', () => { if (audio.currentTime > 3) fails = 0; });
+  audio.addEventListener('timeupdate', () => { if (r.on && !r.busy && audio.currentTime > 3) { fails = 0; held = null; } });
   audio.addEventListener('waiting', () => { if (r.on) { r.busy = true; changed(); } });
   audio.addEventListener('ended', () => { move(1); start(); });
   audio.addEventListener('error', () => {
