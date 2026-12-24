@@ -270,13 +270,19 @@ Phiên chính đã thử thật trên bản trước khi sửa theo review (`819
 | Nhờ comment vào task | Bị chặn |
 | Tham số của ba công cụ `jira_get_…` thật | Nhận `issue_key` và vài tham số đọc, không có tham số ghi file. `jira_get_issue_images` trả ảnh trong câu trả lời |
 
-Sau khi sửa theo review, trên macOS: `node scripts/test.mjs` qua hết 15 bài; daemon 308 ca, 302 qua, 6 bỏ qua (chỉ chạy trên Windows). Chưa chạy lại trên Windows và với Haiku.
+Phiên chính thử lại trên bản đã sửa theo review (`16a72b4`):
+
+| Việc | Kết quả |
+|---|---|
+| `node scripts/test.mjs` | Qua hết 15 bài ở cả hai máy. Daemon 308 ca: macOS 302 qua, 6 bỏ qua; Windows 304 qua, 4 bỏ qua |
+| Luật cấm đọc token trên Windows (nhà tạm, API giả) | `locks-real.test.mjs` qua. Thử thêm 14 kiểu viết khác (tên ngắn `CLAUDE~1.JSO`, chữ hoa, `\\?\`, `::$DATA`, vòng qua `plans\..`): đều bị chặn |
+| Haiku, kết quả Jira quá lớn (50 task, mọi trường) | Tự gọi lại với ít trường hơn, danh sách đủ 50 dòng |
+| Haiku, mọi việc chưa xong kèm tóm tắt | 27 dòng, đủ |
+| Nhờ comment vào một mã không có thật | Bị chặn, card báo bằng tiếng Việt |
 
 **Hạn chế:** khai báo 67 công cụ của `t4c-jira` làm câu đầu của mỗi card tốn khoảng 29.000 token (các câu sau đọc từ cache). Xem lại sau lát 3.
 
 **Chưa kiểm:**
-- Luật cấm đọc token trên Windows: dạng `~/…` chọn theo tài liệu để không phụ thuộc chữ ổ đĩa, chưa chạy ở đó. `locks-real.test.mjs` chạy được trên Windows.
-- Câu mới trong `GUIDE` về kết quả quá lớn: đo với Haiku.
 - `bsk` thật. Máy chủ HTTP cần đăng nhập OAuth. Máy có cấu hình quản lý của công ty.
 
 ## Còn chờ chủ dự án
