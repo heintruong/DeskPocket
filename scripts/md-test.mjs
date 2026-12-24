@@ -21,6 +21,47 @@ assert.equal(md('a\nb\n\nc'), '<p>a<br>b</p><p>c</p>');
 assert.equal(md('văn\n- x'), '<p>văn</p><ul><li>x</li></ul>');
 assert.equal(md(''), '');
 assert.equal(md(null), '');
+// link: chỉ mở web và thư, ở tab mới; nhãn ghi một trang khác thì hiện tên trang thật; ảnh cũng là link, không tự tải
+const a = (u, t = u, x = '') => `<a href="${u}" title="${u}" target="_blank" rel="noopener noreferrer">${t}</a>${x}`;
+for (const [src, out] of [
+  ['xem [bài **này**](https://a.vn/x?y=1&z=2)', `xem ${a('https://a.vn/x?y=1&amp;z=2', 'bài <b>này</b>')}`],
+  ['[a](https://a.vn/b_(c)_d "tên")', a('https://a.vn/b_(c)_d', 'a')],
+  ['https://a.vn/x_y_z, rồi (http://b.vn/c).', `${a('https://a.vn/x_y_z')}, rồi (${a('http://b.vn/c')}).`],
+  ['**https://a.vn/x**', `<b>${a('https://a.vn/x')}</b>`],
+  ['<https://a.vn/x>', a('https://a.vn/x')],
+  ['http://jira:8080/browse/AB-1', a('http://jira:8080/browse/AB-1')],
+  ['`https://a.vn`', '<code>https://a.vn</code>'],
+  ['[https://bank.vn/x](https://evil.vn/y)', a('https://evil.vn/y', 'https://bank.vn/x', ' <small>(evil.vn)</small>')],
+  ['[bank.vn](https://bank.vn.evil.vn/)', a('https://bank.vn.evil.vn/', 'bank.vn', ' <small>(bank.vn.evil.vn)</small>')],
+  ['[a.vn](https://a.vn/b)', a('https://a.vn/b', 'a.vn')],
+  ['[x](javascript:alert(1))', 'x <code>javascript:alert(1)</code>'],
+  ['[x](data:text/html,a)', 'x <code>data:text/html,a</code>'],
+  ['[app.js:4](src/app.js:4)', 'app.js:4 <code>src/app.js:4</code>'],
+  ['[README.md](README.md)', 'README.md'],
+  ['[x](https://a.vn/"onmouseover="alert(1))', a('https://a.vn/%22onmouseover=%22alert(1)', 'x')],
+  ['![hình](https://a.vn/h.png)', a('https://a.vn/h.png', 'Ảnh: hình')],
+  ['[`mã`](https://a.vn/)', a('https://a.vn/', '<code>mã</code>')],
+  ['\u00000\u0000 `x`', '0 <code>x</code>'],
+  ['2 * 3 * 4, snake_case_name, _nghiêng_, __đậm__, ~~bỏ~~', '2 * 3 * 4, snake_case_name, <i>nghiêng</i>, <b>đậm</b>, <s>bỏ</s>'],
+]) assert.equal(md(src), `<p>${out}</p>`, src);
+// danh sách lồng nhau, dòng nối tiếp của một mục, ô đánh dấu
+assert.equal(md('1. x\n   - a\n   - b\n     - c\n2. y'), '<ol><li>x<ul><li>a</li><li>b<ul><li>c</li></ul></li></ul></li><li>y</li></ol>');
+assert.equal(md('- a\n  tiếp\n- [ ] b\n- [x] c'), '<ul><li>a<br>tiếp</li><li>☐ b</li><li>☑ c</li></ul>');
+assert.equal(md('    - sâu\n- nông'), '<ul><li>sâu</li></ul><ul><li>nông</li></ul>');
+// bảng, trích dẫn, đường kẻ, code thụt vào trong danh sách
+assert.equal(md('| A | B |\n|---|--:|\n| **x** | 1 |\n| a\\|b |'), '<div class="tw"><table><thead><tr><th>A</th><th style="text-align:right">B</th></tr></thead><tbody><tr><td><b>x</b></td><td style="text-align:right">1</td></tr><tr><td>a|b</td><td style="text-align:right"></td></tr></tbody></table></div>');
+assert.equal(md('a | b\nkhông phải bảng'), '<p>a | b<br>không phải bảng</p>');
+assert.equal(md('> a\n> - b\n\nc'), '<blockquote><p>a</p><ul><li>b</li></ul></blockquote><p>c</p>');
+assert.equal(md('a\n\n---\n\n#### b'), '<p>a</p><hr><h6>b</h6>');
+assert.equal(md('- a\n  ```js\n  x\n    y\n  ```'), '<ul><li>a</li></ul><pre><code>x\n  y</code></pre>');
+assert.equal(md('> '.repeat(5000) + 'x').includes('<script'), false); // lồng sâu không làm tràn ngăn xếp
+{ // chữ xấu và rất dài: vẫn xong nhanh, không chèn được thẻ nào ngoài danh sách
+  const t0 = Date.now();
+  for (const s of ['[', '*', '_', '`', '[a](', '![', '~~', '|', '> ', '__a', '(', '[a', '_a ', '*a ', 'https://a.vn)', '- ']) md(s.repeat(20000 / s.length | 0));
+  assert.ok(Date.now() - t0 < 3000, `quá chậm: ${Date.now() - t0} ms`);
+  const bad = ['<img src=x onerror=1>', '[<b onclick=1>](https://a.vn/<i>)', '| <u> | b |\n|---|---|\n| <script> | "x" |', '> <iframe>', '- <svg onload=1>', '![<img>](javascript:1)', '<https://a.vn/"><script>>'].map(x => md(x)).join('');
+  assert.deepEqual([...new Set(bad.match(/<[a-z]+/g))].filter(x => !['<p', '<a', '<small', '<div', '<table', '<thead', '<tbody', '<tr', '<th', '<td', '<blockquote', '<ul', '<li', '<code'].includes(x)), []);
+}
 // cắt thành khối ở dòng trống, không cắt trong khối code: nối lại đúng bằng md() cả bài
 const long = '# A\nđoạn\n\n\n- x\n- y\n\n```js\na\n\nb\n```\ncuối\n\n1. m\n\n2. n\n\n```\nchưa đóng\n\nx';
 assert.equal(blocks(long).length, 6);
