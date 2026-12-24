@@ -91,6 +91,17 @@ function checkSheetPack(A, P) {
   A.PRESETS.forEach((c, i) => characterProblems(c, A).forEach(m => err(`${P} PRESETS[${i}]`, m)));
 }
 Object.values(PACKS).forEach(checkPack);
+// the expanded panel leaves 72px above its edge (#modal in index.html): the character, and its 9px jump, has to fit there
+const MAX_RISE = 60;
+function riseProblem(A) { // same defaults and rounding as src/sprite.js
+  const px = (A.SEAT ?? A.GRID.h - 3) * Math.max(1, Math.round(A.SCALE || 3));
+  return px <= MAX_RISE ? null : `nhô lên khỏi mép ${px}px (SEAT × SCALE), tối đa ${MAX_RISE}px`;
+}
+for (const A of Object.values(PACKS)) { const m = A.GRID?.h > 0 && riseProblem(A); if (m) err(`pack "${A.id}"`, m); }
+{ // the check itself: 60 passes, 62 does not, and a pack without SEAT or SCALE gets the defaults (20 × 3, 21 × 3)
+  const got = [{ SEAT: 30, SCALE: 2, GRID: { h: 32 } }, { SEAT: 31, SCALE: 2, GRID: { h: 32 } }, { GRID: { h: 23 } }, { GRID: { h: 24 } }].map(A => riseProblem(A) ? 'x' : '.').join('');
+  if (got !== '.x.x') err('luật chiều cao nhân vật', `phải ra ".x.x", lại ra "${got}"`);
+}
 
 // shared character files: node scripts/check.mjs file.json [--pack <id>]
 const args = process.argv.slice(2), pi = args.indexOf('--pack');

@@ -187,7 +187,7 @@ code,.mono{font-family:var(--mono)}
 
 /* ---------- chibi (canvas sprite, see src/sprite.js) ---------- */
 .chibi{position:absolute;bottom:100%;right:22px;pointer-events:none;z-index:3;animation:hop .5s cubic-bezier(.34,1.56,.64,1)}
-.card.top .chibi{right:auto;left:20px}
+.card.top .chibi,.panel .chibi{right:auto;left:20px}
 .sprite{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
 .chibi .sprite{transform-origin:50% 100%}
 @keyframes hop{0%{transform:translateY(14px) scale(.6);opacity:0}100%{transform:none;opacity:1}}
@@ -200,11 +200,12 @@ code,.mono{font-family:var(--mono)}
 @keyframes jump{0%,100%{transform:translateY(0)}45%{transform:translateY(-9px)}}
 .bubble{position:absolute;right:calc(100% + 4px);top:6px;white-space:nowrap;font-size:11px;font-weight:600;padding:3px 9px;border-radius:10px 10px 3px 10px;
   background:var(--card);color:var(--text);box-shadow:var(--shadow);border:1px solid var(--hair);animation:hop .35s cubic-bezier(.34,1.56,.64,1)}
-.card.top .bubble{right:auto;left:calc(100% + 4px);border-radius:10px 10px 10px 3px}
+.card.top .bubble,.panel .bubble{right:auto;left:calc(100% + 4px);border-radius:10px 10px 10px 3px}
 .chibi[data-s=wait] .bubble{background:color-mix(in srgb,var(--butter) 32%,var(--card));color:var(--butter-t);border-color:var(--butter)}
 body.no-chars .chibi{display:none}
 .chibi[data-s=panic] .sprite{animation:shake .14s steps(2) infinite}
 @keyframes shake{50%{transform:translateX(1.5px)}}
+@media (prefers-reduced-motion:reduce){.chibi,.chibi .sprite,.chibi .bubble{animation:none!important}}
 .chibi[data-s=panic] .bubble{background:color-mix(in srgb,var(--rose) 32%,var(--card));color:var(--rose-t);border-color:var(--rose)}
 
 /* destroy confirmation (see askClose in src/app.js) */
@@ -338,7 +339,11 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 @media (prefers-reduced-motion:reduce){#splash .card,#splash .pocket{animation:none!important}}
 #modal{inset:0;z-index:30;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s}
 #modal.on{opacity:1;pointer-events:auto}
-.panel{width:min(760px,94vw);max-height:86vh;background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);display:grid;grid-template:auto 1fr auto/minmax(0,1fr);position:relative;transform:scale(.96);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+/* room above the panel for the character on its edge; a window too low for both keeps the chat */
+#modal{padding:72px 0 16px;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+body.no-chars #modal{padding:0}
+@media (max-height:450px){#modal{padding:0}.panel .chibi{display:none}}
+.panel{width:min(760px,94vw);max-height:min(86vh,100%);background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);display:grid;grid-template:auto 1fr auto/minmax(0,1fr);position:relative;transform:scale(.96);transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
 #modal.on .panel{transform:none}
 .panel::before{content:"";position:absolute;left:22px;right:22px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--st,var(--peri))}
 .ph{display:flex;align-items:center;gap:8px;padding:16px 18px;border-bottom:1px solid var(--hair)}

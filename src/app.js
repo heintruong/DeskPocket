@@ -28,14 +28,26 @@ let conn={connected:true}; // the backend's connection (backend.onStatus); a bac
 const board=$('#board');
 
 /* ===== chibi (sprite from the active character pack, assets/characters/; editable in settings) ===== */
+// c.mood {s, b} is what the character shows; the one on the card and the one on the expanded panel are both drawn from it
 function setChibi(c,state,bubble){
- if(!state){if(c.chibi){c.chibi.el.remove();c.chibi=null}return}
- if(state==='idle'&&!c.chibi)return; // idle calms a character that is there, never adds one
- if(!c.chibi){const el=document.createElement('div');el.className='chibi';const h=mount(()=>({pack:pack(),char:charAt(c.charSlot)}));
-  const b=document.createElement('div');b.className='bubble';el.append(h.cv,b);c.el.appendChild(el);c.chibi={el,h,b}}
- c.chibi.el.dataset.s=state;c.chibi.h.set(state);
- const b=c.chibi.b;
- if(bubble){if(b.textContent!==bubble){b.textContent=bubble;b.style.animation='none';b.offsetWidth;b.style.animation=''}b.style.display=''}else b.style.display='none';
+ if(state==='idle'&&!c.mood)return; // idle calms a character that is there, never adds one
+ c.mood=state?{s:state,b:bubble}:null;
+ c.chibi=seat(c.chibi,c.el,c);
+ if(mcard===c)seatPanel();
+}
+function seat(k,host,c){ // k: the character sitting on `host` now, if any → the one after
+ if(!c?.mood){k?.el.remove();return null}
+ if(!k){const el=document.createElement('div');el.className='chibi';el.ariaHidden='true';const h=mount(()=>({pack:pack(),char:charAt(c.charSlot)}));
+  const b=document.createElement('div');b.className='bubble';el.append(h.cv,b);host.appendChild(el);k={c,el,h,b}}
+ const {s,b:text}=c.mood,b=k.b;
+ k.el.dataset.s=s;k.h.set(s);
+ if(text){if(b.textContent!==text){b.textContent=text;b.style.animation='none';b.offsetWidth;b.style.animation=''}b.style.display=''}else b.style.display='none';
+ return k;
+}
+let pChibi=null,pGone=0; // the character on the expanded panel: the open card's own
+function seatPanel(){
+ if(pChibi&&pChibi.c!==mcard){pChibi.el.remove();pChibi=null}
+ pChibi=seat(pChibi,modal.querySelector('.panel'),mcard);
 }
 
 let accts=null; // the accounts as the backend lists them (null: not heard yet)
@@ -233,7 +245,7 @@ const HOLD=900; // ms of holding to destroy
 function askClose(c){
  if(c.confirm)return;
  const n=(function count(x){return 1+kids(x).reduce((a,k)=>a+count(k),0)})(c)-1;
- const had=c.chibi?{s:c.chibi.el.dataset.s,b:c.chibi.b.style.display==='none'?null:c.chibi.b.textContent}:null;
+ const had=c.mood;
  setChibi(c,'panic','Hủy thật hả?!'); // the card's character shows up to ask, even if it wasn't there
  const box=document.createElement('div');box.className='confirm';
  box.innerHTML=`<div class="cq"><b class="q">Hủy card này? </b>Giữ nút để xóa card${n?`, kèm <b>${n}</b> card nối sau`:''}.</div>
@@ -669,7 +681,7 @@ function openModal(c,art){
    :html`<div class="pb chat" data-card=${c.id}>${unsafeHTML(c.meta||brief(c)?`<div class="pbrief">${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${isTask(c)?titleOf(c):''}${brief(c)}</div>`:'')}${threadTpl(c,true)}</div>`}
   <div class="pf" data-card=${c.id}>${noting?unsafeHTML(`<div class="promptbox"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`)
    :html`${unsafeHTML(A?'':todos(last(c)))}${unsafeHTML(A?'':artChips(c))}${unsafeHTML(A?'':zones(c))}${unsafeHTML(A?'':errBox(c))}${unsafeHTML(A?'':kidChips)}${foot(c)}`}</div></div>`,modal);
- syncSend(modal);watchPerm(modal);
+ syncSend(modal);watchPerm(modal);seatPanel();
  modal.classList.add('on');
  wire(modal,()=>mcard,n=>{const k=mcard;closeModal();runCommand(n,k)}); // lit may keep the box while you move between cards
  const mi=modal.querySelector('.prompt'),v=c.el.querySelector('.prompt')?.value??'';if(mi&&mi.value!==v)mi.value=v; // the card's own draft
@@ -725,7 +737,7 @@ qbar.addEventListener('click',e=>{
  else splitOff(c,turn,[{title:one.length>80?one.slice(0,79)+'…':one,detail:one.length>80||t!==one?t:''}]);
  hideQuote();getSelection().removeAllRanges();
 });
-function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null}
+function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null;clearTimeout(pGone);pGone=setTimeout(()=>mcard||seatPanel(),200)} // the character goes once the panel has faded out
 
 applyCam();drawCtx();
 // the accounts, now and whenever one changes. Last: a backend may answer at once, and this touches everything above

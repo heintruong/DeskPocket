@@ -57,6 +57,7 @@ Card là thành phần quan trọng nhất. Card làm việc rộng **380px**, k
 | Chân card | Ô gõ có chip model và nút gửi; khi bận thì thêm dòng "đang làm…" phía trên và nút **Dừng** cạnh nút gửi | Ô gõ luôn mở |
 
 - **Nhân vật** ngồi ở góc trên phải, đè lên mép card, bong bóng chữ phía trên. Không bao giờ che nút.
+- **Trong khung chi tiết**, nhân vật của card đang mở ngồi trên mép trên khung, lệch trái, không nằm trong vùng đọc. Phía trên khung luôn chừa 72px cho nó, nên không phải thu nhỏ hay dời nó vào trong; khung chỉ lùi xuống và cách đáy ít nhất 16px. Ẩn nhân vật trong Cài đặt, hoặc cửa sổ cao từ 450px trở xuống (vùng đọc cần chỗ hơn), thì khung không có nhân vật, không chừa chỗ và về giữa màn hình. Bong bóng chỉ để nhìn: nhân vật mang `aria-hidden`, trạng thái đã có ở chip và dòng bận.
 - **Card ghi chú** (vàng `note`) và **card đi kèm** (tài liệu, Thành quả, Tiến độ) là hai kiểu riêng, không có trạng thái. Card đi kèm nối với card nguồn bằng **nét đứt**: nét liền là việc, nét đứt là thứ để xem.
 - **Card việc nổi, card đi kèm nằm phẳng.** Card việc là thứ bạn làm cùng Claude nên nổi trên bàn: nền `card`, bóng `shadow`, dải màu trạng thái. Card đi kèm chỉ để xem nên lùi lại như tờ giấy đặt trên bàn: nền gần màu bàn (`--paper`), viền mảnh (`--rim`), không dải màu, **không bóng** trừ khi đang kéo. Nhìn lướt là biết đâu là việc. Ở chế độ tối bóng gần như không thấy, nên nền và viền phải đủ để phân biệt.
   - **Không hộp trong hộp:** chữ nằm thẳng trên giấy. Chỉ code, ảnh thu nhỏ HTML và ô gõ có nền hoặc viền riêng; code và ô gõ dùng nền `card` để nổi lên khỏi giấy.
@@ -137,7 +138,7 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 - Mọi hiệu ứng vòng đời card đi qua `life` và **phong cách hiệu ứng** đang chọn (`pop`, `fade`, `pixel`), theo [THEMES.md](THEMES.md) mục 4. Không gắn animation thẳng vào card.
 - **Thời lượng:** phản hồi tức thì 150–200ms (hover, mở danh sách); chuyển cảnh 250–600ms; ăn mừng có thể dài hơn nhưng không chặn thao tác.
 - **Chuyển động liên tục** chỉ cho thứ đang chạy thật: chấm sáng trên đường nối của card đang làm, đĩa và cột sóng radio khi nhạc thật sự chạy (đang tải thì đứng yên), nhân vật đang làm việc. Card nằm yên thì đứng yên.
-- **Giảm chuyển động** (`prefers-reduced-motion`) là bắt buộc. Hiệu ứng thay bằng đổi màu hoặc viền tĩnh, logo màn hình tải đứng yên. `life.js` đã có lưới an toàn; thành phần mới phải tự tôn trọng nếu có animation riêng.
+- **Giảm chuyển động** (`prefers-reduced-motion`) là bắt buộc. Hiệu ứng thay bằng đổi màu hoặc viền tĩnh, logo màn hình tải đứng yên, nhân vật thôi nhún nhảy (vẫn đổi tư thế). `life.js` đã có lưới an toàn; thành phần mới phải tự tôn trọng nếu có animation riêng.
 - **Âm thanh** chỉ cho khoảnh khắc vòng đời và việc cần bạn (`appear`, `done`, `wait`, `send`, `disappear`, `fuse`). Có lựa chọn tắt. Mặc định là gói `soft`, nhẹ, không làm giật mình.
 
 ## 9. Lời văn

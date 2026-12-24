@@ -202,7 +202,9 @@ type: { fps: 8, frames: [ { arms: 'typeA', prop: 'laptop' }, { arms: 'typeB', pr
 
 Bạn có thể thêm trạng thái mới khác, nhưng giao diện chỉ dùng tới khi phần điều khiển (backend) gọi tên đó. Xem `desk.mood()` trong [UI-SPEC.md](UI-SPEC.md).
 
-Ngoài frame pixel, giao diện còn thêm **chuyển động CSS** cho cả khối nhân vật: thở nhẹ khi `idle`, lắc lư khi `think`, nhún khi `type`, nhảy khi `wait` và `done`, run bần bật khi `panic`. Vì vậy frame không cần tự vẽ dịch chuyển lên xuống.
+Ngoài frame pixel, giao diện còn thêm **chuyển động CSS** cho cả khối nhân vật: thở nhẹ khi `idle`, lắc lư khi `think`, nhún khi `type`, nhảy khi `wait` và `done`, run bần bật khi `panic`. Vì vậy frame không cần tự vẽ dịch chuyển lên xuống. Khi hệ điều hành bật giảm chuyển động thì phần CSS này tắt, frame pixel vẫn chạy.
+
+Nhân vật ngồi ở hai chỗ: trên card, và trên mép khung chi tiết khi card được mở rộng. Cả hai dùng cùng `SCALE`, `SEAT` và trạng thái. Khung chi tiết chừa 72px phía trên, nên phần nhô lên khỏi mép (`SEAT × SCALE`) tối đa 60 px; `check.mjs` báo lỗi nếu vượt.
 
 ---
 
