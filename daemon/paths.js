@@ -7,6 +7,10 @@ import path from 'node:path';
 
 export const HOME = os.homedir();
 
+const ID = /^claude(-[a-z0-9]+)*$/;
+/** Tên instance Claude Code, cũng là id tab. Nó thành đường dẫn (~/.<id>, ~/.deskpocket/desk-<id>.json) nên chỉ nhận đúng dạng này, kể cả khi đọc từ file. */
+export const goodId = (/** @type {any} */ v) => typeof v === 'string' && v.length <= 40 && ID.test(v);
+
 /** realpath của phần còn tồn tại gần nhất, nối lại phần chưa tồn tại. @param {string} abs */
 export const real = (abs) => {
   try { return fs.realpathSync(abs); } catch {

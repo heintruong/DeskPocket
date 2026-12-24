@@ -1,0 +1,199 @@
+// Bản lưu của bàn (daemon/saved.js), chạy qua `createAccounts` thật với `query` giả và thư mục nhà tạm. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createAccounts } from '../accounts.js';
+import { createSaved } from '../saved.js';
+import { readCard, readCards, revive } from '../../src/record.js';
+
+const CFG = { model: 'opus', mode: 'ask', effort: 'low', folder: null };
+const until = async (f, what) => { const end = Date.now() + 3000; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 2)); } };
+const init = (sid = 's1') => ({ type: 'system', subtype: 'init', session_id: sid });
+const said = (uuid, ...content) => ({ type: 'assistant', parent_tool_use_id: null, uuid, message: { content } });
+const chars = text => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
+const result = text => ({ type: 'result', subtype: 'success', is_error: false, result: text });
+const hang = signal => new Promise((_, rej) => { const no = () => rej(new DOMException('Đã hủy', 'AbortError')); if (signal.aborted) no(); else signal.addEventListener('abort', no); });
+
+/** `script(options, text)`: các tin của một lượt. */
+function world(script, saveOpts) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-saved-'))), home = path.join(root, 'home'), out = [];
+  process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(home);
+  const query = ({ prompt, options }) => {
+    if (!options.tools.length) return { accountInfo: async () => ({}), supportedModels: async () => [] };
+    const it = (async function* () { const { value } = await prompt[Symbol.asyncIterator]().next(); yield* script(options, value.message.content); })();
+    return Object.assign(it, { interrupt: async () => {}, getContextUsage: async () => ({ percentage: 7 }) });
+  };
+  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: false, stopMs: 20, saveOpts, emit: m => out.push(m) });
+  const dir = path.join(home, '.deskpocket'), file = (id = 'claude') => path.join(dir, `desk-${id}.json`);
+  const s = a.of('claude'), doc = id => { try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch { return null; } };
+  return { a, s, out, home, dir, file, doc, root,
+    ask: (text, f) => s.ask({ text, cfg: CFG, msg: randomUUID(), ...f }), prompt: (card, text, f) => s.prompt({ card, text, cfg: CFG, msg: randomUUID(), ...f }),
+    status: (id, st) => until(() => out.findLast(m => m.t === 'update' && m.card === id && m.patch.status)?.patch.status === st, `${id} ${st}`) };
+}
+const card = (d, id = 'd1') => d?.cards.find(c => c.id === id);
+
+test('một lượt đủ thứ: file ghi ngay khi xong, quyền 0600, readCard đọc lại được, chỉ có file của bàn', async () => {
+  let w; w = world(async function* (o) {
+    yield init(); yield chars('đang…');
+    yield said('u1', { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.txt' } }, { type: 'tool_use', id: 't2', name: 'TaskCreate', input: { subject: 'Bước một' } });
+    yield { type: 'user', parent_tool_use_id: null, uuid: 'u2', message: { content: [{ type: 'tool_result', tool_use_id: 't2' }] }, tool_use_result: { task: { id: 1 } } };
+    await o.canUseTool('Bash', { command: 'ls' }, { signal: o.abortController.signal });
+    yield said('u3', { type: 'text', text: 'Xong rồi.' }); yield result('Xong rồi.');
+  });
+  await w.ask('làm việc');
+  await until(() => w.out.some(m => m.t === 'ask'), 'câu hỏi'); await w.s.answer({ ask: w.out.find(m => m.t === 'ask').ask, value: true });
+  const t0 = Date.now(); await until(() => card(w.doc())?.status === 'done', 'file'); assert.ok(Date.now() - t0 < 1500, 'không chờ hết 2 giây');
+  assert.deepEqual([fs.statSync(w.file()).mode & 0o777, fs.statSync(w.dir).mode & 0o777, fs.readdirSync(w.dir).sort()], [0o600, 0o700, ['accounts.json', 'desk-claude.json']]);
+  const d = w.doc(), c = readCard(card(d)), [t] = c.turns;
+  assert.deepEqual([d.version, d.n, c.title, c.status, c.cfg, t.state, t.body, t.logs, t.sid, t.lastUuid], [1, 1, 'Làm việc', 'done', CFG, 'done', 'Xong rồi.', ['› Read a.txt'], 's1', 'u3']);
+  assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'ls', at: 1 }]]);
+});
+
+test('ghi trễ: yên 2 giây thì ghi, đổi liên tục thì chậm nhất 5 giây; không có gì mới thì không ghi', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const wrote = [], saved = createSaved({ key: 'desk-claude', store: { read: async () => ({ doc: null, note: null }), write: async (_, d) => { wrote.push(structuredClone(d)); } } });
+  const e = { turns: [], pending: new Map(), waiting: [], from: null, seed: '', model: '', effort: '', mode: 'ask', folder: false, cwd: '/x' };
+  const go = async ms => { t.mock.timers.tick(ms); for (let i = 0; i < 10; i++) await Promise.resolve(); };
+  saved.take({ t: 'root', id: 'd1', data: { type: 'work', status: 'working' } }, e);
+  await go(1999); assert.equal(wrote.length, 0); await go(1); assert.equal(wrote.length, 1);
+  await go(9000); assert.equal(wrote.length, 1);
+  for (let i = 0; i < 4; i++) { saved.take({ t: 'usage', card: 'd1', context: i }, e); await go(1500); }
+  assert.deepEqual([wrote.length, wrote[1].cards[0].context], [2, 3], 'ghi ở giây thứ 5 dù vẫn đang đổi');
+  saved.take({ t: 'turn', card: 'd1', id: 'a', text: 'a' }, e); saved.take({ t: 'update', card: 'd1', patch: { status: 'done', body: 'x' } }, e);
+  saved.take({ t: 'usage', card: 'd1', context: 9 }, e);
+  await go(0); assert.equal(wrote.length, 3, 'lượt xong: ghi ngay, tin theo sau không đẩy lùi');
+  saved.gone(['d1']); await go(0); assert.deepEqual(wrote[3], { n: 1, cards: [] }, 'đóng card: ghi ngay');
+  saved.take({ t: 'accounts', list: [] }); saved.take({ t: 'log', card: 'd9', line: 'x' }); await saved.flush(); assert.equal(wrote.length, 4);
+});
+
+test('mất kết nối giữa chừng: card còn trong file, chữ dở và câu chưa đọc còn đủ; câu hỏi mới sau đó mở bàn mới; id đếm tiếp', async () => {
+  const w = world(async function* (o) { yield init(); yield said('u1', { type: 'text', text: 'nửa' }); yield chars('nửa câu'); await hang(o.abortController.signal); });
+  await w.ask('dài'); await until(() => w.out.some(m => m.t === 'stream'), 'chữ'); await w.prompt('d1', 'câu chờ');
+  w.a.disconnectAll(); await w.a.idle();
+  const c = card(w.doc()); assert.deepEqual([c.status, c.turns[0].state, c.turns[0].body, c.turns[0].sid, c.turns[0].lastUuid, c.queue.map(q => q.text)], ['working', 'running', 'nửa câu', 's1', 'u1', ['câu chờ']]);
+  const r = revive(readCard(c)); assert.deepEqual([r.status, r.halted, r.draft], ['stopped', true, 'câu chờ']);
+  await w.ask('mới'); w.a.disconnectAll(); await w.a.idle();
+  assert.deepEqual([w.doc().n, w.doc().cards.map(x => x.id)], [2, ['d2']]);
+});
+
+test('bấm Dừng, Thử lại, rẽ nhánh, tách việc, đóng nhánh', async () => {
+  let n = 0;
+  const w = world(async function* (o, text) {
+    yield init('s' + ++n); if (text === 'treo') { yield chars('dở'); await hang(o.abortController.signal); }
+    if (text === 'hỏng') { yield { type: 'result', is_error: true, result: 'lỗi rồi' }; return; }
+    yield said('u' + n, { type: 'text', text: 'ok' }); yield result('ok');
+  });
+  await w.ask('treo'); await until(() => w.out.some(m => m.t === 'stream'), 'chữ'); await w.s.stop({ card: 'd1' }); await w.a.idle();
+  assert.deepEqual([card(w.doc()).status, card(w.doc()).turns[0].state, card(w.doc()).turns[0].logs], ['stopped', 'stopped', ['✕ Đã dừng']]);
+  await w.ask('hỏng'); await w.status('d2', 'error'); await w.s.retry({ card: 'd2', cfg: { ...CFG, effort: 'high' } }); await w.status('d2', 'error'); await w.a.idle();
+  assert.deepEqual([card(w.doc(), 'd2').turns.length, card(w.doc(), 'd2').error, card(w.doc(), 'd2').cfg.effort], [1, 'lỗi rồi', 'high']);
+  const turn = w.out.find(m => m.t === 'turn' && m.card === 'd1').id;
+  const row = (title, detail) => ({ title, detail, ref: '' });
+  const took = card(w.doc()); assert.ok(took.turns[0].id === turn);
+  await w.s.split({ card: 'd1', turn, items: [row('Việc A', 'chi tiết')] }); await w.s.split({ card: 'd1', turn, items: [] }); await w.a.idle();
+  const kid = card(w.doc(), 'd3'); assert.deepEqual([kid.parent, kid.status, kid.title, kid.summary, kid.seed, kid.from, kid.cfg], ['d1', 'todo', 'Việc A', 'chi tiết', 'Việc: Việc A\nchi tiết', { card: 'd1', turn }, CFG]);
+  assert.equal(card(w.doc(), 'd4').meta, 'Nhánh từ: Treo');
+  assert.deepEqual(readCards(w.doc().cards).map(c => [c.id, c.parent]), [['d1', undefined], ['d2', undefined], ['d3', 'd1'], ['d4', 'd1']]);
+  await w.s.close({ card: 'd1' }); await w.a.idle(); assert.deepEqual([w.doc().n, w.doc().cards.map(c => c.id)], [4, ['d2']]);
+});
+
+test('dòng danh sách đã tách nhớ card của nó; đóng card rồi tách lại thì là card mới', async () => {
+  const saved = createSaved({ key: 'desk-claude', store: { read: async () => {}, write: async (_, d) => { doc = JSON.parse(JSON.stringify(d)); } } }); let doc;
+  const e = f => ({ turns: [], pending: new Map(), waiting: [], from: null, seed: '', folder: false, ...f }), p = e(), kid = e({ from: { card: 'd1', turn: 'a' } });
+  const item = { title: 'Hai', detail: 'x', ref: 'R' }, data = { title: 'Hai', summary: 'x', ref: 'R', status: 'todo', type: 'work' };
+  for (const m of [{ t: 'root', id: 'd1', data: { type: 'work' } }, { t: 'turn', card: 'd1', id: 'a', text: 'a' }, { t: 'list', card: 'd1', id: 'l', title: 'L', items: [{ title: 'Một' }, item] }]) saved.take(m, p);
+  const cards = async () => { await saved.flush(); return doc.cards[0].turns[0].lists[0].items.map(i => i.card); };
+  await saved.flush(); saved.take({ t: 'child', id: 'd2', parent: 'd1', data }, kid); assert.deepEqual(await cards(), [null, 'd2']);
+  saved.gone(['d2']); saved.take({ t: 'child', id: 'd3', parent: 'd1', data }, kid); assert.deepEqual(await cards(), [null, 'd3']);
+});
+
+test('file đính kèm: chỉ lưu tên và loại', async () => {
+  const w = world(async function* () { yield init(); yield said('u1', { type: 'text', text: 'ok' }); yield result('ok'); });
+  const up = w.a.blobs('claude').receive('bí mật.txt'); up.write(Buffer.from('NOI-DUNG-KIN')); const { id } = up.end();
+  process.env.DP_TEST_KIN = 'BIEN-MOI-TRUONG';
+  await w.ask('đọc', { atts: [id] }); await w.status('d1', 'done'); await w.a.idle(); delete process.env.DP_TEST_KIN;
+  const text = fs.readFileSync(w.file(), 'utf8'); for (const k of ['NOI-DUNG-KIN', Buffer.from('NOI-DUNG-KIN').toString('base64'), 'BIEN-MOI-TRUONG', id]) assert.ok(!text.includes(k), k);
+  assert.deepEqual(card(w.doc()).turns[0].atts, [{ name: 'bí mật.txt', kind: 'text' }]);
+});
+
+test('mỗi tab một file; đóng tab thì file ở lại, mở lại tab thì không tự đè; accounts.json không bị đụng', async () => {
+  const w = world(async function* () { yield init(); yield said('u1', { type: 'text', text: 'ok' }); yield result('ok'); });
+  await w.a.handle['acct-add']({ inst: 'claude-b' }); await w.ask('một');
+  await w.a.of('claude-b').ask({ text: 'hai', cfg: CFG, msg: randomUUID() }); await w.status('claude-b-d1', 'done'); await w.a.of('claude-b').idle();
+  const was = fs.readFileSync(path.join(w.dir, 'accounts.json'), 'utf8');
+  await w.status('d1', 'done'); await w.a.idle(); assert.equal(fs.readFileSync(path.join(w.dir, 'accounts.json'), 'utf8'), was);
+  assert.deepEqual([w.doc().cards.map(c => c.id), w.doc('claude-b').cards.map(c => c.id)], [['d1'], ['claude-b-d1']]);
+  assert.deepEqual(await w.a.handle['acct-remove']({ acct: 'claude-b' }), { ok: true });
+  await w.a.handle['acct-add']({ inst: 'claude-b' }); await w.a.idle(); assert.equal(w.doc('claude-b').cards.length, 1);
+});
+
+test('card quá lớn thì cắt trong file; file có sẵn của bản mới hơn thì để sang bên; không ghi được thì lượt vẫn chạy, lần sau thử lại', async t => {
+  const w = world(async function* (o, text) { yield init(); yield said('u1', { type: 'text', text: 'x'.repeat(3000) }); yield result(''); }, { max: 5000 });
+  fs.writeFileSync(w.file(), '{"version":99}');
+  await w.ask('một'); await w.status('d1', 'done'); await w.a.idle();
+  assert.equal(fs.readdirSync(w.dir).filter(f => f.startsWith('desk-claude.json.moi-')).length, 1); assert.ok(!card(w.doc()).trimmed);
+  const say = t.mock.method(console, 'error', () => {}); fs.chmodSync(w.dir, 0o500);
+  try { await w.prompt('d1', 'hai'); await until(() => w.out.filter(m => m.patch?.status === 'done').length === 2, 'lượt hai'); await w.a.idle(); } finally { fs.chmodSync(w.dir, 0o700); }
+  assert.deepEqual([say.mock.callCount(), String(say.mock.calls[0].arguments[0])], [1, 'Không lưu được bàn desk-claude: EACCES']); assert.equal(card(w.doc()).turns.length, 1);
+  await w.a.idle(); const c = card(w.doc()); assert.deepEqual([c.trimmed, c.turns.map(x => [x.text, !!x.body, x.sid])], [true, [['một', false, 's1'], ['hai', true, 's1']]]);
+});
+
+/** Bản lưu với kho giả, không qua `createAccounts`. `fail()` thật thì lần ghi đó hỏng. */
+function bare(o = {}, fail = () => false) {
+  const wrote = []; let tries = 0;
+  const saved = createSaved({ key: 'desk-claude', store: { read: async () => {}, write: async (_, d) => { tries++; if (fail()) throw Object.assign(new Error('x'), { code: 'ENOSPC' }); wrote.push(JSON.parse(JSON.stringify(d))); } }, ...o });
+  const e = f => ({ turns: [], pending: new Map(), waiting: [], from: null, seed: '', model: 'opus', effort: 'low', mode: 'ask', folder: false, cwd: '/x', ...f });
+  const root = (id, x = e()) => { saved.take({ t: 'root', id, data: { type: 'work', title: id } }, x); saved.take({ t: 'turn', card: id, id: 'a', text: 'a' }, x); return x; };
+  return { saved, wrote, e, root, tries: () => tries };
+}
+
+test('một card không gói được: chỉ thiếu card đó, báo một dòng, hết hỏng thì về lại; tin làm `apply` ném thì bỏ qua', async t => {
+  const { saved, wrote, e, root } = bare(), say = t.mock.method(console, 'error', () => {}), ids = () => wrote.at(-1).cards.map(c => c.id);
+  root('d1'); const bad = root('d2', e({ pending: null }));
+  await saved.flush(); assert.deepEqual([ids(), say.mock.callCount()], [['d1'], 1]);
+  saved.touch('d2'); await saved.flush(); assert.equal(say.mock.callCount(), 1, 'không báo lại');
+  bad.pending = new Map(); saved.touch('d2'); await saved.flush(); assert.deepEqual(ids(), ['d1', 'd2']);
+  assert.doesNotThrow(() => saved.take({ t: 'update', card: 'd1' }, undefined)); assert.equal(say.mock.callCount(), 2);
+  saved.take({ t: 'log', card: 'd1', line: 'sau đó' }); await saved.flush(); assert.deepEqual(wrote.at(-1).cards[0].turns[0].logs, ['sau đó']);
+});
+
+test('đóng card không có trong bàn, hay không đóng gì: không ghi', async () => {
+  const { saved, wrote, root } = bare();
+  saved.gone([]); saved.gone(['d9']); await saved.flush(); assert.equal(wrote.length, 0);
+  root('d1'); await saved.flush(); saved.gone([]); await saved.flush(); assert.equal(wrote.length, 1);
+});
+
+test('ghi lỗi thì tự ghi lại, tối đa 3 lần; ghi được thì thôi; tab đã đóng thì không ghi lại', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] }); t.mock.method(console, 'error', () => {});
+  let broken = true; const go = async ms => { t.mock.timers.tick(ms); for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const a = bare({}, () => broken); a.root('d1'); await go(2000); assert.equal(a.tries(), 1);
+  for (let i = 0; i < 6; i++) await go(5000); assert.equal(a.tries(), 4, 'một lần đầu, ba lần lại');
+  a.saved.take({ t: 'usage', card: 'd1', context: 1 }); await go(2000); await go(5000); assert.equal(a.tries(), 5, 'thay đổi mới thì thử, không mở lại chuỗi');
+  broken = false; a.saved.take({ t: 'usage', card: 'd1', context: 2 }); await go(2000); await go(20000); assert.deepEqual([a.tries(), a.wrote.length], [6, 1]);
+  broken = true; const b = bare({}, () => broken); b.root('d1'); await go(2000); broken = false; await go(5000); assert.equal(b.wrote.length, 1, 'tự ghi lại được');
+  broken = true; const c = bare({}, () => broken); c.root('d1'); await c.saved.stop(); await go(20000); assert.equal(c.tries(), 1);
+});
+
+test('bộ nhớ có trần: thứ đã cắt lúc ghi thì bản ghi cũng bỏ, dù đĩa có hỏng; card chạy tiếp được', async t => {
+  t.mock.method(console, 'error', () => {}); let broken = true;
+  const { saved, wrote, root } = bare({ max: 20000 }, () => broken); root('d1');
+  const doc = i => saved.take({ t: 'attach', card: 'd1', id: 'x', kind: 'md', title: 'X', content: i + 'x'.repeat(3000) });
+  for (let i = 0; i < 9; i++) doc(i); await saved.flush();
+  broken = false; saved.take({ t: 'log', card: 'd1', line: 'l' }); await saved.flush();
+  assert.deepEqual(wrote[0].cards[0].artifacts[0].versions.map(v => v.content[0]), ['4', '5', '6', '7', '8'], 'cắt từ lần ghi hỏng');
+  saved.take({ t: 'stream', card: 'd1', text: 'tiếp' }); doc('m'); await saved.flush();
+  const c = wrote.at(-1).cards[0]; assert.deepEqual([c.turns[0].state, c.turns[0].body, c.turns[0].logs, c.artifacts[0].versions.length], ['running', 'tiếp', ['l'], 6]);
+});
+
+test('hai dòng trùng chữ: không đoán dòng nào đã thành card; card con mang cấu hình của cha trong file, card của daemon không đổi', async () => {
+  const { saved, wrote, e, root } = bare(), p = root('d1'), kid = e({ from: { card: 'd1', turn: 'a' }, model: '', effort: '' });
+  saved.take({ t: 'list', card: 'd1', id: 'l', title: 'L', items: [{ title: 'Hai' }, { title: 'Hai' }, { title: 'Ba' }] }, p);
+  saved.take({ t: 'child', id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Hai' } }, kid);
+  saved.take({ t: 'child', id: 'd3', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Ba' } }, kid); await saved.flush();
+  const [c, k] = wrote[0].cards; assert.deepEqual(c.turns[0].lists[0].items.map(i => i.card), [null, null, 'd3']);
+  assert.deepEqual([k.cfg, kid.model], [CFG, '']);
+});

@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+// Checks the data of a card (src/record.js), one case per row of the tables in docs/plans/2026-12-24-lat-3-luu-tru.md: node scripts/record-test.mjs
+import assert from 'node:assert/strict';
+import { apply, pack, readCard, readCards, revive, trim, sizeOf } from '../src/record.js';
+import { last, enqueue, resumable } from '../src/turns.js';
+
+const card = (f = {}) => ({ id: 'd1', type: 'work', status: 'working', turns: [], queue: [], ...f });
+const asked = (f, id = 'a') => { const c = card(f); apply(c, { t: 'turn', id, text: 'câu ' + id }); return c; };
+const json = v => JSON.parse(JSON.stringify(v));
+const again = c => readCard(json(pack(c)));
+const upd = (c, patch) => apply(c, { t: 'update', patch });
+
+/* ---------- apply ---------- */
+{ // `turn` mới: thêm lượt đang chạy; lượt trước còn chạy thành xong
+  const c = asked(); apply(c, { t: 'stream', text: 'nửa' }); apply(c, { t: 'turn', id: 'b', text: 'hai' });
+  assert.deepEqual(c.turns.map(t => [t.id, t.state, t.body]), [['a', 'done', 'nửa'], ['b', 'running', null]]);
+}
+{ // `turn` cùng id lượt cuối (Thử lại): lượt trắng
+  const c = asked(); apply(c, { t: 'log', line: '› Read x' }); upd(c, { status: 'error', error: 'hỏng' });
+  assert.deepEqual([c.status, last(c).state, c.error, last(c).error], ['error', 'error', 'hỏng', 'hỏng']); // `update {status:'error'}`
+  upd(c, { status: 'working' }); apply(c, { t: 'turn', id: 'a', text: 'câu a' });
+  assert.deepEqual([c.turns.length, last(c).state, last(c).logs, last(c).error], [1, 'running', [], null]);
+}
+{ // `done` kèm body: xong, body thay chữ đang chạy; không body: đã dừng
+  const c = asked(); apply(c, { t: 'stream', text: 'đang chạy' }); upd(c, { status: 'done', body: 'cả câu', summary: 's', busy: null });
+  assert.deepEqual([c.status, last(c).state, last(c).body, last(c).stream, c.summary, 'body' in c], ['done', 'done', 'cả câu', '', 's', false]);
+  const d = asked(); apply(d, { t: 'stream', text: 'dở' }); upd(d, { status: 'done' });
+  assert.deepEqual([d.status, last(d).state, last(d).body], ['stopped', 'stopped', 'dở']);
+}
+{ // todos vào lượt cuối; changes nhớ lượt đã đổi file; chưa có lượt nào thì không hỏng
+  const c = asked(), todos = [{ t: 'x', done: false }]; upd(c, { todos, changes: [{ path: 'a', status: 'added' }] });
+  assert.deepEqual([last(c).todos, 'todos' in c, c.changed], [todos, false, last(c)]);
+  const e = card(); for (const m of [{ t: 'update', patch: { todos, body: 'x' } }, { t: 'stream', text: 'x' }, { t: 'log', line: 'x' }, { t: 'list', id: 'l', title: '', items: [] }, { t: 'ask', kind: 'perm', data: {} }, { t: 'lạ' }]) apply(e, m);
+  assert.deepEqual([e.turns, e.status], [[], 'wait']);
+  apply(e, { t: 'usage', context: 12 }); assert.equal(e.context, 12);
+}
+{ // attach cùng id: khác nội dung thì thêm phiên bản, y hệt thì không; loại lạ thì bỏ
+  const c = asked(), at = (content, f) => apply(c, { t: 'attach', id: 'x', kind: 'md', title: 'Tên', content, path: 'x.md', ...f });
+  at('một'); at('hai', { title: '', path: null }); at('hai');
+  assert.deepEqual(c.artifacts.map(a => [a.id, a.title, a.path, a.versions.map(v => v.content)]), [['x', 'Tên', 'x.md', ['một', 'hai']]]);
+  assert.equal(at('z', { id: 'y', kind: 'exe' }), null); assert.equal(c.artifacts.length, 1);
+}
+{ // xin duyệt kế hoạch: sự kiện hỏi và sản phẩm; trả lời kèm lời ghi: sự kiện quyết định; hủy thì không ghi gì
+  const c = asked(); apply(c, { t: 'log', line: '› Read x' }); apply(c, { t: 'ask', kind: 'plan', data: { plan: 'P' } });
+  assert.deepEqual([c.status, last(c).events, c.artifacts[0].id, c.artifacts[0].versions[0].content], ['wait', [{ k: 'ask', kind: 'plan', plan: 'P', at: 1 }], 'plan', 'P']);
+  apply(c, { t: 'decide' }); assert.deepEqual([c.status, last(c).events.length], ['wait', 1]);
+  apply(c, { t: 'decide', note: 'Bạn đã duyệt', turn: last(c) });
+  assert.deepEqual([c.status, last(c).events[1]], ['working', { k: 'decide', t: 'Bạn đã duyệt', at: 1 }]);
+  apply(c, { t: 'ask', kind: 'choice', data: { question: 'q', at: '1/2', sel: new Set() } });
+  assert.deepEqual(last(c).events[2], { k: 'ask', kind: 'choice', question: 'q', at: 1 }, 'lựa chọn đang mở không vào lịch sử');
+}
+{ // lời ghi quyết định vào đúng lượt lúc hỏi, kể cả khi lượt đó đã bị thay (Thử lại cùng id) hay lúc hỏi chưa có lượt nào
+  const c = asked(), was = last(c); apply(c, { t: 'ask', kind: 'perm', data: {} }); apply(c, { t: 'turn', id: 'a', text: 'lại' });
+  apply(c, { t: 'decide', note: 'x', turn: was }); assert.deepEqual([was.events.length, last(c).events, c.status], [2, [], 'working']);
+  const d = asked(); apply(d, { t: 'decide', note: 'x', turn: null }); assert.deepEqual([last(d).events, d.status], [[], 'working']);
+}
+{ // attach không có id: luôn là sản phẩm mới, kể cả khi id được đặt trùng với cái đã có
+  const c = asked(); apply(c, { t: 'attach', id: 'a1', kind: 'md', title: 'X', content: '1' });
+  assert.equal(apply(c, { t: 'attach', as: 'a1', kind: 'md', title: 'Y', content: '2' }).title, 'Y');
+  assert.deepEqual(c.artifacts.map(a => [a.id, a.title, a.versions.length]), [['a1', 'X', 1], ['a1', 'Y', 1]]);
+}
+{ // câu chưa đọc quay về
+  const c = asked(); enqueue(c, { id: 'q', text: 'chờ' });
+  assert.deepEqual([apply(c, { t: 'unsent' }).map(q => q.text), c.queue], [['chờ'], []]);
+}
+
+/* ---------- pack, readCard ---------- */
+{ // đi rồi về: đủ dữ liệu, không mang theo thứ của trang; Map thành mảng cặp và ngược lại
+  const c = asked({ parent: 'd0', title: 'T', busy: 'đang nghĩ…', el: { dom: 1 }, decide: {}, mood: {}, cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, seed: 'Việc', from: { card: 'd0', turn: 'z' } });
+  Object.assign(last(c), { ans: {}, atts: [{ name: 'a.png', kind: 'image', thumb: 'data:x', file: {}, id: 'f1' }], sid: 's', lastUuid: 'u', tasks: new Map([['1', { t: 'x', done: false, now: true }]]) });
+  apply(c, { t: 'list', id: 'l', title: 'L', items: [{ title: 'm', detail: 'n', ref: 'R' }] }); last(c).lists[0].sel.add(0); last(c).lists[0].items[0].card = 'd5';
+  apply(c, { t: 'attach', id: 'x', kind: 'md', title: 'X', content: 'nội dung' }); upd(c, { changes: [{ path: 'a', status: 'added' }] });
+  enqueue(c, { id: 'q', text: 'chờ', atts: [{ name: 'b', kind: 'text', thumb: 'data:y' }] }); apply(c, { t: 'stream', text: 'đang chạy dở' });
+  const j = json(pack(c)), text = JSON.stringify(j), r = readCard(j);
+  for (const k of ['data:', 'busy', 'decide', 'mood', '"el"', '"ans"', '"sel"', '"stream"', 'f1']) assert.ok(!text.includes(k), 'không lưu ' + k);
+  assert.deepEqual(j.turns[0].tasks, [['1', { t: 'x', done: false, now: true }]]);
+  assert.deepEqual([r.turns[0].tasks, r.turns[0].body, r.turns[0].stream, r.turns[0].atts, r.turns[0].sid], [last(c).tasks, null, 'đang chạy dở', [{ name: 'a.png', kind: 'image' }], 's']);
+  assert.deepEqual(r.turns[0].lists, [{ id: 'l', title: 'L', sel: new Set(), items: [{ title: 'm', detail: 'n', ref: 'R', card: 'd5', asked: false }] }]);
+  assert.equal(r.changed, r.turns[0], 'trỏ lại đúng lượt'); assert.deepEqual([r.parent, r.cfg, r.from, r.seed], ['d0', c.cfg, c.from, 'Việc']);
+  assert.deepEqual(json(pack(r)), j, 'ghi lại lần nữa vẫn y như cũ');
+}
+{ // thiếu `turns` hoặc sai kiểu: bỏ riêng card đó; cha không có thì thành card đầu
+  const ok = json(pack(asked())), t = ok.turns[0], bad = [null, 1, [], {}, { ...ok, turns: undefined }, { ...ok, turns: {} }, { ...ok, id: 3 }, { ...ok, title: {} }, { ...ok, turns: [null] }, { ...ok, turns: [{ ...t, text: 1 }] },
+    { ...ok, turns: [{ ...t, state: 'lạ' }] }, { ...ok, turns: [{ ...t, logs: [1] }] }, { ...ok, turns: [{ ...t, tasks: [['1']] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'exe', title: '', versions: [{ content: '' }] }] },
+    { ...ok, changes: [{}] }, { ...ok, queue: 'x' }, { ...ok, from: {} }];
+  for (const b of bad) assert.equal(readCard(b), null, JSON.stringify(b));
+  const l = readCards([...bad, ok, { ...ok, id: 'd2', parent: 'd1' }, { ...ok, id: 'd3', parent: 'd9' }, { ...ok, id: 'd4', parent: 'd4' }, ok]);
+  assert.deepEqual(l.map(c => [c.id, c.parent]), [['d1', undefined], ['d2', 'd1'], ['d3', undefined], ['d4', undefined]]);
+  assert.deepEqual(readCards({}), []);
+}
+
+/* ---------- revive ---------- */
+{
+  const run = asked(); apply(run, { t: 'stream', text: 'dở' });
+  const r = revive(again(run)); assert.deepEqual([r.status, last(r).state, last(r).body, r.halted, resumable(r)], ['stopped', 'stopped', 'dở', true, true]);
+  const wait = asked(); apply(wait, { t: 'ask', kind: 'perm', data: { tool: 'Bash', command: 'ls' } });
+  const w = revive(again(wait)); assert.deepEqual([w.status, w.halted, w.decide], ['stopped', true, undefined]);
+  const stop = asked(); upd(stop, { status: 'done' }); const s = revive(again(stop)); assert.deepEqual([s.status, s.halted], ['stopped', undefined], 'bạn tự bấm Dừng: không có cờ');
+  const done = asked(); upd(done, { status: 'done', body: 'x' }); assert.deepEqual([revive(again(done)).status, again(done).halted], ['done', undefined]);
+  assert.equal(revive(again(card({ status: 'todo' }))).status, 'todo');
+  const err = asked(); upd(err, { status: 'error', error: 'e' }); assert.equal(revive(again(err)).retry, undefined);
+  const e2 = revive(again(err)); assert.deepEqual([e2.status, last(e2).state, e2.error, e2.halted], ['error', 'error', 'e', undefined]);
+  last(err).atts = [{ name: 'a', kind: 'pdf' }]; assert.equal(revive(again(err)).retry, false, 'file đã mất: không Thử lại được');
+}
+{ // câu Claude chưa đọc về nháp, trừ câu do nút viết; câu đã được trả lời thì card là Xong; bấm Bắt đầu mà chưa kịp chạy thì vẫn là Todo
+  const c = asked({ draft: 'đang gõ' }); upd(c, { busy: 'đang nghĩ…', body: 'trả lời rồi' }); enqueue(c, { id: 'q', text: 'chờ' }); enqueue(c, { id: 'z', text: 'nút', auto: true });
+  const r = revive(again(c)); assert.deepEqual([r.status, last(r).state, r.halted, r.draft, r.queue], ['done', 'done', undefined, 'chờ\nđang gõ', []]);
+  const t = revive(again(card({ seed: 'Việc: x' }))); assert.deepEqual([t.status, t.halted, t.seed], ['todo', undefined, 'Việc: x']);
+}
+
+/* ---------- trim: đúng thứ tự, dừng khi vừa ---------- */
+{
+  const big = 'x'.repeat(1000), c = asked({ from: { card: 'p', turn: 'q' } }, 't0');
+  for (let v = 0; v < 8; v++) apply(c, { t: 'attach', id: 'd', kind: 'md', title: 'D', content: v + big });
+  for (let i = 1; i < 4; i++) {
+    apply(c, { t: 'log', line: 'L' + big }); apply(c, { t: 'ask', kind: 'perm', data: { tool: 'Edit', command: 'a', change: { old: { text: big, more: 0 }, new: { text: big, more: 0 } } } });
+    Object.assign(last(c), { sid: 's' + i, lastUuid: 'u' + i, tasks: new Map([['1', { t: 'việc', done: false }]]) }); upd(c, { todos: [{ t: 'việc', done: false }], status: 'done', body: 'B' + big });
+    apply(c, { t: 'turn', id: 't' + i, text: 'câu ' + i });
+  }
+  upd(c, { status: 'done', body: 'cuối' + big, changes: [{ path: 'a', status: 'modified', lines: [{ k: '+', t: big }, { k: '-', t: big }, { k: '+', t: big }] }] });
+  const p = json(pack(c)), full = sizeOf(p), was = JSON.stringify(p);
+  const see = x => [x.artifacts[0].versions.length, x.turns.some(t => t.events.some(e => e.change?.new.text)), !!x.changes[0].lines, x.turns.slice(0, -1).some(t => t.logs.length), x.turns.filter(t => t.body).length, !!x.trimmed];
+  assert.equal(trim(p, full), p, 'vừa thì để nguyên');
+  const seen = []; for (let max = full; max > 0; max -= 200) { const x = trim(p, max), s = see(x).join(); if (seen.at(-1) !== s) seen.push(s); if (max > full / 2) assert.ok(sizeOf(x) <= max, 'vừa trần ' + max); }
+  assert.deepEqual(seen, ['8,true,true,true,4,false', '5,true,true,true,4,false', '2,true,true,true,4,false', '1,true,true,true,4,false', '1,false,true,true,4,false', '1,false,false,true,4,false',
+    '1,false,false,false,4,false', '1,false,false,false,3,true', '1,false,false,false,2,true', '1,false,false,false,1,true']);
+  assert.equal(JSON.stringify(p), was, 'bản gốc không đổi');
+  const x = trim(p, 1); assert.deepEqual([x.turns.map(t => t.text), x.turns.map(t => t.sid), x.turns.map(t => t.lastUuid), x.turns[0].tasks, x.turns[0].todos, x.changes[0].add, x.changes[0].del, x.artifacts[0].versions[0].content[0], x.from],
+    [p.turns.map(t => t.text), p.turns.map(t => t.sid), ['u1', 'u2', 'u3', undefined], p.turns[0].tasks, p.turns[0].todos, 2, 1, '7', p.from], 'câu hỏi, session, danh sách việc luôn còn');
+  assert.ok(readCard(json(x)), 'cắt xong vẫn đọc lại được');
+}
+console.log('✓ record: apply, pack, readCard, revive, trim');

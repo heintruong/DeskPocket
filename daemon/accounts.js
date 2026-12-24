@@ -9,10 +9,12 @@ import path from 'node:path';
 import { createSessions, probeAccount, cleanEnv, FALLBACK } from './sessions.js';
 import { FolderLock, Limiter } from './queue.js';
 import { createBlobs } from './blobs.js';
+import { createStore } from './store.js';
+import { createSaved } from './saved.js';
+import { goodId } from './paths.js';
 
-export { FALLBACK };
+export { FALLBACK, goodId };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
-const ID = /^claude(-[a-z0-9]+)*$/; // id thành đường dẫn ~/.<id>: chỉ nhận đúng dạng này, kể cả khi đọc từ file
 const MAX = 8;
 const KINDS = /** @type {Record<string, string>} */ ({ claude: '--claudeai', console: '--console' });
 const NOT_HERE = 'Tab này không còn.';
@@ -40,24 +42,23 @@ export function envFor(id, home, env) {
 }
 
 const goodName = (/** @type {any} */ v) => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= 24;
-export const goodId = (/** @type {any} */ v) => typeof v === 'string' && v.length <= 40 && ID.test(v);
 /** Tên tab lúc mới mở: phần sau `claude-`, viết hoa chữ đầu. @param {string} id */
 const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() + id.slice(8)).slice(0, 24);
 
 /**
  * @typedef {{id: string, name: string, color: string, auth: boolean|null, email: string|null, plan: string|null, models: {id: string, name: string}[],
- *   login: string|null, error: string|null, at: number, seq: number, probing: Promise<void>|null, child: any, query: Function, sessions: ReturnType<typeof createSessions>, store: ReturnType<ReturnType<typeof createBlobs>['of']>}} Acct
+ *   login: string|null, error: string|null, at: number, seq: number, probing: Promise<void>|null, child: any, query: Function, sessions: ReturnType<typeof createSessions>, saved: ReturnType<typeof createSaved>, store: ReturnType<ReturnType<typeof createBlobs>['of']>}} Acct
  * `auth` null: chưa hỏi xong lần đầu · `login`: đang chờ đăng nhập trên trình duyệt · `at`: lần hỏi Claude Code gần nhất, `probing`: lần hỏi đang chạy · `child`: tiến trình `claude auth login`
  */
 
 /**
  * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, allowBypass: boolean, spawn: Function, claude: string, loginMs?: number, [k: string]: any}} o
  * `home`: thư mục nhà, nơi có các instance (test truyền thư mục giả) · `dir`: nơi cất danh sách tab, mặc định `<home>/.deskpocket` ·
- * `claude`: file chạy Claude Code đi kèm SDK · `blobOpts`: cho `createBlobs` (test) · phần còn lại chuyển cho `createSessions` (test)
+ * `claude`: file chạy Claude Code đi kèm SDK · `blobOpts`, `saveOpts`: cho `createBlobs`, `createSaved` (test) · phần còn lại chuyển cho `createSessions` (test)
  */
-export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, blobOpts, ...rest }) {
+export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, blobOpts, saveOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
-  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts); // trần của kho file tính chung mọi tab
+  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), desks = createStore(dir); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
@@ -65,11 +66,11 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
 
   /** @param {{id: string, name: string, color: string}} row @returns {Acct} */
   function open({ id, name, color }) {
-    const store = blobs.of(id);
+    const store = blobs.of(id), saved = createSaved({ store: desks, key: 'desk-' + id, ...saveOpts });
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
-    const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', blobs: store, models: () => a.models }) };
+    const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', blobs: store, saved, models: () => a.models }) };
     accts.set(id, a);
     return a;
   }
@@ -216,7 +217,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     }),
     'acct-cancel': on((a) => { stopLogin(a); publish(); return OK; }),
     /** Đóng tab. Đăng nhập và mọi thứ của instance trên đĩa giữ nguyên: mở lại được bằng acct-add. */
-    'acct-remove': on((a) => {
+    'acct-remove': on(async (a) => {
       if (accts.size < 2) return fail('Đây là tab cuối cùng nên chưa đóng được.');
       if (a.sessions.busy()) return fail(BUSY);
       stopLogin(a);
@@ -225,6 +226,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       accts.delete(a.id); // từ đây lần hỏi đang chạy không ghi gì nữa
       save();
       publish();
+      await a.saved.stop(); // file của bàn ở lại trên đĩa; ghi xong đã, để tab mở lại không gặp lần ghi cũ
       return OK;
     }),
     'acct-check': on((a) => { probe(a); return OK; }),
@@ -245,7 +247,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     /** Hỏi lại các tài khoản có lần hỏi gần nhất cũ hơn `maxAgeMs`, hoặc đang chưa đăng nhập (có thể vừa đăng nhập ở terminal). */
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
     disconnectAll() { for (const a of accts.values()) a.sessions.disconnectAll(); },
-    idle: async () => { await Promise.all([...accts.values()].map((a) => a.sessions.idle())); },
+    /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
+    idle: async () => { await Promise.all([...accts.values()].flatMap((a) => [a.sessions.idle(), a.saved.flush()])); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },
   };
 }

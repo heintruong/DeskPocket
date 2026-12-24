@@ -297,9 +297,9 @@ export async function probeAccount(query) {
 }
 
 /**
- * @typedef {{id: string, text: string, sid: string|null, lastUuid: string|null, files: number, saved: import('./blobs.js').Blob[], tasks: import('./translate.js').Tasks, cut?: boolean}} Turn
+ * @typedef {{id: string, text: string, sid: string|null, lastUuid: string|null, files: number, atts: {name: string, kind: string}[], saved: import('./blobs.js').Blob[], tasks: import('./translate.js').Tasks, cut?: boolean}} Turn
  * `sid`, `lastUuid`: session ghi lượt này và tin cuối của câu trả lời; `lastUuid` null khi Claude chưa thật sự trả lời ·
- * `files`: số file đính kèm của câu; `saved`: những file trong đó nằm trên đĩa, còn đó tới khi card đóng ·
+ * `files`: số file đính kèm của câu, `atts`: tên và loại của chúng; `saved`: những file trong đó nằm trên đĩa, còn đó tới khi card đóng ·
  * `tasks`: danh sách việc của Claude ở cuối lượt này ·
  * `cut`: session có thể đã ghi thêm câu mà người dùng lấy lại, nên lượt sau phải fork ngay sau `lastUuid`, không resume
  *
@@ -320,11 +320,13 @@ export async function probeAccount(query) {
  */
 
 /**
- * `blobs`: kho file đính kèm của tài khoản này · `prefix`: đứng trước id card, để id không trùng giữa các tài khoản · `models`: các model tài khoản này dùng được lúc này
- * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, models?: () => {id: string, name: string}[]}} o
+ * `blobs`: kho file đính kèm của tài khoản này · `prefix`: đứng trước id card, để id không trùng giữa các tài khoản · `models`: các model tài khoản này dùng được lúc này ·
+ * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
+ * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, models?: () => {id: string, name: string}[]}} o
  */
-export function createSessions({ query, emit, allowBypass, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', blobs = createBlobs().of(''), models = () => FALLBACK }) {
+export function createSessions({ query, emit: tell, allowBypass, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', blobs = createBlobs().of(''), models = () => FALLBACK }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
+  const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
   const limitState = { sent: 'allowed' }; // giới hạn dùng là của tài khoản: nhớ qua các lượt
   /** @type {Set<string>} */ const used = new Set();
@@ -553,6 +555,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   /** Câu gõ thêm khi `e` đang chạy. @param {Card} e @param {Item} x */
   function queue(e, x) {
     e.pending.set(x.id, x);
+    saved?.touch(e.id);
     setMode(e, allowed(e, e.mode));
     feedNext(e);
   }
@@ -597,7 +600,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks });
     /** @type {Turn} */ let t;
     const begin = (/** @type {Item} */ x) => {
-      e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
+      e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: x.atts.map(({ name, kind }) => ({ name, kind })), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
       send({ t: 'turn', card: e.id, id: x.id, text: x.text });
       if (tr.todos().some((d) => !d.done)) update({ todos: tr.todos() }); // còn việc dở thì lượt mới mang theo; xong hết thì chờ Claude đụng tới
     };
@@ -678,6 +681,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
       await unlock(e);
       if (e.running === ac) { e.running = null; e.q = null; e.input = null; }
       overs.delete(over);
+      saved?.touch(e.id); // lượt bị dừng: mã session và tin cuối có thể tới sau tin "đã dừng"
     });
     overs.add(over);
   }
@@ -840,7 +844,9 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
 
     /** @param {{card: string}} m */
     async close({ card }) {
-      drop(branch(card));
+      const list = branch(card);
+      drop(list);
+      saved?.gone(list.map((e) => e.id));
       return OK;
     },
 
@@ -865,6 +871,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     /** Mất kết nối hoặc tab khác chiếm: mọi quyết định trả deny, dừng mọi lượt, nhả mọi khóa, xóa bảng. */
     disconnectAll() {
       gen++;
+      saved?.freeze(); // trước khi các card bị bỏ
       decisions.cancelAll(false);
       limitState.sent = 'allowed'; // trang nối lại bắt đầu với limits: null
       drop([...cards.values()]);

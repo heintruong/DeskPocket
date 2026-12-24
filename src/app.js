@@ -11,7 +11,8 @@ import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
-import { last, enqueue, begin, settle, unqueue, putList, claim, resumable } from './turns.js';
+import { last, enqueue, claim, resumable } from './turns.js';
+import { apply as record } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
@@ -163,21 +164,18 @@ const desk={
   if(parent.forking){parent.forking=false;focusPrompt(c)} // you asked for this branch: type right away
   return c;
  },
- turn(c,t){if(alive(c)){begin(c,t);c.fresh=false;render(c);prog(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
+ turn(c,t){if(alive(c)){record(c,{...t,t:'turn'});c.fresh=false;render(c);prog(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
-  const qs=unqueue(c,id);
+  const qs=record(c,{t:'unsent',id});
   if(qs.length){draft(c,[...qs.map(q=>q.text),draftOf(c)].filter(Boolean).join('\n'));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
   render(c);
  },
  update(c,patch){
   if(!alive(c))return;
   if(patch.status&&patch.status!=='wait')c.decide?.settle(c.decide.cancel); // no longer waiting on you
-  const {body,todos,...rest}=patch,t=last(c);Object.assign(c,rest); // body and todos belong to the last turn; error to the card and, below, to the turn it ended
-  if(t&&todos)t.todos=todos;
-  if(patch.changes)c.changed=t;
-  settle(c,patch); // the answer, and how the turn ended: src/turns.js
-  if(patch.context!=null)setContext(patch.context,c.desk);render(c);if(todos||patch.status)prog(c);
+  record(c,{t:'update',patch}); // the card's data: src/record.js
+  if(patch.context!=null)setContext(patch.context,c.desk);render(c);if(patch.todos||patch.status)prog(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
  },
  lost(cs,{error,silent}){ // the connection went: these cards stop with this error. One event, so at most one notification (silent: none)
@@ -185,9 +183,9 @@ const desk={
   try{for(const c of cs){notify.drop(c.id);desk.update(c,{status:'error',busy:null,error,retry:false})}}finally{cutting=false}
   const text=notify.lostNews(cs.length,{...notifyNow(),silent});if(text!=null)notify.show('lost','lost',text);
  },
- list(c,l){if(alive(c)){putList(c,l);render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
- stream(c,text){const t=last(c);if(alive(c)&&t){t.stream+=text;soon(c)}},
- log(c,line){const t=last(c);if(alive(c)&&t){t.logs.push(line);soon(c)}},
+ list(c,l){if(alive(c)){record(c,{...l,t:'list'});render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
+ stream(c,text){if(alive(c)&&last(c)){record(c,{t:'stream',text});soon(c)}},
+ log(c,line){if(alive(c)&&last(c)){record(c,{t:'log',line});soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
  celebrate:c=>alive(c)&&c.desk===cur&&life.celebrate(c.el), // confetti draws over the screen: none for a desk that is not on show
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
@@ -210,10 +208,7 @@ const desk={
 let aseq=0;const odd=new Set();
 function attach(c,{id,kind,title,content,path}){
  if(!KINDS.includes(kind)){if(!odd.has(kind)){odd.add(kind);console.warn(`[desk.attach] loại "${kind}" chưa có trình xem, bỏ qua`)}return null}
- const list=c.artifacts??=[];let a=id!=null&&list.find(x=>x.id===String(id));
- if(!a)list.push(a={id:String(id??'a'+(++aseq)),kind,title:title||'Không tên',path,versions:[]});
- else Object.assign(a,{kind,title:title||a.title,path:path??a.path});
- if(a.versions.at(-1)?.content!==String(content??''))a.versions.push({content:String(content??''),at:Date.now()});
+ const a=record(c,{t:'attach',id,as:id==null?'a'+(++aseq):null,kind,title,content,path});a.title||='Không tên';
  render(c);
  const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
  return a.id;
@@ -239,11 +234,10 @@ function openDecision(c,kind,data,cancel){
  c.decide?.settle(c.decide.cancel);
  sound('wait');
  return new Promise(res=>{
-  const d={kind,...data,cancel,done:false,opened:performance.now()},t=last(c),keep=e=>t?.events.push({...e,at:t.logs.length}); // stays in the turn's history
+  const d={kind,...data,cancel,done:false,opened:performance.now()},turn=last(c)??null; // both the question and the answer stay in the turn's history
   d.settle=(v,note)=>{if(d.done)return;d.done=true;if(c.decide===d)c.decide=null;res(v);
-   if(!alive(c))return;if(note){keep({k:'decide',t:note});c.status='working'}render(c)};
-  const {sel,...asked}=data;keep({k:'ask',kind,...asked});
-  c.decide=d;c.status='wait';render(c);
+   if(!alive(c))return;record(c,{t:'decide',note,turn});render(c)};
+  record(c,{t:'ask',kind,data});c.decide=d;render(c);
  });
 }
 

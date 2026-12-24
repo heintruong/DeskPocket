@@ -46,6 +46,7 @@ src/sfx.js              âm thanh (WebAudio, không cần file)
 src/sprite.js           vẽ nhân vật pixel từ bộ nhân vật
 src/validate.js         luật hợp lệ của nhân vật (dùng chung app và script)
 src/panel.js            bảng Cài đặt
+src/record.js           dữ liệu của card: dựng từ tin, đổi ra JSON và ngược lại, cắt bớt (giao diện và daemon dùng chung)
 src/wire.js             hợp đồng tin trình duyệt ↔ daemon (dùng chung hai bên)
 src/vendor/lit-html/    thư viện vẽ lit-html 3.3.3 chép từ npm (BSD-3, nguồn ở README.md trong thư mục)
 daemon/server.js        daemon local: phục vụ giao diện, SSE + POST
@@ -59,6 +60,8 @@ daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm v
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
 daemon/blobs.js         kho file đính kèm: ảnh, PDF, chữ trong bộ nhớ, loại khác trên đĩa; hạn, trần
 daemon/rundir.js        thư mục tạm của lần chạy, dọn thư mục daemon chết để lại
+daemon/saved.js         bản lưu của mỗi bàn: dựng card từ tin đã phát, gom rồi ghi trễ
+daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test daemon/`)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
@@ -72,6 +75,7 @@ scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
 scripts/layout-test.mjs  kiểm tra xếp chỗ card và đường nối (src/layout.js)
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
+scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
 scripts/notify-test.mjs  kiểm tra thông báo và tiêu đề tab với Notification giả (src/notify.js)
 scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js)

@@ -49,7 +49,7 @@ Cả hai nửa đã chạy (lát 1). Mở với `?mock` thì backend là `src/mo
 | Tiến trình nền | **Node**, viết **JavaScript ESM** có `// @ts-check` và JSDoc, không build. Không dùng Rust: SDK không có bản Rust, và thời gian chờ nằm ở model | [Chốt] |
 | `node_modules` | Chỉ có trong `daemon/`. Giao diện không có bước build, không có `node_modules` | [Chốt] |
 | Card ↔ session | **Mỗi card một session** (chủ dự án duyệt 22/12, plan lát 2). Gõ tiếp vào card thì tiếp session đó. Rẽ nhánh hay tách việc từ một lượt thì fork ngay sau câu trả lời của lượt đó (mục 5). Claude không tự mở thêm card việc | [Chốt] nguyên tắc |
-| Lưu bàn làm việc | Lát 1 **chưa lưu**. Tải lại trang là bàn trống | [Chốt] |
+| Lưu bàn làm việc | Daemon giữ bản gốc và ghi mỗi tab một file trong `~/.deskpocket/` (mục 6, "Lưu bàn"; [plan lát 3](plans/2026-12-24-lat-3-luu-tru.md)). **Hiện mới ghi, chưa đọc lại:** tải lại trang vẫn là bàn trống | [Chốt] 24/12 |
 | Đăng nhập | Khi phát triển: dùng đăng nhập Claude Code sẵn có. **Trước khi phát hành cho người khác** phải chuyển sang API key hoặc được Anthropic duyệt (tài liệu Agent SDK không cho sản phẩm bên thứ ba cung cấp đăng nhập claude.ai) | [Chốt] |
 | Công nghệ giao diện | Giữ **JavaScript thuần**, thêm **lit-html** làm thư viện vẽ, chuyển dần từng phần (mục 3). Thư viện khác vẫn phải hỏi | [Chốt] 22/12 |
 | File khi nhiều nhánh chạy song song | Fork không tách file. **Xếp hàng theo thư mục:** mỗi thư mục chỉ một lượt sửa file chạy tại một thời điểm, lượt khác hiện "đang chờ"; hỏi đáp vẫn song song. Git worktree để sau | [Chốt] 22/12 |
@@ -84,6 +84,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | `src/state.js` | Mọi card (`cards`), các bàn (`layers`: camera, vòng ngữ cảnh), bàn đang mở (`cur`, `cam`), `layer(id)` lấy bàn theo id và tạo nếu chưa có, `showLayer(id)` đổi bàn, `world` (khung chứa mọi bàn), `MOCK` (đang mở `?mock`), hàm tra card (`here`, `kids`, `alive`, `nameOf`, `cardOf`) | Không vẽ card |
 | `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`) | Không biết nội dung card |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
+| `src/record.js` | Dữ liệu của card: áp một tin vào card (`apply`), đổi ra JSON và ngược lại (`pack`, `readCard`, `revive`), cắt bớt (`trim`). Daemon dùng chung | Không DOM, không vẽ, không chứa lời cho người dùng: lời ghi quyết định, tên mặc định do `app.js` đưa vào |
 | `src/beside.js` | Nội dung card đi kèm: tài liệu, Thành quả, Tiến độ (`worked`, `progTpl`); khung chạy HTML của agent | Không tự ghim hay gỡ card |
 | `src/attach.js` | File đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên, lời cho mã lỗi (`SAY`) | Không biết card, không import lit-html (cầu nối và test Node cũng dùng) |
 | `src/att-view.js` | Thẻ của file đính kèm và hộp xem ảnh lớn | Chỉ vẽ |
@@ -100,6 +101,7 @@ app.js → card-view.js → beside.js → state.js → ui.js → life.js, desks.
          card-view.js, beside.js → att-view.js
 bridge.js, mock.js → attach.js → wire.js
 app.js → layout.js   → state.js
+app.js, daemon/saved.js → record.js → turns.js, artifact.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js
          widgets.js  → look.js
 ```
@@ -115,7 +117,8 @@ app.js → widgets.js  → widgets/*.js → ui.js, controls.js
 | Việc | File |
 |---|---|
 | Card Tiến độ, thêm loại card đi kèm | `beside.js`; lượt nào có danh sách và luật thu gọn ở `turns.js` (`listed`, `foldTodos`); CSS `.prog`, `.td` ở `index.html` |
-| Lưu và mở lại bàn (lát 3) | Đọc từ `state.js`: card ở `cards`, camera và vòng ngữ cảnh qua `layer(id)`. Dựng lại qua `addCard` trong `app.js`, nhớ đẩy bộ đếm `seq` qua id lớn nhất đã lưu. Trên card còn có thứ chỉ của màn hình, không lưu: `el`, `inner`, `chibi`, `decide`, `confirm`, `sq`; trên lượt là `ans`, trên danh sách là `sel` (một `Set`). `changed` trỏ thẳng tới một lượt trong `turns`, nên lưu id của lượt đó |
+| Card có thêm một trường cần lưu | Bảng `CARD`, `TURN` trong `record.js` (tên và kiểu; trường không có tên ở đó thì không được ghi), kèm ca trong `scripts/record-test.mjs` |
+| Mở lại bàn (lát 1b) | Đọc từ `state.js`: card ở `cards`, camera và vòng ngữ cảnh qua `layer(id)`. Dựng lại qua `addCard` trong `app.js`, nhớ đẩy bộ đếm `seq` qua id lớn nhất đã lưu. Trên card còn có thứ chỉ của màn hình, không lưu: `el`, `inner`, `chibi`, `decide`, `confirm`, `sq`; trên lượt là `ans`, trên danh sách là `sel` (một `Set`). `changed` trỏ thẳng tới một lượt trong `turns`, nên lưu id của lượt đó |
 | Đổi cách card việc trông ra sao | `card-view.js`, CSS ở `index.html` |
 | Nút mới trên card | HTML ở `card-view.js` với `data-act`, xử lý ở `ACT` trong `app.js` |
 | Luật xếp chỗ, hình đường nối | `layout.js`, thêm ca vào `scripts/layout-test.mjs` |
@@ -170,7 +173,7 @@ Bảng ở [AGENTS.md](../AGENTS.md) mục 3 giữ nguyên. Thêm cho phần tí
 3. **Giao diện không biết gì về SDK.** Không import SDK, không đọc message thô của Claude. Chuyển từ message của SDK sang sự kiện card là việc của daemon.
 4. **Giữa trình duyệt và daemon chỉ có JSON, chỉ gọi card bằng id.** Không truyền object, hàm hay Promise.
 5. **Cầu nối lọc trường.** `desk.update` đang gộp nguyên patch vào card (`Object.assign`), và `addCard` cho dữ liệu ghi đè `id`, `el`. Cầu nối chỉ cho qua các trường dữ liệu đã khai báo trong [UI-SPEC.md](UI-SPEC.md) mục 2.
-6. **Một chỗ giữ sự thật.** Lát 1: sự thật về bàn nằm trong trình duyệt, sự thật về session nằm ở daemon. Mất kết nối thì daemon dừng mọi việc (mục 6), nên hai bên không lệch nhau. Khi làm lưu trữ, sự thật chuyển hẳn sang daemon.
+6. **Một chỗ giữ sự thật.** Lát 1: sự thật về bàn nằm trong trình duyệt, sự thật về session nằm ở daemon. Mất kết nối thì daemon dừng mọi việc (mục 6), nên hai bên không lệch nhau. Lát 3 chuyển sự thật sang daemon: từ lát 1a daemon đã dựng và ghi bản sao của card, từ lát 1b giao diện mới dựng lại bàn từ đó.
 
 ## 5. Ánh xạ thao tác giao diện ↔ Agent SDK
 
@@ -296,6 +299,14 @@ Loại `other` không nằm trong câu: daemon ghi ra đĩa, câu mang khối ch
 
 **Mất kết nối và nhiều tab trình duyệt (lát 1):** chỉ một tab trình duyệt hoạt động (khác với tab tài khoản trong app); tab thứ hai được báo "đang mở ở tab khác". Mất kết nối thì daemon **trả deny cho mọi `canUseTool` đang chờ**, dừng mọi lượt đang chạy **của mọi tài khoản**. Cầu nối tự chuyển các card đang chạy hoặc đang chờ sang lỗi. Không có cơ chế này, một lượt có thể treo mãi chờ câu trả lời không bao giờ tới.
 
+**Lưu bàn (lát 1a: chỉ ghi).** `daemon/saved.js` nghe mọi tin mà `createSessions` phát, áp chúng bằng cùng hàm `apply` với giao diện, thêm thứ chỉ daemon biết (mã session, tin cuối và danh sách việc của từng lượt, cấu hình, câu chưa đọc, card và lượt nguồn), rồi ghi cả bàn vào `desk-<id tab>.json` qua `daemon/store.js`.
+- **Lúc ghi:** yên 2 giây, chậm nhất 5 giây sau thay đổi đầu; ngay khi lượt kết thúc, đóng card, mất kết nối, tắt daemon (`idle` chờ ghi xong). `kill -9` thì mất tối đa khoảng 5 giây cuối. Không ghi được thì lượt vẫn chạy, daemon báo ở terminal, tự ghi lại tối đa 3 lần cách nhau 5 giây, và thử lại mỗi khi có thay đổi mới. Một card không gói được thì chỉ card đó vắng mặt trong lần ghi.
+- **Hình dạng:** `{version, n, cards: [...]}`, card cha đứng trước card con; `n` là số lớn nhất đã dùng làm id card. Card quá 2 MB thì `trim` cắt lịch sử cũ cho tới khi vừa. Đó **không phải trần cứng**: lượt cuối, bản mới nhất của mỗi tài liệu, câu hỏi, mã session và danh sách việc không bao giờ bị cắt.
+- **Bộ nhớ:** thứ bị cắt khỏi file thì bản ghi trong daemon cũng bỏ, cùng lúc gói (chậm nhất 5 giây sau thay đổi). Còn lại không có trần: phần không bị cắt nói trên, và số card trên bàn.
+- **Dòng danh sách → card con:** tin `split` chỉ mang chữ, nên daemon chỉ nối khi có đúng một dòng cùng chữ chưa có card; trùng chữ thì để trống.
+- **Mất kết nối:** card vẫn nằm trong file đúng như lúc đó (`working`, lượt `running`); lúc đọc lại `revive` mới đổi thành "Đã dừng". Câu hỏi đầu tiên sau khi nối lại, khởi động lại daemon hay mở lại tab **bắt đầu file mới**, vì bàn trên màn hình cũng trống. Lát 1b bỏ luật này.
+- **Chưa có trong file:** lời ghi quyết định (tin `answer` chưa mang nó, chờ VERSION 9), vị trí, cỡ, card ghim, nháp, ghi chú (tin `view`, lát 1b).
+
 ## 7. Bảo mật tiến trình nền [bắt buộc trước khi chạy agent thật]
 
 Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên localhost, nên mọi trang web đang mở đều có thể thử nối vào. Một trang web khác vẫn gửi được yêu cầu tới cổng này (CORS không ngăn việc gửi, chỉ ngăn việc đọc), nên không được tin vào luật CORS.
@@ -317,7 +328,7 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
 12. **Chống nhúng khung và CSP.** Trang app có `X-Frame-Options: DENY`, `frame-ancestors 'none'`, và daemon từ chối khi `Sec-Fetch-Dest` nói trang đang được nạp làm khung. CSP: script chỉ từ chính daemon (không script viết thẳng trong trang), chỉ nối về daemon; style viết thẳng vẫn phải cho phép. Ngoại lệ duy nhất cho nhạc: `media-src https://purrplecat-audio.pages.dev`, để thẻ `<audio>` của radio phát được; không thêm máy chủ nào khác, không nới `connect-src`. HTML của agent chạy trong `src/frame.html`, có CSP `sandbox` riêng, không mạng, khác origin với app.
 13. **Tài liệu do Claude tạo là nội dung không tin được**, và từ lát 2 nó tự ra bàn, không cần bạn bấm. `md` đi qua `md()` (escape hết), tên và đường dẫn qua `esc()`, `html` chỉ chạy trong `src/frame.html`. Giới hạn 200.000 ký tự, tên 200 ký tự. File đọc để hiện phải nằm trong thư mục sau `realpath`, không đi theo symlink. Đã thử với Claude thật: `fetch`, ảnh và `Image()` trong trang không gửi được yêu cầu nào, trang không chạm được vào app, và script lặp vô tận không treo bàn (Chrome). Mốc Claude đặt thì chỉ là một dòng chữ qua `reveal()`, có chấm rỗng để không giả được mốc do bàn ghi ("Bạn đã cho phép…").
 14. **Chữ do Claude viết có thể thành câu hỏi** (dòng danh sách được tách, đoạn trích), mà Claude thì có thể chép từ một file lạ. Vì vậy: không gì chạy trước khi bạn bấm Bắt đầu, và mọi chữ sẽ gửi đều hiện trên card. Claude Code vốn tự đọc `@đường-dẫn` trong câu hỏi mà không qua hook và không hỏi: một dòng có `@~/…` đủ để đưa file ngoài thư mục vào lượt. `locked` đặt `CLAUDE_CODE_DISABLE_FILE_MENTIONS=1` cho mọi phiên, nên Claude phải gọi `Read` và đi qua hook như mọi lần đọc.
-15. **Tài khoản** (`daemon/accounts.js`). Mỗi tab là một instance Claude Code ở thư mục nhà: `claude` (`~/.claude`) hoặc `claude-<tên>` (`~/.claude-<tên>`, là `CLAUDE_CONFIG_DIR` của tab). Dữ liệu của riêng DeskPocket chỉ còn `~/.deskpocket/` (thư mục `0700`) với `accounts.json` (`0600`, bản 2: danh sách tab đang mở, chỉ có id, tên, màu; đọc được bản 1, `main` thành `claude`, dòng khác bỏ). DeskPocket không giữ mật khẩu, mã hay API key: token nằm ở chỗ Claude Code tự cất.
+15. **Tài khoản** (`daemon/accounts.js`). Mỗi tab là một instance Claude Code ở thư mục nhà: `claude` (`~/.claude`) hoặc `claude-<tên>` (`~/.claude-<tên>`, là `CLAUDE_CONFIG_DIR` của tab). Dữ liệu của riêng DeskPocket chỉ còn `~/.deskpocket/` (thư mục `0700`) với các file bàn (điểm 17) và `accounts.json` (`0600`, bản 2: danh sách tab đang mở, chỉ có id, tên, màu; đọc được bản 1, `main` thành `claude`, dòng khác bỏ). DeskPocket không giữ mật khẩu, mã hay API key: token nằm ở chỗ Claude Code tự cất.
     - `id` là tên instance, khớp `/^claude(-[a-z0-9]+)*$/`, là chuỗi, dài tối đa 40; kiểm cả khi nhận từ trình duyệt (`acct-add`) lẫn khi đọc từ file, vì id thành đường dẫn `~/.<id>`. Các tin khác chỉ dùng id để tra trong danh sách.
     - Thư mục của instance phải là **thư mục thật nằm ngay trong thư mục nhà**: symlink (có thể trỏ ra ngoài) và file thì không mở, không liệt kê. Instance mới được tạo bằng `mkdir` không đệ quy, quyền `0700`. Với instance có sẵn daemon không đổi quyền, không ghi gì vào đó. Lúc khởi động, tab có instance đã mất khỏi đĩa thì bỏ khỏi danh sách, không tạo lại.
     - Daemon **không đăng xuất và không xóa** instance nào: không còn chỗ nào gọi `claude auth logout` hay xóa thư mục. Đóng tab chỉ bỏ tab khỏi danh sách.
@@ -330,6 +341,7 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
     - **Ngoại lệ đọc** (`inAttached` trong `daemon/sessions.js`): `Read`, `Glob`, `Grep` vào thư mục đính kèm của **chính card đó** thì không hỏi. So trên đường dẫn thật; mẫu `Glob` có `..` thì không được, và trong thư mục có symlink, hard link hay thư mục con (daemon không bao giờ tạo) thì bỏ cả ngoại lệ. Card khác, tab khác, và cả nhánh rẽ ra từ card đó đều bị từ chối. `Write`, `Edit`, `NotebookEdit` vào `att/` luôn bị từ chối; so bằng định danh thư mục (`under` trong `daemon/paths.js`), nên viết hoa hay đi qua `/System/Volumes/Data` cũng không lọt.
     - **`Bash` không có ngoại lệ:** lệnh nhắc tới đường dẫn đó vẫn qua thẻ xin quyền như mọi đường dẫn ngoài thư mục. Sandbox không đổi: nó cho đọc mọi chỗ không bị cấm và không cho ghi vào đó. Đã xác nhận bằng chạy thật trên macOS ngày 24/12 (`unzip` đọc được, `touch` bị từ chối); chưa xác nhận trên Linux.
     - **Dọn:** đóng card, xóa tab, mất kết nối, hết 10 phút chưa dùng, daemon thoát. Daemon chết đột ngột thì lần khởi động sau xóa thư mục `dp-<pid>-…` của những tiến trình không còn chạy (`sweep`). Trước mỗi lượt daemon kiểm lại thư mục tạm: không phải thư mục thật, không phải của mình, hoặc quyền khác `0700` thì mở thư mục mới.
+17. **Bản lưu của bàn** (`daemon/store.js`, `daemon/saved.js`). Hội thoại, lệnh, diff, tài liệu nằm dạng **chữ thường, không mã hóa** trong `~/.deskpocket/desk-<id tab>.json` (đã duyệt 24/12), file `0600`, cùng mức với session trong `~/.claude/projects`. Tên tab kiểm bằng `goodId` trước khi thành tên file. Ở tầng card, lượt, file đính kèm và danh sách việc chỉ ghi các trường có tên trong `src/record.js`; bên trong `events`, `todos`, `tasks`, `changes`, `artifacts`, `cfg` thì ghi nguyên thứ daemon đã phát ra cho giao diện hoặc tự giữ. Không nội dung hay hình thu nhỏ của file đính kèm (chỉ tên và loại), không token, cookie, biến môi trường của daemon; nhưng chữ mà Claude viết hay lệnh nó chạy thì lưu nguyên, kể cả khi có bí mật trong đó, và dòng log có thể chứa đường dẫn thư mục đính kèm tạm. Ghi ra file tạm rồi `rename`; thư mục là symlink thì từ chối ghi, quyền rộng hơn `0700` thì siết lại. File hỏng đổi tên thành `.hong-<giờ>`, file do bản DeskPocket mới hơn ghi thành `.moi-<giờ>`, không bao giờ ghi đè lên chúng.
 
 **Rủi ro đã biết, đã chấp nhận:**
 - `managedSettings` bị bỏ qua trên máy có cấu hình quản lý của công ty (MDM, `managed-settings.json`), và cấu hình của công ty thì có hiệu lực. Cấu hình của dự án vẫn không nạp, vì `projectConfigRoot` chặn trước. Chưa thử trên máy như vậy.
@@ -362,7 +374,7 @@ Ngày 22/12 chủ dự án chọn theo khuyến nghị cả bốn điểm. Kết
 |---|---|---|---|---|---|
 | R1 | Nghiêm trọng | Daemon mở cổng localhost, chạy được lệnh: trang web lạ có thể điều khiển (kể cả qua DNS rebinding) | Mục 7, mục 2–4, 11, 12 | 1, trước mọi thứ | Xong. Review cuối tìm thêm: `GET //` làm sập daemon, app nhúng được vào khung; đã sửa, có test chạy server thật |
 | R2 | Nghiêm trọng | `cwd` không giới hạn được lệnh Bash; "Không thư mục" không có sẵn trong SDK; giao diện có chip "Bỏ qua quyền" | Mục 7, mục 5–8; sandbox và chặn "Bỏ qua quyền" (Q4, Q5) | 1 | Xong. Chip "Bỏ qua quyền" vẫn hiện, daemon từ chối khi không có cờ |
-| R3 | Lớn | Sự thật nằm trong trình duyệt: tải lại trang mất bàn, session ở daemon chạy tiếp hoặc treo chờ quyết định | Mục 6 (mất kết nối thì deny và dừng hết); lát lưu trữ chuyển sự thật sang daemon | 1, 3 | Phần lát 1 xong (mất kết nối thì deny và dừng hết). Lát 3 còn: sự thật chuyển sang daemon |
+| R3 | Lớn | Sự thật nằm trong trình duyệt: tải lại trang mất bàn, session ở daemon chạy tiếp hoặc treo chờ quyết định | Mục 6 (mất kết nối thì deny và dừng hết); lát lưu trữ chuyển sự thật sang daemon | 1, 3 | Phần lát 1 xong (mất kết nối thì deny và dừng hết). Lát 3, phần 1a: daemon đã dựng và ghi bản gốc; còn phát lại cho giao diện (1b) và nối lại session (2) |
 | R4 | Lớn | Hợp đồng `backend` truyền object, `desk`, Promise; không có `backend.close` | Cầu nối mới, giao thức mục 6, thêm `close` vào [UI-SPEC.md](UI-SPEC.md) mục 6 | 1 | Xong |
 | R5 | Lớn | Mỗi card chỉ một quyết định mở; quyết định sau tự hủy quyết định trước | Daemon xếp hàng theo card (mục 6) | 1 | Xong |
 | R6 | Lớn | Cấu hình `~/.claude` mặc định được nạp hết: quyền, hook cá nhân có thể chạy ngầm, lệnh không qua `canUseTool` | Q3, `projectConfigRoot` (mục 7, điểm 10) | 1 | Xong. Review cuối thấy `.claude/settings.json` **của dự án** vẫn chạy được mã dù có `managedSettings`; nay không nạp nữa. Chưa thử trên máy có cấu hình quản lý |
@@ -375,7 +387,7 @@ Ngày 22/12 chủ dự án chọn theo khuyến nghị cả bốn điểm. Kết
 | R13 | Vừa | Vòng ngữ cảnh là một vòng chung, ngữ cảnh thật theo từng session | Theo card đang chọn hoặc đang mở | 1 | Xong, khác hướng ghi ở đây: vòng hiện card được cập nhật gần nhất |
 | R14 | Vừa | Mỗi `query()` là một tiến trình Claude Code; nhiều nhánh cùng chạy tốn máy | Giới hạn số lượt chạy cùng lúc, hiện hàng đợi | 1 | Xong (tối đa 3 lượt) |
 | R15 | Vừa | `backend.files` là mảng tĩnh; regex `@[\w./-]+` bỏ sót đường dẫn có dấu cách hoặc tiếng Việt | Hỏi daemon theo thư mục; sửa regex | 1 | Một phần: danh sách theo thư mục và chữ tiếng Việt được; đường dẫn có dấu cách vẫn bị cắt |
-| R16 | Vừa | Một object card trộn dữ liệu, DOM, cờ giao diện, quyết định đang mở | Cầu nối lọc trường (mục 4); khi lưu chỉ lấy phần dữ liệu | 1, 3 | Phần lát 1 xong (cầu nối lọc trường). Lát 3 còn: chỉ lưu phần dữ liệu |
+| R16 | Vừa | Một object card trộn dữ liệu, DOM, cờ giao diện, quyết định đang mở | Cầu nối lọc trường (mục 4); khi lưu chỉ lấy phần dữ liệu | 1, 3 | Phần lát 1 xong (cầu nối lọc trường). Lát 3, phần 1a: card và lượt chỉ lưu các trường có tên trong `src/record.js` |
 | R17 | Nhỏ | Màu của người giao task chèn vào `style` mà không escape (`src/app.js`, phần task và khung chi tiết) | Escape hoặc chỉ nhận tên token | 1 | Xong |
 | R18 | Nhỏ | `src/app.js` nạp cứng mock; file dài khoảng 780 dòng | Chọn backend theo cấu hình (`?mock`); tách `desk` và kho card ra file riêng khi làm cầu nối | 1 | Xong: chọn backend bằng `?mock`; kho card ở `src/state.js`, phần vẽ và xếp chỗ ra file riêng (mục 3, Bản đồ module giao diện). `desk` cố ý ở lại `app.js` |
 | R19 | Nhỏ | Giao diện tự đổi vài thứ thẳng trên card: kéo, `fresh`, chọn, `locked`, `cfg.mode` | Đi qua một hàm chung khi làm lưu trữ hoặc làm việc chung; riêng `cfg.mode` phải gửi cho daemon ngay lát 1 | 1, 3 | Phần lát 1 xong (`cfg`, gồm chế độ, gửi theo mỗi lượt, áp từ lượt sau). Phần còn lại: lát 3 |

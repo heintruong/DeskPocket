@@ -58,7 +58,7 @@ export function unqueue(c, id) {
 
 // A list Claude made belongs to the turn it was made in: {id, title, items: [{title, detail, ref, card, asked}], sel}.
 // The same id again in that turn replaces it; a row that already has a card keeps it. `card`: the id of the card a row became.
-const same = (a, b) => a.title === b.title && (a.ref || '') === (b.ref || '') && (a.detail || '') === (b.detail || '');
+export const same = (a, b) => a.title === b.title && (a.ref || '') === (b.ref || '') && (a.detail || '') === (b.detail || '');
 export function putList(c, { id, title, items }) {
   const ls = last(c)?.lists; if (!ls) return;
   let l = ls.find(x => x.id === id); if (!l) ls.push(l = { id, items: [] });

@@ -190,13 +190,18 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
   for (const d of ['sandbox allow-scripts', "default-src 'none'", "frame-ancestors 'self'"]) assert.ok(f.headers['content-security-policy'].split('; ').includes(d), d);
 });
 
-test('SIGTERM: thoát êm và dọn thư mục tạm', async () => {
+test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạm', async () => {
   const mine = () => fs.readdirSync(tmp).filter(d => d.startsWith(`dp-${child.pid}-`));
   assert.equal(mine().length, 1);
+  const { res } = await req('/events', { headers: { cookie }, keep: true }), desk = path.join(home, '.deskpocket'); // chưa đăng nhập và API là cổng chết: lượt này không tới được Claude
+  res.on('error', () => {}); await new Promise(r => res.once('data', r));
+  assert.equal(JSON.parse((await post({ t: 'ask', req: 1, acct: 'claude', text: 'giữ câu này', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [] })).text).t, 'ok');
   const code = new Promise(r => child.once('exit', r));
   child.kill('SIGTERM');
   assert.equal(await code, 0);
   assert.equal(mine().length, 0);
+  assert.deepEqual([fs.readdirSync(desk).sort(), fs.statSync(path.join(desk, 'desk-claude.json')).mode & 0o777], [['accounts.json', 'desk-claude.json'], 0o600]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(desk, 'desk-claude.json'), 'utf8')).cards.map(c => [c.id, c.turns[0].text]), [['d1', 'giữ câu này']]);
 });
 
 test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ; của daemon còn sống, symlink và tên khác thì để yên', async () => {
