@@ -28,10 +28,10 @@ const pad = n => String(n).padStart(2, '0');
 
 /** @typedef {Map<string, {t: string, done: boolean, now?: true}>} Tasks danh sách việc của Claude: task id -> mục; `now`: đang làm */
 
-/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks}} o
+/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string}} o
  * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` ·
- * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng */
-export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map() }) {
+ * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) */
+export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map(), hide = (s) => s }) {
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
@@ -117,7 +117,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         if (JSON.stringify(list()) !== was) sendTodos();
       } else if (b.is_error && !quiet.has(b.tool_use_id)) {
         const c = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
-        emit({ t: 'log', card, line: '✕ ' + cut(c, 80) });
+        emit({ t: 'log', card, line: '✕ ' + cut(hide(c), 80) });
       }
     }
   }
@@ -140,7 +140,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
       sendLimits();
       update({ status: 'error', busy: null, error: rateMessage() });
     } else if (m.is_error) {
-      update({ status: 'error', busy: null, error: cut(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.'), 160) });
+      update({ status: 'error', busy: null, error: cut(hide(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.')), 160) });
     } else {
       failed = false;
       const a = answer(texts.join('\n\n') || String(m.result ?? ''));

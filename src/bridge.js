@@ -185,7 +185,7 @@ function born(id, card, data) {
   if (data.status) effects(card, data);
 }
 const ASK = {
-  perm: [(c, d, told) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change }, told), 'cần bạn duyệt!'],
+  perm: [(c, d, told) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change, mcp: d.mcp, forCard: d.forCard }, told), 'cần bạn duyệt!'],
   plan: [(c, d, told) => desk.approve(c, { plan: d.plan }, told), 'duyệt giúp nha!'],
   choice: [(c, d, told) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }, told), 'hỏi bạn nè!'],
 };

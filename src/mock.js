@@ -74,6 +74,7 @@ const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' },
 const pick = (text, cfg) =>
   /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
+  : /\bmcp\b/i.test(text) ? 'mcp'
   : /jira|devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
   : cfg?.mode === 'plan' || /kế hoạch|\bplan\b/i.test(text) ? 'plan'
   : /mockup|html|trang web|landing/i.test(text) ? 'mockup'
@@ -414,6 +415,26 @@ async function task(c, desk, go, { text, cfg }) {
     { next: COMMIT, changes: [{ path: w.edit, status: 'modified', lines: w.diff }, ...(w.more || [])] }, 'xong rồi ✨');
 }
 
+// a tool of an MCP server the user installed: every argument is shown, as text. "mcp jira" is the same card without a Jira connection
+async function mcp(c, desk, go, { text }) {
+  const off = /jira/i.test(text);
+  desk.update(c, { jira: off ? 'off' : null });
+  if (off) return finish(c, desk, go, 'Chưa nối Jira.');
+  const arg = (k, v, more = 0) => ({ k, v: { text: v, more } });
+  for (const [forCard, server, tool, args] of [
+    [true, 'notes', 'create_page', [arg('title', 'Ghi chú họp <b>25/12</b>'), arg('tags', '[\n  "họp",\n  "sprint 14"\n]'),
+      arg('content', Array.from({ length: 30 }, (_, i) => `${i + 1}. **Việc ${i + 1}** của tuần này, chờ xác nhận`).join('\n'), 212)]],
+    [false, 'bsk', 'browser_navigate', [arg('url', 'http://localhost:3000/login')]],
+    [true, 'notes', 'list_pages', []],
+  ]) {
+    desk.mood(c, 'wait', 'cần bạn duyệt!');
+    const ok = await desk.permission(c, { tool: `mcp__${server}__${tool}`, command: `${server} · ${tool}`, mcp: { server, tool, args }, forCard });
+    go.check(); desk.mood(c, 'type', 'typing!');
+    desk.log(c, ok ? `› mcp__${server}__${tool}` : `✕ Bỏ qua ${tool} (bạn đã từ chối)`);
+  }
+  await finish(c, desk, go, 'Đã chạy xong các công cụ bạn cho phép.');
+}
+
 // commit / PR / deploy: the steps run on the card that asked for them, then Claude suggests what could come next
 async function action(c, desk, go, it, kind) {
   const A = ACTIONS[kind], run = desk.run(c, { label: A.label, steps: A.steps });
@@ -423,4 +444,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, doc, mockup, plan, files, tidy, devlog, task };
+const SCENES = { chat, doc, mockup, plan, files, tidy, devlog, task, mcp };

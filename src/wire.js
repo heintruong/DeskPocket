@@ -1,11 +1,11 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 11;
+export const VERSION = 12;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
 // `close`: cất cả nhánh vào kho "Đã đóng"; `ok` có thêm `id` là mục vừa cất, không có khi nhánh trống nên bỏ hẳn.
-// `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
+// `answer.value` của xin quyền: true, false, hoặc 'card' (cho phép công cụ này trong cả card; daemon chỉ nhận khi thẻ có `forCard`). `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
 // Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
 // `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
 export const FROM_UI = {
@@ -74,8 +74,8 @@ export function check(table, msg) {
   return null;
 }
 
-// Các trường card mà `update` được đổi; khóa khác bị bỏ.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes'];
+// Các trường card mà `update` được đổi; khóa khác bị bỏ. `jira`: 'off' khi lượt này không có công cụ Jira, null khi đã nối lại; không lưu.
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'jira'];
 
 export function cleanPatch(patch) {
   const out = {};

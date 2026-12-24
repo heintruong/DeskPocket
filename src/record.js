@@ -62,7 +62,7 @@ const shape = (must, may = {}) => v => obj(v) && Object.keys(must).every(k => mu
 const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: one('+', '-', ' '), t: str });
 // What a card shows goes through these, field by field: a file on the disk is not to be trusted, and one odd value would break the drawing of the card
 const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str }), choice: shape({ question: str, options: arr(shape({ label: str }, { hint: str })) }),
-  perm: shape({ command: str }, { tool: str, change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
+  perm: shape({ command: str }, { tool: str, mcp: shape({ server: str, tool: str, args: arr(shape({ k: str, v: PART })) }), change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
 const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });

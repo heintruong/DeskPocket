@@ -31,7 +31,7 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 11, accounts: two });
+const welcome = () => got('welcome', { version: 12, accounts: two });
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
@@ -74,6 +74,16 @@ r.status = 'working'; answer(true); await tick();
 assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, sent.at(-1).ask, sent.at(-1).value], ['answer', 'claude', 'a1', true]);
 got('update', { card: 'd2', patch: { status: 'working' } });
 assert.deepEqual(calls.at(-1), ['mood', 'type']);
+
+// công cụ MCP: tham số và quyền "cả card" tới được thẻ, câu trả lời 'card' về nguyên vẹn
+{ const mcp = { server: 'notes', tool: 'add', args: [{ k: 'a', v: { text: '<b>', more: 0 } }] };
+  got('update', { card: 'd2', patch: { status: 'wait' } });
+  got('ask', { acct: 'claude', ask: 'm1', card: 'd2', kind: 'perm', data: { tool: 'mcp__notes__add', command: 'notes · add', forCard: true, mcp } });
+  assert.deepEqual([perm.mcp, perm.forCard], [mcp, true]);
+  r.status = 'working'; answer('card'); await tick();
+  assert.deepEqual([sent.at(-1).t, sent.at(-1).ask, sent.at(-1).value], ['answer', 'm1', 'card']);
+  got('update', { card: 'd2', patch: { status: 'working' } });
+  assert.deepEqual(calls.at(-1), ['mood', 'type']); }
 
 // câu hỏi lựa chọn và kế hoạch: đúng dữ liệu tới bàn, đúng giá trị về daemon
 for (const [kind, data, value] of [['choice', { question: 'Màu?', options: [{ label: 'Đỏ', hint: '' }], multi: true, at: '1/2' }, ['Đỏ']], ['choice', { question: 'q', options: [], multi: false, at: undefined }, null], ['plan', { plan: '# A' }, { ok: false, note: 'sửa' }]]) {

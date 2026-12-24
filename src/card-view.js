@@ -25,9 +25,10 @@ export const errBox=c=>{
 };
 // the mode is on the button below; what was chosen before does not carry over by itself
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
+const NO_JIRA='Chưa nối Jira nên Claude không xem được việc trên đó. Kiểm tra máy chủ t4c-jira trong Claude Code rồi hỏi lại. Việc khác vẫn làm được.';
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
- const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED); // without a folder there is nothing to allow
+ const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED)||(c.jira==='off'&&NO_JIRA); // lowered: without a folder there is nothing to allow
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
  return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${why?html`<div class="sum why">${why}</div>`:nothing}${attsTpl(c.atts,true)}
@@ -110,10 +111,17 @@ const fits=b=>b.clientHeight>0&&b.scrollHeight<=b.clientHeight&&b.scrollWidth<=b
 const fitNote=p=>{const n=p?.querySelector('.fold-note');if(n)n.hidden=[...p.querySelectorAll('.ask')].every(fits)};
 const sizes=new ResizeObserver(es=>new Set(es.map(e=>e.target.closest('.perm'))).forEach(fitNote));
 export const watchPerm=root=>root.querySelectorAll('.perm:not([data-seen])').forEach(p=>{p.dataset.seen=1;p.querySelectorAll('.ask,.ask>*').forEach(b=>sizes.observe(b))});
+// A tool of an MCP server: which server, which tool, and every argument. All of it was written by Claude or by the server.
+const mcpBody=m=>`<div class="sum">Claude muốn dùng công cụ <b class="ltr">${reveal(m.tool)}</b>${m.server?` của máy chủ <b class="ltr">${reveal(m.server)}</b>`:''}:</div>${
+ m.args.length?`<div class="cmd ask"><div>${m.args.map(a=>`<div class="arg"><b>${reveal(a.k)}</b>${reveal(a.v.text)}${cutNote(a.v)}</div>`).join('')}</div></div>`:'<div class="sum">Không có tham số</div>'}`;
+// forCard: the daemon says whether this tool may be allowed for the whole card, and checks the answer again
+export const permBtns=(d,id)=>{const on=id?` data-id="${id}"`:'';
+ return `<div class="btns${d.forCard?' wrap':''}"><button class="btn pri" data-act="allow"${on}>Cho phép</button>${d.forCard?`<button class="btn" data-act="allowcard"${on} title="Không hỏi lại về công cụ này trong card này">Cho phép cả card</button>`:''}<button class="btn danger" data-act="deny"${on}>Từ chối</button></div>`};
 export function permBody(d){
  const h=d.change,verb=h?.over?'ghi đè file':CELL[h?.mode]??VERB[d.tool]??'dùng công cụ';
  const top=`<div class="sum">Claude muốn ${verb}:</div><code class="cmd ask"><span>${reveal(d.command)}</span></code>`;
  const all=b=>`<div class="perm">${b}${FOLD}</div>`;
+ if(d.mcp)return d.mcp.args.length?all(mcpBody(d.mcp)):mcpBody(d.mcp); // no argument, no box: nothing below a fold
  if(!h)return all(top);
  const rows=(k,v)=>v?.text?v.text.split('\n').map(t=>({k,t})):[];
  const block=ls=>ls.length?`<div class="diff ask"><div>${diffRows(ls,reveal)}</div></div>`:'';
@@ -126,9 +134,9 @@ export function permBody(d){
 // what waits on the user, what runs in steps, what Claude suggests next: all on the card itself (docs/UI-SPEC.md §3)
 export function decideBox(c){
  const d=c.decide;if(!d)return '';
- if(d.kind==='perm')return `<div class="decide"><div class="dh">${stChip('wait','Xin quyền')}${chip('id',esc(d.tool))}</div>
+ if(d.kind==='perm')return `<div class="decide"><div class="dh">${stChip('wait','Xin quyền')}${chip('id',d.mcp?.server?reveal(d.mcp.server):esc(d.tool))}</div>
   ${permBody(d)}
-  <div class="btns"><button class="btn pri" data-act="allow">Cho phép</button><button class="btn danger" data-act="deny">Từ chối</button></div></div>`;
+  ${permBtns(d)}</div>`;
  if(d.kind==='choice')return `<div class="decide"><div class="dq">${d.at?chip('id','Câu '+esc(d.at)):''}${esc(d.question)}</div>
   <div class="opts">${d.options.map((o,i)=>`<button class="opt${d.sel?.has(i)?' on':''}" data-act="pick" data-i="${i}"><b>${esc(o.label)}</b>${o.hint?`<small>${esc(o.hint)}</small>`:''}</button>`).join('')}</div>
   <div class="other"><input class="other-in" placeholder="Khác… (gõ rồi Enter)" value="${esc(d.other??'')}">${d.multi?`<button class="btn pri" data-act="pickgo" ${d.sel?.size?'':'disabled'}>Gửi</button>`:''}</div></div>`;

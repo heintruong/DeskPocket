@@ -13,6 +13,7 @@ import { createStore } from './store.js';
 import { createSaved } from './saved.js';
 import { goodId, WIN } from './paths.js';
 import { fixedEmpty } from './rundir.js';
+import { readServers } from './mcp.js';
 
 export { FALLBACK, goodId };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -42,6 +43,9 @@ export function envFor(id, home, env) {
   const login = (/** @type {string} */ k) => k === 'CLAUDE_CONFIG_DIR' || k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDE_CODE_OAUTH_TOKEN' || k.startsWith('CLAUDE_CODE_USE_');
   return { ...drop(login), CLAUDE_CONFIG_DIR: path.join(home, '.' + id) };
 }
+
+/** File cấu hình của instance `id`, nơi `claude mcp add --scope user` ghi. @param {string} id @param {string} home */
+const configOf = (id, home) => id === 'claude' ? path.join(home, '.claude.json') : path.join(home, '.' + id, '.claude.json');
 
 const goodName = (/** @type {any} */ v) => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= 24;
 /** Tên tab lúc mới mở: phần sau `claude-`, viết hoa chữ đầu. @param {string} id */
@@ -73,7 +77,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, saved, models: () => a.models }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, saved, models: () => a.models, mcp: () => readServers(configOf(id, home)) }) };
     accts.set(id, a);
     return a;
   }

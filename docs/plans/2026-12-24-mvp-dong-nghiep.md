@@ -106,7 +106,7 @@ Danh sách môi trường (tên miền → production, stage, develop) khai tron
 
 0. **Thử khả thi:** xong 24/12, kết quả ở trên.
 1. **Chạy tốt trên Windows** (xong 24/12: đã thử với Claude thật, đã review và sửa theo review; chi tiết ở "Lát 1" dưới): daemon khởi động và làm trọn một lượt, bộ test qua trên cả macOS và Windows, `Bash` không có mặt trên Windows.
-2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card.
+2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card. Đã viết xong 25/12, kiểm bằng model giả và máy chủ giả; **chưa** thử với Claude thật, Jira thật và máy Windows (chi tiết ở "Lát 2" dưới).
 3. **Jira ghi:** comment, ảnh, trạng thái, thẻ xin quyền riêng.
 4. **Trình duyệt qua `bsk`:** danh sách môi trường, bảng quyền ở trên, ảnh hiện trên card.
 5. **Phát cho đồng nghiệp:** một lệnh cài, một lệnh chạy, kiểm Node, đăng nhập Claude Code, `t4c-jira` và `bsk`, hướng dẫn một trang. Thử với một đồng nghiệp trước khi phát rộng.
@@ -168,6 +168,80 @@ Phiên chính đã chạy với Claude thật trên Dev PC (24/12, nhà giả):
 | Dev PC, Windows 11, Node 24 | 282 | 4 | SIGTERM trên Windows giết ngay; siết quyền `0755` về `0700`; 2 ca theo dõi file do `Bash` đổi |
 
 Daemon chạy trên Dev PC với nhà giả, trang chính và hộp chọn thư mục (ổ đĩa, đường dẫn dán vào, tên có dấu) đã thử bằng trình duyệt. **Chưa kiểm:** câu báo file nhị phân bản mới với Haiku, ổ mạng thật ở máy khác, Ctrl+C trong cửa sổ Windows.
+
+## Lát 2: nạp MCP của người dùng, đọc Jira
+
+Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Code: `daemon/mcp.js`.
+
+Đo trước khi viết (25/12, macOS): Claude Code thật đi kèm SDK, API giả và máy chủ MCP giả chạy trên máy, không gọi Claude thật.
+
+| Câu hỏi | Kết quả |
+|---|---|
+| `${VAR}`, `${VAR:-mặc định}` truyền qua `mcpServers` | Claude Code tự khai triển, đúng luật của nó; biến không có thì giữ nguyên chữ. Daemon không phải làm gì. `\` giữ nguyên |
+| Máy chủ khởi động chậm (1,5 và 8 giây) | Claude Code chờ nối xong mới gọi model, nên công cụ có mặt ngay câu đầu |
+| Máy chủ treo, không bao giờ trả lời | Lượt chờ 30 giây rồi chạy tiếp, `init` báo `failed` |
+| Lệnh không có, địa chỉ chết | `failed` ngay, lượt vẫn chạy |
+| Mục sai dạng | Claude Code tự bỏ, trừ `null`: SDK ném lỗi, hỏng lượt. Daemon lọc trước |
+| Hook trả `allow`, `ask`, `deny` ở bốn chế độ | Đúng ở cả bốn. Công cụ khai `readOnlyHint` mà hook không nói gì thì ở "Bỏ qua hỏi quyền" chạy luôn |
+| Sửa `~/.claude.json` khi thư mục làm việc là thư mục nhà, chế độ "Tự sửa file" | `Write`, `cp`, `mv` đều vẫn hỏi |
+
+**Cấu hình**
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Tab `claude` | Đọc `~/.claude.json` |
+| Tab `claude-worker` | Đọc `~/.claude-worker/.claude.json`, không thấy máy chủ của `claude` |
+| Card có thư mục, và "Không thư mục" | Cả hai có máy chủ của người dùng cộng `desk`; `strictMcpConfig` vẫn `true` |
+| Thêm máy chủ vào file giữa hai lượt | Lượt sau có, không khởi động lại daemon |
+| File không có, hỏng JSON, `mcpServers` không phải object | Không máy chủ nào, card vẫn chạy |
+| File có BOM ở đầu (Notepad) | Đọc được |
+| Mục `null`, chữ, thiếu `command`/`url`, `args` không phải mảng chữ, `env`/`headers` có giá trị không phải chữ, kiểu lạ (`sdk`) | Bỏ mục đó, giữ mục khác |
+| Máy chủ tên `desk`, hay tên có ký tự ngoài chữ, số, `-`, `_`, hoặc có `__` | Bỏ |
+| Mục có `tools` (tự khai quyền từng công cụ) | Bỏ trường đó, giữ mục |
+| `cmd /c npx`, `C:\x\node.exe`, `server.cmd` | Giữ nguyên từng chữ |
+| `projects[…].mcpServers`, `.mcp.json` của dự án | Không nạp |
+
+**Bí mật**
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| `env`, `headers`, `url`, `args` có token, lượt chạy bình thường | Không có trong gói tin, file lưu, log của daemon |
+| Claude Code thoát với lỗi có chứa token, kể cả token đến từ `${VAR}` | Card báo lỗi, chỗ token là `•••` |
+| Công cụ trả lỗi có chứa token | Dòng `✕` có `•••` |
+
+**Quyền** (hook và `canUseTool` cho cùng kết quả, ở cả bốn chế độ)
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| `t4c-jira`: `jira_search`, `jira_get_issue`, `jira_get_issue_images`, `jira_get_transitions` | Chạy luôn |
+| Công cụ `t4c-jira` khác (comment, đổi trạng thái, tải file, xóa, tên lạ) | Từ chối, kèm câu cho Claude |
+| `issue_key` là `ABC-1/../x`, `ABC-1\n`, rỗng, số, mảng | Từ chối, máy chủ không được gọi |
+| `issue_key` là `DEV-142`, `dev-142`, `A1_B-7` | Cho qua |
+| Công cụ của `bsk` | Hỏi từng lần; trang gửi "cả card" thì coi như từ chối |
+| Công cụ của máy chủ khác | Hỏi; "cả card" thì lần sau cùng công cụ đó không hỏi, công cụ khác vẫn hỏi |
+| Đã cho phép cả card, rồi hỏi ở nhánh, ở card khác, hay ở card mở lại từ file | Hỏi lại |
+| `mcp__t4c-jira-x__jira_search`, `mcp__other__jira_search`, `mcp__T4C-Jira__jira_search`, `mcp__t4c-jira__Jira_Search`, `mcp__t4c-jira___jira_search` | Không chạy luôn |
+| `mcp__x` (không có tên công cụ) | Hỏi, không có "cả card" |
+| `mcp__desk__document`, `mcp__desk__list` | Như cũ: không hỏi |
+
+**Thẻ và "Chưa nối Jira"**
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Xin quyền một công cụ MCP | Dữ liệu có tên máy chủ, tên công cụ, mọi tham số; giá trị chữ giữ nguyên, còn lại là JSON |
+| Tham số quá 300 dòng hay 20.000 ký tự | Có số dòng không hiện |
+| `forCard` | Chỉ có khi được chọn "cả card" |
+| `t4c-jira` có khai mà `init` báo không nối được | `update {jira: 'off'}` ở mọi lượt; nối lại được thì `null` |
+| Không khai `t4c-jira`, câu có chữ "Jira" | `update {jira: 'off'}` |
+| Không khai `t4c-jira`, câu không nhắc tới | Không báo gì |
+
+**Đã kiểm (25/12, macOS):** mọi dòng trong bốn bảng trên có ca ở `daemon/test/mcp.test.mjs`; `mcp-real.test.mjs` chạy Claude Code thật ở "Bỏ qua hỏi quyền". Đã xem thẻ và "Chưa nối Jira" trên trình duyệt, sáng và tối.
+
+**Chưa kiểm:**
+- `GUIDE` có thêm đoạn về Jira: đo lại với Haiku. Cần xem Claude có gọi `jira_search` rồi `list` với `ref` là mã task, và có nói "Chưa nối Jira" khi không có công cụ.
+- `t4c-jira` và `bsk` thật trên Windows, và bộ test trên Windows.
+- `jira_get_issue_images` thật có tham số nào ghi file ra máy không: công cụ này chạy luôn, nên nếu có thì phải chặn.
+- Máy chủ HTTP cần đăng nhập OAuth.
 
 ## Còn chờ chủ dự án
 

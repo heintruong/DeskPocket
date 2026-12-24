@@ -98,6 +98,9 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
 {
   const run = asked(); apply(run, { t: 'stream', text: 'dở' });
   const r = revive(again(run)); assert.deepEqual([r.status, last(r).state, last(r).body, r.halted, resumable(r)], ['stopped', 'stopped', 'dở', true, true]);
+  const tool = args => { const c = asked(); apply(c, { t: 'ask', kind: 'perm', data: { tool: 'mcp__a__b', command: 'a · b', forCard: true, mcp: { server: 'a', tool: 'b', args } } }); return JSON.parse(JSON.stringify(c)); };
+  assert.ok(readCard(tool([{ k: 'x', v: { text: '1', more: 0 } }])), 'card đang chờ xin quyền MCP vẫn đọc lại được');
+  assert.equal(readCard(tool([{ k: 'x', v: '<b>' }])), null, 'tham số sai dạng: không nhận');
   const wait = asked(); apply(wait, { t: 'ask', kind: 'perm', data: { tool: 'Bash', command: 'ls' } });
   const w = revive(again(wait)); assert.deepEqual([w.status, w.halted, w.decide], ['stopped', true, undefined]);
   const stop = asked(); upd(stop, { status: 'done' }); const s = revive(again(stop)); assert.deepEqual([s.status, s.halted], ['stopped', undefined], 'bạn tự bấm Dừng: không có cờ');

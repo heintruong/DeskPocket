@@ -2,7 +2,7 @@
 
 Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
 
-> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), thông báo hệ thống khi bạn ở tab hoặc cửa sổ khác (bật trong Cài đặt), **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Bàn được lưu trong `~/.deskpocket` và về lại khi mở app; card cũ hỏi tiếp được, và việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được. Chưa có: devlog.
+> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), thông báo hệ thống khi bạn ở tab hoặc cửa sổ khác (bật trong Cài đặt), **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Bàn được lưu trong `~/.deskpocket` và về lại khi mở app; card cũ hỏi tiếp được, và việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được. Máy chủ MCP đã cài ở mức người dùng trong Claude Code (`claude mcp add --scope user`) dùng được trên card; công cụ nào cũng phải xin quyền, riêng `t4c-jira` thì đọc Jira chạy luôn và chưa ghi được. Chưa có: devlog.
 
 ## Chạy
 
@@ -55,6 +55,7 @@ daemon/security.js      kiểm tra Host, Origin, token, đường dẫn file, th
 daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
 daemon/desk-tools.js    công cụ `document`, `list` để Claude đưa tài liệu, danh sách việc lên bàn
+daemon/mcp.js           máy chủ MCP người dùng đã cài: đọc cấu hình, luật quyền từng công cụ, che bí mật
 daemon/guide.js         bộ hướng dẫn cho Claude: cách dùng bàn, đi kèm mọi lượt
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
 daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc

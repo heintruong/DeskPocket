@@ -5,7 +5,7 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout } from './layout.js';
-import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
+import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
@@ -239,7 +239,7 @@ const desk={
  celebrate:c=>alive(c)&&c.desk===cur&&life.celebrate(c.el), // confetti draws over the screen: none for a desk that is not on show
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
  // told(words): what the history says about the answer, before the promise resolves; not called for a cancel
- permission:(c,{tool,command,change},told)=>openDecision(c,'perm',{tool,command,change},false,told),
+ permission:(c,{tool,command,change,mcp,forCard},told)=>openDecision(c,'perm',{tool,command,change,...(mcp&&{mcp,forCard:forCard===true})},false,told),
  choose:(c,{question,options,multi=false,at},told)=>openDecision(c,'choice',{question,options,multi,at,sel:new Set()},null,told),
  approve:(c,{plan},told)=>{if(alive(c))attach(c,{id:'plan',kind:'md',title:UNNAMED('plan'),content:plan});return openDecision(c,'plan',{plan},{ok:false},told)}, // a plan is also an artifact: its versions stay
  attach:(c,a)=>alive(c)?attach(c,a):null,
@@ -409,6 +409,7 @@ const ACT={
  prog:c=>{const p=cards.get(c.pins?.progress);p?closeCard(p):pin(c,'progress');render(c)}, // the Tiến độ box on the card's head
  expand:c=>openModal(c),
  allow:c=>c.decide?.settle(true,`Bạn đã cho phép: ${c.decide.command}`),
+ allowcard:c=>c.decide?.forCard&&c.decide.settle('card',`Bạn đã cho phép trong cả card: ${c.decide.command}`),
  deny:c=>c.decide?.settle(false,`Bạn đã từ chối: ${c.decide.command}`),
  pick:(c,b)=>{const d=c.decide,i=+b.dataset.i;if(!d)return;d.other=typedIn(b); // drawing the box again must not lose it
   if(!d.multi)return d.settle(d.options[i].label,`Bạn chọn: ${d.options[i].label}`);
@@ -425,7 +426,7 @@ const ACT={
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
 // a repeated click does nothing, and a decision takes no answer until you had time to see it. Saying no, Stop and ✕ need no such wait.
-const SEE=500,ANSWER=['allow','pick','pickgo','approve'];let answered=-SEE;
+const SEE=500,ANSWER=['allow','allowcard','pick','pickgo','approve'];let answered=-SEE;
 function act(c,b,e){
  const a=b.dataset.act,d=c.decide;
  if(e.detail>1||ANSWER.includes(a)&&performance.now()-Math.max(answered,d?.opened??0)<SEE)return e.preventDefault(); // a checkbox must not flip either
@@ -683,7 +684,7 @@ const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s
 // a permission request is answered right in the list (same ACT as on the card); bigger decisions still go to the card
 const agRow=c=>{const perm=c.decide?.kind==='perm',pickOne=c.decide?.kind==='choice';
  return `<div class="ag-it"><button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span>${perm||pickOne?'':`<span class="sub">${esc(cardSub(c))}</span>`}</button>`+(pickOne?`<div data-id="${c.id}">${decideBox(c)}</div>`:'')
-  +(perm?`<div class="ag-perm">${permBody(c.decide)}</div><div class="btns"><button class="btn pri" data-act="allow" data-id="${c.id}">Cho phép</button><button class="btn danger" data-act="deny" data-id="${c.id}">Từ chối</button></div>`:'')+`</div>`};
+  +(perm?`<div class="ag-perm">${permBody(c.decide)}</div>${permBtns(c.decide,c.id)}`:'')+`</div>`};
 // work that was cut off when the app closed or the connection went, and can go on; one card has its own button for that
 const cutOff=()=>here().filter(c=>c.halted&&resumable(c)&&!backend.blocked?.(c));
 const resumeAll=()=>cutOff().forEach((c,i)=>onPrompt(c,RESUME,false,[],true,i>0)); // the backend runs a few at a time; one sound for all

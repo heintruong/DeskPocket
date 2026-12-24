@@ -12,6 +12,7 @@ import { HOME, WIN, real, realpath, inside, target, under, remote, backdoor, odd
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
+import { JIRA, mcpRule, hider } from './mcp.js';
 import { createBlobs, blocks, oneLine } from './blobs.js';
 import { runDir } from './rundir.js';
 
@@ -185,11 +186,13 @@ const clip = (v) => {
 const SHOW = /** @type {Record<string, string>} */ ({ Bash: 'command', Write: 'file_path', Edit: 'file_path', NotebookEdit: 'notebook_path', Read: 'file_path', WebFetch: 'url', WebSearch: 'query' });
 /**
  * Dữ liệu của thẻ xin quyền: người dùng phải thấy đúng việc sắp xảy ra. `command`: lệnh, đường dẫn hoặc địa chỉ. Tool sửa file có thêm
- * `change` {old, new: {text, more}, …}: xem docs/UI-SPEC.md mục 5. Chỉ lấy trường mà tool đó thật sự dùng.
+ * `change` {old, new: {text, more}, …}: xem docs/UI-SPEC.md mục 5. Chỉ lấy trường mà tool đó thật sự dùng. Công cụ MCP có `mcp` {server, tool, args}: đủ mọi tham số.
  * @param {string} tool @param {any} input @param {string} cwd
  */
 export function askData(tool, input, cwd) {
-  const i = input ?? {}, main = i[SHOW[tool]];
+  const i = input ?? {}, main = i[SHOW[tool]], m = mcpRule(tool, i);
+  if (m) return { tool, command: [m.server, m.tool].filter(Boolean).join(' · '), forCard: m.forCard,
+    mcp: { server: m.server, tool: m.tool, args: Object.entries(i).map(([k, v]) => ({ k, v: clip(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) })) } };
   const command = typeof main === 'string' ? main : JSON.stringify(i);
   if (!['Write', 'Edit', 'NotebookEdit'].includes(tool)) return { tool, command };
   const far = (readings(command) ?? [command]).find((p) => !inside(p, cwd)), abs = target(far ?? command, cwd), away = WIN && remote(abs, cwd); // `away`: ở máy khác, chưa được phép thì chưa hỏi đĩa · hiểu được thành chỗ ở ngoài thì báo theo chỗ đó
@@ -269,7 +272,7 @@ const within = (p, ms) => {
   return Promise.race([p, new Promise((r) => { t = setTimeout(r, ms, null); })]).finally(() => clearTimeout(t));
 };
 
-/** @param {'deny'|'ask'} d @param {string} reason */
+/** @param {'allow'|'deny'|'ask'} d @param {string} reason */
 const decide = (d, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d, permissionDecisionReason: reason } });
 
 /**
@@ -306,7 +309,8 @@ const locked = (cwd, fixed = false, os = process.platform) => ({
 
 /**
  * @param {{cwd: string, folder: boolean, fixed?: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
- *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, attached?: () => string|null|undefined, attRoot?: () => string, allowBypass?: boolean}} t
+ *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, servers?: Record<string, any>, rule?: typeof mcpRule, attached?: () => string|null|undefined, attRoot?: () => string, allowBypass?: boolean}} t
+ * `servers`: máy chủ MCP của người dùng · `rule`: luật quyền cho công cụ của chúng, tính cả điều đã cho phép trong card ·
  * `attached`: thư mục đính kèm của card, có thể mới có ở câu gõ thêm · `attRoot`: thư mục chứa file đính kèm của mọi card
  * @param {{model?: string, effort?: string, mode?: string}} cfg @param {string} [os] nền tảng, để kiểm cấu hình của Windows từ máy khác
  */
@@ -321,7 +325,7 @@ export function optionsFor(t, cfg, os = process.platform) {
     includePartialMessages: true,
     extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
     tools: t.folder ? shell(os).tools : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
-    ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
+    ...(t.document ? { mcpServers: { ...t.servers, desk: deskTools({ document: t.document, list: t.list }) } } : {}), // `desk` chạy trong daemon và luôn thắng; ngoài các máy chủ này không có máy chủ nào
     canUseTool: t.canUseTool,
     abortController: t.abortController,
     hooks: {
@@ -351,6 +355,14 @@ export function optionsFor(t, cfg, os = process.platform) {
           }
           if (read) return decide('allow', 'Files attached to this conversation.');
           return d === 'ask' ? decide('ask', 'Lệnh chạm tới đường dẫn ngoài thư mục làm việc.') : {};
+        }],
+      }, {
+        // quyết ở đây chứ không chỉ ở canUseTool: "Bỏ qua hỏi quyền" không gọi canUseTool, còn hook trả `ask` thì thẻ vẫn hiện (đã đo)
+        matcher: 'mcp__.*',
+        onFailure: 'block',
+        hooks: [async (/** @type {any} */ input) => {
+          const r = (t.rule ?? mcpRule)(input.tool_name, input.tool_input);
+          return r ? decide(r.act, r.why) : {};
         }],
       }],
     },
@@ -413,10 +425,11 @@ export async function probeAccount(query) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, noJira: boolean}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
+ * `granted`: công cụ MCP được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `noJira`: đã báo "Chưa nối Jira" ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
@@ -428,11 +441,12 @@ export async function probeAccount(query) {
 /**
  * `blobs`: kho file đính kèm của tài khoản này · `prefix`: đứng trước id card, để id không trùng giữa các tài khoản · `models`: các model tài khoản này dùng được lúc này ·
  * `empty`: chỗ làm việc cố định cho card "Không thư mục", null khi không dùng được (khi đó là thư mục tạm) ·
+ * `mcp`: máy chủ MCP của người dùng, đọc lại ở mỗi lượt ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, models?: () => {id: string, name: string}[]}} o
+ * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, models?: () => {id: string, name: string}[], mcp?: () => Record<string, any>}} o
  */
-export function createSessions({ query, emit: tell, allowBypass, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), models = () => FALLBACK }) {
+export function createSessions({ query, emit: tell, allowBypass, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), models = () => FALLBACK, mcp = () => ({}) }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -454,7 +468,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     if (!f.id) n = Math.max(n, saved?.top() ?? 0) + 1; // đếm tiếp từ bản lưu
     /** @type {Card} */
     const c = { id: prefix + 'd' + n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', title: '', ids: new Set(), pending: new Map(), flying: null,
-      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), ...f };
+      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), noJira: false, ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
     return c;
@@ -536,6 +550,9 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     : !EFFORTS.includes(cfg.effort) ? 'Mức suy nghĩ không hợp lệ.'
     : cfg.folder !== null && typeof cfg.folder !== 'string' ? 'Thư mục không hợp lệ.' : null;
 
+  /** Luật quyền của công cụ MCP trong card `e`: hook và `permit` cùng hỏi hàm này. @param {Card} e @returns {typeof mcpRule} */
+  const ruleOf = (e) => (tool, input) => { const r = mcpRule(tool, input); return r?.forCard && e.granted.has(tool) ? { ...r, act: 'allow' } : r; };
+
   const goodId = (/** @type {any} */ v) => typeof v === 'string' && UUID.test(v);
 
   /**
@@ -548,6 +565,9 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     const qs = tool === 'AskUserQuestion' ? questions(input) : null;
     if (gone() || (tool === 'AskUserQuestion' && !qs)) return DENY;
     if (DESK_TOOLS.includes(tool)) return { behavior: 'allow', updatedInput: input }; // chỉ đưa chữ lên bàn
+    const m = ruleOf(e)(tool, input);
+    if (m?.act === 'allow') return { behavior: 'allow', updatedInput: input };
+    if (m?.act === 'deny') return { behavior: 'deny', message: m.why };
     if (tool === 'ExitPlanMode' && !(typeof input?.plan === 'string' && input.plan.trim())) return { behavior: 'deny', message: 'Kế hoạch đang trống. Hãy viết kế hoạch vào file kế hoạch rồi trình lại.' };
     send({ t: 'update', card: e.id, patch: { status: 'wait' } });
     const ask = (/** @type {string} */ kind, /** @type {object} */ data) => decisions.open(e.id, kind, data, opts?.signal);
@@ -574,7 +594,8 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     }
     const ok = await ask('perm', askData(tool, input, e.cwd));
     back();
-    if (ok !== true) return DENY;
+    if (ok === 'card' && m?.forCard) e.granted.add(tool); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
+    else if (ok !== true) return DENY;
     if (LOCK_TOOLS.includes(tool)) {
       if (e.mode === 'plan') await lockFolder(e, ac, opts?.signal, busy); // trong plan mode thì hook chưa lấy khóa
       await before(e, tool, opts?.toolUseID); // mốc mới: mốc lấy ở hook đã cũ
@@ -744,13 +765,14 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     Object.assign(e, { running: ac, stopper, input, pending: new Map(rest.map((x) => [x.id, x])), flying: null, locking: null, taken: false, answering: false, ended: false,
       model: cfg.model, effort: cfg.effort, changing: Promise.resolve() });
     e.mode = allowed(e, cfg.mode);
+    let hide = (/** @type {string} */ s) => s; // che bí mật của cấu hình MCP trong câu báo lỗi
     const send = (/** @type {any} */ m) => {
       // card đã đóng thì im lặng; đã bấm Dừng cũng vậy, vì stop() đã báo xong. Giới hạn dùng là chuyện chung nên vẫn báo.
       if (m.t === 'status' || (cards.get(e.id) === e && !stopper.signal.aborted)) emit(m);
     };
     const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
     const busy = (/** @type {string} */ b) => update({ busy: b });
-    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks });
+    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s) });
     /** @type {Turn} */ let t;
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: x.atts.map(({ name, kind }) => ({ name, kind })), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
@@ -768,12 +790,15 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       const no = stuck(e), fixed = e.folder ? null : empty();
       if (no) throw new Error(no);
       if (!e.folder) e.cwd = fixed ?? emptyDir();
+      const servers = mcp();
+      hide = hider(servers);
       const q = (e.q = query({ prompt: input.gen, options: optionsFor({
         cwd: e.cwd, folder: e.folder, fixed: !!fixed, session: opening, abortController: ac, canUseTool: permit(e, ac, send, busy),
         lock: (signal) => lockFolder(e, ac, signal, busy), allowBypass,
         planning: () => e.mode === 'plan', before: (tool, id) => before(e, tool, id),
         document: (d) => send({ t: 'attach', card: e.id, ...d, path: null }),
         list: (l) => send({ t: 'list', card: e.id, ...l }),
+        servers, rule: ruleOf(e),
         attached: () => e.box?.dir,
         attRoot: blobs.root,
         settled: async () => {
@@ -786,7 +811,14 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       try {
         for await (const m of q) {
           if (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init')) begun = true;
-          if (m.type === 'system' && m.subtype === 'init') { e.taken = true; blobs.free(first.atts); }
+          if (m.type === 'system' && m.subtype === 'init') {
+            e.taken = true;
+            blobs.free(first.atts);
+            // Claude Code chờ máy chủ nối xong (hay hỏng) rồi mới phát tin này. Không cài Jira thì chỉ nói khi câu hỏi nhắc tới nó
+            const jira = m.mcp_servers?.find((/** @type {any} */ x) => x.name === JIRA)?.status, off = jira !== 'connected' && (!!jira || /jira/i.test(t.text));
+            if (off || e.noJira) update({ jira: off ? 'off' : null });
+            e.noJira = off;
+          }
           if (['stream_event', 'assistant', 'result'].includes(m.type) && !e.answering) { e.answering = true; feedNext(e); }
           if (m.type === 'user' && m.isReplay && m.uuid === e.flying) {
             if (e.pending.get(m.uuid)?.cfg.mode === 'plan') await unlock(e); // người dùng có thể bấm Dừng trong lúc chờ: xem `pending` sau đó
@@ -840,7 +872,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     const over = e.over = turn.catch((err) => {
       if (ac.signal.aborted || stopper.signal.aborted) return;
       giveBack(e);
-      update({ status: 'error', busy: null, error: String(err?.message ?? err).slice(0, 160) });
+      update({ status: 'error', busy: null, error: hide(String(err?.message ?? err)).slice(0, 160) }); // che trước rồi mới cắt: cắt trước thì lọt nửa đầu của bí mật
     }).finally(async () => {
       blobs.free(first.atts); // lượt hỏng trước khi Claude Code nhận câu
       await unlock(e);
