@@ -7,6 +7,8 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 - DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Giai đoạn hiện tại: đã nối Claude thật (lát 1), mỗi card là một việc (lát 2, [plan](docs/plans/2026-12-22-lat-2-card-la-mot-viec.md)), và mỗi tab một tài khoản với bàn riêng ([plan](docs/plans/2026-12-23-tai-khoan.md)); tab là một instance Claude Code ở thư mục nhà ([plan](docs/plans/2026-12-23-instance-claude.md)).** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Bàn được lưu ở `~/.deskpocket/` và mở lại được, card cũ hỏi tiếp đúng mạch, đóng card là cất vào kho "Đã đóng" để mở lại sau ([plan](docs/plans/2026-12-24-lat-3-luu-tru.md)). Chưa có: devlog.
 - Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
+- **Không cắt khả năng của agent.** Việc gì làm được trong Claude Code thì trong card cũng phải làm được; "dễ thương hơn" không phải lý do để bỏ. Công cụ bên ngoài (MCP như Jira, `bsk`…) chỉ cần dùng được bình thường qua **một cơ chế chung**: không viết tính năng hay luật riêng cho từng công cụ khi chủ dự án chưa yêu cầu (chốt 25/12). Ngoại lệ đã duyệt: ghi vào Jira hỏi từng lần.
+- **Người dùng đầu tiên là đồng nghiệp làm việc trên Windows** ([plan](docs/plans/2026-12-24-mvp-dong-nghiep.md)). Mọi thay đổi phải chạy tốt trên cả Windows và macOS.
 - **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
 - `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
 
@@ -16,16 +18,20 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 cd daemon && npm install      # một lần
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N, --allow-bypass)
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
-node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test daemon/
+node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test "daemon/test/*.test.mjs"
 ```
 
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.
 - Cổng 5173 trên máy này đang bị một app khác chiếm. Đừng đổi về 5173.
-- Mỗi tab của daemon thật là một instance Claude Code của máy: `~/.claude` hoặc `~/.claude-<tên>`, cũng là đăng nhập mà terminal đang dùng. Danh sách tab nằm ở `~/.deskpocket/`. Test **không được đụng** `~/.claude*` và `~/.deskpocket` thật: dùng thư mục tạm làm thư mục nhà giả (`home` của `createAccounts`, hoặc `HOME` tạm), không chạy `claude auth` thật.
+- Mỗi tab của daemon thật là một instance Claude Code của máy: `~/.claude` hoặc `~/.claude-<tên>`, cũng là đăng nhập mà terminal đang dùng. Danh sách tab nằm ở `~/.deskpocket/`. Test **không được đụng** `~/.claude*` và `~/.deskpocket` thật: dùng thư mục tạm làm thư mục nhà giả (`home` của `createAccounts`, hoặc đặt cả `HOME` và `USERPROFILE` vào thư mục tạm, vì Windows đọc biến thứ hai), không chạy `claude auth` thật.
+- `scripts/serve.py` cần Python. Máy không có Python thì chạy daemon rồi mở với `?mock`.
+- **Thử giao diện bằng trình duyệt tích hợp của app Claude.** Không dùng `bsk` hay Chrome để thử DeskPocket trừ khi được yêu cầu: hai thứ đó chiếm trình duyệt thật của chủ dự án.
+- **Thử với Claude thật thì dùng Haiku.** Với **Jira thật thì chỉ đọc**: comment, đổi trạng thái hay sửa gì đều phải được chủ dự án đồng ý trước. Muốn thử lớp chặn ghi thì dùng mã task không có thật.
 - **Không có test tự động cho giao diện.** Một thay đổi chỉ được coi là xong khi:
   1. `node scripts/test.mjs` qua hết;
   2. đã mở app trên trình duyệt và **chạy thử đúng luồng bị ảnh hưởng**, xem console không có lỗi;
-  3. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
+  3. thay đổi đụng daemon, đường dẫn, file hay tiến trình con: chạy test trên cả Windows và macOS;
+  4. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
 - Khi báo kết quả, nói rõ đã kiểm tra những gì và **chưa** kiểm tra được những gì (âm thanh, thiết bị khác…).
 
 ## 3. Ranh giới kiến trúc: không được phá
@@ -54,6 +60,10 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 5. **Báo cáo:** ngắn gọn, bằng tiếng Việt, nói cái gì đã chạy và đã kiểm tra, cái gì còn giả lập hoặc chưa kiểm tra.
 6. **Lỗi lặp lại:** trước hết đưa vào máy kiểm (`scripts/check.mjs` hoặc một bài test). Chỉ khi không kiểm tự động được mới viết thành quy tắc trong file này. Quy tắc chỉ bị xóa khi thứ nó bảo vệ không còn, hoặc đã có máy kiểm thay nó.
 
+7. **Hỏi ít, hỏi đúng chỗ.** Lựa chọn kỹ thuật hay quy trình mà agent đã có khuyến nghị rõ thì làm theo khuyến nghị và nói ngắn là đã chọn gì. Chỉ dừng lại hỏi khi: phá ranh giới mục 3, gặp điểm chưa quyết ở mục 6, commit, gộp, push, hoặc thực tế khác với plan.
+8. **Chia phiên.** Mỗi giai đoạn lớn của plan làm trong một session phụ (tên bắt đầu bằng `deskpocket:`), model Opus, effort medium cho việc rõ ràng, high cho việc khó hoặc đụng bảo mật. Phiên chính điều phối, review, chạy thử thật và báo cáo; việc nhỏ thì phiên chính tự làm.
+9. **Nhiều máy:** mỗi lúc chỉ sửa trên một máy, đồng bộ qua git.
+
 ### Về các bộ quy trình cho agent (superpowers, ponytail…)
 
 - **Nên dùng:**
@@ -72,6 +82,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 
 - Nhân vật, hình ảnh, âm thanh phải là **tự làm**, **CC0**, hoặc có giấy phép cho phép dùng trong ứng dụng thương mại. Ghi rõ nguồn và giấy phép khi thêm.
 - **Không** sao chép nhân vật, tên hay hình của game hoặc tác phẩm có sẵn, kể cả "phỏng theo". Lấy cảm hứng từ một thể loại (chibi RPG 16-bit…) thì được.
+- **Agent không tự vẽ thêm nhân vật bằng code** (chốt 22/12: kết quả không đạt). Giữ hai bộ 32×32 `office` và `workers`; muốn thêm thì dùng asset có giấy phép hoặc thuê họa sĩ, theo [docs/CHARACTERS.md](docs/CHARACTERS.md).
 - Ảnh do AI tạo: giấy phép của công cụ (ví dụ MIT) **không** áp dụng cho ảnh đầu ra. Quyền với ảnh tùy điều khoản của dịch vụ AI. Không viết prompt nhắc tên nhân vật hay game có sẵn.
 
 ## 6. Chưa quyết: không tự quyết
