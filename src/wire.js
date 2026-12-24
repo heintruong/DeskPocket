@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 9;
+export const VERSION = 10;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
@@ -17,7 +17,7 @@ export const FROM_UI = {
 // Một phần tử của `accounts`: {id, name, color, main, auth: true|false|null (đang hỏi lần đầu), email, plan, models: [{id, name}],
 // folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
 // Mỗi lần trang nối vào, và khi một tab vừa mở: mỗi tab một `desk` rồi một `restore` cho mỗi card đã lưu, cha trước con. Trang gỡ card cũ của bàn khi có
-// `desk`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu.
+// `desk`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu; `code` (tùy chọn): 'folder-gone', 'folder-own' khi card chỉ còn để xem.
 export const FROM_DAEMON = {
   welcome: ['version', 'accounts'], accounts: ['list'],
   ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
@@ -40,6 +40,10 @@ export const ATT_CODES = ['att-too-big', 'att-huge', 'att-empty', 'att-full', 'a
 
 // Bản lưu của bàn: file hỏng · do bản DeskPocket mới hơn ghi (cả hai được để sang bên) · không đọc được nên không ghi đè. `view` bị từ chối: quá cỡ · sai hình dạng.
 export const SAVED_CODES = ['corrupt', 'newer', 'unread'], VIEW_CODES = ['view-too-big', 'view-bad'];
+
+// Card không chạy tiếp như cũ được: thư mục làm việc không còn (từ chối câu, hoặc `restore.code`) · Claude Code đã dọn session cũ (nằm ở `error` của card và của lượt).
+// `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
+export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone'];
 
 const MAGIC = [['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46, 0x38]], ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]]];
 // Loại file theo nội dung, không theo tên hay Content-Type: {kind: 'image'|'pdf'|'text'|'other', mime}; file trống thì null. `bytes`: cả file.

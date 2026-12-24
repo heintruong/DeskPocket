@@ -31,6 +31,25 @@ export function runDir() {
   return tmpRoot;
 }
 
+/**
+ * Chỗ làm việc cố định của các card "Không thư mục": `dir` (~/.deskpocket/empty), để session của chúng nằm chung một chỗ qua các lần khởi động.
+ * `.git` trống chặn Claude Code đi ngược lên thư mục nhà. Claude Code đọc CLAUDE.md và cấu hình git ở đây, nên chỉ dùng khi nó đúng là thư mục
+ * thật của người dùng này và không có gì khác bên trong; không thì null, và để yên thứ đang nằm đó. @param {string} dir @returns {string|null}
+ */
+export function fixedEmpty(dir) {
+  const git = path.join(dir, '.git');
+  try {
+    for (const d of [dir, git]) {
+      try { fs.mkdirSync(d, { mode: 0o700 }); } catch {} // đã có: dòng dưới xét
+      const s = mine(d);
+      if (!s) return null;
+      if (s.mode & 0o077) fs.chmodSync(d, 0o700);
+    }
+    const other = (/** @type {string} */ d, /** @type {string[]} */ ok) => fs.readdirSync(d).some((n) => !ok.includes(n));
+    return other(dir, ['.git', '.DS_Store']) || other(git, []) ? null : fs.realpathSync(dir);
+  } catch { return null; }
+}
+
 /** Tiến trình `pid` còn sống, kể cả khi thuộc người khác (EPERM). @param {number} pid */
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
 

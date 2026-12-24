@@ -14,13 +14,13 @@ import { KINDS } from './artifact.js';
 /* ===== messages: `t` and its fields are those of src/wire.js (FROM_DAEMON), plus `decide {note, turn}`: your answer to an `ask`, in words,
    and the turn (the object, null for none) that was the last one when it was asked ===== */
 const APPLY = {
-  turn: (c, { id, text, atts }) => begin(c, { id, text, atts }),
+  turn(c, { id, text, atts }) { delete c.halted; delete c.lowered; delete c.retry; begin(c, { id, text, atts }); }, // on the move again
   unsent: (c, { id }) => unqueue(c, id), // → what goes back to the prompt box
   update(c, { patch }) {
     const { body, todos, ...rest } = patch, t = last(c); // body and todos belong to the last turn; error to the card and to the turn it ended
     Object.assign(c, rest);
     if (t && todos) t.todos = todos;
-    if (patch.changes) c.changed = t; // the turn that last changed the files
+    if (patch.changes) { c.changed = t; if (c.recount) c.recount = 'new'; } // the turn that last changed the files
     settle(c, patch);
   },
   usage(c, { context }) { c.context = context; },
@@ -65,11 +65,12 @@ const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str 
 const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
+const STEP = shape({ t: str }, { done: bool, now: bool });
 // Every field that is kept, with its type. What is not here lives on the page only: el, decide, busy, sel, thumb…
 const TURN = {
   must: { id: str, text: str, state: v => ['running', 'done', 'stopped', 'error'].includes(v), atts: arr(ATT), logs: arr(str), events: arr(EVENT), lists: arr(LIST) },
-  // sid, lastUuid, cut, tasks: the daemon's own, to go on with the session (daemon/sessions.js, `Turn`)
-  may: { body: str, error: str, todos: arr(shape({ t: str }, { done: bool, now: bool })), sid: str, lastUuid: str, cut: bool, tasks: arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && obj(v[1])) },
+  // sid, lastUuid, cut, lost, tasks: the daemon's own, to go on with the session (daemon/sessions.js, `Turn`)
+  may: { body: str, error: str, todos: arr(STEP), sid: str, lastUuid: str, cut: bool, lost: bool, tasks: arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && STEP(v[1])) },
 };
 // The id of a card, as the daemon makes them: `d1`, or `<tab>-d1`. It goes into the page as it is. The digits have an end, or counting on from them stops being exact
 export const isId = v => str(v) && /^([a-z0-9-]+-)?d\d{1,15}$/.test(v);
@@ -79,8 +80,10 @@ const CARD = {
   may: { parent: str, title: str, summary: str, meta: str, ref: str, file: str, assignee: shape({ name: v => str(v) && v !== '' }, { color: str }), error: str, next: shape({ actions: arr(shape({ label: str }, { prompt: str })) }, { ask: str }), context: num, retry: bool, changed: str, draft: str,
     changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
     artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str })),
+    lowered: bool, // its permission mode went back to asking when the app was opened again
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
-    cfg: shape({ model: str, effort: str, mode: str }, { folder: str }), seed: str, from: shape({ card: str, turn: str }) }, // the daemon's own (the page gets cfg)
+    recount: one('old', 'new'), // `changes` after the app was opened again: the list from before · a new one, counted from then
+    cfg: shape({ model: str, effort: str, mode: str }, { folder: str }), from: shape({ card: str, turn: str }, { list: str, row: num }) }, // the daemon's own (the page gets cfg)
 };
 const only = (o, { must, may }) => { const out = {}; for (const k of [...Object.keys(must), ...Object.keys(may)]) if (o[k] != null) out[k] = o[k]; return out; };
 const attsOf = l => (l ?? []).map(({ name, kind }) => ({ name, kind })); // never the content, nor the thumbnail made from it
@@ -98,8 +101,8 @@ export function pack(c) {
   return out;
 }
 
-export function forPage({ seed, from, draft, ...c }) { // draft: goes with the layout (hold)
-  return { ...c, turns: c.turns.map(({ sid, lastUuid, cut, tasks, ...t }) => t) };
+export function forPage({ from, draft, ...c }) { // draft: goes with the layout (hold)
+  return { ...c, turns: c.turns.map(({ sid, lastUuid, cut, lost, tasks, ...t }) => t) };
 }
 
 export function readCard(j) {

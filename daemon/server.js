@@ -68,7 +68,8 @@ function json(res, code, body) {
 
 /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
 function events(req, res) {
-  if (sse) { send(sse, { t: 'bye', reason: 'other-tab' }); sse.end(); accounts.disconnectAll(); }
+  const old = sse;
+  if (old) { send(old, { t: 'bye', reason: 'other-tab' }); old.end(); sse = null; accounts.disconnectAll(); } // tin "đã dừng" không tới trang cũ hay mới: bàn sắp được phát lại
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   sse = res;
   send(res, { t: 'welcome', version: VERSION, accounts: accounts.list() });

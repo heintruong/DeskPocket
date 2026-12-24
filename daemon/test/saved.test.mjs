@@ -48,7 +48,7 @@ test('một lượt đủ thứ: file ghi ngay khi xong, quyền 0600, readCard 
   await w.ask('làm việc');
   await until(() => w.out.some(m => m.t === 'ask'), 'câu hỏi'); await w.s.answer({ ask: w.out.find(m => m.t === 'ask').ask, value: true });
   const t0 = Date.now(); await until(() => card(w.doc())?.status === 'done', 'file'); assert.ok(Date.now() - t0 < 1500, 'không chờ hết 2 giây');
-  assert.deepEqual([fs.statSync(w.file()).mode & 0o777, fs.statSync(w.dir).mode & 0o777, fs.readdirSync(w.dir).sort()], [0o600, 0o700, ['accounts.json', 'desk-claude.json']]);
+  assert.deepEqual([fs.statSync(w.file()).mode & 0o777, fs.statSync(w.dir).mode & 0o777, fs.readdirSync(w.dir).sort()], [0o600, 0o700, ['accounts.json', 'desk-claude.json', 'empty']]);
   const d = w.doc(), c = readCard(card(d)), [t] = c.turns;
   assert.deepEqual([d.version, d.n, c.title, c.status, c.cfg, t.state, t.body, t.logs, t.sid, t.lastUuid], [1, 1, 'Làm việc', 'done', CFG, 'done', 'Xong rồi.', ['› Read a.txt'], 's1', 'u3']);
   assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'ls', at: 1 }]]);
@@ -75,7 +75,8 @@ test('mất kết nối giữa chừng: card còn trong file, chữ dở và câ
   const w = world(async function* (o) { yield init(); yield said('u1', { type: 'text', text: 'nửa' }); yield chars('nửa câu'); await hang(o.abortController.signal); });
   await w.ask('dài'); await until(() => w.out.some(m => m.t === 'stream'), 'chữ'); await w.prompt('d1', 'câu chờ');
   w.a.disconnectAll(); await w.a.idle();
-  const c = card(w.doc()); assert.deepEqual([c.status, c.turns[0].state, c.turns[0].body, c.turns[0].sid, c.turns[0].lastUuid, c.queue.map(q => q.text)], ['working', 'running', 'nửa câu', 's1', 'u1', ['câu chờ']]);
+  const c = card(w.doc()); assert.deepEqual([c.status, c.turns[0].state, c.turns[0].body, c.turns[0].sid, c.turns[0].lastUuid, c.queue.map(q => q.text)], ['stopped', 'stopped', 'nửa câu', 's1', 'u1', []]);
+  assert.deepEqual([c.halted, c.draft], [true, 'câu chờ'], 'câu chưa đọc không có trang nào nhận: vào nháp');
   const r = revive(readCard(c)); assert.deepEqual([r.status, r.halted, r.draft], ['stopped', true, 'câu chờ']);
   await w.ask('mới'); w.a.disconnectAll(); await w.a.idle();
   assert.deepEqual([w.doc().n, w.doc().cards.map(x => x.id)], [2, ['d1', 'd2']]);
@@ -96,7 +97,7 @@ test('bấm Dừng, Thử lại, rẽ nhánh, tách việc, đóng nhánh', asyn
   const row = (title, detail) => ({ title, detail, ref: '' });
   const took = card(w.doc()); assert.ok(took.turns[0].id === turn);
   await w.s.split({ card: 'd1', turn, items: [row('Việc A', 'chi tiết')] }); await w.s.split({ card: 'd1', turn, items: [] }); await w.a.idle();
-  const kid = card(w.doc(), 'd3'); assert.deepEqual([kid.parent, kid.status, kid.title, kid.summary, kid.seed, kid.from, kid.cfg], ['d1', 'todo', 'Việc A', 'chi tiết', 'Việc: Việc A\nchi tiết', { card: 'd1', turn }, CFG]);
+  const kid = card(w.doc(), 'd3'); assert.deepEqual([kid.parent, kid.status, kid.title, kid.summary, kid.from, kid.cfg], ['d1', 'todo', 'Việc A', 'chi tiết', { card: 'd1', turn }, CFG]);
   assert.equal(card(w.doc(), 'd4').meta, 'Nhánh từ: Treo');
   assert.deepEqual(readCards(w.doc().cards).map(c => [c.id, c.parent]), [['d1', undefined], ['d2', undefined], ['d3', 'd1'], ['d4', 'd1']]);
   await w.s.close({ card: 'd1' }); await w.a.idle(); assert.deepEqual([w.doc().n, w.doc().cards.map(c => c.id)], [4, ['d2']]);
@@ -225,14 +226,13 @@ test('cả vòng: tạo card → tắt → mở lại → `desk` và `restore` �
 
   const r = reopen(w); await r.a.play();
   const [desk, ...cards] = restored(r.out);
-  assert.deepEqual([desk.t, desk.note, desk.view], ['desk', null, { ...view, cards: { d1: view.cards.d1, d3: { x: 5, y: 6, draft: 'câu chờ\nđang gõ' } } }], 'card không có trên bàn thì bố cục cũng bỏ');
+  assert.deepEqual([desk.t, desk.note, desk.view], ['desk', null, { ...view, cards: { d1: view.cards.d1, d2: {}, d3: { x: 5, y: 6, draft: 'câu chờ\nđang gõ' } } }], 'card không có trên bàn thì bố cục cũng bỏ; mọi card của bàn đều có tên ở đây');
   assert.deepEqual(cards.map(m => [m.acct, m.id, m.parent, m.data.status, !!m.data.halted]), [['claude', 'd1', null, 'done', false], ['claude', 'd2', 'd1', 'todo', false], ['claude', 'd3', null, 'stopped', true]]);
   assert.deepEqual([cards[0].data.turns[0].events.map(e => e.k + (e.t ?? '')), cards[2].data.turns[0].body, cards[2].data.queue, cards[2].data.draft], [['ask', 'decideBạn đã cho phép'], 'dở dang', [], undefined]);
   assert.ok(!/"(sid|lastUuid|seed|from)"/.test(JSON.stringify(cards)), 'mã session không ra trang');
   for (const m of cards) assert.ok(readCard(JSON.parse(JSON.stringify(m.data))));
   const one = JSON.stringify(restored(r.out)); r.out.length = 0; r.a.disconnectAll(); await r.a.play(); assert.equal(JSON.stringify(restored(r.out)), one, 'lần nối thứ hai: nháp không nhân đôi');
 
-  for (const m of [r.s.prompt({ card: 'd1', text: 'x', cfg: CFG, msg: randomUUID() }), r.s.retry({ card: 'd1', cfg: CFG, atts: [] }), r.s.split({ card: 'd1', turn, items: [] })]) assert.notEqual((await m).ok, true, 'chỉ đọc');
   await r.s.ask({ text: 'mới', cfg: CFG, msg: randomUUID() }); assert.equal(r.out.find(m => m.t === 'root').id, 'd4');
   await r.s.close({ card: 'd1' }); await r.a.idle();
   assert.deepEqual([w.doc().n, w.doc().cards.map(c => c.id), Object.keys(w.doc().view.cards)], [4, ['d3', 'd4'], ['d3']], 'đóng card cũ: cả nhánh mất, card khác còn');
@@ -283,18 +283,13 @@ test('id và `n` trong file bị sửa tay: quá lớn thì bỏ qua; card khôn
 test('bố cục trong file: chỉ giữ chỗ của card có trên bàn, bỏ khóa lạ, quá trần thì bỏ cả bố cục', async () => {
   const cards = [{ ...DONE, id: 'd4' }], view = JSON.parse('{"cards":{"d4":{"x":1},"d99":{"x":2},"__proto__":{"x":3},"constructor":{"x":4}},"notes":[]}');
   const a = from({ cards, view }); await a.s.ready; assert.deepEqual(Object.keys(a.s.play()[0].view.cards), ['d4']);
-  const b = from({ cards, view: { cards: { d4: { x: 1 } }, notes: [{ x: 0, y: 0, text: 'x'.repeat(256 * 1024) }] } }); await b.s.ready; assert.deepEqual(b.s.play()[0].view, { cards: {}, notes: [] });
+  const b = from({ cards, view: { cards: { d4: { x: 1 } }, notes: [{ x: 0, y: 0, text: 'x'.repeat(256 * 1024) }] } }); await b.s.ready; assert.deepEqual(b.s.play()[0].view, { cards: { d4: {} }, notes: [] });
 });
 
 test('file quá nhiều card: coi như không đọc được, không bao giờ ghi đè; mã báo ở mọi lần nối', async t => {
   t.mock.method(console, 'error', () => {});
   const { s, wrote } = from({ cards: Array.from({ length: 5001 }, (_, i) => ({ ...DONE, id: 'd' + (i + 1) })) }); await s.ready;
   assert.deepEqual([s.play().length, s.play()[0].note], [1, 'unread']); s.look({ cards: {}, notes: [] }); await s.flush(); assert.equal(wrote.length, 0);
-});
-
-test('tin tới sau khi mất kết nối không sửa bản ghi đã chốt', async () => {
-  const { saved, root } = bare(), e = root('d1'); saved.take({ t: 'turn', card: 'd1', id: 'a', text: 'a' }, e); saved.freeze();
-  const was = JSON.stringify(saved.play()); saved.take({ t: 'update', card: 'd1', patch: { status: 'done', body: 'muộn' } }, e); assert.equal(JSON.stringify(saved.play()), was);
 });
 
 test('câu chưa đọc ở lại trong bản lưu tới khi trang báo bố cục có card đó', async () => {

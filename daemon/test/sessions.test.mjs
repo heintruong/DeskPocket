@@ -632,7 +632,7 @@ test('answer true → allow, card về working', async () => {
   assert.ok(out.some(m => m.t === 'update' && m.card === a.card && m.patch.status === 'working'));
 });
 
-test('Review Focus 3: disconnectAll abort mọi lượt, nhả khóa thư mục', async () => {
+test('Review Focus 3: disconnectAll dừng mọi lượt (interrupt, quá hạn thì abort), nhả khóa thư mục', async () => {
   const dir = tmp();
   const lock = new FolderLock();
   const { s, out, calls } = setup(async function* (call, o) {
@@ -641,14 +641,16 @@ test('Review Focus 3: disconnectAll abort mọi lượt, nhả khóa thư mục'
     await hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path.join(dir, 'a.txt') } }, 't', { signal: new AbortController().signal });
     call.locked = true;
     await hang(o.abortController.signal);
-  }, { lock });
+  }, { lock, stopMs: 20 });
   await s.ask({ text: '1', cfg: { ...CFG, folder: dir } });
   await s.ask({ text: '2', cfg: { ...CFG, folder: dir } });
   await until(() => calls.length === 2 && calls[0].locked);
   await until(() => out.some(m => m.t === 'update' && m.patch.busy === 'đang chờ thư mục (nhánh khác đang làm)…'), 'busy chờ thư mục');
   assert.equal(calls[1].locked, undefined);
   s.disconnectAll();
-  assert.ok(calls.every(c => c.options.abortController.signal.aborted));
+  assert.ok(calls.every(c => c.interrupted && !c.options.abortController.signal.aborted), 'dừng như nút Dừng');
+  await s.idle();
+  assert.equal(calls[0].options.abortController.signal.aborted, true, 'không chịu dừng thì hủy');
   const got = await Promise.race([lock.acquire(dir).then(() => true), new Promise(r => setTimeout(() => r(false), 100))]);
   assert.equal(got, true);
   assert.deepEqual(s.folders(), [dir]);
@@ -1211,7 +1213,8 @@ test('card có thư mục: file loại khác nằm trên đĩa, câu có đườ
   assert.equal(path.dirname(f3), path.dirname(f1)); assert.equal(await hook(3, 'Read', { file_path: f1 }), 'allow');
   await s.close({ card: 'd1' });
   assert.deepEqual([f1, f3, path.dirname(f1), f2].map(f => fs.existsSync(f)), [false, false, false, true]);
-  s.disconnectAll(); assert.deepEqual([fs.existsSync(f2), k.all.disk()], [false, 0]);
+  s.disconnectAll(); assert.equal(fs.existsSync(f2), true, 'mất kết nối: card còn, file của nó còn');
+  s.dispose(); assert.deepEqual([fs.existsSync(f2), k.all.disk()], [false, 0]);
 });
 
 test('ask hỏng sau khi file đã vào thư mục của card: file về kho, thư mục không nằm lại', async () => {

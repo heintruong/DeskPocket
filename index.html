@@ -596,6 +596,8 @@ body.no-chars #modal{padding:0}
 /* "Việc của bạn" strip (src/app.js drawAgenda): piles by state group, list drops down */
 #agenda{left:50%;top:64px;transform:translate(-50%,-6px);display:flex;flex-direction:column;align-items:center;gap:6px;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
 #agenda.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+.ag-all{display:flex;align-items:center;gap:10px;padding:4px 4px 4px 12px;background:var(--card);border-radius:13px;box-shadow:var(--shadow-hi);font-size:12.5px;color:var(--text)}
+.ag-all .btn{height:28px;white-space:nowrap}
 .ag-row,.ag-calm{display:flex;gap:2px;padding:4px;background:var(--card);border-radius:13px;box-shadow:var(--shadow-hi)}
 .ag-calm{align-items:center;gap:6px;padding:7px 12px;font-size:12px;color:var(--muted)}
 .ag-calm svg{width:12px;height:12px;color:var(--mint-t)}
@@ -641,7 +643,7 @@ body.no-chars #modal{padding:0}
   <div id="marquee"></div>
 </main>
 
-<div id="empty" class="ui">
+<div id="empty" class="ui gone">
   <button class="big" id="bigplus" aria-label="Bắt đầu"></button>
   <h2>Bàn làm việc đang trống</h2>
   <p>Nhấn <b>+</b> hoặc <kbd>N</kbd> để hỏi Claude việc đầu tiên trong ngày</p>

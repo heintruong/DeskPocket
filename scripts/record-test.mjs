@@ -66,7 +66,7 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
 
 /* ---------- pack, readCard ---------- */
 { // đi rồi về: đủ dữ liệu, không mang theo thứ của trang; Map thành mảng cặp và ngược lại
-  const c = asked({ parent: 'd0', title: 'T', busy: 'đang nghĩ…', el: { dom: 1 }, decide: {}, mood: {}, cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, seed: 'Việc', from: { card: 'd0', turn: 'z' } });
+  const c = asked({ parent: 'd0', title: 'T', busy: 'đang nghĩ…', el: { dom: 1 }, decide: {}, mood: {}, cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, from: { card: 'd0', turn: 'z' } });
   Object.assign(last(c), { ans: {}, atts: [{ name: 'a.png', kind: 'image', thumb: 'data:x', file: {}, id: 'f1' }], sid: 's', lastUuid: 'u', tasks: new Map([['1', { t: 'x', done: false, now: true }]]) });
   apply(c, { t: 'list', id: 'l', title: 'L', items: [{ title: 'm', detail: 'n', ref: 'R' }] }); last(c).lists[0].sel.add(0); last(c).lists[0].items[0].card = 'd5';
   apply(c, { t: 'attach', id: 'x', kind: 'md', title: 'X', content: 'nội dung' }); upd(c, { changes: [{ path: 'a', status: 'added' }] });
@@ -76,7 +76,7 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   assert.deepEqual(j.turns[0].tasks, [['1', { t: 'x', done: false, now: true }]]);
   assert.deepEqual([r.turns[0].tasks, r.turns[0].body, r.turns[0].stream, r.turns[0].atts, r.turns[0].sid], [last(c).tasks, null, 'đang chạy dở', [{ name: 'a.png', kind: 'image' }], 's']);
   assert.deepEqual(r.turns[0].lists, [{ id: 'l', title: 'L', sel: new Set(), items: [{ title: 'm', detail: 'n', ref: 'R', card: 'd5', asked: false }] }]);
-  assert.equal(r.changed, r.turns[0], 'trỏ lại đúng lượt'); assert.deepEqual([r.parent, r.cfg, r.from, r.seed], ['d0', c.cfg, c.from, 'Việc']);
+  assert.equal(r.changed, r.turns[0], 'trỏ lại đúng lượt'); assert.deepEqual([r.parent, r.cfg, r.from], ['d0', c.cfg, c.from]);
   assert.deepEqual(json(pack(r)), j, 'ghi lại lần nữa vẫn y như cũ');
 }
 { // thiếu `turns` hoặc sai kiểu: bỏ riêng card đó; cha không có thì thành card đầu
@@ -110,7 +110,7 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
 { // câu Claude chưa đọc về nháp, trừ câu do nút viết; câu đã được trả lời thì card là Xong; bấm Bắt đầu mà chưa kịp chạy thì vẫn là Todo
   const c = asked({ draft: 'đang gõ' }); upd(c, { busy: 'đang nghĩ…', body: 'trả lời rồi' }); enqueue(c, { id: 'q', text: 'chờ' }); enqueue(c, { id: 'z', text: 'nút', auto: true });
   const r = revive(again(c)); assert.deepEqual([r.status, last(r).state, r.halted, r.draft, r.queue], ['done', 'done', undefined, 'chờ\nđang gõ', []]);
-  const t = revive(again(card({ seed: 'Việc: x' }))); assert.deepEqual([t.status, t.halted, t.seed], ['todo', undefined, 'Việc: x']);
+  const t = revive(again(card({ lowered: true }))); assert.deepEqual([t.status, t.halted, t.lowered], ['todo', undefined, true]);
 }
 
 { // nối lại cùng daemon (chưa qua pack) hay khởi động lại: Claude đã trả lời thì đều là Xong
@@ -122,10 +122,10 @@ for (const id of ['d', 'e1', 'd1"', 'd1 ', 'D1', 'x d1', 'd' + '9'.repeat(16), 1
 
 /* ---------- forPage: trang không nhận thứ chỉ daemon cần ---------- */
 {
-  const c = asked({ seed: 'S', from: { card: 'd0', turn: 'z' }, cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: '/x' } });
-  Object.assign(last(c), { sid: 's', lastUuid: 'u', cut: true, tasks: new Map([['1', { t: 'x', done: false }]]) });
+  const c = asked({ from: { card: 'd0', turn: 'z' }, cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: '/x' } });
+  Object.assign(last(c), { sid: 's', lastUuid: 'u', cut: true, lost: true, tasks: new Map([['1', { t: 'x', done: false }]]) });
   const p = json(forPage(pack(c)));
-  assert.deepEqual([p.seed, p.from, p.cfg, ...['sid', 'lastUuid', 'cut', 'tasks'].map(k => p.turns[0][k])], [undefined, undefined, c.cfg, undefined, undefined, undefined, undefined]);
+  assert.deepEqual([p.from, p.cfg, ...['sid', 'lastUuid', 'cut', 'lost', 'tasks'].map(k => p.turns[0][k])], [undefined, c.cfg, undefined, undefined, undefined, undefined, undefined]);
   assert.ok(readCard(p));
 }
 

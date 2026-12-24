@@ -8,7 +8,7 @@ assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', te
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 9);
+assert.equal(VERSION, 10);
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);
 assert.equal(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't', items: [] }), null);
 assert.match(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't' }), /items/);
@@ -18,7 +18,7 @@ assert.equal(check(FROM_UI, { t: 'acct-list', req: 1 }), null);
 assert.notEqual(check(FROM_UI, { t: 'acct-logout', req: 1, acct: 'claude' }), null, 'không còn đăng xuất');
 assert.match(check(FROM_UI, { t: 'acct-login', req: 1, acct: 'a' }), /kind/);
 assert.match(check(FROM_UI, { t: 'answer', req: 1, ask: 'a1', value: true }), /acct/);
-assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 9, accounts: [] }), null);
+assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 10, accounts: [] }), null);
 assert.match(check(FROM_DAEMON, { t: 'accounts' }), /list/);
 assert.equal(check(FROM_UI, { t: 'view', req: 1, acct: 'claude', view: {} }), null);
 assert.match(check(FROM_UI, { t: 'view', req: 1, acct: 'claude' }), /view/);

@@ -1,7 +1,7 @@
 // @ts-check
 // Bản lưu của một bàn (tab): dựng lại từng card từ chính các tin daemon phát (`apply` của src/record.js, cùng code với giao diện), thêm thứ
 // chỉ daemon biết (session, danh sách việc, cấu hình, card nguồn) và bố cục mà trang báo, rồi ghi vào kho. Lúc mở thì đọc lại; mỗi lần trang
-// nối vào thì phát lại (`play`) để trang dựng lại bàn. Card đọc lại chỉ để xem: `createSessions` không biết tới chúng.
+// nối vào thì phát lại (`play`) để trang dựng lại bàn. `createSessions` dựng card sống từ bản ghi (`wake`) để hỏi tiếp được.
 // Hội thoại, lệnh, diff nằm dạng chữ thường. Không lưu nội dung file đính kèm, token, cookie, biến môi trường: chỉ các trường có tên trong
 // src/record.js được ghi. Plan: docs/plans/2026-12-24-lat-3-luu-tru.md.
 import { apply, pack, readCard, readCards, revive, trim, forPage, readView, hold, sizeOf, MAX_VIEW } from '../src/record.js';
@@ -27,7 +27,7 @@ const cfgOf = (e) => ({ model: e.model, effort: e.effort, mode: e.mode, folder: 
  * Ghi sau khi yên `delay` ms, chậm nhất `most` ms kể từ thay đổi đầu; lượt xong, đóng card, mất kết nối thì ghi ngay
  */
 export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_CARD_DOC }) {
-  /** @type {Map<string, {c: any, e: Card|null, out: any, bad?: boolean, ask?: {id: string, turn: string|undefined}}>} `c`: bản ghi · `e`: card đang sống ở daemon, null khi nó đã bị bỏ vì mất kết nối hay vừa đọc từ file · `ask`: quyết định đang mở và lượt lúc hỏi · `out`: dạng để ghi, null khi đã cũ · `bad`: đã báo là không gói được */
+  /** @type {Map<string, {c: any, e: Card|null, out: any, bad?: boolean, ask?: {id: string, turn: string|undefined}}>} `c`: bản ghi · `e`: card đang sống ở daemon, null khi vừa đọc từ file · `ask`: quyết định đang mở và lượt lúc hỏi · `out`: dạng để ghi, null khi đã cũ · `bad`: đã báo là không gói được */
   const cards = new Map();
   let n = 0; // số lớn nhất từng dùng làm id, kể cả của card đã đóng
   let dirty = false, urgent = false, since = 0, warned = '', tries = 0, over = false;
@@ -65,11 +65,10 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
   function facts(c, e) {
     if (e.model) c.cfg = cfgOf(e); // chưa chạy lần nào thì giữ cấu hình lấy từ card cha lúc tách
     c.from = e.from;
-    c.seed = e.seed;
     c.queue = [...e.pending.values(), ...e.waiting].map(({ id, text, atts }) => ({ id, text, atts: names(atts) }));
     for (const t of c.turns) {
       const x = e.turns.find((y) => y.id === t.id);
-      if (x) Object.assign(t, { sid: x.sid, lastUuid: x.lastUuid, cut: x.cut, tasks: x.tasks, atts: x.atts });
+      if (x) Object.assign(t, { sid: x.sid, lastUuid: x.lastUuid, cut: x.cut, lost: x.lost, tasks: x.tasks, atts: x.atts });
     }
   }
   /** Dạng để ghi của một card, null khi không gói được: chỉ thiếu card đó, cả bàn vẫn ghi. @param {{c: any, e: Card|null, out: any, bad?: boolean}} x */
@@ -138,8 +137,6 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
       try {
         if (m.t === 'root' || m.t === 'child') { if (e) born(m, e); return later(); }
         const x = m.card && cards.get(m.card);
-        // Card đã chốt (`freeze`) hay đọc từ file: lượt của nó đã bị bỏ, tin tới muộn không được sửa bản ghi. Lát 2 (dừng và giữ) cần nghe
-        // tiếp `sid`, `lastUuid` tới khi tiến trình thoát thì mở ở đây.
         if (!x?.e) return;
         if (m.t === 'ask') x.ask = { id: m.ask, turn: last(x.c)?.id };
         apply(x.c, m);
@@ -177,27 +174,46 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
       return null;
     },
     ready,
+    /** Lượt `turn` của card `id` theo bản ghi: trạng thái, câu trả lời. @param {string} id @param {string} turn */
+    turn: (id, turn) => cards.get(id)?.c.turns.find((/** @type {any} */ t) => t.id === turn),
     /** Số lớn nhất đã dùng làm id card. */
     top: () => n,
-    /** Mọi tin để trang dựng lại bàn, sau `ready`. Không gì đang chạy: việc còn dở thành "Đã dừng", câu chưa đọc thành nháp,
-     * và ở lại trong bản ghi tới khi trang báo bố cục có card đó: bố cục bị từ chối thì chữ không mất. */
-    play() {
+    /** Mọi tin để trang dựng lại bàn, sau `ready`; gọi khi không card nào đang chạy. `codeOf(id)`: mã vì sao card chỉ để xem, hoặc null. Không gì đang chạy: việc còn dở thành "Đã dừng", câu chưa đọc thành nháp,
+     * và ở lại trong bản ghi tới khi trang báo bố cục có card đó: bố cục bị từ chối thì chữ không mất.
+     * @param {(id: string) => string|null} [codeOf] */
+    play(codeOf = () => null) {
       /** @type {any[]} */ const out = [], v = structuredClone(view), say = note;
       if (!closed) note = null; // mỗi sự cố báo một lần; không ghi được thì là chuyện đang diễn ra, trang nào cũng cần biết
       for (const [id, x] of cards) {
-        if (x.e) continue; // đang sống: trang đã có nó
-        const c = revive(x.c);
+        const c = revive(x.c), code = codeOf(id);
+        v.cards[id] ??= {}; // trang biết ngay bàn có card, không hiện màn trống
         if (c.draft) hold(v, id, c.draft);
         x.out = null;
         const data = packed(x);
-        if (data) out.push({ t: 'restore', id, parent: cards.has(c.parent) ? c.parent : null, data: forPage(data) });
+        if (data) out.push({ t: 'restore', id, parent: cards.has(c.parent) ? c.parent : null, data: forPage(data), ...(code && { code }) });
       }
       return [{ t: 'desk', view: v, note: say }, ...out];
     },
-    /** Mất kết nối, ngay trước khi daemon bỏ mọi card: chốt bản ghi như lúc này, vẫn giữ. */
-    freeze() {
-      for (const x of cards.values()) if (x.e) { x.out = null; packed(x); x.e = null; dirty = true; }
-      if (dirty) flush();
+    /**
+     * Dựng card sống cho mỗi card đọc từ file, cha trước con, đúng một lần sau `ready`. `make` nhận bản ghi (việc còn dở đã thành "Đã dừng")
+     * và trả card của daemon. @param {(c: any) => Card} make
+     */
+    wake(make) {
+      for (const x of cards.values()) if (!x.e) { revive(x.c); x.e = make(x.c); x.out = null; }
+    },
+    /**
+     * Card `id` vừa bị dừng vì mất kết nối. `texts`: câu Claude chưa đọc, không có trang nào nhận nên vào nháp ở đây · `on`: lượt đang chạy,
+     * chưa trả lời xong thì card mang cờ "dừng lúc tắt". @param {string} id @param {string[]} texts @param {boolean} on
+     */
+    paused(id, texts, on) {
+      const x = cards.get(id);
+      if (!x) return;
+      const c = x.c, back = texts.filter(Boolean);
+      if (back.length) c.draft = [...back, c.draft].filter(Boolean).join('\n');
+      if (!c.turns.length) c.status = 'todo'; // câu đầu chưa kịp chạy
+      else if (on && c.status === 'stopped') c.halted = true;
+      x.out = null;
+      later(true);
     },
     /** Ghi nốt thứ còn chờ; xong khi đã nằm trên đĩa (hoặc đã báo lỗi). */
     flush,

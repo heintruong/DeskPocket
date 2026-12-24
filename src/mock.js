@@ -154,6 +154,7 @@ export const backend = {
     { label: 'Tài liệu', text: 'viết tài liệu hướng dẫn cho người mới' },
     { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
     { label: 'Việc Jira', text: 'xem Jira, việc của tôi hôm nay' },
+    { label: 'Dừng lúc tắt', text: 'mở lại app khi hai việc còn đang làm dở' },
   ],
   folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
@@ -167,6 +168,12 @@ export const backend = {
     return { id: crypto.randomUUID(), kind: k.kind, size: file.size };
   },
   async ask(text, desk, cfg, on, atts) {
+    if (/^mở lại app/i.test(text)) { // two pieces of work as they come back after the app was closed on them
+      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working' }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
+      await sleep(1500);
+      for (const c of cut) if (running.has(c)) { this.stop(c, desk); desk.update(c, { halted: true }); }
+      return;
+    }
     const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
     say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
   },

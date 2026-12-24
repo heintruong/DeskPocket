@@ -5,9 +5,15 @@ import { readView, isId } from './record.js';
 import { SAY } from './attach.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
-const CUT = 'Mất kết nối giữa chừng, lượt này đã dừng. Hãy hỏi một câu mới.';
-const ENDED = 'Phiên của card này đã kết thúc. Hãy hỏi một câu mới.';
-const SAVED = 'Card này được mở lại từ bản lưu nên bản này chỉ cho xem, chưa hỏi tiếp được. Hãy hỏi một câu mới.';
+const CUT = 'Mất kết nối giữa chừng, lượt này đã dừng. Nối lại được thì card hỏi tiếp được.';
+const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
+// mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
+const CODES = {
+  'folder-gone': 'Thư mục làm việc của card này không còn, nên card chỉ để xem. Đưa thư mục về chỗ cũ rồi tải lại trang để hỏi tiếp.',
+  'folder-own': 'Đây là chỗ DeskPocket cất dữ liệu của chính nó nên Claude không làm việc ở đây được. Hãy hỏi trong một thư mục khác.',
+  'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
+};
+const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
 const LOOK = 1000; // ms giữa hai lần xem bố cục có đổi không
 const reload = { label: 'Tải lại trang', run: () => location.reload() };
 
@@ -25,7 +31,7 @@ const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới:
 const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
-const old = new WeakSet(); // card dựng lại từ bản lưu: chỉ để xem
+const locked = new WeakMap(); // card chỉ để xem → vì sao
 const views = new Map();   // id tài khoản → bố cục đang dùng để dựng lại bàn
 const shown = new Set();   // bàn mà bố cục ở trang này là mới nhất: đã dựng xong từ `desk`, và chưa tab khác nào chiếm
 const looks = new Map();   // id tài khoản → bố cục gần nhất daemon đã trả lời: nhận, hoặc từ chối (JSON)
@@ -128,7 +134,7 @@ async function reply(sent) {
   if (!r) throw new Error('Không gửi được tới DeskPocket. Hãy thử lại.');
   if (r.status === 401) { stale(); throw new Error('DeskPocket vừa khởi động lại. Hãy tải lại trang.'); }
   const m = await r.json().catch(() => null);
-  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code });
+  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code });
   return m;
 }
 /** Như `fetch('/blob')` nhưng báo tiến độ: `fetch` không làm được việc đó. */
@@ -142,7 +148,8 @@ const sendBig = (file, headers, tick) => new Promise((ok, no) => {
 /** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
 async function to(card, msg) {
   const id = idOf.get(card);
-  if (!id || old.has(card)) throw new Error(id ? SAVED : ENDED);
+  const why = backend.blocked(card);
+  if (why) throw new Error(why);
   await post({ ...msg, acct: card.desk, card: id });
 }
 
@@ -185,7 +192,7 @@ const ON = {
   bye() {
     shown.clear(); // từ đây bố cục của tab kia mới là mới nhất
     es.close(); es = null; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
-    lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác. Hãy hỏi một câu mới.', true);
+    lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác.', true);
   },
   status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
   // Bàn đã lưu: gỡ hết card đang có rồi dựng lại, nên nối lại bao nhiêu lần cũng không nhân đôi. Vừa đứt mạng thì chỗ sắp xếp và chữ đang gõ ở trang này mới hơn bản lưu
@@ -198,14 +205,18 @@ const ON = {
     desk.clear(on, view); tell();
   },
   restore(m) {
-    const c = m.data?.id === m.id && desk.restore(m.data, { on: m.acct, parent: byId.get(m.parent), at: views.get(m.acct)?.cards[m.id], locked: SAVED });
+    const d = m.data, why = m.code ? CODES[m.code] ?? CODES['folder-gone'] : undefined;
+    if (d?.error) d.error = said(d.error);
+    if (Array.isArray(d?.turns)) for (const t of d.turns) if (t?.error) t.error = said(t.error);
+    const c = d?.id === m.id && desk.restore(d, { on: m.acct, parent: byId.get(m.parent), at: views.get(m.acct)?.cards[m.id], locked: why });
     if (!c) return console.warn(`[bridge] không dựng lại được card ${m.id}`);
-    byId.set(c.id, c); idOf.set(c, c.id); old.add(c); last.set(c, c.status);
+    byId.set(c.id, c); idOf.set(c, c.id); if (why) locked.set(c, why); last.set(c, c.status);
   },
   root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id }, m.acct), d); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
   child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, { ...d, id: m.id }), d); },
   update(m) {
     const p = cleanPatch(m.patch);
+    if (p.error) p.error = said(p.error);
     if (p.status) p.retry = undefined; // Thử lại theo luật chung của giao diện
     const c = byId.get(m.card);
     apply(c, p);
@@ -279,7 +290,7 @@ export const backend = {
   prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
-  blocked: card => old.has(card) ? SAVED : idOf.has(card) ? null : ENDED,
+  blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {
     const id = idOf.get(card);
     if (id) post({ t: 'stop', acct: card.desk, card: id }).catch(e => idOf.has(card) && apply(card, { status: 'error', busy: null, error: e.message }));

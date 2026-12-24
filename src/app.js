@@ -86,6 +86,7 @@ function fitView(){
 }
 
 /* ===== cards ===== */
+const drawEmpty=()=>$('#empty').classList.toggle('gone',layer(cur).used||!layer(cur).known); // “the desk is empty”, once we know it is
 let seq=0;
 function addCard(o){
  const par=cards.get(o.parent);
@@ -96,7 +97,7 @@ function addCard(o){
  c.cfg={...(o.cfg??par?.cfg??dc)};c.baseModel=par?par.cfg.model:dc.model;
  c.el=document.createElement('div');c.el.className=`card ${c.type}${par?'':' top'}`;c.el.dataset.id=c.id;
  c.inner=document.createElement('div');c.el.appendChild(c.inner);
- const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);if(c.desk===cur)$('#empty').classList.add('gone'); // the desk has work on it now
+ const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);if(c.desk===cur)drawEmpty(); // the desk has work on it now
  render(c);place(c);
  if(c.desk===cur&&!c.still)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a desk that is not on show
  if(!c.quiet)ensureVisible(c);return c;
@@ -180,7 +181,7 @@ const desk={
   const note=k?.type==='note'&&k.desk===on?[...cards.values()].filter(c=>c.type==='note'&&c.desk===on).indexOf(k):-1;
   held={type:k?.desk===on&&note<0?{id:k.src??k.id,art:k.src&&k.art,s:box.selectionStart,e:box.selectionEnd}:null,open:mcard?.desk===on?{id:mcard.id,art:mArt?.id??null}:null};
   takeDown(on);if(on===cur)drag=null;
-  const L=layer(on);L.used=!!(Object.keys(view.cards).length||view.notes.length);if(on===cur)$('#empty').classList.toggle('gone',L.used);
+  const L=layer(on);L.known=true;L.used=!!(Object.keys(view.cards).length||view.notes.length);if(on===cur)drawEmpty();
   if(view.cam){Object.assign(L.cam,view.cam);if(on===cur)applyCam()}
   view.notes.forEach((n,i)=>{const c=addCard({type:'note',...n,desk:on,quiet:true,still:true});if(i===note){const t=$('.txt',c.el);t.focus({preventScroll:true});getSelection().selectAllChildren(t);getSelection().collapseToEnd()}}); // the caret goes to the end
   drawAgenda();
@@ -189,7 +190,7 @@ const desk={
   const r=readCard(data);if(!r||r.type!=='work'||cards.has(r.id))return null;
   delete r.parent;
   for(const a of r.artifacts??[])a.title||=UNNAMED(a.id);
-  const o={...r,charSlot:at.slot,was:r.status,fresh:!!at.fresh,still:true,quiet:true,back:true,...(locked&&{locked,retry:false})};
+  const o={...r,charSlot:at.slot,was:r.status,fresh:!!at.fresh,still:true,quiet:true,...(locked&&{locked,retry:false})};
   try{
    const c=parent&&alive(parent)?spawnChild(parent,o):desk.root(o,on);
    putBack(c,at);
@@ -332,7 +333,7 @@ const typing=()=>document.activeElement?.matches('input,textarea,[contenteditabl
 const focusPrompt=c=>{if(!typing())c.el.querySelector('.prompt')?.focus({preventScroll:true})}; // never takes the focus from where you type
 // user typed into a card, busy or not: it waits in the card until the backend says Claude reads it (desk.turn)
 // atts: the files that go along; what you typed takes those of its box, a suggested step leaves them there · auto: when refused, it does not come back to the box
-function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto){
+function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
  if(!alive(c)||notYet(atts,hasFolder(c)))return;
  if(c.type==='doc'){ // a pinned document runs nothing: its card answers, and has to know which document you mean
   const s=cards.get(c.src),a=docArt(c);if(!s||!a||!docAsk(c)||blocked(s))return;
@@ -341,7 +342,7 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto){
  }
  if(blocked(c))return;
  if(typed){draft(c,'');c.atts=[]}
- const id=crypto.randomUUID();enqueue(c,{id,text,atts,auto});c.fresh=false;sound('send');
+ const id=crypto.randomUUID();enqueue(c,{id,text,atts,auto});c.fresh=false;if(!mute)sound('send');
  if(!stateOf(c.status).busy){c.next=null;c.run=null} // a new turn: the old suggestions and steps are done with
  render(c);for(const el of [c.inner,mcard===c&&modal])if(el)stick(el,true);
  const go=()=>backend.prompt(c,text,desk,cfgOf(c,text),id,atts),again=fresh(atts,c.desk,backend.upload);
@@ -406,7 +407,7 @@ const ACT={
  retry:c=>{if(blocked(c))return;const atts=last(c)?.atts??[],go=()=>c.status==='error'?backend.retry?.(c,desk,cfgOf(c),atts):null; // the same turn again: desk.turn with its id starts it over
   forget(atts);(atts.length?fresh(atts,c.desk,backend.upload).then(go):go())?.catch(e=>toast(e.message))}, // Claude had read its files, so the daemon no longer has them
  resume:c=>{if(resumable(c))onPrompt(c,RESUME,false,[],true)}, // not `typed`: the text and files in the box stay there
- cfg:(c,b)=>cfgMenu(b,c.cfg,p=>{Object.assign(c.cfg,p);render(c)},later(c)),
+ cfg:(c,b)=>cfgMenu(b,c.cfg,p=>{Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)},later(c)),
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
 // a repeated click does nothing, and a decision takes no answer until you had time to see it. Saying no, Stop and ✕ need no such wait.
@@ -548,8 +549,8 @@ function commands(){return [
  {name:'/clear',hint:'Xóa ngữ cảnh'},{name:'/rewind',hint:'Quay lại một lượt trước'},...(backend.commands||[])]}
 function runCommand(name,c){
  const anchor=c?c.el.querySelector('[data-act=cfg]'):$('#ccfg');
- if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:settings.claude,p=>{if(c){Object.assign(c.cfg,p);render(c)}else{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}},c&&later(c));
- if(name==='/plan'){if(c){c.cfg.mode='plan';render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else{set({claude:{...settings.claude,mode:'plan'}});drawTop();syncComposer()}return toast('Đã bật Plan mode')}
+ if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:settings.claude,p=>{if(c){Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)}else{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}},c&&later(c));
+ if(name==='/plan'){if(c){c.cfg.mode='plan';delete c.lowered;render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else{set({claude:{...settings.claude,mode:'plan'}});drawTop();syncComposer()}return toast('Đã bật Plan mode')}
  if(name==='/compact'){if(!MOCK)return toast('Nén ngữ cảnh — có ở bản sau');setContext(12,c?.desk);if(c)desk.log(c,'✓ Đã nén ngữ cảnh');return toast('Đã nén ngữ cảnh')}
  if(name==='/clear'||name==='/rewind')return toast('Chưa quyết: phụ thuộc card ↔ session');
  if(c)onPrompt(c,name);else{ctext.value=name;submitComposer()}
@@ -620,7 +621,7 @@ function drawTabs(counts){
  if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view
 }
 // everything outside the canvas that speaks about the desk on show
-function syncDesk(){setModels(acct()?.models);$('#empty').classList.toggle('gone',layer(cur).used);drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda()}
+function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda()}
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
  closeModal();closeMenu();agOpen=null;select([]);drag=null;board.classList.remove('panning'); // a pan in progress must not move the other desk
@@ -661,15 +662,19 @@ const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s
 const agRow=c=>{const perm=c.decide?.kind==='perm',pickOne=c.decide?.kind==='choice';
  return `<div class="ag-it"><button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span>${perm||pickOne?'':`<span class="sub">${esc(cardSub(c))}</span>`}</button>`+(pickOne?`<div data-id="${c.id}">${decideBox(c)}</div>`:'')
   +(perm?`<div class="ag-perm">${permBody(c.decide)}</div><div class="btns"><button class="btn pri" data-act="allow" data-id="${c.id}">Cho phép</button><button class="btn danger" data-act="deny" data-id="${c.id}">Từ chối</button></div>`:'')+`</div>`};
+// work that was cut off when the app closed or the connection went, and can go on; one card has its own button for that
+const cutOff=()=>here().filter(c=>c.halted&&resumable(c)&&!backend.blocked?.(c));
+const resumeAll=()=>cutOff().forEach((c,i)=>onPrompt(c,RESUME,false,[],true,i>0)); // the backend runs a few at a time; one sound for all
 function drawAgenda(){drawTitle();cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
  const p=piles(),counts={}; // the strip speaks about the desk on show; the tabs and the page title about every desk
  for(const c of cards.values()){const g=pileOf(c),n=counts[c.desk]??={you:0,run:0};if(g==='you')n.you++;else if(g==='run')n.run++}
  drawTabs(counts);
  agenda.classList.toggle('on',here().length>0);
  if(agOpen&&!p[agOpen].length)agOpen=null;
- const h=!PILES.some(([g])=>p[g].length)?`<span class="ag-calm">${I.check}Bàn yên tĩnh</span>`
+ const cut=cutOff().length,h=(!PILES.some(([g])=>p[g].length)?`<span class="ag-calm">${I.check}Bàn yên tĩnh</span>`
   :`<div class="ag-row">${PILES.map(([g,l])=>`<button class="ag${p[g].length?'':' zero'}${agOpen===g?' on':''}" data-g="${g}" style="--c:${pileColor(g)}"><i></i>${l}<b>${p[g].length}</b></button>`).join('')}</div>`
-  +(agOpen?`<div class="ag-list">${p[agOpen].map(agRow).join('')}</div>`:'');
+  +(agOpen?`<div class="ag-list">${p[agOpen].map(agRow).join('')}</div>`:''))
+  +(cut>1?`<div class="ag-all"><span>${cut} việc đã dừng lúc tắt</span><button class="btn pri" data-all>Tiếp tục ${cut} việc</button></div>`:'');
  if(h!==agHTML){agenda.innerHTML=agHTML=h;watchPerm(agenda)} // rebuilding under the pointer would swallow a click
 })}
 // at once, not with the next frame: a hidden tab draws no frames, and that is when the title matters
@@ -690,7 +695,8 @@ function goTo(c){
 }
 agenda.addEventListener('click',e=>{
  const g=e.target.closest('[data-g]'),go=e.target.closest('[data-go]'),a=e.target.closest('[data-act]');
- if(a){const c=cards.get(a.closest('[data-id]')?.dataset.id);if(c)act(c,a,e)}
+ if(e.target.closest('[data-all]')){if(!offline())resumeAll()}
+ else if(a){const c=cards.get(a.closest('[data-id]')?.dataset.id);if(c)act(c,a,e)}
  else if(g){agOpen=agOpen===g.dataset.g?null:g.dataset.g;drawAgenda()}
  else if(go)goTo(cards.get(go.dataset.go));
 });

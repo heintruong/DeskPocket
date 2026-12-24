@@ -2,7 +2,7 @@
 // Các lớp bảo mật localhost: docs/ARCHITECTURE.md mục 7.
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import { realpathSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -28,6 +28,15 @@ export function staticPath(root, urlPath) {
   if (abs === path.join(r, 'index.html')) return abs;
   for (const dir of ['src', 'assets']) if (abs.startsWith(path.join(r, dir) + path.sep)) return abs;
   return null;
+}
+
+/**
+ * Thư mục làm việc của một card (đã qua `resolveFolder`, hoặc đọc từ file lưu nên chưa đáng tin) có còn chạy được không: đúng đường dẫn
+ * thật mà `resolveFolder` cho ra, còn đó, là thư mục. Thành symlink thì không: nó có thể trỏ đi nơi khác. Đồng bộ, để gọi ngay trước lúc chạy.
+ * @param {string} cwd
+ */
+export function sameFolder(cwd) {
+  try { return path.isAbsolute(cwd) && realpathSync(cwd) === cwd && statSync(cwd).isDirectory(); } catch { return false; }
 }
 
 /** @param {string|null} input @returns {Promise<{cwd: string|null, error?: string}>} */

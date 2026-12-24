@@ -12,7 +12,7 @@ export let cur=settings.desk; // the desk on show
 export function layer(id){
  let l=layers.get(id);if(l)return l;
  const el=document.createElement('div'),svg=document.createElementNS(NS,'svg');el.className='desk'+(id===cur?'':' off');svg.setAttribute('class','edges');
- el.append(svg);world.append(el);layers.set(id,l={el,svg,cam:{x:0,y:0,k:1},ctx:MOCK&&id==='claude'?42:0,used:false}); // the mock's first desk starts with a demo value
+ el.append(svg);world.append(el);layers.set(id,l={el,svg,cam:{x:0,y:0,k:1},ctx:MOCK&&id==='claude'?42:0,used:false,known:MOCK}); // known: we heard what is on this desk, so an empty one may say so · the mock's first desk starts with a demo value
  return l;
 }
 export let cam=layer(cur).cam; // the camera of the desk on show: changing desk points this at the other desk's

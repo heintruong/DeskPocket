@@ -28,7 +28,7 @@ export const frame=(cls,a,v)=>`<iframe class="${cls}" sandbox="allow-scripts" ti
 addEventListener('message',e=>{if(e.data!=='dp-frame')return;const f=[...document.querySelectorAll('iframe[data-doc]')].find(f=>f.contentWindow===e.source);f?.contentWindow.postMessage(f.dataset.doc,'*')});
 
 // what Thành quả counts from: the files as they were before the app was closed are not kept
-export const since=c=>c?.back?'<div class="sum">Danh sách này có từ trước. Thay đổi mới sẽ tính từ lúc mở lại.</div>':'';
+export const since=c=>c?.recount?`<div class="sum">${c.recount==='old'?'Danh sách này có từ trước. Thay đổi mới sẽ tính từ lúc mở lại.':'Tính từ lúc mở lại DeskPocket.'}</div>`:'';
 const SOME=8; // files listed on a Thành quả card; the rest are one click away
 // Thành quả (và Tiến độ) không chép lại tên việc: card nguồn ở ngay bên cạnh, tên nằm ở title của đầu card
 export function docHtml(c){ // a pinned artifact: always its latest version

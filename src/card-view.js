@@ -23,11 +23,14 @@ export const errBox=c=>{
  const s=stateOf(c.status),[text,go]=c.status==='error'?[c.error||'Có lỗi xảy ra',canRetry(c)&&['retry','Thử lại']]:c.status==='stopped'?[s.label,resumable(c)&&['resume','Tiếp tục']]:[];
  return text?`<div class="errbox" style="--c:var(--${s.color});--ct:var(--${c.status==='error'?s.color+'-t':'text'})"><span>${esc(text)}</span>${go?`<button class="btn" data-act="${go[0]}">${go[1]}</button>`:''}</div>`:'';
 };
+// the mode is on the button below; what was chosen before does not carry over by itself
+const LOWERED='DeskPocket vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
+ const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED); // without a folder there is nothing to allow
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
- return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${c.locked?html`<div class="sum why">${c.locked}</div>`:nothing}${attsTpl(c.atts,true)}
+ return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${why?html`<div class="sum why">${why}</div>`:nothing}${attsTpl(c.atts,true)}
   <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${c.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent

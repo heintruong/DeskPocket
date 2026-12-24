@@ -14,8 +14,10 @@ import { runDir } from './rundir.js';
  * @typedef {{dir: string|null, files: Set<Blob>}} Box Chỗ của một card trên đĩa: Claude của card đó đọc được `dir` mà không hỏi. `dir` null: chưa có file nào
  */
 
-/** Tên file là chữ của người ngoài và sẽ nằm trong câu gửi Claude: một dòng, không ký tự điều khiển hay đảo chiều. @param {string} s */
-const cleanName = (s) => [...s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim()].slice(0, 200).join('') || 'file';
+/** Chữ của người ngoài thành một dòng, không ký tự điều khiển hay đảo chiều. @param {string} s */
+export const oneLine = (s) => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+/** Tên file sẽ nằm trong câu gửi Claude. @param {string} s */
+const cleanName = (s) => [...oneLine(s)].slice(0, 200).join('') || 'file';
 /** Đuôi file để Claude và các lệnh nhận ra loại; chỉ chữ và số, còn lại thì bỏ. @param {string} name */
 const extOf = (name) => /\.[a-z0-9]{1,10}$/i.exec(name)?.[0].toLowerCase() ?? '';
 /** Thư mục thật, chỉ chủ máy đọc được. Chỗ đó đang là symlink thì ném lỗi, không đi theo. @param {string} dir */

@@ -12,6 +12,7 @@ import { createBlobs } from './blobs.js';
 import { createStore } from './store.js';
 import { createSaved } from './saved.js';
 import { goodId } from './paths.js';
+import { fixedEmpty } from './rundir.js';
 
 export { FALLBACK, goodId };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -71,7 +72,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', blobs: store, saved, models: () => a.models }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, saved, models: () => a.models }) };
     accts.set(id, a);
     return a;
   }
@@ -125,7 +126,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   }
 
   /** Phát bàn đã lưu của `a` cho trang đang nối. @param {Acct} a */
-  const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play()) emit({ ...m, acct: a.id }); });
+  const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play(a.sessions.codeOf)) emit({ ...m, acct: a.id }); });
 
   /** Hỏi Claude Code về tài khoản này. Lần hỏi sau thắng lần trước; không hỏi được thì giữ điều đã biết. @param {Acct} a */
   function probe(a) {
@@ -227,7 +228,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       if (accts.size < 2) return fail('Đây là tab cuối cùng nên chưa đóng được.');
       if (a.sessions.busy()) return fail(BUSY);
       stopLogin(a);
-      a.sessions.disconnectAll();
+      a.sessions.dispose();
       a.store.clear();
       accts.delete(a.id); // từ đây lần hỏi đang chạy không ghi gì nữa
       save();
@@ -258,7 +259,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     play: () => Promise.all([...accts.values()].map(play)),
     disconnectAll() { for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
-    idle: async () => { await Promise.all([...accts.values()].flatMap((a) => [a.sessions.idle(), a.saved.flush()])); },
+    idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },
   };
 }
