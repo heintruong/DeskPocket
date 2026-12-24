@@ -1,13 +1,13 @@
 // The turns of a card: one card is one piece of work, one turn is one thing you said and what came of it.
 // Pure functions that change the card in place; the desk (src/app.js) and scripts/turns-test.mjs share them.
 //   card.turns: [{id, text, atts, state: 'running'|'done'|'stopped'|'error', logs, events, stream, body, todos, lists, error}]; todos: null until the backend sends a list in that turn
-//   card.queue: [{id, text, atts}] said while Claude was still busy, not read yet
+//   card.queue: [{id, text, atts, auto?}] said while Claude was still busy, not read yet; auto: a button wrote it (Tiếp tục), not you
 //   atts: the files that went along ([{name, kind, thumb?}], src/attach.js); these functions only carry them
 
 const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null });
 
 export const last = c => c.turns?.at(-1);
-export function enqueue(c, { id, text, atts = [] }) { (c.queue ??= []).push({ id, text, atts }); }
+export function enqueue(c, { id, text, atts = [], auto }) { (c.queue ??= []).push({ id, text, atts, ...(auto && { auto }) }); }
 
 // Claude starts on this text: a new turn, or the same turn all over again when the id is the last one's (Thử lại)
 export function begin(c, t) {
@@ -26,6 +26,19 @@ export function finish(c, state, { body, error } = {}) {
   Object.assign(l, { state, body: body ?? (l.stream || l.body), stream: '', error: error ?? null });
 }
 
+// What a backend's update says about the last turn, once the card took its `status`: the answer replaces what streamed, `done` or `error`
+// ends a turn that is running. `done` for a turn without an answer: you pressed Stop, and the card is 'stopped' too.
+export function settle(c, { status, body, error }) {
+  const l = last(c); if (!l) return;
+  if (body != null) { l.body = body; l.stream = ''; }
+  const answered = l.body != null && !l.stream; // its answer may have come before, with other texts still waiting
+  if (l.state === 'running' && ['done', 'error'].includes(status)) finish(c, status === 'error' ? 'error' : answered ? 'done' : 'stopped', { body, error });
+  if (c.status === 'done' && l.state === 'stopped') c.status = 'stopped';
+}
+
+// You pressed Stop on the last turn and nothing was said since: the card offers Tiếp tục. `retry: false`: its session is gone.
+export const resumable = c => c.status === 'stopped' && last(c)?.state === 'stopped' && !c.queue?.length && c.retry !== false;
+
 // Claude's list of steps, [{t, done, now?}] (now: at work on it), lives on across turns: this is the turn that
 // holds its latest version, an empty one too. A question in between does not hide it.
 export const listed = c => c?.turns?.findLast(t => t.todos);
@@ -35,8 +48,13 @@ export function foldTodos(l, max = 10) {
   return { fold: long ? l.filter(x => x.done) : [], rows: long ? l.filter(x => !x.done) : l };
 }
 
-// What Claude never read, in the order it was typed: it goes back to the prompt box
-export function unqueue(c) { const q = c.queue ?? []; c.queue = []; return q; }
+// What Claude never read leaves the queue (id: just that one) and goes back to the prompt box, in the order it was typed.
+// Not what a button wrote: you never typed it, and the button is there again.
+export function unqueue(c, id) {
+  const q = c.queue ?? [], out = q.filter(x => !id || x.id === id);
+  c.queue = q.filter(x => !out.includes(x));
+  return out.filter(x => !x.auto);
+}
 
 // A list Claude made belongs to the turn it was made in: {id, title, items: [{title, detail, ref, card, asked}], sel}.
 // The same id again in that turn replaces it; a row that already has a card keeps it. `card`: the id of the card a row became.

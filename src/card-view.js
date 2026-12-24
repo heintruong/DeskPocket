@@ -5,7 +5,7 @@ import { cards, nameOf } from './state.js';
 import { stateOf } from './life.js';
 import { I, esc, chip, stChip } from './ui.js';
 import { md, blocks, reveal } from './md.js';
-import { last } from './turns.js';
+import { last, resumable } from './turns.js';
 import { lineDiff } from './artifact.js';
 import { artChips, worked, todoRows } from './beside.js';
 import { label, modeTitle, folderName } from './controls.js';
@@ -17,7 +17,12 @@ import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(--${a.color});--ct:var(--${a.color}-t)"`:''}>${esc(a.name[0])}</span>${esc(a.name)}`;
 /* ===== a card's chat: one block per turn, the same on the card and in the expanded panel ===== */
 const canRetry=c=>c.retry??!!last(c); // the backend can say so itself (c.retry)
-export const errBox=c=>c.status==='error'?`<div class="errbox"><span>${esc(c.error||'Có lỗi xảy ra')}</span>${canRetry(c)?'<button class="btn" data-act="retry">Thử lại</button>':''}</div>`:'';
+// the last turn broke or was stopped: what happened, on the state's color, and the button that goes on from there. Stopped is calm:
+// plain text, only the ground has the state's color
+export const errBox=c=>{
+ const s=stateOf(c.status),[text,go]=c.status==='error'?[c.error||'Có lỗi xảy ra',canRetry(c)&&['retry','Thử lại']]:c.status==='stopped'?[s.label,resumable(c)&&['resume','Tiếp tục']]:[];
+ return text?`<div class="errbox" style="--c:var(--${s.color});--ct:var(--${c.status==='error'?s.color+'-t':'text'})"><span>${esc(text)}</span>${go?`<button class="btn" data-act="${go[0]}">${go[1]}</button>`:''}</div>`:'';
+};
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
@@ -52,10 +57,10 @@ function ops(t,all){
  if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('');
  return `<details class="ops"><summary>${[n&&`${n} thao tác`,d&&`${d} quyết định`].filter(Boolean).join(' · ')}</summary><div class="log">${rows.join('')}</div></details>`;
 }
-function endNote(c,t){ // how a turn that is over ended, when it did not just end well
+function endNote(c,t){ // how a turn that is over ended, when it did not just end well; boxed: errBox says it already
  if(t.state==='running')return '';
  if(t.state==='done'&&!t.body&&t!==last(c))return logLine('· Claude trả lời gộp ở lượt sau'); // it read your next text half way and answered both there
- const l=t.logs.at(-1),h=l&&l[0]!=='›'?logLine(l):'';
+ const l=t.logs.at(-1),boxed=l==='✕ Đã dừng'&&t===last(c)&&c.status==='stopped',h=l&&l[0]!=='›'&&!boxed?logLine(l):'';
  return h+(t.error&&!(t===last(c)&&c.status==='error')?logLine('✕ '+t.error):'');
 }
 // A list Claude made (desk.list): one row per piece of work, each can become its own card. Its text is Claude's, so reveal() it.

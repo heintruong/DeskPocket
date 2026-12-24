@@ -26,6 +26,7 @@ defineState('todo',    { label: 'Todo',      color: 'peach' });
 defineState('working', { label: 'Đang làm',  color: 'peri',   busy: 'Claude đang làm…', flow: true, group: 'run' });
 defineState('wait',    { label: 'Chờ bạn',   color: 'butter', busy: 'Đang chờ bạn…', flow: true, group: 'you' });
 defineState('done',    { label: 'Xong',      color: 'mint',   group: 'done' });
+defineState('stopped', { label: 'Đã dừng',  color: 'peach',  group: 'done' }); // you pressed Stop half way: the desk sets it, a backend just says 'done' without a body
 defineState('error',   { label: 'Lỗi',       color: 'rose',   group: 'you' });
 
 const warned = new Set();

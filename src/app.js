@@ -11,7 +11,7 @@ import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
-import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
+import { last, enqueue, begin, settle, unqueue, putList, claim, resumable } from './turns.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
@@ -101,7 +101,7 @@ function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wir
 }
 function render(c){
  // "done" is news to you (the "Mới xong" pile of the strip) until you open, type into or jump to the card
- if(c.status!==c.was){c.fresh=c.status==='done'&&c.type==='work';c.was=c.status;rows(c)}
+ if(c.status!==c.was){c.fresh=stateOf(c.status).group==='done'&&c.type==='work';c.was=c.status;rows(c)}
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
  paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
@@ -152,8 +152,7 @@ const desk={
  turn(c,t){if(alive(c)){begin(c,t);c.fresh=false;render(c);prog(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
-  const mine=c.queue.find(q=>q.id===id);let qs;
-  if(id){if(!mine)return;c.queue=c.queue.filter(q=>q!==mine);qs=[mine]}else qs=unqueue(c);
+  const qs=unqueue(c,id);
   if(qs.length){draft(c,[...qs.map(q=>q.text),draftOf(c)].filter(Boolean).join('\n'));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
   render(c);
  },
@@ -163,8 +162,7 @@ const desk={
   const {body,todos,...rest}=patch,t=last(c);Object.assign(c,rest); // body and todos belong to the last turn; error to the card and, below, to the turn it ended
   if(t&&todos)t.todos=todos;
   if(patch.changes)c.changed=t;
-  if(t&&body!=null){t.body=body;t.stream=''} // the final text replaces what streamed
-  if(t?.state==='running'&&['done','error'].includes(patch.status)){const how=patch.status==='error'?'error':body==null?'stopped':'done';finish(c,how,{body,error:patch.error})} // done without an answer: stopped
+  settle(c,patch); // the answer, and how the turn ended: src/turns.js
   if(patch.context!=null)setContext(patch.context,c.desk);render(c);if(todos||patch.status)prog(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
  },
@@ -274,8 +272,8 @@ const draft=(c,v)=>boxes(c).forEach(b=>b.value=v);
 const typing=()=>document.activeElement?.matches('input,textarea,[contenteditable]');
 const focusPrompt=c=>{if(!typing())c.el.querySelector('.prompt')?.focus({preventScroll:true})}; // never takes the focus from where you type
 // user typed into a card, busy or not: it waits in the card until the backend says Claude reads it (desk.turn)
-// atts: the files that go along; what you typed takes those of its box, a suggested step leaves them there
-function onPrompt(c,text,typed,atts=typed&&c?.atts||[]){
+// atts: the files that go along; what you typed takes those of its box, a suggested step leaves them there · auto: when refused, it does not come back to the box
+function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto){
  if(!alive(c)||notYet(atts,hasFolder(c)))return;
  if(c.type==='doc'){ // a pinned document runs nothing: its card answers, and has to know which document you mean
   const s=cards.get(c.src),a=docArt(c);if(!s||!a||!docAsk(c)||blocked(s))return;
@@ -284,7 +282,7 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[]){
  }
  if(blocked(c))return;
  if(typed){draft(c,'');c.atts=[]}
- const id=crypto.randomUUID();enqueue(c,{id,text,atts});c.fresh=false;sound('send');
+ const id=crypto.randomUUID();enqueue(c,{id,text,atts,auto});c.fresh=false;sound('send');
  if(!stateOf(c.status).busy){c.next=null;c.run=null} // a new turn: the old suggestions and steps are done with
  render(c);for(const el of [c.inner,mcard===c&&modal])if(el)stick(el,true);
  const go=()=>backend.prompt(c,text,desk,cfgOf(c,text),id,atts),again=fresh(atts,c.desk,backend.upload);
@@ -317,6 +315,7 @@ function splitOff(c,turn,items){
  backend.split(c,{turn,items:items.map(({title,detail,ref})=>({title,detail,ref}))},desk)?.catch(e=>{items.forEach(i=>i.asked=false);if(alive(c))render(c);toast(e.message)});
 }
 const sendPicks=(d,other)=>{const v=[...[...d.sel].sort((a,b)=>a-b).map(i=>d.options[i].label),...(other?[other]:[])];d.settle(v,`Bạn chọn: ${v.join(', ')}`)}; // several picks, and what you typed yourself
+const RESUME='Tiếp tục việc đang làm dở, từ chỗ vừa dừng.'; // sent like something you typed: the session knows the rest
 const ACT={
  send:(c,b)=>{sendBox(c,b.closest('.promptbox').querySelector('.prompt').value.trim())},
  clip:c=>pickFiles(c),
@@ -345,6 +344,7 @@ const ACT={
  stop:c=>{c.decide?.settle(c.decide.cancel);backend.stop?.(c,desk)},
  retry:c=>{if(blocked(c))return;const atts=last(c)?.atts??[],go=()=>c.status==='error'?backend.retry?.(c,desk,cfgOf(c),atts):null; // the same turn again: desk.turn with its id starts it over
   forget(atts);(atts.length?fresh(atts,c.desk,backend.upload).then(go):go())?.catch(e=>toast(e.message))}, // Claude had read its files, so the daemon no longer has them
+ resume:c=>{if(resumable(c))onPrompt(c,RESUME,false,[],true)}, // not `typed`: the text and files in the box stay there
  cfg:(c,b)=>cfgMenu(b,c.cfg,p=>{Object.assign(c.cfg,p);render(c)},later(c)),
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:

@@ -91,7 +91,7 @@ CSS của tiện ích trên bàn nằm trong module của nó (`src/widgets/<id>
 | `accent` | Nút chính, đường nối đang chạy, chấm sáng chạy trên đường nối, ô nhập đang focus |
 | `accent-soft` | Nền nhạt đi kèm accent (bong bóng tin nhắn, chip đang chọn) |
 | `on-accent` | Chữ đặt trên nền `accent` |
-| `peach` · `peri` · `mint` · `butter` · `rose` | Màu trạng thái: Todo · Đang làm · Xong · Chờ bạn · Lỗi. Trạng thái nào dùng màu nào khai báo trong `src/life.js` (mục 4). Dùng cho dải màu đầu card, chip, confetti |
+| `peach` · `peri` · `mint` · `butter` · `rose` | Màu trạng thái: Todo và Đã dừng · Đang làm · Xong · Chờ bạn · Lỗi. Trạng thái nào dùng màu nào khai báo trong `src/life.js` (mục 4). Dùng cho dải màu đầu card, chip, confetti |
 | `peach-t` · `peri-t` · `mint-t` · `butter-t` · `rose-t` | Màu **chữ** đặt trên nền nhạt của màu trạng thái tương ứng. Cần đủ tương phản (khuyến nghị ≥ 4.5:1) |
 | `wait-line` | Viền của vùng quyết định trên card (xin quyền, câu hỏi, kế hoạch) |
 
@@ -164,6 +164,7 @@ Danh sách trạng thái là **chung cho cả app** (backend đặt bằng `desk
 | `working` | Đang làm | `peri` | "Claude đang làm…" | ✓ | `run` (Đang chạy) |
 | `wait` | Chờ bạn | `butter` | "Đang chờ bạn…" | ✓ | `you` (Cần bạn) |
 | `done` | Xong | `mint` | | | `done` (Mới xong) |
+| `stopped` | Đã dừng | `peach` | | | `done` (Mới xong) |
 | `error` | Lỗi | `rose` | | | `you` (Cần bạn) |
 
 Giao diện tự làm cho mọi trạng thái, kể cả trạng thái mới:

@@ -68,7 +68,7 @@ Card là thành phần quan trọng nhất. Card làm việc rộng **380px**, k
 
 Toàn bộ danh sách token ở [THEMES.md](THEMES.md) mục 2. Luật dùng màu:
 
-- **Ý nghĩa màu cố định trong mọi theme và cả hai chế độ:** `peach` Todo · `peri` Đang làm · `mint` Xong · `butter` Chờ bạn · `rose` Lỗi. Không dùng màu trạng thái để trang trí.
+- **Ý nghĩa màu cố định trong mọi theme và cả hai chế độ:** `peach` Todo, Đã dừng (việc còn dở) · `peri` Đang làm · `mint` Xong · `butter` Chờ bạn · `rose` Lỗi. Không dùng màu trạng thái để trang trí.
 - **Chữ trên nền nhạt của màu trạng thái** dùng biến thể `-t` (ví dụ `mint-t`). Không đặt chữ `text` lên nền pastel.
 - **`accent`** chỉ dành cho: nút chính, ô đang focus, đường nối đang chạy, thứ đang được chọn. Một vùng không có hai nút accent.
 - **Hành động nguy hiểm** (Từ chối, đóng hẳn) dùng `rose`/`rose-t` nhạt, không dùng đỏ đậm toàn khối. Riêng nút giữ để phá card dùng viền `rose-t` đậm hơn.
@@ -114,6 +114,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Chỗ nhận file đang kéo | `.drop` | Viền đứt 2px `accent`, chỉ hiện ở nơi thả được |
 | Xem ảnh lớn | `.imgv` | `<dialog>` cùng nền mờ với hộp chọn thư mục; bấm bất kỳ đâu hoặc `Esc` để đóng |
 | Vùng quyết định | `.decide`, `.run`, `.next` | Xin quyền, lựa chọn, kế hoạch · các bước chạy · bước tiếp theo |
+| Lượt không trọn | `.errbox` | Lỗi + **Thử lại**, Đã dừng + **Tiếp tục**. Một khung cho cả hai, nền lấy từ màu trạng thái của card. Lỗi dùng chữ `rose-t`; Đã dừng không phải lỗi nên dùng chữ `text` thường |
 | Lệnh | `.cmd` | Lệnh shell, đường dẫn xin quyền. Luôn chữ `mono`, giữ xuống dòng, không ghép chữ (ligature), cao tối đa 220px rồi cuộn |
 | Nội dung sẽ ghi | `.diff.ask`, `.cut`, `.uc` | Trong vùng xin quyền: dòng cũ/mới · cảnh báo (còn phần chưa hiện, bị cắt, ngoài thư mục) · ký tự ẩn hiện thành mã |
 | Khung chat | `.thread`, `.turn` | Dùng chung cho card và khung chi tiết. Nút **Rẽ nhánh từ đây** hiện khi rê chuột, chỗ của nó luôn được chừa để chữ không nhảy |
@@ -141,8 +142,8 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 
 ## 9. Lời văn
 
-- **Tiếng Việt, ngắn, thân thiện, rõ.** Ưu tiên động từ: "Cho phép", "Thử lại", "Ghim ra bàn".
-- **Nhãn nút** 1–3 chữ. Nhãn trạng thái dùng đúng bộ: Todo, Đang làm, Chờ bạn, Xong, Lỗi.
+- **Tiếng Việt, ngắn, thân thiện, rõ.** Ưu tiên động từ: "Cho phép", "Thử lại", "Tiếp tục", "Ghim ra bàn".
+- **Nhãn nút** 1–3 chữ. Nhãn trạng thái dùng đúng bộ: Todo, Đang làm, Chờ bạn, Xong, Đã dừng, Lỗi.
 - **Báo lỗi** nói chuyện gì đã xảy ra và làm gì được tiếp: "Không dời được file: bạn đã từ chối lệnh." kèm nút **Thử lại**.
 - **Tính năng chưa có** báo thật thà bằng thông báo nhanh ("có ở bản thật"), không giả vờ chạy.
 - **Bong bóng nhân vật** được phép tinh nghịch, rất ngắn, viết thường: "đọc nè…", "cần bạn duyệt!", "xong ✨". Chỉ ở bong bóng; nút, nhãn và lỗi giữ giọng nghiêm túc.

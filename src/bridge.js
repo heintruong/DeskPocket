@@ -48,10 +48,10 @@ function lost(note, action = null, error = CUT) {
   adding.clear();
   status({ connected: false, note, action });
   tell();
-  for (const c of cards) { // phiên đã mất: card không chạy tiếp được nữa nên không mời Thử lại
+  for (const c of cards) { // phiên đã mất: card không chạy tiếp được nữa nên không mời Thử lại hay Tiếp tục
     if (c.queue.length) desk.unsent(c); // câu Claude chưa đọc quay lại ô gõ
     if (['working', 'wait'].includes(c.status)) apply(c, { status: 'error', busy: null, error, retry: false });
-    else if (c.status === 'error') apply(c, { retry: false });
+    else if (['error', 'stopped'].includes(c.status)) apply(c, { retry: false });
   }
   opened();
 }

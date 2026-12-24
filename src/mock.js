@@ -84,6 +84,7 @@ const short = t => { t = t.replace(/\s+/g, ' ').trim(); return (t[0]?.toUpperCas
 const queues = new WeakMap(); // card → what the user said and Claude has not read yet: [{id, text, cfg}]
 const running = new WeakMap(); // card → token of the run on it; Stop takes it away
 const seeds = new WeakMap(); // card made from a row → the work itself, sent in front of the first text
+const halted = new WeakMap(); // card stopped half way → {it, kind, n, said}: where "tiếp tục" picks the scenario up again
 const lastSaid = new WeakMap(); // card → its last {id, text, cfg} (Retry)
 
 /* ---- accounts: one tab, one desk each. Same shape and refusals as the daemon (src/wire.js, daemon/accounts.js); all in memory ---- */
@@ -179,7 +180,8 @@ export const backend = {
     if (!items.length) desk.child(card, { type: 'work', status: 'todo', meta: 'Nhánh từ: ' + short(card.turns.find(t => t.id === turn).text) });
   },
   stop(card, desk) {
-    if (!running.delete(card)) return;
+    const run = running.get(card); if (!run) return;
+    running.delete(card); if (run.kind) halted.set(card, run);
     queues.set(card, []);
     desk.unsent(card);
     desk.update(card, { status: 'done', busy: null }); desk.log(card, '✕ Đã dừng'); desk.mood(card, null);
@@ -191,17 +193,30 @@ export const backend = {
 async function say(c, item, desk) {
   const q = queues.get(c) ?? []; queues.set(c, q); q.push(item);
   if (running.has(c)) return;
-  const run = {}; running.set(c, run);
-  const go = { check() { if (!desk.alive(c) || running.get(c) !== run) throw STOP; }, async step(ms) { await sleep(ms); this.check(); }, more: () => q.length > 0 };
+  const run = {}; running.set(c, run); // n: steps over · said: your answers · skip: steps the stopped run had done already
+  const go = { check() { if (!desk.alive(c) || running.get(c) !== run) throw STOP; }, async step(ms) { if (run.n >= run.skip) { await sleep(ms); this.check(); } run.n++; }, more: () => q.length > 0 };
   try {
     while (q.length) {
-      const it = q.shift(); lastSaid.set(c, it);
+      const it = q.shift(), old = it.old ?? (/^(tiếp tục|làm tiếp)/i.test(it.text) ? halted.get(c) : null); // `old`: Retry of a text that picked a scenario up again
+      halted.delete(c); lastSaid.set(c, { ...it, old });
       desk.update(c, { status: 'working', busy: 'đang nghĩ…' }); desk.turn(c, it);
-      const kind = pick(it.text, it.cfg);
-      await (ACTIONS[kind] ? action : SCENES[kind])(c, desk, go, it, kind);
+      Object.assign(run, old ? { it: { ...old.it, cfg: it.cfg }, kind: old.kind, skip: old.n, said: [...old.said] } : { it, kind: pick(it.text, it.cfg), skip: -1, said: [] }, { n: 0, asked: 0 });
+      await (ACTIONS[run.kind] ? action : SCENES[run.kind])(c, replay(desk, run, () => running.get(c) === run), go, run.it, run.kind);
     }
   } catch (e) { if (e !== STOP) throw e; }
   if (running.get(c) === run) running.delete(c);
+}
+// The desk as a scenario sees it. Going on after a Stop, the scenario runs again from its top: the steps already over take no time and
+// show nothing twice, and the questions you answered are not asked again.
+function replay(desk, run, live) {
+  const d = { ...desk };
+  for (const k of ['log', 'stream', 'attach', 'list']) d[k] = (...a) => run.n > run.skip ? desk[k](...a) : undefined;
+  for (const k of ['permission', 'choose', 'approve']) d[k] = async (...a) => {
+    const i = run.asked++; if (i < run.said.length) return run.said[i];
+    const v = await desk[k](...a); if (live()) run.said.push(v); // Stop cancels the question: that is no answer
+    return v;
+  };
+  return d;
 }
 // The answer, word by word like a real stream. The card is done, and celebrates, only when nothing else is waiting.
 async function finish(c, desk, go, body, patch = {}, bubble = 'xong ✨') {

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks src/bridge.js against a fake daemon and a fake desk: node scripts/bridge-test.mjs
 import assert from 'node:assert/strict';
+import { begin, enqueue, settle, unqueue } from '../src/turns.js';
 
 const tick = () => new Promise(r => setTimeout(r));
 let es, sent = [], code = 200, reply = m => ({ t: 'ok', req: m.req });
@@ -15,10 +16,10 @@ const make = d => { const c = { queue: [], ...d }; live.add(c); return c; };
 const desk = {
   root: (d, on) => make({ ...d, desk: on }), child: (p, d) => make({ ...d, desk: p.desk }), alive: c => live.has(c), focus() {},
   // như desk thật: hết chờ thì hủy quyết định
-  update: (c, p) => { if (p.status && p.status !== 'wait') answer?.(false); Object.assign(c, p); },
+  update: (c, p) => { if (p.status && p.status !== 'wait') answer?.(false); Object.assign(c, p); settle(c, p); },
   log: (c, l) => calls.push(['log', l]), stream: (c, t) => calls.push(['stream', t]),
   mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
-  turn: (c, t) => calls.push(['turn', c, t]), unsent: (c, id) => { calls.push(['unsent', c]); c.queue = c.queue.filter(q => id && q.id !== id); },
+  turn: (c, t) => { calls.push(['turn', c, t]); begin(c, t); }, unsent: (c, id) => { calls.push(['unsent', c]); (c.back ??= []).push(...unqueue(c, id).map(q => q.text)); },
   permission: (c, d) => new Promise(r => { answer = c.answer = r; perm = d; }),
   choose: (c, d) => new Promise(r => { answer = r; perm = d; }), approve: (c, d) => new Promise(r => { answer = r; perm = d; }),
 };
@@ -144,7 +145,7 @@ await assert.rejects(backend.ask('q', desk, {}, 'claude'), /Sai\./);
 await assert.rejects(backend.prompt(r, 'q', desk, {}, 'u4'), /Sai\./);
 await assert.rejects(backend.retry(r, desk, {}), /Sai\./);
 await assert.rejects(backend.split(r, { turn: 'u1', items: [] }, desk), /Sai\./);
-assert.deepEqual([r.status, r.error], ['done', undefined]);
+assert.deepEqual([r.status, r.error], ['stopped', undefined]); // lượt u1 chưa có câu trả lời mà đã `done`: bị dừng
 reply = ok; await backend.retry(r, desk, {});
 assert.equal(sent.at(-1).t, 'retry');
 
@@ -234,6 +235,9 @@ got('accounts', { list: two });
 
 // đứt mạng khi đang xin quyền: quyết định bị hủy, không gửi câu trả lời; card nói rõ và không mời Thử lại; câu chờ về ô gõ
 r.queue = [{ id: 'u5', text: 'chờ' }]; root.status = 'done';
+got('root', { acct: 'claude', id: 'd9', data: { type: 'work', status: 'working' } }); const halt = [...live].at(-1);
+got('turn', { card: 'd9', id: 'u7', text: 'việc' }); got('update', { card: 'd9', patch: { status: 'done' } }); // Dừng
+enqueue(halt, { id: 'u8', text: 'Tiếp tục', auto: true });
 got('update', { card: 'd2', patch: { status: 'wait' } });
 got('ask', { acct: 'claude', ask: 'a4', card: 'd2', kind: 'perm', data: {} });
 reply = m => ({ t: 'ok', req: m.req, id: 'claude-f' });
@@ -243,6 +247,8 @@ await hung;
 assert.deepEqual(dl.map(a => [a.id, a.limits]), [['claude', null], [B, null]], 'mất kết nối: tab còn đó, giới hạn thì xóa');
 reply = ok;
 assert.deepEqual([st.connected, r.status, r.retry, /giữa chừng/.test(r.error), sent.length, r.queue, root.status], [false, 'error', false, true, 0, [], 'done']);
+assert.deepEqual([halt.status, halt.retry, halt.queue, halt.back], ['stopped', false, [], []], 'card đã dừng: vẫn là Đã dừng, không mời Tiếp tục, câu của nút không vào ô gõ');
+assert.deepEqual(r.back.at(-1), 'chờ');
 welcome(); assert.ok(st.connected);
 assert.match(backend.blocked(r), /đã kết thúc/, 'giao diện chặn trước khi xóa chữ đang gõ');
 for (const f of [() => backend.retry(r, desk, {}), () => backend.prompt(r, 'q', desk, {}, 'u6'), () => backend.split(r, { turn: 'u1', items: [] }, desk)]) await assert.rejects(f, /đã kết thúc/);

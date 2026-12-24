@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the list of turns on a card (src/turns.js): node scripts/turns-test.mjs
 import assert from 'node:assert/strict';
-import { enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos } from '../src/turns.js';
+import { enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
 
 const card = () => ({ turns: [], queue: [] });
 const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null };
@@ -83,6 +83,62 @@ const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', bo
   assert.deepEqual([size(0, 0), size(3, 2), size(10, 9), size(11, 0), size(11, 4), size(12, 12)], [[0, 0], [0, 3], [0, 10], [0, 11], [4, 7], [12, 0]]);
   const mixed = [...l(10, 0), { t: 'giữa', done: true }, { t: 'đang', done: false, now: true }], f = foldTodos(mixed);
   assert.deepEqual([f.fold.map(x => x.t), f.rows.at(-1)], [['giữa'], { t: 'đang', done: false, now: true }]);
+}
+{ // tin của backend kết thúc lượt: trạng thái lượt, chữ còn lại, trạng thái card
+  const T = (o = {}) => ({ state: 'running', stream: '', body: null, error: null, ...o });
+  for (const [name, turn, patch, want] of [
+    ['trả lời xong', T({ stream: 'thô' }), { status: 'done', body: 'đủ' }, ['done', 'đủ', 'done']],
+    ['câu trả lời rỗng vẫn là trả lời', T(), { status: 'done', body: '' }, ['done', '', 'done']],
+    ['Dừng khi chưa có chữ nào', T(), { status: 'done' }, ['stopped', null, 'stopped']],
+    ['Dừng giữa chừng: giữ chữ dở', T({ stream: 'dở' }), { status: 'done' }, ['stopped', 'dở', 'stopped']],
+    ['trả lời xong, còn câu chờ: lượt chưa đóng', T({ stream: 'thô' }), { body: 'đủ' }, ['running', 'đủ', 'working']],
+    ['rồi Dừng trước khi câu kế tới: đã trả lời thì là xong', T({ body: 'đủ' }), { status: 'done' }, ['done', 'đủ', 'done']],
+    ['đã có câu trả lời nhưng lại chạy chữ mới rồi Dừng', T({ body: 'cũ', stream: 'mới' }), { status: 'done' }, ['stopped', 'mới', 'stopped']],
+    ['lỗi', T({ stream: 'dở' }), { status: 'error', error: 'Hỏng' }, ['error', 'dở', 'error']],
+    ['lỗi sau khi đã trả lời', T({ body: 'đủ' }), { status: 'error', error: 'Hỏng' }, ['error', 'đủ', 'error']],
+    ['báo xong lần nữa sau khi dừng: vẫn là dừng', T({ state: 'stopped', body: 'dở' }), { status: 'done' }, ['stopped', 'dở', 'stopped']],
+    ['báo xong lần nữa sau khi xong', T({ state: 'done', body: 'đủ' }), { status: 'done' }, ['done', 'đủ', 'done']],
+    ['chờ bạn: lượt vẫn chạy', T(), { status: 'wait' }, ['running', null, 'wait']],
+    ['tin không có trạng thái', T({ stream: 'dở' }), { busy: 'x' }, ['running', null, 'working']],
+  ]) {
+    const c = { status: patch.status ?? 'working', turns: [turn] }; settle(c, patch);
+    assert.deepEqual([turn.state, turn.body, c.status], want, name);
+  }
+  const c = { status: 'done', turns: [] }; settle(c, { status: 'done' }); assert.equal(c.status, 'done', 'chưa có lượt nào');
+}
+{ // câu về ô gõ: câu bạn gõ thì có, câu do nút Tiếp tục viết thì không; cả hai đều rời hàng chờ
+  const you = { id: 'a', text: 'gõ' }, two = { id: 'c', text: 'gõ hai' }, btn = { id: 'b', text: 'Tiếp tục', auto: true };
+  for (const [name, queue, id, back, left] of [
+    ['mọi câu đều do bạn gõ', [you, two], undefined, ['a', 'c'], []],
+    ['chỉ có câu của nút', [btn], undefined, [], []],
+    ['lẫn lộn', [btn, you], undefined, ['a'], []],
+    ['câu của nút bị từ chối', [btn, you], 'b', [], ['a']],
+    ['câu bạn gõ bị từ chối', [btn, you], 'a', ['a'], ['b']],
+    ['id không có trong hàng', [you], 'x', [], ['a']],
+    ['hàng trống', [], undefined, [], []],
+  ]) {
+    const c = { queue: [] }; queue.forEach(q => enqueue(c, q));
+    assert.deepEqual([unqueue(c, id).map(q => q.id), c.queue.map(q => q.id)], [back, left], name);
+  }
+  const c = { status: 'stopped', turns: [{ state: 'stopped' }], queue: [] };
+  enqueue(c, btn); assert.equal(resumable(c), false); unqueue(c, 'b'); assert.equal(resumable(c), true, 'bị trả về: nút hiện lại');
+}
+{ // nút Tiếp tục: chỉ khi lượt cuối bị dừng, card đứng yên, chưa có câu mới, phiên còn
+  const R = { status: 'stopped', turns: [{ state: 'stopped' }], queue: [] }, t = (...s) => s.map(state => ({ state }));
+  for (const [name, patch, want] of [
+    ['vừa bấm Dừng', {}, true],
+    ['lượt trước xong, lượt cuối dừng', { turns: t('done', 'stopped') }, true],
+    ['card chưa từng có hàng chờ', { queue: undefined }, true],
+    ['đã gửi một câu, Claude chưa đọc (bấm lần hai, gõ câu khác)', { queue: [{ id: 'x' }] }, false],
+    ['đang chạy lại, trạng thái chưa kịp đổi', { turns: t('stopped', 'running') }, false],
+    ['đang làm', { status: 'working' }, false],
+    ['đang chờ quyết định', { status: 'wait' }, false],
+    ['xong', { status: 'done', turns: t('stopped', 'done') }, false],
+    ['lỗi: đã có Thử lại', { status: 'error', turns: t('error') }, false],
+    ['phiên đã mất', { retry: false }, false],
+    ['chưa có lượt nào (xem thử hiệu ứng)', { turns: [] }, false],
+    ['card không có lượt (ghi chú, tài liệu)', { turns: undefined }, false],
+  ]) assert.equal(resumable({ ...R, ...patch }), want, name);
 }
 finish(card(), 'done'); // chưa có lượt nào: không làm gì
 console.log('turns: ok');
