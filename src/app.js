@@ -554,6 +554,12 @@ attachInput(ctext,{commands,files:()=>filesIn(settings.claude.folder),onCommand:
 const samples=backend.samples||[];
 for(const el of [$('#csamp'),$('#esamp')])if(samples.length){el.innerHTML=`<span class="sl">Thử nhanh</span>`+samples.map((x,i)=>`<button data-s="${i}" title="${esc(x.text)}">${esc(x.label)}</button>`).join('');
  el.onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;if(!comp.classList.contains('on'))openComposer();ctext.value=samples[+b.dataset.s].text;syncTyped();submitComposer()}}
+// ?mock only (the daemon has no samples): a button above the zoom label that lists the scenarios at any time
+if(samples.length){const b=Object.assign(document.createElement('button'),{textContent:'Kịch bản',title:'Các kịch bản của bản giả lập',className:'tbtn ui'});Object.assign(b.style,{position:'fixed',left:'18px',bottom:'58px'});document.body.append(b);let m=null;
+ const off=e=>{if(!m||m.contains(e.target)||e.target===b)return;m.remove();m=null;document.removeEventListener('pointerdown',off,true)};
+ b.onclick=()=>{if(m)return off({});m=Object.assign(document.createElement('div'),{className:'menu ui',innerHTML:samples.map((x,i)=>`<button class="mi" data-s="${i}">${esc(x.label)}<small>${esc(x.text)}</small></button>`).join('')});
+  document.body.append(m);const r=b.getBoundingClientRect();Object.assign(m.style,{position:'fixed',left:Math.min(r.left,innerWidth-m.offsetWidth-8)+'px',top:r.top-m.offsetHeight-8+'px'});
+  m.onclick=e=>{$('#esamp').onclick(e);off({})};document.addEventListener('pointerdown',off,true)}}
 const syncTyped=()=>comp.classList.toggle('typed',!!ctext.value.trim());
 ctext.addEventListener('input',syncTyped);
 
