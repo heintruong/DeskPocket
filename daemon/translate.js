@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import { inside, real, relative } from './paths.js';
+import { mcpRule } from './mcp.js';
 
 const AUTH_ERROR = 'Chưa đăng nhập Claude Code. Chạy `claude` trong terminal rồi gõ /login, sau đó bấm Thử lại.';
 const ASK_TOOLS = ['AskUserQuestion', 'ExitPlanMode']; // card đã giữ câu hỏi và câu trả lời
@@ -42,6 +43,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   let failed = false; // result gần nhất là lỗi
   /** @type {Map<string, string>} */ const pendingCreate = new Map(); // tool_use_id -> subject
   /** @type {Set<string>} */ const quiet = new Set(); // tool_use_id của ASK_TOOLS
+  /** @type {Map<string, string>} */ const blocked = new Map(); // tool_use_id của công cụ MCP mà hook chặn -> mã và tên
   /** @type {Set<string>} */ const pendingList = new Set(); // tool_use_id của TaskList
   let todos = structuredClone(tasks);
   /** Đường dẫn trong thư mục làm việc thì tương đối; ngoài thư mục, kể cả qua symlink, thì giữ nguyên. @param {string} f */
@@ -89,6 +91,8 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         else if (!TASK_TOOLS.includes(b.name)) {
           const file = i.file_path ?? i.notebook_path;
           const arg = file != null ? shown(String(file)) : String(i.command ?? i.pattern ?? '').replace(/\s+/g, ' ').slice(0, 80);
+          const no = mcpRule(b.name, i);
+          if (no?.act === 'deny') blocked.set(b.id, `${no.code} ${b.name}`);
           emit({ t: 'log', card, line: `› ${b.name}${arg ? ' ' + arg : ''}` });
         }
       }
@@ -116,8 +120,8 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         for (const x of l) if (x?.id != null) todos.set(String(x.id), { t: String(x.subject ?? ''), done: x.status === 'completed', ...(x.status === 'in_progress' ? { now: true } : {}) });
         if (JSON.stringify(list()) !== was) sendTodos();
       } else if (b.is_error && !quiet.has(b.tool_use_id)) {
-        const c = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
-        emit({ t: 'log', card, line: '✕ ' + cut(hide(c), 80) });
+        const c = (typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '')).replace(/^PreToolUse:\S+ hook error: /, ''), no = blocked.get(b.tool_use_id);
+        emit({ t: 'log', card, line: no ? '⊘ ' + no : '✕ ' + cut(hide(c), 80) }); // `⊘ <mã> <công cụ>`: giao diện chọn lời; kết quả của công cụ không giả được vì luôn đứng sau `✕`
       }
     }
   }

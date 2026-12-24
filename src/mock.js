@@ -432,7 +432,8 @@ async function mcp(c, desk, go, { text }) {
     go.check(); desk.mood(c, 'type', 'typing!');
     desk.log(c, ok ? `› mcp__${server}__${tool}` : `✕ Bỏ qua ${tool} (bạn đã từ chối)`);
   }
-  await finish(c, desk, go, 'Đã chạy xong các công cụ bạn cho phép.');
+  await read(c, desk, go, '› mcp__t4c-jira__jira_add_comment', '⊘ jira-write mcp__t4c-jira__jira_add_comment');
+  await finish(c, desk, go, 'Đã chạy xong các công cụ bạn cho phép:\n\n1. Tạo trang\n- có thẻ\n- có nội dung\n2. Mở trình duyệt\n\n3. Liệt kê trang');
 }
 
 // commit / PR / deploy: the steps run on the card that asked for them, then Claude suggests what could come next

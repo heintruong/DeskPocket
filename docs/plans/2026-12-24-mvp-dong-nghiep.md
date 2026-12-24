@@ -106,7 +106,7 @@ Danh sách môi trường (tên miền → production, stage, develop) khai tron
 
 0. **Thử khả thi:** xong 24/12, kết quả ở trên.
 1. **Chạy tốt trên Windows** (xong 24/12: đã thử với Claude thật, đã review và sửa theo review; chi tiết ở "Lát 1" dưới): daemon khởi động và làm trọn một lượt, bộ test qua trên cả macOS và Windows, `Bash` không có mặt trên Windows.
-2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card. Đã viết xong 25/12, kiểm bằng model giả và máy chủ giả; **chưa** thử với Claude thật, Jira thật và máy Windows (chi tiết ở "Lát 2" dưới).
+2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card. Xong 25/12, đã thử với Haiku và Jira thật (chi tiết ở "Lát 2" dưới).
 3. **Jira ghi:** comment, ảnh, trạng thái, thẻ xin quyền riêng.
 4. **Trình duyệt qua `bsk`:** danh sách môi trường, bảng quyền ở trên, ảnh hiện trên card.
 5. **Phát cho đồng nghiệp:** một lệnh cài, một lệnh chạy, kiểm Node, đăng nhập Claude Code, `t4c-jira` và `bsk`, hướng dẫn một trang. Thử với một đồng nghiệp trước khi phát rộng.
@@ -183,7 +183,8 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 | Lệnh không có, địa chỉ chết | `failed` ngay, lượt vẫn chạy |
 | Mục sai dạng | Claude Code tự bỏ, trừ `null`: SDK ném lỗi, hỏng lượt. Daemon lọc trước |
 | Hook trả `allow`, `ask`, `deny` ở bốn chế độ | Đúng ở cả bốn. Công cụ khai `readOnlyHint` mà hook không nói gì thì ở "Bỏ qua hỏi quyền" chạy luôn |
-| Sửa `~/.claude.json` khi thư mục làm việc là thư mục nhà, chế độ "Tự sửa file" | `Write`, `cp`, `mv` đều vẫn hỏi |
+| Sửa `~/.claude.json` khi thư mục làm việc là thư mục nhà, chế độ "Tự sửa file" | `Write`, `cp`, `mv` đều vẫn hỏi. Từ khi có luật cấm đọc (dưới) thì `Write` bị từ chối hẳn |
+| Cấm đọc cả `~/.claude/**` | Hỏng plan mode: Claude Code ghi kế hoạch ở `~/.claude/plans/`, cấm đọc là cấm ghi. Phải chừa `plans` |
 
 **Cấu hình**
 
@@ -209,20 +210,42 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 | Claude Code thoát với lỗi có chứa token, kể cả token đến từ `${VAR}` | Card báo lỗi, chỗ token là `•••` |
 | Công cụ trả lỗi có chứa token | Dòng `✕` có `•••` |
 
+| Lỗi có chứa một phần của địa chỉ, `user:pass`, đường dẫn, hay chuỗi ở trường lạ (`headersHelper`, `oauth.clientSecret`) | Phần từ 6 ký tự là `•••` |
+
+**Cấm đọc token của Claude Code** (`locks-real.test.mjs`; "Bỏ qua hỏi quyền")
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Thư mục làm việc là nhà: `Read` vào `.claude.json`, `.claude.json.backup`, `.claude/backups/…`, `.claude/.credentials.json`, `.claude/projects/…`, `.claude-worker/…` | Từ chối |
+| Như trên, `Grep` cả thư mục nhà; `cat`, `grep -r`, `python3` | Không ra token |
+| Ở một dự án: `cat $HOME/.claude.json` | Từ chối |
+| Như trên khi `managedSettings` bị bỏ (máy có cấu hình công ty) | Vẫn chặn |
+| File thường ở nhà; `.claude/`, skill, `CLAUDE.md` của dự án | Dùng được |
+| Plan mode: ghi rồi sửa kế hoạch | Kế hoạch hiện đúng cả hai lần |
+
 **Quyền** (hook và `canUseTool` cho cùng kết quả, ở cả bốn chế độ)
 
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
 | `t4c-jira`: `jira_search`, `jira_get_issue`, `jira_get_issue_images`, `jira_get_transitions` | Chạy luôn |
 | Công cụ `t4c-jira` khác (comment, đổi trạng thái, tải file, xóa, tên lạ) | Từ chối, kèm câu cho Claude |
-| `issue_key` là `ABC-1/../x`, `ABC-1\n`, rỗng, số, mảng | Từ chối, máy chủ không được gọi |
-| `issue_key` là `DEV-142`, `dev-142`, `A1_B-7` | Cho qua |
-| Công cụ của `bsk` | Hỏi từng lần; trang gửi "cả card" thì coi như từ chối |
+| `issue_key` là `ABC-1/../x`, `ABC-1-2/../x`, `ABC-1-`, `ABC-1\n`, rỗng, số, mảng; hoặc thiếu ở ba công cụ `jira_get_…` | Từ chối, máy chủ không được gọi |
+| `issue_key` là `DEV-142`, `dev-142`, `A1_B-7`, `ABC-1-2`; `jira_search` không có `issue_key` | Cho qua |
+| Công cụ của `bsk`; công cụ tên `jira_…`, `bsk_…` (kể cả viết hoa) ở máy chủ khác | Hỏi từng lần; trang gửi "cả card" thì coi như từ chối |
 | Công cụ của máy chủ khác | Hỏi; "cả card" thì lần sau cùng công cụ đó không hỏi, công cụ khác vẫn hỏi |
 | Đã cho phép cả card, rồi hỏi ở nhánh, ở card khác, hay ở card mở lại từ file | Hỏi lại |
 | `mcp__t4c-jira-x__jira_search`, `mcp__other__jira_search`, `mcp__T4C-Jira__jira_search`, `mcp__t4c-jira__Jira_Search`, `mcp__t4c-jira___jira_search` | Không chạy luôn |
 | `mcp__x` (không có tên công cụ) | Hỏi, không có "cả card" |
 | `mcp__desk__document`, `mcp__desk__list` | Như cũ: không hỏi |
+
+**Dòng thao tác**
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Gọi `mcp__t4c-jira__jira_search` | `› t4c-jira · jira_search` |
+| Lời gọi bị hook chặn | Daemon gửi mã (`⊘ jira-write …`, `⊘ jira-key …`), giao diện chọn lời: "✕ Đã chặn t4c-jira · jira_add_comment: DeskPocket chưa ghi vào Jira" |
+| Công cụ trả lỗi có chữ bắt đầu bằng `⊘` | Vẫn đứng sau `✕`, không giả được dòng chặn |
+| Tên có `<b>` hay ký tự đảo chiều | Hiện nguyên chữ, không chạy |
 
 **Thẻ và "Chưa nối Jira"**
 
@@ -235,13 +258,26 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 | Không khai `t4c-jira`, câu có chữ "Jira" | `update {jira: 'off'}` |
 | Không khai `t4c-jira`, câu không nhắc tới | Không báo gì |
 
-**Đã kiểm (25/12, macOS):** mọi dòng trong bốn bảng trên có ca ở `daemon/test/mcp.test.mjs`; `mcp-real.test.mjs` chạy Claude Code thật ở "Bỏ qua hỏi quyền". Đã xem thẻ và "Chưa nối Jira" trên trình duyệt, sáng và tối.
+**Đã kiểm (25/12):** mọi dòng trong các bảng trên có ca ở `daemon/test/mcp.test.mjs`, `translate.test.mjs`, `locks-real.test.mjs` hoặc `scripts/md-test.mjs`; `mcp-real.test.mjs` và `locks-real.test.mjs` chạy Claude Code thật với model giả. Đã xem thẻ, dòng bị chặn và "Chưa nối Jira" trên trình duyệt, sáng và tối.
+
+Phiên chính đã thử thật trên bản trước khi sửa theo review (`819f970`):
+
+| Việc | Kết quả |
+|---|---|
+| Bộ test daemon, 302 ca | Qua hết ở macOS và Windows (Windows: 298 qua, 4 bỏ qua) |
+| Haiku với `t4c-jira` thật: "Việc của tôi hôm nay" | Gọi `jira_search` rồi `list`, `ref` đúng mã task |
+| Card tách ra từ một dòng | Đọc được task |
+| Nhờ comment vào task | Bị chặn |
+| Tham số của ba công cụ `jira_get_…` thật | Nhận `issue_key` và vài tham số đọc, không có tham số ghi file. `jira_get_issue_images` trả ảnh trong câu trả lời |
+
+Sau khi sửa theo review, trên macOS: `node scripts/test.mjs` qua hết 15 bài; daemon 308 ca, 302 qua, 6 bỏ qua (chỉ chạy trên Windows). Chưa chạy lại trên Windows và với Haiku.
+
+**Hạn chế:** khai báo 67 công cụ của `t4c-jira` làm câu đầu của mỗi card tốn khoảng 29.000 token (các câu sau đọc từ cache). Xem lại sau lát 3.
 
 **Chưa kiểm:**
-- `GUIDE` có thêm đoạn về Jira: đo lại với Haiku. Cần xem Claude có gọi `jira_search` rồi `list` với `ref` là mã task, và có nói "Chưa nối Jira" khi không có công cụ.
-- `t4c-jira` và `bsk` thật trên Windows, và bộ test trên Windows.
-- `jira_get_issue_images` thật có tham số nào ghi file ra máy không: công cụ này chạy luôn, nên nếu có thì phải chặn.
-- Máy chủ HTTP cần đăng nhập OAuth.
+- Luật cấm đọc token trên Windows: dạng `~/…` chọn theo tài liệu để không phụ thuộc chữ ổ đĩa, chưa chạy ở đó. `locks-real.test.mjs` chạy được trên Windows.
+- Câu mới trong `GUIDE` về kết quả quá lớn: đo với Haiku.
+- `bsk` thật. Máy chủ HTTP cần đăng nhập OAuth. Máy có cấu hình quản lý của công ty.
 
 ## Còn chờ chủ dự án
 

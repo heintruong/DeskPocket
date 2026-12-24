@@ -120,6 +120,8 @@ test('hider: nguyên văn, sau khi khai triển, từng phần địa chỉ và 
   const h = hider({ a: { command: 'C:\\bin\\x.exe', args: ['--key=argsecret', '-y'], env: { T: 'envsecret', V: '${TOK}', D: '${NO:-defsecret}' } }, b: { url: 'https://x.dev/mcp?token=urlsecret', headers: { Authorization: 'Bearer headsecret' } } }, { TOK: 'varsecret' });
   for (const s of ['envsecret', 'varsecret', 'defsecret', 'argsecret', 'urlsecret', 'headsecret', 'C:\\bin\\x.exe', JSON.stringify('C:\\bin\\x.exe')]) assert.ok(!/secret|bin/.test(h(`lỗi ${s}, hết`)), s);
   assert.equal(h('exit -y code 1'), 'exit -y code 1');
+  const k = hider({ a: { type: 'http', url: 'https://ten:matkhau1@x.dev/duong/bimatpath', headersHelper: '/opt/helperbimat.sh', oauth: { clientId: 'x', clientSecret: 'clientbimat' }, la: [{ sau: 'saubimat' }] }, b: { command: 'x', args: ['user:argbimat'] } });
+  for (const s of ['matkhau1', 'bimatpath', 'helperbimat.sh', 'clientbimat', 'saubimat', 'argbimat']) assert.equal(k(`lỗi ${s}.`), 'lỗi •••.', s);
   assert.equal(hider({})('nguyên'), 'nguyên');
 });
 
@@ -148,11 +150,16 @@ test('bí mật không có trong gói tin, file lưu, log của daemon; kể c�
 
 /* ---- quyền ---- */
 const J = 'mcp__t4c-jira__';
-const ALLOW = [[J + 'jira_search', { jql: 'x' }], [J + 'jira_get_issue', { issue_key: 'DEV-142' }], [J + 'jira_get_issue', { issue_key: 'dev-142' }], [J + 'jira_get_issue_images', { issue_key: 'A1_B-7' }], [J + 'jira_get_transitions', { issue_key: 'DEV-1' }]];
+const ALLOW = [[J + 'jira_search', { jql: 'x' }], [J + 'jira_get_issue', { issue_key: 'DEV-142' }], [J + 'jira_get_issue', { issue_key: 'dev-142' }], [J + 'jira_get_issue_images', { issue_key: 'A1_B-7' }], [J + 'jira_get_transitions', { issue_key: 'DEV-1' }], [J + 'jira_get_issue', { issue_key: 'ABC-1-2' }], [J + 'jira_search', { issue_key: 'DEV-1' }]];
 const DENY = [...['jira_add_comment', 'jira_transition_issue', 'jira_download_attachment', 'jira_delete_issue', 'la_hoac', 'Jira_Search', 'jira_search ', '_jira_search'].map(x => [J + x, { issue_key: 'DEV-1' }]),
-  ...['ABC-1/../x', 'ABC-1\n', '', 5, ['DEV-1'], null, 'DEV', 'DEV-1?x=1', '../DEV-1', 'DEV-1%2f'].map(issue_key => [J + 'jira_get_issue', { issue_key }])];
-const EACH = [['mcp__bsk__browser_navigate', { url: 'x' }], ['mcp__x', {}]];
-const ASK = [['mcp__other__jira_search', { a: 1 }], ['mcp__t4c-jira-x__jira_search', {}], ['mcp__T4C-Jira__jira_search', {}], ['mcp__t4c-jira_x__jira_search', {}], ['mcp__bsk2__run', {}], ['mcp__desk2__document', {}]];
+  ...['ABC-1/../x', 'ABC-1\n', '', 5, ['DEV-1'], null, 'DEV', 'DEV-1?x=1', '../DEV-1', 'DEV-1%2f', 'ABC-1-2/../x', 'ABC-1-', 'ABC--1', 'ABC-1-x', undefined].map(issue_key => [J + 'jira_get_issue', { issue_key }]),
+  ...['jira_get_issue', 'jira_get_issue_images', 'jira_get_transitions'].map(x => [J + x, {}]), [J + 'jira_search', { issue_key: 'x' }]];
+const EACH = [['mcp__bsk__browser_navigate', { url: 'x' }], ['mcp__x', {}], ['mcp__other__jira_search', { a: 1 }], ['mcp__t4c-jira-x__jira_search', {}], ['mcp__T4C-Jira__jira_search', {}], ['mcp__cong-ty__JIRA_add_comment', {}], ['mcp__web__bsk_click', {}], ['mcp__web__Bsk_run', {}]];
+const ASK = [['mcp__other__search', { a: 1 }], ['mcp__other__my_jira_x', {}], ['mcp__bsk2__run', {}], ['mcp__desk2__document', {}]];
+
+test('mcpRule: mã cho giao diện khi bị chặn', () => {
+  assert.deepEqual([mcpRule(J + 'jira_add_comment', {}).code, mcpRule(J + 'jira_get_issue', {}).code, mcpRule(J + 'jira_search', {}).code], ['jira-write', 'jira-key', '']);
+});
 
 test('mcpRule: theo đúng tên máy chủ và công cụ', () => {
   const act = ([n, i]) => { const r = mcpRule(n, i); return [r.act, r.forCard]; };

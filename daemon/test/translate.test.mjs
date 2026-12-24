@@ -274,3 +274,11 @@ test('log: file trong thư mục làm việc hiện đường dẫn tương đ�
     assert.deepEqual(logs(null, ['Read', { file_path: '/x/a.js' }]), ['› Read /x/a.js']);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('công cụ MCP bị chặn: mã và tên, không phải lời; kết quả lỗi của công cụ khác vẫn sau ✕, bỏ phần đầu của hook', () => {
+  const use = (id, name, input) => ({ type: 'assistant', parent_tool_use_id: null, uuid: 'a' + id, message: { content: [{ type: 'tool_use', id, name, input }] } });
+  const bad = (id, content) => ({ type: 'user', parent_tool_use_id: null, uuid: 'r' + id, message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content }] } });
+  const J = 'mcp__t4c-jira__', lines = run([use('1', J + 'jira_add_comment', { issue_key: 'DEV-1' }), bad('1', `PreToolUse:${J}jira_add_comment hook error: DeskPocket can only read`), use('2', J + 'jira_get_issue', {}), bad('2', 'x'),
+    use('3', J + 'jira_search', {}), bad('3', '⊘ jira-write mcp__a__b'), use('4', 'Read', { file_path: '/x' }), bad('4', 'PreToolUse:Read hook error: ngoài thư mục')]).out.filter(m => m.t === 'log').map(m => m.line);
+  assert.deepEqual(lines.filter(l => l[0] !== '›'), [`⊘ jira-write ${J}jira_add_comment`, `⊘ jira-key ${J}jira_get_issue`, '✕ ⊘ jira-write mcp__a__b', '✕ ngoài thư mục']);
+});

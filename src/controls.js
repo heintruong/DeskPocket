@@ -128,14 +128,14 @@ export function closedMenu(anchor, list, { reopen, forget }) {
 }
 
 // Work folder of a root card: one folder per root, its whole branch works there (cfg.folder).
-// null = no folder (Claude only talks, reads and edits no files); undefined = not chosen yet.
+// null = no folder (Claude reads and edits no files; the user's MCP servers still work); undefined = not chosen yet.
 export const folderName = f => f === null ? 'Không thư mục' : f ? baseName(f) : 'Chọn thư mục';
 export function folderMenu(anchor, current, folders, onPick, onBrowse) {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui';
   m.innerHTML = `<div class="mh">Thư mục làm việc</div>` +
     folders.map((f, i) => `<button class="mi${current === f ? ' on' : ''}" data-i="${i}">${esc(folderName(f))}<small>${esc(f)}</small></button>`).join('') +
-    `<button class="mi${current === null ? ' on' : ''}" data-none>Không thư mục<small>Chỉ trò chuyện, Claude không đọc hay sửa file</small></button>` +
+    `<button class="mi${current === null ? ' on' : ''}" data-none>Không thư mục<small>Claude không đọc hay sửa file; công cụ MCP đã cài vẫn dùng được</small></button>` +
     `<button class="mi" data-browse>Chọn thư mục khác…</button>`;
   m.onclick = e => {
     const b = e.target.closest('.mi'); if (!b) return; closeMenu();

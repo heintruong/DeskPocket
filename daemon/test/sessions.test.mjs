@@ -20,7 +20,7 @@ async function until(f, what = 'điều kiện') {
   for (let i = 0; i < 500; i++) { if (f()) return; await tick(); }
   assert.fail('Chờ mãi không thấy ' + what);
 }
-const SANDBOX = { enabled: true, allowUnsandboxedCommands: false, ...(WIN ? { failIfUnavailable: false } : {}) };
+const SANDBOX = { enabled: true, allowUnsandboxedCommands: false, ...(WIN ? { failIfUnavailable: false } : { filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } }) };
 const CFG = { model: 'haiku', mode: 'ask', effort: 'low', folder: null };
 const tmps = [];
 const tmp = () => { const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'dp-test-'))); tmps.push(d); return d; };
@@ -924,7 +924,8 @@ test('cấu hình khóa: projectConfigRoot chỉ có symlink tới từng skill 
   assert.equal(o.settings.disableSkillShellExecution, true);
   assert.equal(o.settings.disableAllHooks, true);
   assert.ok(o.settings.claudeMdExcludes.includes('**/.claude/rules/**'));
-  assert.deepEqual(o.managedSettings, { allowManagedPermissionRulesOnly: true, allowManagedHooksOnly: true, strictKnownMarketplaces: [] });
+  assert.deepEqual(o.managedSettings, { allowManagedPermissionRulesOnly: true, allowManagedHooksOnly: true, strictKnownMarketplaces: [], permissions: o.settings.permissions });
+  assert.ok(['Read(~/.claude.json*)', 'Read(~/.claude/[a-oq-z0-9._-]*)', 'Read(~/.claude-*/[a-oq-z0-9._-]*)'].every(r => o.settings.permissions.deny.includes(r))); // chạy thật: locks-real.test.mjs
   assert.deepEqual([o.settingSources, o.strictMcpConfig, o.mcpServers], [['project'], true, {}]);
   assert.deepEqual(o.sandbox, SANDBOX);
   assert.notEqual(optionsFor({ cwd: tmp(), folder: true }, CFG).projectConfigRoot, root); // mỗi thư mục một chỗ

@@ -26,7 +26,13 @@ const COMMANDS = ['Bash', 'PowerShell', 'Monitor']; // mọi công cụ chạy �
  */
 const shell = (os) => os === 'win32'
   ? { tools: TOOLS.filter((t) => !COMMANDS.includes(t)), lock: { sandbox: { enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: false }, disallowedTools: COMMANDS } }
-  : { tools: TOOLS, lock: { sandbox: { enabled: true, allowUnsandboxedCommands: false } } };
+  : { tools: TOOLS, lock: { sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } } } };
+/**
+ * Claude Code cất token của người dùng và của máy chủ MCP ở đây (`.claude.json`, `.credentials.json`, `backups/`…): công cụ đọc file không được mở, kể cả
+ * khi thư mục làm việc là thư mục nhà. Lệnh thì sandbox chặn: luật này tự đi vào đó, và `shell` cấm thêm cả thư mục vì mẫu `[…]` chưa thử trên Linux. Chừa đúng `plans/`: cấm đọc là cấm luôn ghi, mà plan mode ghi kế hoạch vào đó.
+ * Luật không có dạng "trừ ra" (`!`, `[!p]`, `[^p]` đều không chạy, đã đo 25/12) nên ba mẫu cộng lại là "mọi tên trừ `plans`". `~/` để không phụ thuộc chữ ổ đĩa của Windows.
+ */
+const NO_READ = { deny: ['.claude.json*', ...['.claude', '.claude-*'].flatMap((d) => ['[a-oq-z0-9._-]*', 'p[a-km-z]*', 'plu*'].map((n) => `${d}/${n}`))].map((p) => `Read(~/${p})`) };
 const LOCK_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', bypass: 'bypassPermissions' };
 const STRICT = ['plan', 'ask', 'edits', 'bypass']; // từ chặt tới lỏng
@@ -286,6 +292,7 @@ const locked = (cwd, fixed = false, os = process.platform) => ({
   projectConfigRoot: configRoot(cwd),
   settingSources: ['project'],
   settings: {
+    permissions: NO_READ, // cả ở đây lẫn ở `managedSettings`: máy có cấu hình quản lý của công ty thì `managedSettings` bị bỏ, và ngược lại ở máy thường chỉ luật ở đó mới tính
     disableAllHooks: true,
     disableSkillShellExecution: true,
     autoMemoryEnabled: false,
@@ -297,7 +304,7 @@ const locked = (cwd, fixed = false, os = process.platform) => ({
       ...(fixed ? ['CLAUDE.md', 'CLAUDE.local.md', '.claude/**'].map((f) => path.join(path.dirname(cwd), f)) : [])],
   },
   // lớp thứ hai. strictKnownMarketplaces: [] chặn plugin mà dự án bật (enabledPlugins), vẫn giữ plugin dựng sẵn
-  managedSettings: { allowManagedPermissionRulesOnly: true, allowManagedHooksOnly: true, strictKnownMarketplaces: [] },
+  managedSettings: { allowManagedPermissionRulesOnly: true, allowManagedHooksOnly: true, strictKnownMarketplaces: [], permissions: NO_READ },
   strictMcpConfig: true,
   mcpServers: {},
   ...shell(os).lock,
@@ -324,7 +331,7 @@ export function optionsFor(t, cfg, os = process.platform) {
     ...(t.allowBypass ? { allowDangerouslySkipPermissions: true } : {}), // chỉ khi daemon chạy với --allow-bypass; chưa bật gì, chỉ cho phép đổi sang sau
     includePartialMessages: true,
     extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
-    tools: t.folder ? shell(os).tools : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
+    tools: t.folder ? shell(os).tools : ['AskUserQuestion'], // "Không thư mục": không công cụ dựng sẵn nào chạm máy (máy chủ MCP của người dùng thì vẫn có, theo luật ở hook bên dưới); kế hoạch thì viết thẳng vào câu trả lời
     ...(t.document ? { mcpServers: { ...t.servers, desk: deskTools({ document: t.document, list: t.list }) } } : {}), // `desk` chạy trong daemon và luôn thắng; ngoài các máy chủ này không có máy chủ nào
     canUseTool: t.canUseTool,
     abortController: t.abortController,
