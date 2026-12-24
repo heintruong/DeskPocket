@@ -118,4 +118,4 @@ Chủ dự án: "claude hay agent nhận file gì thì chúng ta nên nhận fil
 **Giới hạn đã biết của phần này:**
 - Phần đang nhận của các upload song song chưa tính vào trần 100 MB trong bộ nhớ (mỗi cái tới 5 MB).
 - File chữ 5–50 MB bị ghi hết ra đĩa rồi mới bị từ chối và xóa, vì phải xem hết mới biết là chữ.
-- Có sẵn từ trước, ngoài phạm vi nhánh này: `outsideCwd` không nhận ra hai cách viết đường dẫn ra ngoài, là dấu cách ở đầu đường dẫn và mẫu `Glob` `{/a,/etc}/*`. Chờ chủ dự án quyết.
+- Có sẵn từ trước, ngoài phạm vi nhánh này: `outsideCwd` không nhận ra hai cách viết đường dẫn ra ngoài, là dấu cách ở đầu đường dẫn và mẫu `Glob` `{/a,/etc}/*`. **Đã sửa 24/12** cho cả lớp cách viết này (`readings` trong `daemon/sessions.js`); `inAttached` có cùng điểm mù, cũng đã sửa.

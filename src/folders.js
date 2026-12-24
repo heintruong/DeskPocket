@@ -53,7 +53,8 @@ export function pickDir(browse, current) {
         <button class="btn pri" ?disabled=${!to || busy || root} title=${root ? 'Cả máy thì quá rộng. Hãy mở một thư mục bên trong.' : to ?? ''} @click=${choose}>${to && !root ? html`Chọn “<span>${to.split('/').at(-1)}</span>”` : 'Chọn'}</button></div>`, dlg);
   };
   const target = () => sel >= 0 ? child(rows[sel]) : input()?.value.trim() ? null : cur?.path; // the highlighted folder, or the open one; none when what you typed matches nothing
-  const choose = () => { const to = target(); if (to && !busy && to !== '/') dlg.close(to); };
+  // a row can be a symlink: hand over the real path, as the daemon remembers it, or the menu would list the folder twice
+  const choose = async () => { const to = target(); if (!to || busy || to === '/') return; busy = true; draw(); dlg.close(sel < 0 ? to : await browse(to).then(r => r.path, () => to)); };
   /** head: the typed text this answers; it leaves the input once the folder is open. */
   async function go(dir, head) {
     const me = ++seq; busy = true; err = ''; draw();

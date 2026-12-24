@@ -32,7 +32,7 @@ const dirs = new Map();    // thư mục đang hỏi cho hộp chọn → hàm t
 const lists = new Map();   // thư mục → danh sách file cho menu `@`
 let accts = null;          // tài khoản (mỗi tài khoản một tab, một bàn) như daemon báo; null: chưa nối lần nào
 const limits = new Map();  // id tài khoản → giới hạn dùng Claude daemon báo gần nhất
-const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó (daemon chỉ gửi lại danh sách khi tài khoản đổi)
+const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó, mới nhất trước (daemon chỉ gửi lại danh sách khi tài khoản đổi)
 const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
 const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
@@ -286,15 +286,15 @@ export const backend = {
     cancel: id => post({ t: 'acct-cancel', acct: id }),
     check: id => post({ t: 'acct-check', acct: id }),
   },
-  /** Thư mục gần đây của bàn `on`. */
-  folders: on => [...new Set([...accts?.find(a => a.id === on)?.folders ?? [], ...recent.get(on) ?? []])],
+  /** Thư mục gần đây của bàn `on`, mới nhất trước. */
+  folders: on => [...new Set([...recent.get(on) ?? [], ...accts?.find(a => a.id === on)?.folders ?? []])].slice(0, 8),
   // `on`: id bàn (tài khoản) nhận card. Lỗi (vd. thư mục sai) thì Promise bị từ chối; giao diện hiện thông báo nhanh
   async ask(text, d, cfg, on, atts = []) {
     desk = d;
     const msg = crypto.randomUUID();
     asked.set(msg, atts); // `turn` có thể tới trước khi POST trả lời
     await post({ t: 'ask', acct: on, text, cfg, msg, atts: ids(atts) }).catch(e => { asked.delete(msg); throw e; });
-    if (cfg.folder) recent.set(on, [...recent.get(on) ?? [], cfg.folder]);
+    if (cfg.folder) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
   },
   /** Tải một file đính kèm lên cho bàn `on` → {id, kind, size}. Daemon giữ 10 phút nếu chưa câu nào dùng. `tick(0…1)`: tiến độ của file lớn. */
   upload(file, on, tick) {

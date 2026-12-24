@@ -107,9 +107,23 @@ Thử Haiku thật cho thấy hỏi tiếp trong cùng card làm mất danh sác
 | Chữ việc chưa làm (`--sub`) | 5,31 / 6,73 | 4,88 / 7,41 | 4,5 |
 | Vòng đang làm (`--peri-t`) | 6,09 / 8,89 | 5,59 / 9,79 | 3 |
 | Viền ô chưa làm (`--muted`, trên card đi kèm là `--sub`) | 3,57 / 4,83 | 4,88 / 7,41 | 3 |
-| Dấu tick | 3,83 / 4,91 | 3,83 / 4,91 | 3 |
+| Dấu tick | 3,83 / 4,91 (sáng nay là 4,97, xem dưới) | 3,83 / 4,91 (4,97) | 3 |
 
    `--sub` có sẵn ở `.card.doc`, nay khai báo ở `html` để card việc dùng chung; không phải token của theme.
 4. **Hiệu năng:** card Tiến độ chỉ vẽ lại khi có lượt mới, `todos` hoặc `status`; đo được 0 thay đổi trên card khi chữ đang chạy.
 
 **Chưa đo với Claude thật:** sau khi fork (rẽ nhánh, tách việc, Thử lại), Claude Code giữ danh sách, bỏ đi hay đánh số lại. Nếu nó bỏ đi thì card nhánh hiện danh sách của card gốc cho tới khi Claude tạo việc mới (id trùng thì bỏ bản cũ) hoặc gọi `TaskList`.
+
+## Bổ sung (24/12, nhánh `fix/bon-viec-nho`)
+
+- **Card việc thôi lặp danh sách khi card Tiến độ đang trên bàn:** chỉ còn một dòng "x/y việc" kèm tên việc đang làm (`todos` trong `src/card-view.js`, `progOut` trong `src/beside.js`). Khung mở rộng vẫn hiện đủ. Luật: docs/UI-SPEC.md mục 3, luật 10.
+- **`mint-t` chế độ sáng: `#2E8A5C` → `#25764E`**, cùng sắc xanh, đậm hơn. Chế độ tối không đổi. Tương phản ở chế độ sáng:
+
+| Chỗ dùng | Trước | Sau |
+|---|---|---|
+| Nhãn "Xong", dấu tick của việc và của bước chạy | 3,83 | 4,97 |
+| "✓ k/k việc", dòng log ✓, số dòng thêm, dải "Bàn yên tĩnh" (nền trắng) | 4,28 | 5,56 |
+| Dòng log ✓ trong khung log | 3,90 | 5,06 |
+| Kết quả bước chạy, ô "A" (file thêm) trên nền trắng | 3,97 | 5,15 |
+| Số dòng thêm · ô "A" trên card Thành quả | 3,93 · 3,72 | 5,11 · 4,83 |
+| Chữ cái trên chấm tab màu `mint` | 3,57 | 4,63 |

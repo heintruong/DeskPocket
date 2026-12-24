@@ -11,17 +11,21 @@ const ID = /^claude(-[a-z0-9]+)*$/;
 /** Tên instance Claude Code, cũng là id tab. Nó thành đường dẫn (~/.<id>, ~/.deskpocket/desk-<id>.json) nên chỉ nhận đúng dạng này, kể cả khi đọc từ file. */
 export const goodId = (/** @type {any} */ v) => typeof v === 'string' && v.length <= 40 && ID.test(v);
 
-/** realpath của phần còn tồn tại gần nhất, nối lại phần chưa tồn tại. @param {string} abs */
+/** realpath của phần còn tồn tại gần nhất, nối lại phần chưa tồn tại. Đi từ gốc xuống: số lần hỏi đĩa theo phần có thật, không theo độ dài chuỗi. @param {string} abs */
 export const real = (abs) => {
-  try { return fs.realpathSync(abs); } catch {
-    const up = path.dirname(abs);
-    return up === abs ? abs : path.join(real(up), path.basename(abs));
-  }
+  try { return fs.realpathSync(abs); } catch {}
+  let at = path.parse(abs).root, i = 0;
+  const parts = abs.slice(at.length).split(path.sep).filter(Boolean);
+  try { for (; i < parts.length; i++) at = fs.realpathSync(path.join(at, parts[i])); } catch {}
+  return path.join(at, ...parts.slice(i));
 };
+
+/** Chỗ mà `p` trỏ tới: `~` là thư mục nhà, tương đối thì tính từ `cwd`. @param {string} p @param {string} cwd */
+export const target = (p, cwd) => path.resolve(cwd, p.startsWith('~') ? path.join(HOME, p.slice(1)) : p);
 
 /** So trên đường dẫn thật nên symlink trong `cwd` trỏ ra ngoài không lọt. @param {string} p @param {string} cwd */
 export const inside = (p, cwd) => {
-  const abs = real(path.resolve(cwd, p.startsWith('~') ? path.join(HOME, p.slice(1)) : p));
+  const abs = real(target(p, cwd));
   const root = real(cwd);
   return abs === root || abs.startsWith(root.endsWith(path.sep) ? root : root + path.sep); // root là `/` thì đã có sẵn dấu `/`
 };

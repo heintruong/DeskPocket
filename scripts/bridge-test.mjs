@@ -37,7 +37,7 @@ welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 await backend.ask('hỏi', desk, { folder: '/y' }, 'claude');
-assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, backend.folders('claude'), backend.folders(B)], ['ask', 'claude', ['/x', '/y'], []]);
+assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, backend.folders('claude'), backend.folders(B)], ['ask', 'claude', ['/y', '/x'], []]);
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 assert.match(sent.at(-1).msg, UUID);
 // hộp chọn thư mục: `dirs` tới trước khi POST trả lời; bị từ chối thì báo lý do
@@ -176,7 +176,7 @@ assert.deepEqual(sent.map(m => [m.t, m.turn, m.items]), [['split', 'u1', [rows[0
 // bàn thứ hai: hỏi gửi đúng tài khoản, card về đúng bàn, tin về card mang tài khoản của card
 const W = B + '-d1';
 await backend.ask('hỏi', desk, { folder: '/w' }, B);
-assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, backend.folders(B), backend.folders('claude')], ['ask', B, ['/w'], ['/x', '/y']]);
+assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, backend.folders(B), backend.folders('claude')], ['ask', B, ['/w'], ['/y', '/x']]);
 got('root', { acct: B, id: W, data: { type: 'work', title: 'Hỏi', status: 'working' } });
 const w = [...live].at(-1);
 assert.equal(w.desk, B);

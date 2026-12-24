@@ -829,6 +829,56 @@ test('outsideCwd: chặn đọc ngoài thư mục, Bash ra ngoài thì hỏi', (
   assert.equal(outsideCwd('Write', { file_path: '/etc/x' }, cwd), null); // sandbox và canUseTool lo việc ghi
 });
 
+test('outsideCwd: đường dẫn ra ngoài viết kiểu khác vẫn bị chặn, mẫu bình thường vẫn chạy', () => {
+  const cwd = '/w/proj', read = f => ['Read', { file_path: f }], glob = (pattern, path) => ['Glob', { pattern, ...(path !== undefined && { path }) }], grep = path => ['Grep', { pattern: 'x', path }];
+  const deny = [
+    // hai đầu có khoảng trắng, ký tự điều khiển, ký tự không hiện
+    ...[' /etc/passwd', '/etc/passwd ', '\t/etc/passwd', '\n/etc/passwd', '\0/etc/passwd', '\x1b/etc/passwd', '\u00a0/etc/passwd', '\ufeff/etc/passwd', '\u200b/etc/passwd', '\u202e/etc/passwd', ' ~/.zshrc', ' ../x', ' \t\n /etc'].flatMap(p => [read(p), glob(p), glob('*', p), grep(p)]),
+    // ngoặc nhọn: tuyệt đối, lồng nhau, `..`, `~`, khoảng trắng, nhánh rỗng, thiếu ngoặc đóng
+    ...['{/a,/etc}/*', '{src,/etc}/*', '{src,{lib,/etc}}/*', '{a,{b,{c,/etc}}}/*', '{..,src}/*', 'src/{a,../..}/x', '{src,{a,..}/..}/*', '{.,src}./*', '{~,src}/.ssh/*', '{src,~/.ssh}/*', '{ /etc,src}/*', '{,src}/etc/*', '/{etc,w}/*', '{a,{/etc,b}/*', '{..}/*'].flatMap(p => [glob(p), glob('*', p), grep(p), read(p)]),
+    // chỉ có nghĩa trong mẫu Glob: dấu `\\`, `..` sau ký tự đại diện, `@(…)`
+    ...['\\/etc/*', '\\.\\./*', '{\\/etc,src}/*', '**/../*', 'src/*/../../../*', '{**,src}/../*', '/w/proj/**/../../*', '@(/etc|src)/*', '+(..)/*', '@((a)|/etc)/*', '@(src|(x)|/etc)/*', '@(|src)/etc/*', '(/etc|src)/*', '(src|~/.ssh)/*', '(src|..)/*', '(src|a/..)/../*', '?(src)/etc/*'].map(p => glob(p)),
+    // không xét hết được, hoặc không phải chuỗi
+    glob('{a,b}'.repeat(12)), glob('{' + Array.from({ length: 700 }, (_, i) => i).join() + '}{a,b}'), read('a'.repeat(5000)), ['Glob', { pattern: '*', path: ['/etc'] }], read({ a: 1 }),
+  ];
+  const pass = [
+    ...['src/**/*.{js,ts}', '{src,daemon}/**/*.{js,mjs}', '{src,daemon/{test,lib}}/*.js', '**/*', '*.{js,ts,jsx,tsx,json,md}', 'src/{a,b}{1..3}.js', 'app/[id]/page.tsx', 'app/(nhóm)/[[...slug]]/*.tsx', 'app/(..)photo/*', 'app/(group)/page.tsx', 'src/@(a|b)/*.js', '*.@(js|ts)', 'a@(|.min).js', '/w/proj/{src,daemon,scripts,docs}/{a,b,c}/**/*.{js,ts,jsx,tsx,mjs,cjs,json,md}', '!(node_modules)/*.js', 'a..b/*', '/w/proj/{src,lib}/**', 'src/{../lib,x}/*'].map(p => glob(p)),
+    glob('*.js', 'src'), glob('*.js', '/w/proj/src'), glob('*', ''),
+    ...['tên có dấu cách.txt', 'src/thư mục/b c.txt', '/w/proj/a b/c.txt', ' a.txt', 'a.txt ', 'app/[id]/../page.tsx', 'src/{a}.txt', 'a~b', '...'].map(read),
+    // Grep: `pattern` là regex, `glob` chỉ lọc trong `path`
+    ['Grep', { pattern: '{/etc,x}', path: 'src', glob: '/src/*.{ts,tsx}' }], ['Read', {}], ['Read', null], ['Read', { file_path: '' }],
+  ];
+  for (const [t, i] of deny) assert.equal(outsideCwd(t, i, cwd), 'deny', JSON.stringify([t, i]).slice(0, 200));
+  for (const [t, i] of pass) assert.equal(outsideCwd(t, i, cwd), null, JSON.stringify([t, i]));
+});
+
+test('outsideCwd, inAttached: mẫu dài mấy cũng xét xong nhanh', () => {
+  const root = tmp(), cwd = path.join(root, 'w'), dir = path.join(root, 'att'); for (const d of [cwd, dir]) fs.mkdirSync(d);
+  const long = ['{a,b}'.repeat(8) + '/a'.repeat(2000), '{a,b}'.repeat(5) + '/a'.repeat(400), '{a,b}'.repeat(9) + ' '.repeat(900) + 'x', ...['*', '[', '@(', '(|', ' ', '{', '{a,', '/', '*/..x'].flatMap(c => [4000, 1000].map(n => c.repeat(n / c.length)))];
+  const t = performance.now(); // bình thường cả vòng dưới 1 giây; bản cũ mất hơn 30 giây ở mẫu đầu
+  for (const pattern of long) { outsideCwd('Glob', { pattern }, cwd); inAttached('Glob', { path: dir, pattern }, cwd, dir); }
+  assert.ok(performance.now() - t < 10000, `${Math.round(performance.now() - t)} ms`);
+  assert.equal(outsideCwd('Glob', { pattern: long[0] }, cwd), 'deny');
+});
+
+test('ghi file: đường dẫn viết kiểu khác vẫn bị cấm vào chỗ file đính kèm, và thẻ xin quyền vẫn báo nằm ngoài; file trong thư mục thì không', async () => {
+  const root = tmp(), cwd = path.join(root, 'w'), att = path.join(root, 'att'), card = path.join(att, 'c'), out = path.join(root, 'có.txt');
+  fs.mkdirSync(cwd); fs.mkdirSync(card, { recursive: true }); fs.writeFileSync(out, 'x'); fs.writeFileSync(path.join(cwd, 'a.txt'), 'x');
+  const hook = optionsFor({ cwd, folder: true, attRoot: () => att }, { mode: 'ask' }).hooks.PreToolUse[0].hooks[0], KEY = { Write: 'file_path', Edit: 'file_path', NotebookEdit: 'notebook_path' };
+  const viaHome = '~/' + path.relative(os.homedir(), card) + '/x';
+  for (const [tool, key] of Object.entries(KEY)) {
+    const may = async f => (await hook({ tool_name: tool, tool_input: { [key]: f } }, 't', { signal: new AbortController().signal })).hookSpecificOutput?.permissionDecision;
+    const change = f => askData(tool, { [key]: f }, cwd).change;
+    for (const f of [card + '/x', ' ' + card + '/x', '\t' + card + '/x', '\ufeff' + card + '/x', '\\' + card + '/x', viaHome, ' ' + viaHome, '../att/c/x', ' ../att/c/x', `{${card},b}/x`, 'a'.repeat(2000), [card]]) assert.equal(await may(f), 'deny', `${tool} ${JSON.stringify(f).slice(0, 80)}`);
+    for (const f of ['a.txt', ' a.txt', '{a,b}.txt', 'tên có cách.txt', path.join(cwd, ' {x} y.txt'), out]) assert.equal(await may(f), undefined, `${tool} ${f}`);
+    for (const f of [out, ' ' + out, '\\' + out, ' ../có.txt', '../có.txt', '~/' + path.relative(os.homedir(), out)]) assert.equal(change(f).outside, out, `${tool} ${f}`);
+    assert.equal(change('~/.zshrc').outside, path.join(fs.realpathSync(os.homedir()), '.zshrc'));
+    for (const f of ['a.txt', ' b.txt', '{a,b}.txt', path.join(cwd, 'x y.txt')]) assert.equal('outside' in change(f), false, `${tool} ${f}`);
+  }
+  const over = f => !!askData('Write', { file_path: f, content: '' }, cwd).change.over;
+  assert.deepEqual([out, ' ' + out, '~/' + path.relative(os.homedir(), out), 'a.txt', '{a,b}.txt', ' ' + root + '/mới', 'mới'].map(over), [true, true, true, true, false, false, false]);
+});
+
 test('outsideCwd: symlink trong thư mục trỏ ra ngoài vẫn bị chặn', () => {
   const base = tmp();
   const cwd = path.join(base, 'w'), out = path.join(base, 'out');
@@ -1163,10 +1213,13 @@ test('inAttached: chỉ Read, Glob, Grep vào đúng thư mục đính kèm củ
   const root = tmp(), cwd = path.join(root, 'proj'), dir = path.join(root, 'card-a'), other = path.join(root, 'card-b');
   for (const d of [cwd, dir, other]) fs.mkdirSync(d);
   for (const f of [path.join(other, 'x'), path.join(dir, 'a.zip')]) fs.writeFileSync(f, 'x');
-  const ok = [['Read', { file_path: dir + '/a.zip' }], ['Glob', { path: dir, pattern: '*' }], ['Glob', { pattern: dir + '/*' }], ['Grep', { pattern: '..', path: dir }]];
+  const ok = [['Read', { file_path: dir + '/a.zip' }], ['Glob', { path: dir, pattern: '*.{zip,docx}' }], ['Glob', { path: dir, pattern: '*' }], ['Glob', { pattern: dir + '/*' }], ['Grep', { pattern: '..', path: dir }]];
   const no = [['Read', { file_path: other + '/x' }], ['Read', { file_path: dir + '/../card-b/x' }], ['Read', { file_path: dir + 'b/x' }], ['Read', { file_path: root }],
     ['Read', {}], ['Read', { file_path: cwd + '/a' }], ['Read', { file_path: '../card-a/a.zip' }], ['Glob', { path: dir, pattern: '**/../*' }], ['Glob', { path: dir, pattern: '{..,x}/*' }], ['Glob', { path: dir, pattern: other + '/*' }],
-    ['Glob', { path: root, pattern: 'card-a/*' }], ['Grep', { path: root }], ['Bash', { command: 'cat ' + dir + '/a.zip' }], ['Write', { file_path: dir + '/a' }], ['Read', null]];
+    ['Glob', { path: root, pattern: 'card-a/*' }], ['Grep', { path: root }], ['Bash', { command: 'cat ' + dir + '/a.zip' }], ['Write', { file_path: dir + '/a' }], ['Read', null],
+    // cách viết khác của một chỗ ở ngoài: đi kèm thư mục đính kèm cũng không lọt; và đường dẫn tới thư mục đính kèm phải viết thẳng ra
+    ...[' ' + other + '/*', '{' + other + ',x}/*', '{x,{y,/etc}}/*', '{~,x}/*', '\\/etc/*', '@(/etc|x)/*', '\\.\\./*', '{a,b}'.repeat(12), ['/etc']].map(pattern => ['Glob', { path: dir, pattern }]),
+    ['Read', { file_path: ' ' + dir + '/a.zip' }], ['Read', { file_path: dir + '/{a.zip,../card-b/x}' }], ['Grep', { path: '{' + dir + ',/etc}' }], ['Grep', { path: [dir] }]];
   for (const [t, i] of ok) assert.equal(inAttached(t, i, cwd, dir), true, JSON.stringify([t, i]));
   for (const [t, i] of no) assert.equal(inAttached(t, i, cwd, dir), false, JSON.stringify([t, i]));
   // thứ lạ trong thư mục đính kèm: không còn ngoại lệ, kể cả khi đọc file khác trong đó

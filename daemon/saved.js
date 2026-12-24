@@ -277,6 +277,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     ready,
     /** Lượt `turn` của card `id` theo bản ghi: trạng thái, câu trả lời. @param {string} id @param {string} turn */
     turn: (id, turn) => cards.get(id)?.c.turns.find((/** @type {any} */ t) => t.id === turn),
+    /** Thư mục của các card trên bàn và trong kho, card tạo sau đứng trước (id card tăng dần, chung cho cả hai). Lấy từ file nên chưa đáng tin. @returns {string[]} */
+    folders: () => [...new Set([...[...cards.values()].map(({ c }) => ({ id: c.id, folder: c.cfg?.folder })), ...shut.list()].sort((a, b) => num(b.id) - num(a.id)).map((x) => x.folder).filter((f) => typeof f === 'string'))],
     /** Số lớn nhất đã dùng làm id card. */
     top: () => n,
     /** Mọi tin để trang dựng lại bàn, sau `ready`; gọi khi không card nào đang chạy. `codeOf(id)`: mã vì sao card chỉ để xem, hoặc null. Không gì đang chạy: việc còn dở thành "Đã dừng", câu chưa đọc thành nháp,

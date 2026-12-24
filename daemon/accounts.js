@@ -126,7 +126,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   }
 
   /** Phát bàn đã lưu của `a` cho trang đang nối. @param {Acct} a */
-  const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play(a.sessions.codeOf)) emit({ ...m, acct: a.id }); });
+  const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play(a.sessions.codeOf)) emit({ ...m, acct: a.id }); publish(); }); // bản lưu đọc xong thì mới biết các thư mục gần đây
 
   /** Hỏi Claude Code về tài khoản này. Lần hỏi sau thắng lần trước; không hỏi được thì giữ điều đã biết. @param {Acct} a */
   function probe(a) {

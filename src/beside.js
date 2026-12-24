@@ -1,6 +1,7 @@
 // The cards that stand beside a piece of work and show what came of it: documents, Thành quả (changed files), Tiến độ (Claude's steps).
 // Here is what they say; putting them on the desk and taking them off (attach, pin, autoPin) is in src/app.js.
 import { cards, nameOf } from './state.js';
+import { settings } from './look.js';
 import { I, esc, chip } from './ui.js';
 import { md, reveal } from './md.js';
 import { frameDoc } from './artifact.js';
@@ -42,6 +43,8 @@ export function docHtml(c){ // a pinned artifact: always its latest version
 }
 /* ===== Tiến độ: Claude's list of steps, over, at work or to do (docs/UI-SPEC.md §2) ===== */
 export const worked=c=>!!listed(c)?.todos.length;
+// Does its Tiến độ card show the list right now? Before the first one comes out by itself (autoPin, a frame later) it counts as there already, so the list does not flash on the card
+export const progOut=c=>c.pins&&'progress' in c.pins?cards.has(c.pins.progress):settings.autoPin;
 const todoRow=(x,live)=>`<div class="td${x.done?' ok':x.now&&live?' now':''}"><span class="s">${x.done?I.check:''}</span><span>${reveal(x.t)}</span></div>`;
 // live: the turn is running; once it is over nothing is being worked on, so a step left midway is just not done
 export const todoRows=(l,live)=>l.map(x=>todoRow(x,live)).join('');

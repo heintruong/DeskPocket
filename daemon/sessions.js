@@ -8,7 +8,7 @@ import path from 'node:path';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder, sameFolder } from './security.js';
-import { HOME, real, inside, under, listFiles, listDirs } from './paths.js';
+import { HOME, real, inside, target, under, listFiles, listDirs } from './paths.js';
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
@@ -36,6 +36,7 @@ const NO_MODE = 'Không đổi được chế độ quyền nên đã dừng lư
 const LOST = 'No conversation found with session ID'; // Claude Code đã dọn session này (đã đo: `errors` của result `error_during_execution`)
 const EXITED = /exited with code/; // SDK ném khi tiến trình Claude Code tự thoát với lỗi
 const LEFT = 'Kết nối đã đổi trước khi câu này chạy. Hãy gửi lại.';
+const MAX_RECENT = 8; // thư mục gần đây trong menu
 const DENY = { behavior: 'deny', message: 'Người dùng từ chối.' };
 
 /** Bỏ biến của phiên Claude host để Claude Code con chạy như mở từ terminal. @param {NodeJS.ProcessEnv} env */
@@ -81,17 +82,59 @@ function configRoot(cwd) {
   return root;
 }
 
+const ODD = /[\s\p{Cc}\p{Cf}]/u; // khoảng trắng, ký tự điều khiển, ký tự không hiện
+/** Cắt ký tự `ODD` ở hai đầu; không dùng regex `…+$` vì nó chạy bậc hai. @param {string} s */
+const trim = (s) => {
+  const l = [...s];
+  let a = 0, b = l.length;
+  while (a < b && ODD.test(l[a])) a++;
+  while (b > a && ODD.test(l[b - 1])) b--;
+  return l.slice(a, b).join('');
+};
+const MAX_PATH = 1024, MAX_WORK = 2000; // ký tự · tổng số đoạn đường dẫn của mọi nhánh: quá thì không phải đường dẫn thật, và xét hết thì daemon đứng
+/**
+ * Mẫu Glob leo ra ngoài mà chuẩn hóa đường dẫn không thấy: `..` đứng sau ký tự đại diện (`**` khớp cả rỗng), hoặc một nhánh trong ngoặc tròn
+ * (`@(…)`, `(a|b)`) là đường dẫn, là rỗng ở đầu mẫu. ponytail: xét bằng vài mẫu chữ, không phân tích ngoặc tròn, nên từ chối nhầm vài mẫu hiếm
+ * (`src/*` + `/../*.js`, `**` + `/!(src/old)/*`). Mỗi bước chỉ quét chuỗi một lần. @param {string} s
+ */
+function climbs(s) {
+  const wild = s.search(/[*?[]/);
+  if (wild >= 0 && /\/\.\.(\/|$)/.test(s.slice(wild))) return true;
+  if (s.split(')').some((x) => { const i = x.search(/[@?*+!]\(/); return i >= 0 && /[/~]|\.\./.test(x.slice(i)); })) return true;
+  if (/^[?*]\(/.test(s) && s.includes(')/')) return true; // `?(a)/etc`: ngoặc khớp rỗng thì còn `/etc`
+  return s.includes('(') && s.includes('|') && (/[(|]([/~]|\.\.([/|)]|$))|\/\.\.[/|)]/.test(s) || (/^[@+!]?\(/.test(s) && /\(\||\|\||\|\)/.test(s)));
+}
+/**
+ * Các cách hiểu đường dẫn `p`: nguyên văn, và từng nhánh của `{a,b}` (kể cả lồng nhau) sau khi bỏ dấu `\` và cắt hai đầu. Ta không biết Claude
+ * Code hiểu theo cách nào, nên chỉ một cách ra ngoài là coi như ra ngoài. null: không phải chuỗi, hoặc quá dài để xét. @param {any} p @returns {string[]|null}
+ */
+function readings(p) {
+  if (typeof p !== 'string' || p.length > MAX_PATH) return null;
+  const out = new Set([p]), todo = new Set([p, p.replaceAll('\\', '')]);
+  let work = 0;
+  for (const s of todo) { // ngoặc trong cùng trước; nhánh mới thêm vào `todo` cũng được xét
+    if ((work += s.split('/').length) > MAX_WORK) return null;
+    const m = /\{([^{}]*)(?:\}|$)/.exec(s); // thiếu ngoặc đóng thì coi như đóng ở cuối
+    if (!m) { out.add(trim(s)); continue; }
+    if (todo.size > MAX_WORK) return null;
+    for (const x of m[1].split(',')) todo.add(s.slice(0, m.index) + x + s.slice(m.index + m[0].length));
+  }
+  return [...out].filter(Boolean);
+}
+
 /**
  * Thao tác chạm đường dẫn ngoài `cwd`: Read/Glob/Grep → 'deny', Bash → 'ask' (qua thẻ xin quyền), còn lại null.
- * ponytail: tách token Bash theo khoảng trắng và ký tự shell, không bắt `$HOME/…` hay đường dẫn ghép trong biến;
+ * ponytail: tách token Bash theo khoảng trắng và ký tự shell, không bắt `$HOME/…`, đường dẫn ghép trong biến, `\/etc/x`, `.\./x` hay `{/etc/x,y}`;
  * ranh giới thật cho việc ghi là sandbox, việc này chỉ để đọc ra ngoài không lặng lẽ.
+ * Mẫu Glob được tính từ `cwd`, không từ `path`: symlink nằm trong `path` mà mẫu đi qua thì không thấy.
  * @param {string} tool @param {any} input @param {string} cwd @returns {'deny'|'ask'|null}
  */
 export function outsideCwd(tool, input, cwd) {
   const i = input ?? {};
   if (tool === 'Read' || tool === 'Glob' || tool === 'Grep') {
-    const paths = [i.file_path, i.path, tool === 'Glob' ? i.pattern : null]; // pattern của Grep là regex, không phải đường dẫn
-    return paths.some((p) => typeof p === 'string' && p !== '' && !inside(p, cwd)) ? 'deny' : null;
+    const glob = tool === 'Glob' ? i.pattern : null; // của Grep: `pattern` là regex; `glob` chỉ lọc file trong `path` (đã thử với rg: `/…`, `..`, `{…}` đều không ra khỏi đó)
+    const out = (/** @type {any} */ p, climb = false) => p != null && (readings(p)?.some((x) => !inside(x, cwd) || (climb && climbs(x))) ?? true);
+    return out(i.file_path) || out(i.path) || out(glob, true) ? 'deny' : null;
   }
   if (tool === 'Bash') {
     const tokens = String(i.command ?? '').split(/[\s;|&<>()'"`=]+/);
@@ -102,16 +145,17 @@ export function outsideCwd(tool, input, cwd) {
 
 /**
  * Ngoại lệ duy nhất của luật trên: Read/Glob/Grep vào thư mục đính kèm `dir` của **chính card này**. Mọi đường dẫn ngoài `cwd` phải nằm trong
- * `dir` (so trên đường dẫn thật, nên symlink không lọt). Mẫu Glob có `..` thì không: `**` khớp cả rỗng nên `**` + `/../*` leo ra khỏi `dir`.
+ * `dir` (so trên đường dẫn thật, nên symlink không lọt), theo mọi cách hiểu (`readings`). Mẫu Glob có `..` thì không: `**` khớp cả rỗng nên `**` + `/../*` leo ra khỏi `dir`.
  * Trong `dir` có thứ gì không phải file thường do daemon ghi (symlink, hard link, thư mục) thì bỏ cả ngoại lệ: sandbox đang chặn ghi vào đó, đây là lớp thứ hai.
  * @param {string} tool @param {any} input @param {string} cwd @param {string|null|undefined} dir
  */
 export function inAttached(tool, input, cwd, dir) {
   if (!dir || !['Read', 'Glob', 'Grep'].includes(tool)) return false;
   const i = input ?? {}, glob = tool === 'Glob' ? i.pattern : null;
-  if (typeof glob === 'string' && glob.includes('..')) return false;
-  const out = [i.file_path, i.path, glob].filter((p) => typeof p === 'string' && p !== '' && !inside(p, cwd));
-  return out.length > 0 && out.every((p) => path.isAbsolute(p) && inside(p, dir)) && plain(dir);
+  const paths = [i.file_path, i.path, glob].filter((p) => p != null && p !== ''), all = paths.map(readings);
+  if (all.includes(null) || (glob != null && readings(glob)?.some((p) => p.includes('..') || climbs(p)))) return false;
+  const far = (/** @type {string} */ p) => !inside(p, cwd);
+  return paths.some(far) && all.flat().every((p) => p !== null && (!far(p) || (path.isAbsolute(p) && inside(p, dir)))) && plain(dir); // `paths.some`: phải viết thẳng ra `dir`
 }
 /** Mọi thứ trong `dir` là file thường, chỉ có một tên. @param {string} dir */
 const plain = (dir) => {
@@ -134,13 +178,13 @@ export function askData(tool, input, cwd) {
   const i = input ?? {}, main = i[SHOW[tool]];
   const command = typeof main === 'string' ? main : JSON.stringify(i);
   if (!['Write', 'Edit', 'NotebookEdit'].includes(tool)) return { tool, command };
-  const abs = path.resolve(cwd, command);
+  const far = (readings(command) ?? [command]).find((p) => !inside(p, cwd)), abs = target(far ?? command, cwd); // hiểu được thành chỗ ở ngoài thì báo theo chỗ đó
   /** @type {Record<string, any>} */
   const change = { old: tool === 'Edit' ? clip(i.old_string) : null, new: clip({ Write: i.content, Edit: i.new_string, NotebookEdit: i.new_source }[tool]) };
   if (tool === 'Write' && fs.existsSync(abs)) change.over = true;
   if (tool === 'Edit' && i.replace_all) change.all = true;
   if (tool === 'NotebookEdit') Object.assign(change, { mode: String(i.edit_mode ?? 'replace'), cell: String(i.cell_id ?? '') });
-  if (!inside(abs, cwd)) change.outside = real(abs);
+  if (far !== undefined) change.outside = real(abs);
   return { tool, command, change };
 }
 
@@ -273,7 +317,7 @@ export function optionsFor(t, cfg) {
         timeout: 86400, // chờ khóa thư mục có thể lâu (nhánh khác đang chờ người dùng duyệt)
         hooks: [async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ { signal }) => {
           const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
-          if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && typeof file === 'string' && t.attRoot && under(path.resolve(t.cwd, file), t.attRoot()))
+          if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && t.attRoot && (readings(file)?.some((p) => under(target(p, t.cwd), /** @type {any} */ (t).attRoot())) ?? true))
             return decide('deny', 'Attached files are read-only. Copy the file into the working directory first.');
           const read = t.folder && inAttached(input.tool_name, input.tool_input, t.cwd, t.attached?.());
           const d = t.folder && !read ? outsideCwd(input.tool_name, input.tool_input, t.cwd) : null;
@@ -372,7 +416,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
   const limitState = { sent: 'allowed' }; // giới hạn dùng là của tài khoản: nhớ qua các lượt
-  /** @type {Set<string>} */ const used = new Set();
+  /** @type {Set<string>} */ const used = new Set(); // thư mục đã hỏi trong lần chạy này, mới nhất ở cuối
   /** @type {Set<Promise<void>>} */ const overs = new Set(); // lượt chưa thoát hẳn, kể cả của card đã đóng
   /** @type {Map<string, Promise<any>>} */ const going = new Map(); // card đã đóng mà tiến trình chưa thoát: mở lại thì chờ
   let n = 0;
@@ -418,7 +462,8 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
   const ours = (/** @type {string} */ cwd) => !!own && under(cwd, own);
   /** Vì sao card này không chạy được: thư mục làm việc không còn là thư mục thật, chứa cả chỗ tạm của DeskPocket, hoặc nằm trong chỗ cất dữ liệu của nó. @param {Card} e */
-  const stuck = (e) => !e.folder ? null : !sameFolder(e.cwd) || inside(runDir(), e.cwd) ? 'folder-gone' : ours(e.cwd) ? 'folder-own' : null;
+  const stuck = (e) => !e.folder ? null : unfit(e.cwd);
+  const unfit = (/** @type {string} */ cwd) => !sameFolder(cwd) || inside(runDir(), cwd) ? 'folder-gone' : ours(cwd) ? 'folder-own' : null;
   const children = (/** @type {string} */ id) => [...cards.values()].filter((c) => c.parent === id);
   /** Còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
   const live = (e) => !!e.running && !e.running.signal.aborted && !e.ended && !e.stopper?.signal.aborted;
@@ -867,7 +912,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       if (r.cwd && ours(r.cwd)) return failCode('folder-own');
       const cwd = r.cwd ?? nowhere(), box = r.cwd ? blobs.box() : null, { list, code } = blobs.hold(atts, box);
       if (!list) { blobs.unbox(box); return failCode(code); }
-      if (r.cwd) used.add(cfg.folder);
+      if (r.cwd) { used.delete(r.cwd); used.add(r.cwd); } // dùng lại thì về cuối: mới nhất
       try { orBack(list, () => {
         const e = add({ cwd, folder: !!r.cwd, box, ids: new Set([msg]), title: short(text) });
         emit({ t: 'root', id: e.id, data: { type: 'work', title: short(text), status: 'working', busy: THINK } });
@@ -1057,7 +1102,11 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     /** Còn lượt chưa thoát hẳn: chưa đăng xuất hay xóa tài khoản được. */
     busy: () => overs.size > 0,
 
-    /** Thư mục đã dùng trong lần chạy này. */
-    folders: () => [...used],
+    /** Thư mục gần đây, mới nhất trước: đã dùng trong lần chạy này, rồi tới của các card trong bản lưu. Chỉ để gợi ý: chọn rồi vẫn qua `resolveFolder` như mọi thư mục. */
+    folders() {
+      /** @type {string[]} */ const out = [];
+      for (const f of new Set([...[...used].reverse(), ...saved?.folders() ?? []])) if (out.length < MAX_RECENT && !unfit(f)) out.push(f);
+      return out;
+    },
   };
 }

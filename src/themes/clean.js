@@ -17,7 +17,7 @@ defineTheme({
       card: '#FFFFFF', text: '#2B2730', muted: '#8C8592', line: '#DDD5C9', hair: '#EEE8DF', edge: '#C2B6A4',
       accent: '#6E77EE', 'accent-soft': '#ECEEFF', 'on-accent': '#FFFFFF', code: '#F7F4EF',
       peach: '#FFC9A8', peri: '#A9B4FF', mint: '#A8E6C4', butter: '#FFE08A', rose: '#FFB3B8', 'wait-line': '#E3B23C',
-      'peach-t': '#A4512C', 'peri-t': '#4C55C9', 'mint-t': '#2E8A5C', 'butter-t': '#8A6A0E', 'rose-t': '#B23A48',
+      'peach-t': '#A4512C', 'peri-t': '#4C55C9', 'mint-t': '#25764E', 'butter-t': '#8A6A0E', 'rose-t': '#B23A48',
       note: '#FFF4BF', 'note-text': '#4A4128', disc: '#2B2730',
       shadow: '0 1px 2px rgba(60,40,20,.06), 0 8px 24px rgba(60,40,20,.08)',
       'shadow-hi': '0 2px 4px rgba(60,40,20,.08), 0 16px 40px rgba(60,40,20,.14)',

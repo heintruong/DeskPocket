@@ -238,6 +238,32 @@ test('cả vòng: tạo card → tắt → mở lại → `desk` và `restore` �
   assert.deepEqual([w.doc().n, w.doc().cards.map(c => c.id), Object.keys(w.doc().view.cards)], [4, ['d3', 'd4'], ['d3']], 'đóng card cũ: cả nhánh mất, card khác còn');
 });
 
+test('thư mục gần đây còn sau khi khởi động lại: từ card trên bàn và trong kho, mới nhất trước, không trùng, tối đa 8; thư mục không dùng được thì không hiện', async () => {
+  const w = world(async function* () { yield init(); yield said('u', { type: 'text', text: 'ok' }); yield result('ok'); }), CLAUDE = r => r.a.list()[0].folders;
+  const dirs = Array.from({ length: 10 }, (_, i) => { const d = path.join(w.root, 'việc ' + i); fs.mkdirSync(d); return d; }), ask = async (s, f) => assert.deepEqual(await s.ask({ text: 'x', cfg: { ...CFG, folder: f }, msg: randomUUID() }), { ok: true });
+  for (const i of [0, 1, 2, 0]) await ask(w.s, dirs[i]);
+  await ask(w.s, null); await w.status('d5', 'done'); await w.a.idle();
+  assert.deepEqual(w.s.folders(), [dirs[0], dirs[2], dirs[1]], 'dùng lại thì lên đầu');
+  await w.s.close({ card: 'd2' }); await w.a.idle();
+
+  let r = reopen(w); await r.a.play();
+  assert.deepEqual(CLAUDE(r), [dirs[0], dirs[2], dirs[1]], 'dirs[1] chỉ còn trong kho Đã đóng');
+  assert.deepEqual(r.out.findLast(m => m.t === 'accounts').list[0].folders, CLAUDE(r), 'trang nối vào trước khi đọc xong bản lưu vẫn nhận được');
+  const before = JSON.stringify(w.doc().cards);
+  fs.rmdirSync(dirs[1]); fs.rmdirSync(dirs[2]); fs.symlinkSync(dirs[3], dirs[2]);
+  assert.deepEqual(CLAUDE(r), [dirs[0]], 'không còn, thành symlink');
+  assert.equal((await r.s.ask({ text: 'x', cfg: { ...CFG, folder: dirs[1] }, msg: randomUUID() })).ok, false, 'chọn vẫn bị xét');
+  await r.a.idle(); assert.equal(JSON.stringify(w.doc().cards), before, 'liệt kê không đổi file');
+
+  const own = path.join(w.dir, 'trong'), d = w.doc(), c = d.cards.find(c => c.cfg.folder); fs.mkdirSync(own);
+  d.cards.push(...[...dirs.slice(3), own, w.dir, 'tương/đối', '/'].map((folder, i) => ({ ...c, id: 'd' + (20 + i), cfg: { ...c.cfg, folder } })));
+  fs.writeFileSync(w.file(), JSON.stringify(d));
+  r = reopen(w); await r.a.play();
+  assert.deepEqual(CLAUDE(r), [...dirs.slice(3).reverse(), dirs[0]], 'trong ~/.deskpocket, đường dẫn tương đối, cả ổ đĩa: không hiện');
+  const more = path.join(w.root, 'mới'); fs.mkdirSync(more); await ask(r.s, more); await r.a.idle();
+  assert.deepEqual(CLAUDE(r), [more, ...dirs.slice(3).reverse()], 'tối đa 8');
+});
+
 test('file hỏng, file của bản mới hơn: bàn trống kèm mã, file cũ còn nguyên; không đọc được: không bao giờ ghi đè', async t => {
   t.mock.method(console, 'error', () => {});
   for (const [text, note, tail] of [['{hỏng', 'corrupt', '.hong-'], ['{"version":99,"cards":[]}', 'newer', '.moi-']]) {

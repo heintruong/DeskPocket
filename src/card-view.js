@@ -7,7 +7,7 @@ import { I, esc, chip, stChip } from './ui.js';
 import { md, blocks, reveal } from './md.js';
 import { last, resumable } from './turns.js';
 import { lineDiff } from './artifact.js';
-import { artChips, worked, todoRows } from './beside.js';
+import { artChips, worked, todoRows, progOut } from './beside.js';
 import { label, modeTitle, folderName } from './controls.js';
 import { attsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
@@ -82,9 +82,11 @@ export const threadTpl=(c,all)=>c.turns.length||c.queue.length?html`<div class="
 const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
 export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}
 document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thread'))return;th.free=!atEnd(th);th.nextElementSibling.hidden=!th.free},true);
-export function todos(t){
+// brief: the Tiến độ card next to it has the list, so here one line does: how many, and the step at work
+export function todos(t,brief){
  const l=t?.todos||[];if(!l.length)return '';const n=l.filter(x=>x.done).length;
  if(n===l.length)return `<div class="todos all">${I.check}${n}/${n} việc</div>`;
+ if(brief){const now=t.state==='running'&&l.find(x=>x.now&&!x.done);return `<div class="todos one"><span>${n}/${l.length} việc</span>${now?`<b title="${esc(now.t)}">${reveal(now.t)}</b>`:''}</div>`}
  return `<div class="todos">${todoRows(l,t.state==='running')}</div>`;
 }
 // A card split off from another one, not started yet. Its text came from Claude and will be sent as your words, so all of it is here to
@@ -149,6 +151,6 @@ export const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
 // Is its Tiến độ card on the desk? Only once there is something to see there. A lit part, so the box keeps the keyboard focus
 const progTick=c=>worked(c)?html`<label class="tick" title="Hiện card Tiến độ trên bàn"><input type="checkbox" data-act="prog" .checked=${cards.has(c.pins?.progress)}>Tiến độ</label>`:nothing;
 export const workTpl=c=>html`<div class="head">${unsafeHTML(stChip(c.status)+(c.ref?chip('id',reveal(c.ref)):'')+folderChip(c)+'<span class="sp"></span>')}${progTick(c)}${unsafeHTML(headBtns(c))}</div>
-  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
+  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
 export const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span><span class="sp"></span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
 export const diffRows=(ls,out=esc)=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${out(l.t)}</div>`).join('');
