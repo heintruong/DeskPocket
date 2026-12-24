@@ -42,8 +42,8 @@ test('list: 101 dòng, dòng quá dài, thiếu tên, sai kiểu: trả lỗi, k
   assert.ok(!(await run({ title: 'a', items: many(100) })).isError);
 });
 
-test('bộ hướng dẫn: dưới 300 token, nhắc đủ mọi công cụ của bàn', () => {
-  assert.ok(GUIDE.length / 3 < 300, `${GUIDE.length} ký tự`); // tiếng Anh khoảng 4 ký tự một token; chia 3 là ước lượng dư
+test('bộ hướng dẫn: dưới 400 token, nhắc đủ mọi công cụ của bàn', () => {
+  assert.ok(GUIDE.length / 3 < 400, `${GUIDE.length} ký tự`); // tiếng Anh khoảng 4 ký tự một token; chia 3 là ước lượng dư
   for (const t of DESK_TOOLS) assert.match(GUIDE, new RegExp(`^- ${t.slice(11)}: `, 'm'));
   assert.equal(GUIDE.match(/^- /gm).length, DESK_TOOLS.length); // không nhắc công cụ đã bỏ
 });

@@ -467,7 +467,7 @@ body.no-chars #modal{padding:0}
 .att.pic{height:auto;padding:0;border-radius:9px}
 .att .see{border:0;padding:0;background:none;display:block;border-radius:8px;overflow:hidden;cursor:zoom-in}
 .att img{display:block;width:52px;height:52px;object-fit:cover}
-.ubub .att img{width:auto;height:auto;max-width:120px;max-height:84px}
+.ubub .att img,.shots .att img{width:auto;height:auto;max-width:120px;max-height:84px}
 .att .ax{border:0;background:none;color:var(--muted);padding:0 2px;margin-right:-4px;font-size:14px;line-height:1}
 .att .ax:hover{color:var(--text)}
 .att.pic .ax{position:absolute;top:-6px;right:-6px;width:18px;height:18px;margin:0;padding:0;border-radius:50%;background:var(--card);border:1px solid var(--line);font-size:12px;line-height:1}
@@ -489,6 +489,7 @@ body.no-chars #modal{padding:0}
 .decide .cmd{background:var(--card)}
 .decide .btns,.next .btns{margin-top:9px}
 .btns.wrap{flex-wrap:wrap}
+.btn.line{flex:1 1 100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .opts{display:flex;flex-direction:column;gap:5px}
 .opt{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:var(--card);font-size:12.5px}
 .opt:hover{border-color:var(--accent)}

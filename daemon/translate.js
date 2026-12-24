@@ -5,6 +5,8 @@
 import path from 'node:path';
 import { inside, real, relative } from './paths.js';
 import { mcpRule } from './mcp.js';
+import { picturesIn } from './shots.js';
+import { MAX_SHOTS } from '../src/wire.js';
 
 const AUTH_ERROR = 'Chưa đăng nhập Claude Code. Chạy `claude` trong terminal rồi gõ /login, sau đó bấm Thử lại.';
 const ASK_TOOLS = ['AskUserQuestion', 'ExitPlanMode']; // card đã giữ câu hỏi và câu trả lời
@@ -29,10 +31,10 @@ const pad = n => String(n).padStart(2, '0');
 
 /** @typedef {Map<string, {t: string, done: boolean, now?: true}>} Tasks danh sách việc của Claude: task id -> mục; `now`: đang làm */
 
-/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string}} o
+/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
  * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` ·
- * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) */
-export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map(), hide = (s) => s }) {
+ * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) · `shoot`: cất một ảnh mà công cụ trả về */
+export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map(), hide = (s) => s, shoot = () => ({ code: 'shot-bad' }) }) {
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
@@ -44,6 +46,8 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   /** @type {Map<string, string>} */ const pendingCreate = new Map(); // tool_use_id -> subject
   /** @type {Set<string>} */ const quiet = new Set(); // tool_use_id của ASK_TOOLS
   /** @type {Map<string, string>} */ const blocked = new Map(); // tool_use_id của công cụ MCP mà hook chặn -> mã và tên
+  /** @type {Map<string, string>} */ const mcp = new Map(); // tool_use_id -> tên công cụ MCP
+  let shots = 0; // ảnh đã hiện ở lượt này
   /** @type {Set<string>} */ const pendingList = new Set(); // tool_use_id của TaskList
   let todos = structuredClone(tasks);
   /** Đường dẫn trong thư mục làm việc thì tương đối; ngoài thư mục, kể cả qua symlink, thì giữ nguyên. @param {string} f */
@@ -91,6 +95,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         else if (!TASK_TOOLS.includes(b.name)) {
           const file = i.file_path ?? i.notebook_path;
           const arg = file != null ? shown(String(file)) : String(i.command ?? i.pattern ?? '').replace(/\s+/g, ' ').slice(0, 80);
+          if (b.name.startsWith('mcp__')) mcp.set(b.id, b.name);
           const no = mcpRule(b.name, i);
           if (no?.act === 'deny') blocked.set(b.id, `${no.code} ${b.name}`);
           emit({ t: 'log', card, line: `› ${b.name}${arg ? ' ' + arg : ''}` });
@@ -104,6 +109,12 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
     if (m.uuid && lastUuid && m.message.content.some((/** @type {any} */ b) => b.type === 'tool_result')) lastUuid = m.uuid; // giữ kết quả tool khi fork
     for (const b of m.message.content) {
       if (b.type !== 'tool_result') continue;
+      const tool = mcp.get(b.tool_use_id);
+      if (tool) for (const pic of picturesIn(b.content)) {
+        const r = shots >= MAX_SHOTS ? { code: 'shot-many' } : shoot(pic);
+        if (r.id) shots++;
+        emit({ t: 'shot', card, id: r.id ?? null, tool, ...(r.code && { code: r.code }) });
+      }
       const subject = pendingCreate.get(b.tool_use_id);
       if (subject !== undefined) {
         pendingCreate.delete(b.tool_use_id);
@@ -178,7 +189,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
     /** Claude chuyển sang câu kế: chốt câu trả lời của lượt đang chạy rồi tính lại từ đầu. Danh sách việc đi theo, lượt cũ giữ bản của nó. */
     next() {
       if (!told && texts.length) update(answer(texts.join('\n\n')));
-      texts = []; told = false; streamed = false; lastUuid = null; assistantError = undefined;
+      texts = []; told = false; streamed = false; shots = 0; lastUuid = null; assistantError = undefined;
       todos = structuredClone(todos);
     },
     todos: list,

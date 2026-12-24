@@ -18,7 +18,7 @@ const desk = {
   // như desk thật: hết chờ thì hủy quyết định
   update: (c, p) => { if (p.status && p.status !== 'wait') answer?.(false); Object.assign(c, p); settle(c, p); },
   lost(cs, { error, silent }) { losses.push([cs.length, silent]); for (const c of cs) this.update(c, { status: 'error', busy: null, error, retry: false }); },
-  log: (c, l) => calls.push(['log', l]), stream: (c, t) => calls.push(['stream', t]),
+  shot: (c, s) => calls.push(['shot', c, s]), log: (c, l) => calls.push(['log', l]), stream: (c, t) => calls.push(['stream', t]),
   mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
   turn: (c, t) => { calls.push(['turn', c, t]); begin(c, t); }, unsent: (c, id) => { calls.push(['unsent', c]); (c.back ??= []).push(...unqueue(c, id).map(q => q.text)); },
   permission: (c, d) => new Promise(r => { answer = c.answer = r; perm = d; }),
@@ -31,7 +31,7 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 12, accounts: two });
+const welcome = () => got('welcome', { version: 13, accounts: two });
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
@@ -84,6 +84,13 @@ assert.deepEqual(calls.at(-1), ['mood', 'type']);
   assert.deepEqual([sent.at(-1).t, sent.at(-1).ask, sent.at(-1).value], ['answer', 'm1', 'card']);
   got('update', { card: 'd2', patch: { status: 'working' } });
   assert.deepEqual(calls.at(-1), ['mood', 'type']); }
+
+// ảnh do công cụ trả về: tới đúng card, ảnh gốc xin từ daemon; không lấy được thì thôi, không gửi bản nhỏ
+{ const n = sent.length, real = globalThis.fetch, asks = []; globalThis.fetch = async (u, o) => o ? real(u, o) : (asks.push(u), { ok: false });
+  got('shot', { card: 'd2', id: 's1', tool: 'mcp__a__b' }); got('shot', { card: 'd2', id: null, tool: 'mcp__a__b', code: 'shot-big' }); got('shot', { card: 'lạ', id: 's2', tool: 'x' }); await tick(); calls.push(['mốc']); let hold; globalThis.fetch = u => { asks.push(u); return new Promise(ok => { hold = () => ok({ ok: false }); }); };
+  for (const id of ['s3', 's4']) got('shot', { card: 'd2', id, tool: 'x' }); await tick(); assert.deepEqual(asks.splice(1), ['/shot/s3'], 'từng ảnh một'); hold(); await tick(); assert.deepEqual(asks.splice(1), ['/shot/s4']); hold(); await tick(); calls.length = calls.findIndex(c => c[0] === 'mốc');
+  assert.deepEqual(calls.filter(c => c[0] === 'shot').map(c => [c[1], c[2]]), [[r, { id: 's1', tool: 'mcp__a__b', code: undefined }], [r, { id: null, tool: 'mcp__a__b', code: 'shot-big' }]]);
+  assert.deepEqual([asks, sent.length, backend.shot('s1')], [['/shot/s1'], n, '/shot/s1']); globalThis.fetch = real; }
 
 // câu hỏi lựa chọn và kế hoạch: đúng dữ liệu tới bàn, đúng giá trị về daemon
 for (const [kind, data, value] of [['choice', { question: 'Màu?', options: [{ label: 'Đỏ', hint: '' }], multi: true, at: '1/2' }, ['Đỏ']], ['choice', { question: 'q', options: [], multi: false, at: undefined }, null], ['plan', { plan: '# A' }, { ok: false, note: 'sửa' }]]) {

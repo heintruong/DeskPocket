@@ -18,7 +18,7 @@ import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attac
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js';
-import { attsTpl } from './att-view.js';
+import { attsTpl, seeImage, shotName } from './att-view.js';
 import { mountWidgets } from './widgets.js';
 import * as notify from './notify.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
@@ -232,6 +232,7 @@ const desk={
   try{for(const c of cs){notify.drop(c.id);desk.update(c,{status:'error',busy:null,error,retry:false})}}finally{cutting=false}
   const text=notify.lostNews(cs.length,{...notifyNow(),silent});if(text!=null)notify.show('lost','lost',text);
  },
+ shot(c,s){if(!alive(c))return;record(c,{...s,t:'shot'});render(c)}, // a picture a tool gave back, in the turn that is running (docs/UI-SPEC.md §5)
  list(c,l){if(alive(c)){record(c,{...l,t:'list'});render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
  stream(c,text){if(alive(c)&&last(c)){record(c,{t:'stream',text});soon(c)}},
  log(c,line){if(alive(c)&&last(c)){record(c,{t:'log',line});soon(c)}},
@@ -408,8 +409,10 @@ const ACT={
  art:(c,b)=>openModal(c,b.dataset.a),
  prog:c=>{const p=cards.get(c.pins?.progress);p?closeCard(p):pin(c,'progress');render(c)}, // the Tiến độ box on the card's head
  expand:c=>openModal(c),
+ shot:(c,b)=>{const s=c.turns.flatMap(t=>t.shots??[]).find(s=>s.id===b.dataset.id);if(s?.thumb)seeImage({name:shotName(s),thumb:s.thumb,src:backend.shot?.(s.id)})},
  allow:c=>c.decide?.settle(true,`Bạn đã cho phép: ${c.decide.command}`),
- allowcard:c=>c.decide?.forCard&&c.decide.settle('card',`Bạn đã cho phép trong cả card: ${c.decide.command}`),
+ allowcard:c=>c.decide?.forCard&&c.decide.settle('card',`Bạn đã cho phép trong card này: ${c.decide.command}`),
+ allowall:c=>c.decide?.forCard&&c.decide.settle('server',`Bạn đã cho phép mọi công cụ của ${c.decide.mcp.server} trong card này`),
  deny:c=>c.decide?.settle(false,`Bạn đã từ chối: ${c.decide.command}`),
  pick:(c,b)=>{const d=c.decide,i=+b.dataset.i;if(!d)return;d.other=typedIn(b); // drawing the box again must not lose it
   if(!d.multi)return d.settle(d.options[i].label,`Bạn chọn: ${d.options[i].label}`);
@@ -426,7 +429,7 @@ const ACT={
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
 // a repeated click does nothing, and a decision takes no answer until you had time to see it. Saying no, Stop and ✕ need no such wait.
-const SEE=500,ANSWER=['allow','allowcard','pick','pickgo','approve'];let answered=-SEE;
+const SEE=500,ANSWER=['allow','allowcard','allowall','pick','pickgo','approve'];let answered=-SEE;
 function act(c,b,e){
  const a=b.dataset.act,d=c.decide;
  if(e.detail>1||ANSWER.includes(a)&&performance.now()-Math.max(answered,d?.opened??0)<SEE)return e.preventDefault(); // a checkbox must not flip either

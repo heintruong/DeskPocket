@@ -1,11 +1,11 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 12;
+export const VERSION = 13;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
 // `close`: cất cả nhánh vào kho "Đã đóng"; `ok` có thêm `id` là mục vừa cất, không có khi nhánh trống nên bỏ hẳn.
-// `answer.value` của xin quyền: true, false, hoặc 'card' (cho phép công cụ này trong cả card; daemon chỉ nhận khi thẻ có `forCard`). `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
+// `answer.value` của xin quyền: true, false, 'card' (cho phép công cụ này trong cả card) hoặc 'server' (mọi công cụ của máy chủ này trong cả card); daemon chỉ nhận hai giá trị sau khi thẻ có `forCard`. `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
 // Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
 // `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
 export const FROM_UI = {
@@ -13,6 +13,7 @@ export const FROM_UI = {
   answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tab đầu danh sách
   'acct-add': ['inst'], 'acct-list': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
   'acct-cancel': ['acct'], 'acct-check': ['acct'], view: ['acct', 'view'],
+  thumb: ['acct', 'card', 'shot', 'data'], // bản nhỏ của một ảnh, do trang làm từ bản gốc ở `GET /shot/<id>`; `data`: data URL, dạng ở `isThumb` (src/record.js)
   reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
 };
 
@@ -27,6 +28,7 @@ export const FROM_DAEMON = {
   ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
   root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],
+  shot: ['card', 'id', 'tool'], // một ảnh do công cụ MCP `tool` trả về, tải ở `GET /shot/<id>`; `id` null kèm `code` (SHOT_CODES) là ảnh không hiện được
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
@@ -41,6 +43,9 @@ export const MAX_OTHER = 50 * 1024 * 1024, MAX_CARD = 200 * 1024 * 1024;
 // Mã lỗi ở `/blob`: ảnh, PDF, chữ quá 5 MB · quá 50 MB · file trống · kho đầy · không ghi được ra đĩa · trang chưa nối · tab không còn. Ở câu hỏi: quá số file ·
 // quá tổng cỡ · card quá tổng cỡ loại khác · card không có thư mục nên không nhận loại khác · file hết hạn, đã dùng hoặc không phải của tab này.
 export const ATT_CODES = ['att-too-big', 'att-huge', 'att-empty', 'att-full', 'att-disk', 'att-offline', 'att-tab', 'att-many', 'att-sum', 'att-card', 'att-folder', 'att-gone'];
+
+// Ảnh công cụ trả về, cỡ mỗi ảnh như MAX_FILE: số ảnh mỗi lượt · ký tự của một bản nhỏ. Mã: quá 5 MB hoặc 40 triệu điểm ảnh · không phải PNG, JPEG, GIF, WebP · quá số ảnh.
+export const MAX_SHOTS = 12, MAX_THUMB = 64 * 1024, SHOT_CODES = ['shot-big', 'shot-bad', 'shot-many'];
 
 // `closed-…`: cùng chuyện đó với file kho "Đã đóng", nằm ở `closed.note` để không che mã của bàn.
 // Bản lưu của bàn: file hỏng · do bản DeskPocket mới hơn ghi (cả hai được để sang bên) · không đọc được nên không ghi đè. `view` bị từ chối: quá cỡ · sai hình dạng.

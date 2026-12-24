@@ -1,4 +1,4 @@
-// Máy chủ MCP của người dùng và Jira (bảng ở "Lát 2" của docs/plans/2026-12-24-mvp-dong-nghiep.md). `createAccounts` thật, `query` giả,
+// Máy chủ MCP của người dùng và Jira (bảng ở "Lát 2" và "Lát 3" của docs/plans/2026-12-24-mvp-dong-nghiep.md). `createAccounts` thật, `query` giả,
 // thư mục nhà tạm. Bản Claude Code thật với máy chủ MCP giả: mcp-real.test.mjs. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
 import '../../scripts/fake-home.mjs';
 import test from 'node:test';
@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { createAccounts } from '../accounts.js';
 import { readServers, hider, mcpRule } from '../mcp.js';
 import { askData } from '../sessions.js';
+import { createShots } from '../shots.js';
 import { check, FROM_DAEMON, cleanPatch } from '../../src/wire.js';
 
 process.setMaxListeners(0);
@@ -151,14 +152,24 @@ test('bí mật không có trong gói tin, file lưu, log của daemon; kể c�
 /* ---- quyền ---- */
 const J = 'mcp__t4c-jira__';
 const ALLOW = [[J + 'jira_search', { jql: 'x' }], [J + 'jira_get_issue', { issue_key: 'DEV-142' }], [J + 'jira_get_issue', { issue_key: 'dev-142' }], [J + 'jira_get_issue_images', { issue_key: 'A1_B-7' }], [J + 'jira_get_transitions', { issue_key: 'DEV-1' }], [J + 'jira_get_issue', { issue_key: 'ABC-1-2' }], [J + 'jira_search', { issue_key: 'DEV-1' }]];
-const DENY = [...['jira_add_comment', 'jira_transition_issue', 'jira_download_attachment', 'jira_delete_issue', 'la_hoac', 'Jira_Search', 'jira_search ', '_jira_search'].map(x => [J + x, { issue_key: 'DEV-1' }]),
-  ...['ABC-1/../x', 'ABC-1\n', '', 5, ['DEV-1'], null, 'DEV', 'DEV-1?x=1', '../DEV-1', 'DEV-1%2f', 'ABC-1-2/../x', 'ABC-1-', 'ABC--1', 'ABC-1-x', undefined].map(issue_key => [J + 'jira_get_issue', { issue_key }]),
-  ...['jira_get_issue', 'jira_get_issue_images', 'jira_get_transitions'].map(x => [J + x, {}]), [J + 'jira_search', { issue_key: 'x' }]];
-const EACH = [['mcp__bsk__browser_navigate', { url: 'x' }], ['mcp__x', {}], ['mcp__other__jira_search', { a: 1 }], ['mcp__t4c-jira-x__jira_search', {}], ['mcp__T4C-Jira__jira_search', {}], ['mcp__cong-ty__JIRA_add_comment', {}], ['mcp__web__bsk_click', {}], ['mcp__web__Bsk_run', {}]];
-const ASK = [['mcp__other__search', { a: 1 }], ['mcp__other__my_jira_x', {}], ['mcp__bsk2__run', {}], ['mcp__desk2__document', {}]];
+const BAD = ['ABC-1/../x', 'ABC-1\n', '', 5, ['DEV-1'], null, 'DEV', 'DEV-1?x=1', '../DEV-1', 'DEV-1%2f', 'ABC-1-2/../x', 'ABC-1-', 'ABC--1', 'ABC-1-x'];
+const DENY = [[J + 'jira_delete_issue', { issue_key: 'DEV-1' }], [J + 'JIRA_Delete_Issue', {}], ...['jira_get_issue', 'jira_add_comment', 'la_hoac'].flatMap(x => BAD.map(issue_key => [J + x, { issue_key }])),
+  ...['jira_get_issue', 'jira_get_issue_images', 'jira_get_transitions'].flatMap(x => [[J + x, {}], [J + x, { issue_key: undefined }]]), [J + 'jira_search', { issue_key: 'x' }]];
+// hỏi từng lần: ghi vào Jira, tên lạ của máy chủ Jira, công cụ ghi Jira ở máy chủ tên khác, tên không tách rõ được máy chủ
+const EACH = [...['jira_add_comment', 'jira_edit_comment', 'jira_transition_issue', 'jira_upload_attachment', 'la_hoac', 'Jira_Search', 'jira_search ', '_jira_search'].map(x => [J + x, { issue_key: 'DEV-1' }]), [J + 'jira_create_issue', { summary: 'x' }],
+  ['mcp__cong-ty__JIRA_add_comment', {}], ['mcp__cong-ty__jira_delete_issue', {}], ['mcp__T4C-Jira__jira_transition_issue', {}], ['mcp__x', {}], ['mcp__', {}], ['mcp____x', {}], ['mcp__a___x', {}]];
+const ASK = [['mcp__other__search', { a: 1 }], ['mcp__other__my_jira_x', {}], ['mcp__other__jira_search', { a: 1 }], ['mcp__t4c-jira-x__jira_search', {}], ['mcp__bsk__bsk_interact', { action: 'click' }], ['mcp__desk2__document', {}]];
 
 test('mcpRule: mã cho giao diện khi bị chặn', () => {
-  assert.deepEqual([mcpRule(J + 'jira_add_comment', {}).code, mcpRule(J + 'jira_get_issue', {}).code, mcpRule(J + 'jira_search', {}).code], ['jira-write', 'jira-key', '']);
+  assert.deepEqual([mcpRule(J + 'jira_delete_issue', {}).code, mcpRule(J + 'jira_get_issue', {}).code, mcpRule(J + 'jira_add_comment', { issue_key: '../x' }).code, mcpRule(J + 'jira_search', {}).code], ['jira-delete', 'jira-key', 'jira-key', '']);
+});
+
+test('ghi Jira quá dài để hiện hết trên thẻ: từ chối; đọc Jira và công cụ khác thì không xét', () => {
+  const act = (n, len) => { const r = mcpRule(n, { issue_key: 'DEV-1', comment: 'x'.repeat(len) }); return [r.act, r.code]; };
+  for (const n of [J + 'jira_add_comment', J + 'la_hoac', 'mcp__cong-ty__JIRA_add_comment']) assert.deepEqual([act(n, 99_000), act(n, 100_001)], [['ask', ''], ['deny', 'jira-long']], n);
+  assert.deepEqual([act(J + 'jira_get_issue', 200_000), act('mcp__notes__add', 200_000)], [['allow', ''], ['ask', '']]);
+  assert.equal(mcpRule(J + 'jira_add_comment', { issue_key: 'DEV-1', body: Array(30_000).fill(1) }).code, 'jira-long', 'object tính theo chữ hiện trên thẻ');
+  assert.match(mcpRule(J + 'jira_add_comment', { issue_key: 'DEV-1', body: 'x'.repeat(100_001) }).why, /^[\x20-\x7e]+$/);
 });
 
 test('mcpRule: theo đúng tên máy chủ và công cụ', () => {
@@ -184,26 +195,122 @@ for (const mode of MODES) test(`hook và canUseTool cho cùng kết quả ở ch
   await w.shut();
 });
 
-test('"cả card": đúng công cụ đó, đúng card đó; không sang nhánh, card khác, card mở lại; bsk thì "cả card" là từ chối', async () => {
-  const seen = [], A = 'mcp__notes__add', B = 'mcp__notes__del', S = 'mcp__bsk__run';
-  const w = await desk(async function* (o) { for (const n of [A, B, S]) seen.push([n, (await hook(o, n)).act, (await can(o, n)).behavior]); });
-  const run = async (go, answers) => { seen.length = 0; const id = await go(); for (const v of answers) await w.answer(v); await w.end(id); return seen.map(x => x.slice(1).join(' ')); };
+test('"trong card": công cụ này, hoặc mọi công cụ của đúng máy chủ này; ghi Jira vẫn hỏi từng lần; không sang nhánh, card khác, card mở lại', async () => {
+  const A = 'mcp__notes__add', B = 'mcp__notes__del', C = 'mcp__notes2__add', D = 'mcp__Notes__add', W = 'mcp__notes__jira_add_comment', K = J + 'jira_add_comment', all = [A, B, C, D, W, K], no = n => Array(n).fill(false);
+  const seen = [], w = await desk(async function* (o) { for (const n of all) seen.push([(await hook(o, n, { issue_key: 'DEV-1' })).act, (await can(o, n, { issue_key: 'DEV-1' })).behavior].join(' ')); });
+  const run = async (go, answers) => { seen.length = 0; const id = await go(); for (const v of answers) await w.answer(v); await w.end(id); return [...seen]; };
+  const say = id => async () => { await w.say(id); return id; }, NO = 'ask deny', FREE = 'allow allow';
   let id;
-  assert.deepEqual(await run(async () => (id = await w.ask()), ['card', true, 'card']), ['ask allow', 'ask allow', 'ask deny']);
-  assert.deepEqual(w.out.filter(m => m.t === 'ask').map(m => m.data.forCard), [true, true, false]);
-  assert.deepEqual(await run(async () => { await w.say(id); return id; }, [false, false]), ['allow allow', 'ask deny', 'ask deny'], 'lượt sau của card');
+  assert.deepEqual(await run(async () => (id = await w.ask()), ['card', ...no(5)]), ['ask allow', NO, NO, NO, NO, NO]);
+  assert.deepEqual(w.out.filter(m => m.t === 'ask').map(m => m.data.forCard), [true, true, true, true, false, false]);
+  assert.deepEqual(await run(say(id), ['server', false, false, 'server', 'server']), [FREE, 'ask allow', NO, NO, NO, NO], 'ghi Jira: "cả máy chủ" là từ chối');
+  assert.deepEqual(await run(say(id), [false, false, 'card', true]), [FREE, FREE, NO, NO, NO, 'ask allow'], 'cả máy chủ `notes`; `notes2`, `Notes` và ghi Jira vẫn hỏi');
   await w.s.split({ card: id, turn: w.turn(id), items: [] });
-  const kid = w.out.findLast(m => m.t === 'child').id;
-  assert.deepEqual(await run(async () => { await w.say(kid); return kid; }, [false, false, false]), ['ask deny', 'ask deny', 'ask deny'], 'nhánh');
-  assert.deepEqual(await run(() => w.ask(), ['lạ', 1, 'true']), ['ask deny', 'ask deny', 'ask deny'], 'card khác; câu trả lời lạ là từ chối');
+  assert.deepEqual(await run(say(w.out.findLast(m => m.t === 'child').id), no(6)), Array(6).fill(NO), 'nhánh');
+  assert.deepEqual(await run(() => w.ask(), ['lạ', 1, 'true', 'SERVER', {}, ['server']]), Array(6).fill(NO), 'card khác; câu trả lời lạ là từ chối');
   await w.shut();
   // file lưu không cấp quyền, kể cả khi bị sửa
   const f = path.join(w.home, '.deskpocket', 'desk-claude.json'), d = JSON.parse(fs.readFileSync(f, 'utf8'));
-  for (const c of d.cards) Object.assign(c, { granted: [A, B, S], cfg: { ...c.cfg, granted: [A] } });
+  for (const c of d.cards) Object.assign(c, { granted: [...all, 'mcp__notes'], cfg: { ...c.cfg, granted: ['mcp__notes'] } });
   fs.writeFileSync(f, JSON.stringify(d));
   await w.open();
-  assert.deepEqual(await run(async () => { await w.say(id); return id; }, [false, false, false]), ['ask deny', 'ask deny', 'ask deny'], 'card mở lại');
+  assert.deepEqual(await run(say(id), no(6)), Array(6).fill(NO), 'card mở lại');
   await w.shut();
+});
+
+test('nhiều công cụ gọi cùng lúc: thẻ đầu cho phép trong card thì thẻ đang chờ đã được phép không mở nữa; công cụ khác, hỏi từng lần và card khác vẫn hỏi', async () => {
+  const A = 'mcp__notes__add', B = 'mcp__notes__del', C = 'mcp__other__x', W = 'mcp__notes__jira_add_comment', K = J + 'jira_add_comment';
+  let names = [A, B, A, C, W, K]; const got = [];
+  const w = await desk(async function* (o) { got.push((await Promise.all(names.map(n => can(o, n, { issue_key: 'DEV-1' })))).map(r => r.behavior)); });
+  const asks = card => w.out.filter(m => m.t === 'ask' && m.card === card).map(m => m.data.tool);
+  const a = await w.ask(); await w.answer('server'); for (const t of [C, W, K]) assert.equal((await w.answer(false)).data.tool, t); await w.end(a);
+  assert.deepEqual([asks(a), got.pop()], [[A, C, W, K], ['allow', 'allow', 'allow', 'deny', 'deny', 'deny']]);
+  names = [A, A, B, A]; const b = await w.ask(); await w.answer('card'); await w.answer(false); await w.end(b);
+  assert.deepEqual([asks(b), got.pop()], [[A, B], ['allow', 'allow', 'deny', 'allow']], '"công cụ này"');
+  names = [A, A]; const c = await w.ask(); await w.answer(true); await w.answer(false); await w.end(c);
+  assert.deepEqual([asks(c), got.pop()], [[A, A], ['allow', 'deny']], 'cho phép một lần thì thẻ sau vẫn hỏi; quyền của card khác không sang');
+  const x = await w.ask(), y = await w.ask(); await until(() => asks(x).length && asks(y).length, 'hai thẻ'); // hai card cùng chờ: trả lời ở card này không đụng card kia
+  const first = card => w.out.find(m => m.t === 'ask' && m.card === card).ask; await w.s.answer({ ask: first(x), value: 'server' }); await w.end(x);
+  assert.deepEqual([asks(x), asks(y), w.last(y)], [[A], [A], 'wait']);
+  await w.shut();
+});
+
+/* ---- ảnh công cụ trả về ---- */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), URL_OF = (b, m = 'image/png') => `data:${m};base64,${b.toString('base64')}`;
+// đầu file của từng loại, khai cỡ tùy ý: đủ cho daemon đọc kích thước
+const u16 = v => [v & 255, v >> 8], u24 = v => [v & 255, v >> 8 & 255, v >> 16], be = v => [v >> 8, v & 255], cc = s => [...Buffer.from(s)];
+const pngOf = (w, h) => { const b = Buffer.from(PNG); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+const gifOf = (w, h, fw = w, fh = h) => Buffer.from([...cc('GIF89a'), ...u16(w), ...u16(h), 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x21, 0xfe, 2, 0x2c, 0x2c, 1, 65, 0, 0x2c, 0, 0, 0, 0, ...u16(fw), ...u16(fh), 0]);
+const jpgOf = (w, h, sof = 0xc0) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc4, 0, 3, 9, 0xff, sof, 0, 11, 8, ...be(h), ...be(w), 1, 1, 0x11, 0]);
+const webpOf = { VP8X: (w, h) => Buffer.from([...cc('RIFF0000WEBPVP8X'), 10, 0, 0, 0, 0, 0, 0, 0, ...u24(w - 1), ...u24(h - 1)]), 'VP8 ': (w, h) => Buffer.from([...cc('RIFF0000WEBPVP8 '), 9, 0, 0, 0, 0, 0, 0, 0x9d, 1, 0x2a, ...u16(w), ...u16(h)]),
+  VP8L: (w, h) => { const b = Buffer.alloc(25); b.write('RIFF0000WEBPVP8L', 'latin1'); b[20] = 0x2f; b.writeUInt32LE(((w - 1) | (h - 1) << 14) >>> 0, 21); return b; } };
+const GIF = gifOf(1, 1), JPG = jpgOf(1, 1), WEBP = webpOf.VP8X(1, 1);
+const use = (id, name) => ({ type: 'assistant', parent_tool_use_id: null, uuid: randomUUID(), message: { content: [{ type: 'tool_use', id, name, input: {} }] } });
+const back = (id, ...pics) => ({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: 'ok' }, ...pics.map(b => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.isBuffer(b) ? b.toString('base64') : b } }))] }] } });
+
+test('ảnh: đúng loại thì có id và đúng byte; giả, hỏng, quá cỡ, quá số ảnh thì có mã; Read không tính; lượt sau đếm lại', async () => {
+  const S = 'mcp__web__shot', big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
+  const w = await desk(async function* (o, n) {
+    yield use('r', 'Read'); yield back('r', PNG);
+    yield use('a', S);
+    if (n === 1) yield back('a', PNG, GIF, JPG, WEBP, Buffer.from('<html><script>1</script>'), Buffer.from('<svg xmlns="x"/>'), Buffer.from('%PDF-1.7'), '!!không phải base64!!', big);
+    else yield back('a', ...Array(14).fill(PNG));
+  });
+  const id = await w.ask(); await w.end(id);
+  const shots = () => w.out.filter(m => m.t === 'shot'), first = shots();
+  assert.deepEqual(first.map(m => m.code ?? 'có'), ['có', 'có', 'có', 'có', 'shot-bad', 'shot-bad', 'shot-bad', 'shot-bad', 'shot-big']);
+  assert.ok(first.every(m => m.card === id && m.tool === S && (m.id === null) === !!m.code));
+  assert.deepEqual(first.slice(0, 4).map(m => w.a.shot(m.id).mime), ['image/png', 'image/gif', 'image/jpeg', 'image/webp'], 'kiểu theo chữ ký, không theo lời khai');
+  assert.deepEqual([w.a.shot(first[0].id).data.equals(PNG), w.a.shot('lạ')], [true, undefined]);
+  await w.say(id); await w.end(id);
+  assert.deepEqual(shots().slice(9).map(m => m.code ?? 'có'), [...Array(12).fill('có'), 'shot-many', 'shot-many']);
+
+  // bản nhỏ do trang gửi: chưa đáng tin
+  const put = (shot, data, card = id) => w.s.thumb({ card, shot, data }), a = first[0].id, no = { code: 'shot-bad' };
+  const said = async (...x) => { const r = await put(...x); return r.ok ? 'ok' : r.code; };
+  for (const v of [undefined, null, 5, '', 'https://x.dev/a.png', 'javascript:1', URL_OF(PNG, 'image/svg+xml'), URL_OF(PNG, 'image/gif'), URL_OF(Buffer.from('<html>')), URL_OF(PNG) + '" onload="x', URL_OF(Buffer.concat([PNG, Buffer.alloc(64 * 1024)]))])
+    assert.equal(await said(a, v), no.code, String(v).slice(0, 50));
+  assert.equal(await said('lạ', URL_OF(PNG)), no.code); assert.equal(await said(a, URL_OF(PNG), 'd99'), no.code);
+  const other = await w.ask('y'); await w.end(other); assert.equal(await said(a, URL_OF(PNG), other), no.code, 'ảnh của card khác');
+  assert.equal(await said(a, URL_OF(PNG)), 'ok'); assert.equal(await said(a, URL_OF(GIF, 'image/gif')), no.code, 'lần thứ hai');
+  await w.shut(); await w.open();
+  const t = w.out.find(m => m.t === 'restore' && m.id === id).data.turns[0];
+  assert.deepEqual([t.shots[0], t.shots.slice(4)], [{ id: a, tool: S, thumb: URL_OF(PNG) }, [{ tool: S, code: 'shot-bad', n: 4 }, { tool: S, code: 'shot-big', n: 1 }]], 'mở lại vẫn còn bản nhỏ và số ảnh không hiện');
+  assert.equal(w.a.shot(a), undefined, 'bản gốc chỉ ở RAM');
+  await w.shut();
+});
+
+test('ảnh khai kích thước khổng lồ: `shot-big`; không đọc được kích thước: `shot-bad`; đủ PNG, GIF, JPEG, WebP', () => {
+  const put = b => { const r = createShots().put(b.toString('base64')); return r.code ?? 'có'; };
+  const make = { png: pngOf, gif: gifOf, jpg: jpgOf, 'jpg SOF2': (w, h) => jpgOf(w, h, 0xc2), ...webpOf };
+  for (const [k, f] of Object.entries(make)) {
+    assert.deepEqual([[1, 1], [8000, 5000], [5000, 8000], [8001, 5000], [16000, 16000]].map(([w, h]) => put(f(w, h))), ['có', 'có', 'có', 'shot-big', 'shot-big'], k);
+    const all = f(300, 200), head = { png: 24, gif: all.length - 1, jpg: 23, 'jpg SOF2': 23, VP8X: 30, 'VP8 ': 30, VP8L: 25 }[k];
+    for (let n = 12; n < head; n++) assert.equal(put(all.subarray(0, n)), 'shot-bad', `${k} cụt ở ${n}`);
+  }
+  assert.equal(put(pngOf(4_000_000_000, 4_000_000_000)), 'shot-big'); assert.equal(put(webpOf.VP8X(16_000_000, 16_000_000)), 'shot-big');
+  assert.equal(put(gifOf(1, 1, 20000, 20000)), 'shot-big', 'khung chung nhỏ, khung hình lớn');
+  for (const b of [pngOf(0, 5), gifOf(0, 0), jpgOf(5, 0), Buffer.concat([JPG.subarray(0, 8), Buffer.from('rác'), JPG.subarray(8)]), Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 4, 0, 0]), Buffer.from('RIFF0000WEBPxxxx000000000000000000')]) assert.equal(put(b), 'shot-bad');
+});
+
+test('ảnh gốc được giải phóng khi xóa hẳn mục trong Đã đóng và khi xóa tab; đóng card thường thì giữ', async () => {
+  const w = await desk(async function* () { yield use('a', 'mcp__web__shot'); yield back('a', PNG); });
+  const make = async () => { const id = await w.ask(); await w.end(id); const s = w.out.findLast(m => m.t === 'shot').id; return { id, has: () => !!w.a.shot(s) }; };
+  const a = await make(), b = await make(), c = await make(), d = await make(), has = () => [a, b, c, d].map(x => x.has());
+  for (const x of [a, b, c]) assert.ok((await w.s.close({ card: x.id })).ok);
+  await w.s.forget({ item: 'lạ' }); assert.deepEqual(has(), [true, true, true, true], 'đóng thường thì giữ');
+  await w.s.forget({ item: a.id }); assert.deepEqual(has(), [false, true, true, true]);
+  await w.s.reopen({ item: b.id }); await w.s.forget({ item: null }); assert.deepEqual(has(), [false, true, false, true], 'dọn hết: card đã mở lại và card trên bàn thì giữ');
+  fs.mkdirSync(path.join(w.home, '.claude-worker'), { recursive: true }); await w.a.handle['acct-add']({ inst: 'claude-worker' });
+  await w.a.idle(); assert.deepEqual(await w.a.handle['acct-remove']({ acct: 'claude' }), { ok: true });
+  assert.deepEqual(has(), [false, false, false, false]);
+  await w.shut();
+});
+
+test('kho ảnh: quá tổng cỡ thì bỏ ảnh cũ nhất, ảnh đã xóa không còn tính vào tổng', () => {
+  const s = createShots({ max: PNG.length * 2 }), [a, b, c] = [1, 2, 3].map(() => s.put(PNG.toString('base64')).id);
+  assert.deepEqual([a, b, c].map(x => !!s.get(x)), [false, true, true]);
+  s.drop([a, b, 'lạ']); const d = s.put(PNG.toString('base64')).id; assert.deepEqual([b, c, d].map(x => !!s.get(x)), [false, true, true]);
 });
 
 /* ---- thẻ và "Chưa nối Jira" ---- */
@@ -213,7 +320,13 @@ test('askData: máy chủ, công cụ, đủ mọi tham số; chữ giữ nguyê
   assert.deepEqual(d.mcp.args.slice(0, 4), [{ k: 'title', v: { text: '<b>x</b>\n**y**', more: 0 } }, { k: 'tags', v: { text: '[\n  "a"\n]', more: 0 } }, { k: 'n', v: { text: '1', more: 0 } }, { k: 'o', v: { text: 'null', more: 0 } }]);
   assert.equal(d.mcp.args[4].k, 'long'); assert.ok(d.mcp.args[4].v.more >= 100);
   assert.ok(askData('mcp__notes__add', { x: 'a'.repeat(30000) }, '').mcp.args[0].v.more > 0);
-  assert.deepEqual([askData('mcp__bsk__run', undefined, '').forCard, askData('mcp__bsk__run', undefined, '').mcp.args], [false, []]);
+  assert.deepEqual([askData('mcp__x__run', undefined, '').forCard, askData('mcp__x__run', undefined, '').mcp.args], [true, []]);
+  const j = askData(J + 'jira_add_comment', { issue_key: 'DEV-142', comment: 'dòng 1\n'.repeat(200) }, '');
+  assert.deepEqual([j.forCard, j.mcp.args], [false, [{ k: 'issue_key', v: { text: 'DEV-142', more: 0 } }, { k: 'comment', v: { text: 'dòng 1\n'.repeat(200), more: 0 } }]], 'ghi Jira: đủ mã task và nội dung');
+  const adf = { type: 'doc', content: Array.from({ length: 200 }, (_, n) => ({ type: 'paragraph', text: 'đoạn ' + n })) };
+  for (const n of [J + 'jira_add_comment', J + 'la_hoac', 'mcp__cong-ty__jira_edit_comment', 'mcp__a___jira_x']) for (const v of ['x\n'.repeat(900), 'x'.repeat(30000), adf])
+    assert.deepEqual(askData(n, { issue_key: 'DEV-1', comment: v }, '').mcp.args[1].v, { text: typeof v === 'string' ? v : JSON.stringify(v, null, 2), more: 0 }, n + ': không cắt');
+  assert.ok(askData('mcp__notes__add', { x: adf }, '').mcp.args[0].v.more > 0, 'công cụ khác vẫn cắt và nói còn bao nhiêu');
   assert.equal('mcp' in askData('Bash', { command: 'ls' }, ''), false);
 });
 

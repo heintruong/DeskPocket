@@ -66,6 +66,8 @@ export function createClosed({ store, key, mine, now = Date.now, max = MAX_SIZE,
     put(id, cards, place) { const x = weigh({ id, at: now(), place, cards }); items.unshift(x); dirty = true; sweep(true); return x; },
     /** Bản mới của card `c` trong mục `x`: lượt cuối của nó vừa thoát hẳn. @param {Item} x @param {any} c */
     redo(x, c) { if (!items.includes(x)) return; x.cards = x.cards.map((o) => o.id === c.id ? c : o); x.size = weigh(x).size; dirty = true; },
+    /** Card của mục `id`; null là của mọi mục. @param {any} id @returns {any[]} */
+    cards: (id) => items.filter((x) => id === null || x.id === id).flatMap((x) => x.cards),
     /** @param {any} id */
     get: (id) => items.find((x) => x.id === id),
     /** Mục `x` về bàn. @param {Item} x */

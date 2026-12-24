@@ -2,7 +2,7 @@
 // Chỉ đổi bàn qua `desk`. Camera, nhân vật, ăn mừng suy ra từ trạng thái card ở đây; daemon không biết tới chúng.
 import { VERSION, FROM_DAEMON, MAX_FILE, check, cleanPatch } from './wire.js';
 import { readView, isId } from './record.js';
-import { SAY } from './attach.js';
+import { SAY, thumbOf } from './attach.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const CUT = 'Mất kết nối giữa chừng, lượt này đã dừng. Nối lại được thì card hỏi tiếp được.';
@@ -184,6 +184,19 @@ function born(id, card, data) {
   desk.focus(card);
   if (data.status) effects(card, data);
 }
+const shotUrl = id => `/shot/${id}`;
+/** Xếp hàng làm bản nhỏ của ảnh `id`: cho card, và cho daemon lưu. Ảnh gốc không còn hay không mở được thì card chỉ có tên ảnh. */
+let line = Promise.resolve(); // từng ảnh một: giải mã một ảnh lớn tốn hàng trăm MB
+const small = (c, id) => { line = line.then(() => smallOne(c, id)); };
+async function smallOne(c, id) {
+  if (!desk.alive(c)) return;
+  try {
+    const r = await fetch(shotUrl(id)); if (!r.ok) return;
+    const data = await thumbOf(await r.blob(), Infinity);
+    desk.shot(c, { id, thumb: data });
+    await to(c, { t: 'thumb', shot: id, data });
+  } catch {}
+}
 const ASK = {
   perm: [(c, d, told) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change, mcp: d.mcp, forCard: d.forCard }, told), 'cần bạn duyệt!'],
   plan: [(c, d, told) => desk.approve(c, { plan: d.plan }, told), 'duyệt giúp nha!'],
@@ -220,6 +233,7 @@ const ON = {
     const c = d?.id === m.id && desk.restore(d, { on: m.acct, parent: byId.get(m.parent), at: (m.at && readView({ cards: { x: m.at }, notes: [] })?.cards.x) ?? views.get(m.acct)?.cards[m.id], locked: why });
     if (!c) return console.warn(`[bridge] không dựng lại được card ${m.id}`);
     byId.set(c.id, c); idOf.set(c, c.id); if (why) locked.set(c, why); last.set(c, c.status);
+    for (const t of c.turns ?? []) for (const s of t.shots ?? []) if (s.id && !s.thumb) small(c, s.id); // trang đóng trước khi làm xong bản nhỏ
   },
   closed(m) {
     shut.set(m.acct, m.list); onClosed(m.acct, m.list);
@@ -243,6 +257,7 @@ const ON = {
   unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path }); },
+  shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },
@@ -304,6 +319,7 @@ export const backend = {
   prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
+  shot: shotUrl, // địa chỉ ảnh gốc của một ảnh do công cụ trả về; có thể không còn
   blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {
     const id = idOf.get(card);
