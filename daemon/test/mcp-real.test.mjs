@@ -15,6 +15,8 @@ import { createAccounts } from '../accounts.js';
 import { api } from './fixtures/fake-api.mjs';
 
 const until = async (f, what) => { const end = Date.now() + 40_000; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 10)); } };
+// Windows: file vừa đóng có thể còn bị giữ một lúc. Thử lại khoảng 5 giây mà không chặn vòng lặp sự kiện; vẫn không xóa được thì bài hỏng
+const clean = root => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const FIX = fileURLToPath(new URL('./fixtures/mcp-server.mjs', import.meta.url));
 
@@ -28,7 +30,7 @@ test('Claude Code thật, "Bỏ qua hỏi quyền": đọc Jira chạy luôn, x�
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { 't4c-jira': server('jira', 'jira_search,jira_get_issue,jira_add_comment,jira_delete_issue'), notes: server('notes', 'add,del,new'), hong: { command: path.join(root, 'không có') }, xau: null } }));
   const env = { ...envOf(home, path.join(root, 'tmp')), DP_REAL_TOK: 'tokenABC123', ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
   const a = createAccounts({ home, query: x => query({ ...x, options: { ...x.options, env } }), spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: true, emit: m => out.push(m) });
-  t.after(async () => { a.disconnectAll(); await a.idle(); model.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+  t.after(async () => { a.disconnectAll(); await a.idle(); model.close(); await clean(root); });
   await a.play();
   assert.deepEqual(await a.of('claude').ask({ text: 'x', cfg: { model: 'haiku', mode: 'bypass', effort: 'low', folder: work }, msg: randomUUID() }), { ok: true });
   for (const [i, value] of [true, false, 'card', false, 'server'].entries()) { await until(() => out.filter(m => m.t === 'ask').length > i || out.some(m => m.patch?.error), 'thẻ ' + i); const q = out.filter(m => m.t === 'ask')[i]; assert.ok(q, out.find(m => m.patch?.error)?.patch.error); await a.of('claude').answer({ ask: q.ask, value }); }
@@ -53,7 +55,7 @@ test('daemon thật: ảnh gốc chỉ đọc được từ trang của DeskPock
   const port = await new Promise(r => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url)), '--port', String(port)], { env: { ...envOf(home, path.join(root, 'tmp')), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let err = '', got = ''; child.stderr.on('data', d => { err += d; });
-  t.after(async () => { if (child.exitCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); await gone; } model.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  t.after(async () => { if (child.exitCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); await gone; } model.close(); await clean(root); });
   await new Promise((r, no) => { child.stdout.once('data', r); child.once('exit', () => no(new Error('daemon thoát: ' + err))); });
   const origin = `http://localhost:${port}`, req = (p, { method = 'GET', headers = {}, body, on } = {}) => new Promise((ok, no) => http.request({ host: '127.0.0.1', port, path: p, method, headers: { host: `localhost:${port}`, ...headers } }, res => {
     if (on) { res.on('data', on).on('error', () => {}); return ok(res); }
