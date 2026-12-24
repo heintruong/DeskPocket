@@ -9,7 +9,7 @@ export const attsTpl = (atts, edit) => atts?.length ? html`<div class="atts">${a
   : html`${DOC}<span>${a.name}</span>${a.pct == null ? nothing : html`<b>${a.pct}%</b>`}`}${edit ? html`<button class="ax" data-act="unatt" data-i=${i} aria-label=${'Gỡ ' + a.name}>×</button>` : nothing}</span>`)}</div>` : nothing;
 
 export const shotName = s => `Ảnh từ ${s.tool.replace(/^mcp__/, '').replace('__', ' · ')}`;
-const NOT = { 'shot-big': 'lớn hơn 5 MB', 'shot-bad': 'không phải ảnh PNG, JPEG, GIF hay WebP', 'shot-many': `mỗi lượt hiện tối đa ${MAX_SHOTS} ảnh` };
+const NOT = { 'shot-big': 'quá lớn (trên 5 MB hoặc 40 triệu điểm ảnh)', 'shot-bad': 'không phải ảnh PNG, JPEG, GIF hay WebP', 'shot-many': `mỗi lượt hiện tối đa ${MAX_SHOTS} ảnh` };
 /** The pictures of a turn, then how many are not here and why. One without its small copy (still being made, or gone) is only a name. */
 export const shotsTpl = shots => shots?.length ? html`<div class="atts shots">${shots.filter(s => s.id).map(s => html`<span class="att${s.thumb ? ' pic' : ''}" title=${shotName(s)}>${s.thumb
   ? html`<button class="see" data-act="shot" data-id=${s.id} aria-label=${'Xem lớn: ' + shotName(s)}><img src=${s.thumb} alt="" draggable="false"></button>`

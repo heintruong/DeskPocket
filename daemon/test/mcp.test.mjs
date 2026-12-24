@@ -164,6 +164,14 @@ test('mcpRule: mã cho giao diện khi bị chặn', () => {
   assert.deepEqual([mcpRule(J + 'jira_delete_issue', {}).code, mcpRule(J + 'jira_get_issue', {}).code, mcpRule(J + 'jira_add_comment', { issue_key: '../x' }).code, mcpRule(J + 'jira_search', {}).code], ['jira-delete', 'jira-key', 'jira-key', '']);
 });
 
+test('ghi Jira quá dài để hiện hết trên thẻ: từ chối; đọc Jira và công cụ khác thì không xét', () => {
+  const act = (n, len) => { const r = mcpRule(n, { issue_key: 'DEV-1', comment: 'x'.repeat(len) }); return [r.act, r.code]; };
+  for (const n of [J + 'jira_add_comment', J + 'la_hoac', 'mcp__cong-ty__JIRA_add_comment']) assert.deepEqual([act(n, 99_000), act(n, 100_001)], [['ask', ''], ['deny', 'jira-long']], n);
+  assert.deepEqual([act(J + 'jira_get_issue', 200_000), act('mcp__notes__add', 200_000)], [['allow', ''], ['ask', '']]);
+  assert.equal(mcpRule(J + 'jira_add_comment', { issue_key: 'DEV-1', body: Array(30_000).fill(1) }).code, 'jira-long', 'object tính theo chữ hiện trên thẻ');
+  assert.match(mcpRule(J + 'jira_add_comment', { issue_key: 'DEV-1', body: 'x'.repeat(100_001) }).why, /^[\x20-\x7e]+$/);
+});
+
 test('mcpRule: theo đúng tên máy chủ và công cụ', () => {
   const act = ([n, i]) => { const r = mcpRule(n, i); return [r.act, r.forCard]; };
   for (const x of ALLOW) assert.deepEqual(act(x), ['allow', false], JSON.stringify(x));
@@ -210,9 +218,33 @@ test('"trong card": công cụ này, hoặc mọi công cụ của đúng máy c
   await w.shut();
 });
 
+test('nhiều công cụ gọi cùng lúc: thẻ đầu cho phép trong card thì thẻ đang chờ đã được phép không mở nữa; công cụ khác, hỏi từng lần và card khác vẫn hỏi', async () => {
+  const A = 'mcp__notes__add', B = 'mcp__notes__del', C = 'mcp__other__x', W = 'mcp__notes__jira_add_comment', K = J + 'jira_add_comment';
+  let names = [A, B, A, C, W, K]; const got = [];
+  const w = await desk(async function* (o) { got.push((await Promise.all(names.map(n => can(o, n, { issue_key: 'DEV-1' })))).map(r => r.behavior)); });
+  const asks = card => w.out.filter(m => m.t === 'ask' && m.card === card).map(m => m.data.tool);
+  const a = await w.ask(); await w.answer('server'); for (const t of [C, W, K]) assert.equal((await w.answer(false)).data.tool, t); await w.end(a);
+  assert.deepEqual([asks(a), got.pop()], [[A, C, W, K], ['allow', 'allow', 'allow', 'deny', 'deny', 'deny']]);
+  names = [A, A, B, A]; const b = await w.ask(); await w.answer('card'); await w.answer(false); await w.end(b);
+  assert.deepEqual([asks(b), got.pop()], [[A, B], ['allow', 'allow', 'deny', 'allow']], '"công cụ này"');
+  names = [A, A]; const c = await w.ask(); await w.answer(true); await w.answer(false); await w.end(c);
+  assert.deepEqual([asks(c), got.pop()], [[A, A], ['allow', 'deny']], 'cho phép một lần thì thẻ sau vẫn hỏi; quyền của card khác không sang');
+  const x = await w.ask(), y = await w.ask(); await until(() => asks(x).length && asks(y).length, 'hai thẻ'); // hai card cùng chờ: trả lời ở card này không đụng card kia
+  const first = card => w.out.find(m => m.t === 'ask' && m.card === card).ask; await w.s.answer({ ask: first(x), value: 'server' }); await w.end(x);
+  assert.deepEqual([asks(x), asks(y), w.last(y)], [[A], [A], 'wait']);
+  await w.shut();
+});
+
 /* ---- ảnh công cụ trả về ---- */
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), URL_OF = (b, m = 'image/png') => `data:${m};base64,${b.toString('base64')}`;
-const GIF = Buffer.from('GIF89a\x01\x00\x01\x00'), JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]), WEBP = Buffer.from('RIFF\x00\x00\x00\x00WEBPVP8 ');
+// đầu file của từng loại, khai cỡ tùy ý: đủ cho daemon đọc kích thước
+const u16 = v => [v & 255, v >> 8], u24 = v => [v & 255, v >> 8 & 255, v >> 16], be = v => [v >> 8, v & 255], cc = s => [...Buffer.from(s)];
+const pngOf = (w, h) => { const b = Buffer.from(PNG); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; };
+const gifOf = (w, h, fw = w, fh = h) => Buffer.from([...cc('GIF89a'), ...u16(w), ...u16(h), 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0x21, 0xf9, 4, 0, 0, 0, 0, 0, 0x21, 0xfe, 2, 0x2c, 0x2c, 1, 65, 0, 0x2c, 0, 0, 0, 0, ...u16(fw), ...u16(fh), 0]);
+const jpgOf = (w, h, sof = 0xc0) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc4, 0, 3, 9, 0xff, sof, 0, 11, 8, ...be(h), ...be(w), 1, 1, 0x11, 0]);
+const webpOf = { VP8X: (w, h) => Buffer.from([...cc('RIFF0000WEBPVP8X'), 10, 0, 0, 0, 0, 0, 0, 0, ...u24(w - 1), ...u24(h - 1)]), 'VP8 ': (w, h) => Buffer.from([...cc('RIFF0000WEBPVP8 '), 9, 0, 0, 0, 0, 0, 0, 0x9d, 1, 0x2a, ...u16(w), ...u16(h)]),
+  VP8L: (w, h) => { const b = Buffer.alloc(25); b.write('RIFF0000WEBPVP8L', 'latin1'); b[20] = 0x2f; b.writeUInt32LE(((w - 1) | (h - 1) << 14) >>> 0, 21); return b; } };
+const GIF = gifOf(1, 1), JPG = jpgOf(1, 1), WEBP = webpOf.VP8X(1, 1);
 const use = (id, name) => ({ type: 'assistant', parent_tool_use_id: null, uuid: randomUUID(), message: { content: [{ type: 'tool_use', id, name, input: {} }] } });
 const back = (id, ...pics) => ({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'text', text: 'ok' }, ...pics.map(b => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: Buffer.isBuffer(b) ? b.toString('base64') : b } }))] }] } });
 
@@ -248,9 +280,37 @@ test('ảnh: đúng loại thì có id và đúng byte; giả, hỏng, quá cỡ
   await w.shut();
 });
 
-test('kho ảnh: quá tổng cỡ thì bỏ ảnh cũ nhất', () => {
+test('ảnh khai kích thước khổng lồ: `shot-big`; không đọc được kích thước: `shot-bad`; đủ PNG, GIF, JPEG, WebP', () => {
+  const put = b => { const r = createShots().put(b.toString('base64')); return r.code ?? 'có'; };
+  const make = { png: pngOf, gif: gifOf, jpg: jpgOf, 'jpg SOF2': (w, h) => jpgOf(w, h, 0xc2), ...webpOf };
+  for (const [k, f] of Object.entries(make)) {
+    assert.deepEqual([[1, 1], [8000, 5000], [5000, 8000], [8001, 5000], [16000, 16000]].map(([w, h]) => put(f(w, h))), ['có', 'có', 'có', 'shot-big', 'shot-big'], k);
+    const all = f(300, 200), head = { png: 24, gif: all.length - 1, jpg: 23, 'jpg SOF2': 23, VP8X: 30, 'VP8 ': 30, VP8L: 25 }[k];
+    for (let n = 12; n < head; n++) assert.equal(put(all.subarray(0, n)), 'shot-bad', `${k} cụt ở ${n}`);
+  }
+  assert.equal(put(pngOf(4_000_000_000, 4_000_000_000)), 'shot-big'); assert.equal(put(webpOf.VP8X(16_000_000, 16_000_000)), 'shot-big');
+  assert.equal(put(gifOf(1, 1, 20000, 20000)), 'shot-big', 'khung chung nhỏ, khung hình lớn');
+  for (const b of [pngOf(0, 5), gifOf(0, 0), jpgOf(5, 0), Buffer.concat([JPG.subarray(0, 8), Buffer.from('rác'), JPG.subarray(8)]), Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 4, 0, 0]), Buffer.from('RIFF0000WEBPxxxx000000000000000000')]) assert.equal(put(b), 'shot-bad');
+});
+
+test('ảnh gốc được giải phóng khi xóa hẳn mục trong Đã đóng và khi xóa tab; đóng card thường thì giữ', async () => {
+  const w = await desk(async function* () { yield use('a', 'mcp__web__shot'); yield back('a', PNG); });
+  const make = async () => { const id = await w.ask(); await w.end(id); const s = w.out.findLast(m => m.t === 'shot').id; return { id, has: () => !!w.a.shot(s) }; };
+  const a = await make(), b = await make(), c = await make(), d = await make(), has = () => [a, b, c, d].map(x => x.has());
+  for (const x of [a, b, c]) assert.ok((await w.s.close({ card: x.id })).ok);
+  await w.s.forget({ item: 'lạ' }); assert.deepEqual(has(), [true, true, true, true], 'đóng thường thì giữ');
+  await w.s.forget({ item: a.id }); assert.deepEqual(has(), [false, true, true, true]);
+  await w.s.reopen({ item: b.id }); await w.s.forget({ item: null }); assert.deepEqual(has(), [false, true, false, true], 'dọn hết: card đã mở lại và card trên bàn thì giữ');
+  fs.mkdirSync(path.join(w.home, '.claude-worker'), { recursive: true }); await w.a.handle['acct-add']({ inst: 'claude-worker' });
+  await w.a.idle(); assert.deepEqual(await w.a.handle['acct-remove']({ acct: 'claude' }), { ok: true });
+  assert.deepEqual(has(), [false, false, false, false]);
+  await w.shut();
+});
+
+test('kho ảnh: quá tổng cỡ thì bỏ ảnh cũ nhất, ảnh đã xóa không còn tính vào tổng', () => {
   const s = createShots({ max: PNG.length * 2 }), [a, b, c] = [1, 2, 3].map(() => s.put(PNG.toString('base64')).id);
   assert.deepEqual([a, b, c].map(x => !!s.get(x)), [false, true, true]);
+  s.drop([a, b, 'lạ']); const d = s.put(PNG.toString('base64')).id; assert.deepEqual([b, c, d].map(x => !!s.get(x)), [false, true, true]);
 });
 
 /* ---- thẻ và "Chưa nối Jira" ---- */
@@ -263,6 +323,10 @@ test('askData: máy chủ, công cụ, đủ mọi tham số; chữ giữ nguyê
   assert.deepEqual([askData('mcp__x__run', undefined, '').forCard, askData('mcp__x__run', undefined, '').mcp.args], [true, []]);
   const j = askData(J + 'jira_add_comment', { issue_key: 'DEV-142', comment: 'dòng 1\n'.repeat(200) }, '');
   assert.deepEqual([j.forCard, j.mcp.args], [false, [{ k: 'issue_key', v: { text: 'DEV-142', more: 0 } }, { k: 'comment', v: { text: 'dòng 1\n'.repeat(200), more: 0 } }]], 'ghi Jira: đủ mã task và nội dung');
+  const adf = { type: 'doc', content: Array.from({ length: 200 }, (_, n) => ({ type: 'paragraph', text: 'đoạn ' + n })) };
+  for (const n of [J + 'jira_add_comment', J + 'la_hoac', 'mcp__cong-ty__jira_edit_comment', 'mcp__a___jira_x']) for (const v of ['x\n'.repeat(900), 'x'.repeat(30000), adf])
+    assert.deepEqual(askData(n, { issue_key: 'DEV-1', comment: v }, '').mcp.args[1].v, { text: typeof v === 'string' ? v : JSON.stringify(v, null, 2), more: 0 }, n + ': không cắt');
+  assert.ok(askData('mcp__notes__add', { x: adf }, '').mcp.args[0].v.more > 0, 'công cụ khác vẫn cắt và nói còn bao nhiêu');
   assert.equal('mcp' in askData('Bash', { command: 'ls' }, ''), false);
 });
 

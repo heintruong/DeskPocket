@@ -44,7 +44,7 @@ export const MAX_OTHER = 50 * 1024 * 1024, MAX_CARD = 200 * 1024 * 1024;
 // quá tổng cỡ · card quá tổng cỡ loại khác · card không có thư mục nên không nhận loại khác · file hết hạn, đã dùng hoặc không phải của tab này.
 export const ATT_CODES = ['att-too-big', 'att-huge', 'att-empty', 'att-full', 'att-disk', 'att-offline', 'att-tab', 'att-many', 'att-sum', 'att-card', 'att-folder', 'att-gone'];
 
-// Ảnh công cụ trả về, cỡ mỗi ảnh như MAX_FILE: số ảnh mỗi lượt · ký tự của một bản nhỏ. Mã: quá cỡ · không phải PNG, JPEG, GIF, WebP · quá số ảnh.
+// Ảnh công cụ trả về, cỡ mỗi ảnh như MAX_FILE: số ảnh mỗi lượt · ký tự của một bản nhỏ. Mã: quá 5 MB hoặc 40 triệu điểm ảnh · không phải PNG, JPEG, GIF, WebP · quá số ảnh.
 export const MAX_SHOTS = 12, MAX_THUMB = 64 * 1024, SHOT_CODES = ['shot-big', 'shot-bad', 'shot-many'];
 
 // `closed-…`: cùng chuyện đó với file kho "Đã đóng", nằm ở `closed.note` để không che mã của bàn.

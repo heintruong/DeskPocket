@@ -87,7 +87,8 @@ assert.deepEqual(calls.at(-1), ['mood', 'type']);
 
 // ảnh do công cụ trả về: tới đúng card, ảnh gốc xin từ daemon; không lấy được thì thôi, không gửi bản nhỏ
 { const n = sent.length, real = globalThis.fetch, asks = []; globalThis.fetch = async (u, o) => o ? real(u, o) : (asks.push(u), { ok: false });
-  got('shot', { card: 'd2', id: 's1', tool: 'mcp__a__b' }); got('shot', { card: 'd2', id: null, tool: 'mcp__a__b', code: 'shot-big' }); got('shot', { card: 'lạ', id: 's2', tool: 'x' }); await tick();
+  got('shot', { card: 'd2', id: 's1', tool: 'mcp__a__b' }); got('shot', { card: 'd2', id: null, tool: 'mcp__a__b', code: 'shot-big' }); got('shot', { card: 'lạ', id: 's2', tool: 'x' }); await tick(); calls.push(['mốc']); let hold; globalThis.fetch = u => { asks.push(u); return new Promise(ok => { hold = () => ok({ ok: false }); }); };
+  for (const id of ['s3', 's4']) got('shot', { card: 'd2', id, tool: 'x' }); await tick(); assert.deepEqual(asks.splice(1), ['/shot/s3'], 'từng ảnh một'); hold(); await tick(); assert.deepEqual(asks.splice(1), ['/shot/s4']); hold(); await tick(); calls.length = calls.findIndex(c => c[0] === 'mốc');
   assert.deepEqual(calls.filter(c => c[0] === 'shot').map(c => [c[1], c[2]]), [[r, { id: 's1', tool: 'mcp__a__b', code: undefined }], [r, { id: null, tool: 'mcp__a__b', code: 'shot-big' }]]);
   assert.deepEqual([asks, sent.length, backend.shot('s1')], [['/shot/s1'], n, '/shot/s1']); globalThis.fetch = real; }
 

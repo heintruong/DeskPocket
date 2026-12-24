@@ -12,7 +12,7 @@ import { HOME, WIN, real, realpath, inside, target, under, remote, backdoor, odd
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
-import { JIRA, mcpRule, hider } from './mcp.js';
+import { JIRA, mcpRule, jiraWrite, argText, hider } from './mcp.js';
 import { createBlobs, blocks, oneLine } from './blobs.js';
 import { createShots } from './shots.js';
 import { fileKind } from '../src/wire.js';
@@ -201,7 +201,7 @@ const SHOW = /** @type {Record<string, string>} */ ({ Bash: 'command', Write: 'f
 export function askData(tool, input, cwd) {
   const i = input ?? {}, main = i[SHOW[tool]], m = mcpRule(tool, i);
   if (m) return { tool, command: [m.server, m.tool].filter(Boolean).join(' · '), forCard: m.forCard,
-    mcp: { server: m.server, tool: m.tool, args: Object.entries(i).map(([k, v]) => ({ k, v: clip(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) })) } };
+    mcp: { server: m.server, tool: m.tool, args: Object.entries(i).map(([k, v]) => ({ k, v: jiraWrite(m.server, m.tool) ? { text: argText(v), more: 0 } : clip(argText(v)) })) } }; // ghi Jira: đủ từng chữ, dài quá thì `mcpRule` đã từ chối
   const command = typeof main === 'string' ? main : JSON.stringify(i);
   if (!['Write', 'Edit', 'NotebookEdit'].includes(tool)) return { tool, command };
   const far = (readings(command) ?? [command]).find((p) => !inside(p, cwd)), abs = target(far ?? command, cwd), away = WIN && remote(abs, cwd); // `away`: ở máy khác, chưa được phép thì chưa hỏi đĩa · hiểu được thành chỗ ở ngoài thì báo theo chỗ đó
@@ -604,10 +604,13 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       e.mode = allowed(e, v.mode === 'edits' ? 'edits' : 'ask'); // không bao giờ thành bypass
       return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: MODES[/** @type {keyof MODES} */ (e.mode)], destination: 'session' }] };
     }
-    const ok = await ask('perm', askData(tool, input, e.cwd));
+    const all = (/** @type {any} */ v) => m?.forCard && (v === 'card' || v === 'server'); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
+    const ok = await decisions.open(e.id, 'perm', askData(tool, input, e.cwd), opts?.signal, {
+      got: (v) => { if (m && all(v)) e.granted.add(v === 'card' ? tool : allOf(m.server)); },
+      free: () => ruleOf(e)(tool, input)?.act === 'allow', // Claude gọi nhiều công cụ cùng lúc: thẻ trước vừa cho phép cả công cụ này
+    });
     back();
-    if (m?.forCard && (ok === 'card' || ok === 'server')) e.granted.add(ok === 'card' ? tool : allOf(m.server)); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
-    else if (ok !== true) return DENY;
+    if (ok !== true && !all(ok)) return DENY;
     if (LOCK_TOOLS.includes(tool)) {
       if (e.mode === 'plan') await lockFolder(e, ac, opts?.signal, busy); // trong plan mode thì hook chưa lấy khóa
       await before(e, tool, opts?.toolUseID); // mốc mới: mốc lấy ở hook đã cũ
@@ -1121,7 +1124,8 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     /** Xóa hẳn một mục trong kho "Đã đóng"; `item` null là dọn hết. Session của Claude Code không bị đụng tới. @param {{item: any}} m */
     async forget({ item }) {
       await saved?.ready;
-      if (saved?.forget(item)) emit({ t: 'closed', list: saved.closed() });
+      const pics = saved?.shots(item) ?? [];
+      if (saved?.forget(item)) { shots.drop(pics); emit({ t: 'closed', list: saved.closed() }); }
       return OK;
     },
 

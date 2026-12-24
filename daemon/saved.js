@@ -250,6 +250,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
       later(true);
       return out;
     },
+    /** Id ảnh trong mục `item` của kho "Đã đóng" (null: mọi mục); không nói mục nào thì của cả tab, kể cả trên bàn. @param {any} [item] @returns {string[]} */
+    shots: (item) => [...shut.cards(item ?? null), ...(item === undefined ? [...cards.values()].map((x) => x.c) : [])].flatMap((c) => c.turns.flatMap((/** @type {any} */ t) => (t.shots ?? []).map((/** @type {any} */ s) => s.id))).filter(Boolean),
     /** Xóa hẳn một mục; null là dọn hết. → có gì đổi không. @param {any} item */
     forget(item) { const did = shut.drop(item); if (did) flush(); return did; },
     /** Kho "Đã đóng", rút gọn cho trang. */

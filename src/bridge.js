@@ -185,8 +185,11 @@ function born(id, card, data) {
   if (data.status) effects(card, data);
 }
 const shotUrl = id => `/shot/${id}`;
-/** Làm bản nhỏ của ảnh `id`: cho card, và cho daemon lưu. Ảnh gốc không còn hay không mở được thì card chỉ có tên ảnh. */
-async function small(c, id) {
+/** Xếp hàng làm bản nhỏ của ảnh `id`: cho card, và cho daemon lưu. Ảnh gốc không còn hay không mở được thì card chỉ có tên ảnh. */
+let line = Promise.resolve(); // từng ảnh một: giải mã một ảnh lớn tốn hàng trăm MB
+const small = (c, id) => { line = line.then(() => smallOne(c, id)); };
+async function smallOne(c, id) {
+  if (!desk.alive(c)) return;
   try {
     const r = await fetch(shotUrl(id)); if (!r.ok) return;
     const data = await thumbOf(await r.blob(), Infinity);

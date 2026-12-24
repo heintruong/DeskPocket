@@ -236,6 +236,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       stopLogin(a);
       a.sessions.dispose();
       a.store.clear();
+      shots.drop(a.saved.shots());
       accts.delete(a.id); // từ đây lần hỏi đang chạy không ghi gì nữa
       save();
       publish();

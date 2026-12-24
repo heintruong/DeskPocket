@@ -238,7 +238,7 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
 | Xin quyền một công cụ MCP | Dữ liệu có tên máy chủ, tên công cụ, mọi tham số; giá trị chữ giữ nguyên, còn lại là JSON |
-| Tham số quá 300 dòng hay 20.000 ký tự | Có số dòng không hiện |
+| Tham số quá 300 dòng hay 20.000 ký tự | Có số dòng không hiện (từ lát 3, ghi Jira thì hiện đủ) |
 | `forCard` | Chỉ có khi được chọn "cả card" |
 | `t4c-jira` có khai mà `init` báo không nối được | `update {jira: 'off'}` ở mọi lượt; nối lại được thì `null` |
 | Không khai `t4c-jira`, câu có chữ "Jira" | `update {jira: 'off'}` |
@@ -291,17 +291,21 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18 và
 | Đã cho phép, rồi hỏi ở nhánh, card khác, card mở lại từ file | Hỏi lại |
 | Trang gửi giá trị lạ | Từ chối |
 | `mcp__x`; tên không tách rõ được máy chủ (`mcp__a___x`) | Hỏi từng lần |
-| Thẻ của `jira_add_comment` | Có mã task và đủ nội dung comment |
+| Thẻ của công cụ ghi Jira, nội dung dài (quá 300 dòng, 20.000 ký tự, hay dạng object) | Có mã task và đủ nội dung, không cắt |
+| Công cụ ghi Jira, mọi tham số quá 100.000 ký tự | Từ chối, mã `jira-long`, bảo Claude viết ngắn lại |
+| Nhiều công cụ gọi cùng lúc, thẻ đầu trả "công cụ này" hoặc "mọi công cụ của máy chủ" | Thẻ đang chờ mà đã được phép thì chạy luôn; công cụ khác, công cụ hỏi từng lần và card khác vẫn hỏi |
 
 **Đã kiểm (25/12, macOS):** mỗi dòng của hai bảng là một ca trong `daemon/test/mcp.test.mjs`, `mcp-real.test.mjs` (Claude Code thật, daemon thật, model và máy chủ giả), `scripts/record-test.mjs`. Đã xem trên trình duyệt, sáng và tối, khung thường và hẹp. **Chưa kiểm:** Windows, Claude thật với chữ `GUIDE` mới, `bsk` và Jira thật.
 
-**Ảnh** (bản gốc ở RAM của daemon, bản nhỏ do trang làm và lưu cùng card)
+**Ảnh** (bản gốc ở RAM của daemon, bản nhỏ do trang làm và lưu cùng card). "Bản gốc" là thứ Claude Code đưa ra: nó đã thu nhỏ ảnh lớn và thay ảnh hỏng bằng chữ trước khi daemon thấy.
 
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
 | Công cụ MCP trả PNG, JPEG, GIF, WebP | Tin `shot`, ảnh nhỏ ở đúng lượt; `GET /shot/<id>` trả đúng byte, kiểu theo chữ ký |
 | Khai `image/png` mà nội dung là HTML, SVG, PDF, hay base64 hỏng | Không hiện, card nói có ảnh không dùng được |
 | Ảnh quá 5 MB; ảnh thứ 13 của một lượt | Không hiện, card nói bao nhiêu ảnh bị bỏ và vì sao |
+| Ảnh nhỏ byte mà khai quá 40 triệu điểm ảnh; không đọc được kích thước | Không hiện: `shot-big`; `shot-bad` |
+| Xóa hẳn mục trong "Đã đóng", dọn hết, xóa tab | Bản gốc được giải phóng; đóng card thường thì giữ |
 | Trang gửi bản nhỏ không phải ảnh, quá cỡ, sai id, sai card, hoặc lần thứ hai | Từ chối, bản đang có giữ nguyên |
 | Khởi động lại daemon | Ảnh nhỏ còn, bấm vào thì xem bản nhỏ |
 | `GET /shot/<id>` không cookie, sai Host, từ trang khác, id lạ | 401, 403, 403, 404 |

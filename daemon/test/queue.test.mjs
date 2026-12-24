@@ -112,6 +112,15 @@ test('DecisionQueue: mỗi card một quyết định mở', async () => {
   q.answer(opened[1].ask, 'b'); assert.equal(await pb, 'b');
 });
 
+test('DecisionQueue: `got` chạy trước khi quyết định kế tiếp mở; `free` thì trả true, không mở', async () => {
+  const q = new DecisionQueue(), opened = []; let on = false; q.onOpen((a) => opened.push(a.data));
+  const free = () => on, first = q.open('a', 'perm', 1, undefined, { got: (v) => { on = v === 'card'; }, free });
+  const rest = [q.open('a', 'perm', 2, undefined, { free }), q.open('a', 'perm', 3), q.open('a', 'perm', 4, undefined, { free })], b = q.open('b', 'perm', 5, undefined, { free });
+  q.answer('a1', 'card'); assert.deepEqual([await first, await rest[0], opened, q.has('a')], ['card', true, [1, 5, 3], true]);
+  q.answer('a3', false); assert.deepEqual([await rest[1], await rest[2], opened, q.has('a'), q.has('b')], [false, true, [1, 5, 3], false, true]);
+  q.answer('a5', false); assert.equal(await b, false);
+});
+
 test('DecisionQueue: cancelCard trả giá trị, không onOpen thêm', async () => {
   const q = new DecisionQueue(); const opened = [];
   q.onOpen((a) => opened.push(a));

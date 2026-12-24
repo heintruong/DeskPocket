@@ -87,7 +87,7 @@ export class Limiter {
 export class DecisionQueue {
   constructor() {
     this.n = 0;
-    /** @type {Map<string, {open: Ask|null, waiting: Array<{ask: Ask, resolve: (v: any) => void}>}>} */
+    /** @type {Map<string, {open: Ask|null, waiting: Array<{ask: Ask, resolve: (v: any) => void, free: () => boolean}>}>} */
     this.cards = new Map();
     /** @type {Map<string, (v: any) => void>} ask id đang mở -> resolve */
     this.opened = new Map();
@@ -101,9 +101,10 @@ export class DecisionQueue {
   /** Card đang có quyết định chờ người dùng không. @param {string} card */
   has(card) { return !!this.cards.get(card)?.open; }
 
-  /** `signal` hủy thì chỉ quyết định này trả `false`, cái khác của card vẫn chờ.
-   * @param {string} card @param {string} kind @param {object} data @param {AbortSignal} [signal] @returns {Promise<any>} */
-  open(card, kind, data, signal) {
+  /** `signal` hủy thì chỉ quyết định này trả `false`, cái khác của card vẫn chờ. `got`: nhận câu trả lời trước khi quyết định kế tiếp mở ·
+   * `free`: xét ngay trước khi mở một quyết định đang chờ; true thì nó trả `true` luôn, không hỏi nữa.
+   * @param {string} card @param {string} kind @param {object} data @param {AbortSignal} [signal] @param {{got?: (v: any) => void, free?: () => boolean}} [o] @returns {Promise<any>} */
+  open(card, kind, data, signal, { got = () => {}, free = () => false } = {}) {
     if (signal?.aborted) return Promise.resolve(false);
     return new Promise((res) => {
       const onAbort = () => {
@@ -112,11 +113,12 @@ export class DecisionQueue {
       };
       const resolve = (/** @type {any} */ v) => { signal?.removeEventListener('abort', onAbort); res(v); };
       signal?.addEventListener('abort', onAbort, { once: true });
+      const done = (/** @type {any} */ v) => { got(v); resolve(v); };
       let c = this.cards.get(card);
       if (!c) this.cards.set(card, (c = { open: null, waiting: [] }));
       const ask = { ask: 'a' + ++this.n, card, kind, data };
-      if (c.open) c.waiting.push({ ask, resolve });
-      else this.#start(c, ask, resolve);
+      if (c.open) c.waiting.push({ ask, resolve: done, free });
+      else this.#start(c, ask, done);
     });
   }
 
@@ -135,8 +137,9 @@ export class DecisionQueue {
     const card = [...this.cards.values()].find((c) => c.open?.ask === askId);
     resolve(value);
     if (card) {
-      const next = card.waiting.shift();
       card.open = null;
+      let next = card.waiting.shift();
+      for (; next?.free(); next = card.waiting.shift()) next.resolve(true);
       if (next) this.#start(card, next.ask, next.resolve);
     }
     return true;
