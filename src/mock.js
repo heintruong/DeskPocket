@@ -15,7 +15,7 @@
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · plain Q&A.
 
 import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
-import { SAY } from './attach.js';
+import { SAY, thumbOf } from './attach.js';
 import { pack, readCard, revive, worth } from './record.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -160,6 +160,7 @@ const closed = {
 };
 
 export const backend = {
+  shot: id => shots.get(id),
   desks, closed,
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
@@ -177,6 +178,7 @@ export const backend = {
     { label: 'Tài liệu', text: 'viết tài liệu hướng dẫn cho người mới' },
     { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
     { label: 'Việc Jira', text: 'xem Jira, việc của tôi hôm nay' },
+    { label: 'Công cụ MCP', text: 'dùng mcp: ghi chú và chụp trang đăng nhập' },
     { label: 'Dừng lúc tắt', text: 'mở lại app khi hai việc còn đang làm dở' },
   ],
   folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
@@ -416,24 +418,45 @@ async function task(c, desk, go, { text, cfg }) {
 }
 
 // a tool of an MCP server the user installed: every argument is shown, as text. "mcp jira" is the same card without a Jira connection
+// a page as a browser tool would photograph it: drawn here, so the mock needs no file
+function shotOf(w, h) {
+  const cv = document.createElement('canvas'), g = cv.getContext('2d'); cv.width = w; cv.height = h;
+  const box = (fill, ...r) => { g.fillStyle = fill; g.fillRect(...r); };
+  box('#f4f6fb', 0, 0, w, h); box('#5b6ee1', 0, 0, w, 64); box('#ffffff', w * .3, h * .22, w * .4, h * .56);
+  for (const [i, c] of ['#dfe4f2', '#dfe4f2', '#5b6ee1'].entries()) box(c, w * .34, h * (.36 + i * .13), w * .32, h * .07);
+  g.fillStyle = '#ffffff'; g.font = '600 24px sans-serif'; g.fillText('example.test', 28, 41);
+  return cv;
+}
+const shots = new Map(); // id → the whole picture, like the daemon while it runs
 async function mcp(c, desk, go, { text }) {
   const off = /jira/i.test(text);
   desk.update(c, { jira: off ? 'off' : null });
   if (off) return finish(c, desk, go, 'Chưa nối Jira.');
   const arg = (k, v, more = 0) => ({ k, v: { text: v, more } });
+  const all = new Set(); // allowed for this card: `server` or `server tool`
   for (const [forCard, server, tool, args] of [
     [true, 'notes', 'create_page', [arg('title', 'Ghi chú họp <b>25/12</b>'), arg('tags', '[\n  "họp",\n  "sprint 14"\n]'),
       arg('content', Array.from({ length: 30 }, (_, i) => `${i + 1}. **Việc ${i + 1}** của tuần này, chờ xác nhận`).join('\n'), 212)]],
-    [false, 'bsk', 'browser_navigate', [arg('url', 'http://localhost:3000/login')]],
+    [true, 'browser', 'screenshot', [arg('url', 'http://localhost:3000/login')]],
     [true, 'notes', 'list_pages', []],
+    [false, 't4c-jira', 'jira_add_comment', [arg('issue_key', 'DEV-142'), arg('comment', 'Đã sửa lỗi đăng nhập trên stage.\n\n- Nguyên nhân: cookie hết hạn sớm\n- Đã thử lại 3 lần, đều đạt')]],
   ]) {
-    desk.mood(c, 'wait', 'cần bạn duyệt!');
-    const ok = await desk.permission(c, { tool: `mcp__${server}__${tool}`, command: `${server} · ${tool}`, mcp: { server, tool, args }, forCard });
+    const free = forCard && (all.has(server) || all.has(`${server} ${tool}`));
+    if (!free) desk.mood(c, 'wait', 'cần bạn duyệt!');
+    const ok = free || await desk.permission(c, { tool: `mcp__${server}__${tool}`, command: `${server} · ${tool}`, mcp: { server, tool, args }, forCard });
     go.check(); desk.mood(c, 'type', 'typing!');
+    if (ok === 'server') all.add(server); else if (ok === 'card') all.add(`${server} ${tool}`);
+    if (ok && tool === 'screenshot') {
+      for (const [w, h] of [[1280, 800], [390, 844]]) {
+        const id = crypto.randomUUID(), cv = shotOf(w, h); shots.set(id, cv.toDataURL());
+        desk.shot(c, { id, tool: 'mcp__browser__screenshot' }); desk.shot(c, { id, thumb: await thumbOf(await new Promise(r => cv.toBlob(r)), Infinity) });
+      }
+      desk.shot(c, { id: null, tool: 'mcp__browser__screenshot', code: 'shot-big' });
+    }
     desk.log(c, ok ? `› mcp__${server}__${tool}` : `✕ Bỏ qua ${tool} (bạn đã từ chối)`);
   }
-  await read(c, desk, go, '› mcp__t4c-jira__jira_add_comment', '⊘ jira-write mcp__t4c-jira__jira_add_comment');
-  await finish(c, desk, go, 'Đã chạy xong các công cụ bạn cho phép:\n\n1. Tạo trang\n- có thẻ\n- có nội dung\n2. Mở trình duyệt\n\n3. Liệt kê trang');
+  await read(c, desk, go, '› mcp__t4c-jira__jira_delete_issue', '⊘ jira-delete mcp__t4c-jira__jira_delete_issue');
+  await finish(c, desk, go, 'Đã chạy xong các công cụ bạn cho phép:\n\n1. Tạo trang\n- có thẻ\n- có nội dung\n2. Chụp trang đăng nhập\n\n3. Liệt kê trang\n\n4. Ghi comment vào DEV-142');
 }
 
 // commit / PR / deploy: the steps run on the card that asked for them, then Claude suggests what could come next

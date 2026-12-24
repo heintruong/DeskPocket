@@ -172,4 +172,17 @@ for (const id of ['d', 'e1', 'd1"', 'd1 ', 'D1', 'x d1', 'd' + '9'.repeat(16), 1
   const r = readCard({ ...ok, base }); assert.deepEqual(json(pack(r)).base, base); assert.ok(!('base' in forPage(json(pack(r)))), 'mã session không ra trang');
   for (const b of ['x', { sid: 1, lastUuid: 'u', tasks: [] }, { sid: 's', lastUuid: 'u' }]) assert.equal(readCard({ ...ok, base: b }), null);
 }
-console.log('✓ record: apply, pack, readCard, revive, forPage, readView, trim, worth, base');
+{ // ảnh do công cụ trả về: vào lượt cuối; không hiện được thì chỉ đếm theo mã; bản nhỏ vào đúng ảnh, một lần; lưu và đọc lại còn nguyên
+  const T = 'data:image/webp;base64,UklGRg==', c = asked(), shot = f => apply(c, { t: 'shot', tool: 'mcp__a__b', ...f });
+  apply(card(), { t: 'shot', id: 'x', tool: 't' }); // chưa có lượt nào: không hỏng
+  shot({ id: 's1' }); for (const code of ['shot-big', 'shot-bad', 'shot-big']) shot({ id: null, code });
+  assert.deepEqual([shot({ id: 's1', thumb: T }), shot({ id: 's1', thumb: 'khác' }), shot({ id: 'lạ', thumb: T })], [true, false, false]);
+  const want = [{ id: 's1', tool: 'mcp__a__b', thumb: T }, { tool: 'mcp__a__b', code: 'shot-big', n: 2 }, { tool: 'mcp__a__b', code: 'shot-bad', n: 1 }];
+  assert.deepEqual([last(c).shots, last(again(c)).shots, forPage(json(pack(c))).turns[0].shots], [want, want, want]);
+  const j = json(pack(c)); for (const s of [{ ...want[0], thumb: 'https://x.dev/a.png' }, { ...want[0], thumb: T + '"' }, { ...want[0], thumb: 'data:image/svg+xml;base64,UklG' }, { ...want[0], id: '../x' }, { ...want[1], code: 'lạ' }, 'x'])
+    assert.equal(readCard({ ...j, turns: [{ ...j.turns[0], shots: [s] }] }), null, JSON.stringify(s));
+  apply(c, { t: 'turn', id: 'b', text: 'hai' }); shot({ id: 's2' }); shot({ id: 's2', thumb: T });
+  const p = json(pack(c)), x = trim(p, sizeOf(p) - 1); // quá cỡ: bản nhỏ của lượt cũ đi trước tiên, tên ảnh và lượt cuối còn nguyên
+  assert.deepEqual([x.turns[0].shots, x.turns[1].shots, x.trimmed], [[{ id: 's1', tool: 'mcp__a__b' }, ...want.slice(1)], p.turns[1].shots, undefined]);
+}
+console.log('✓ record: apply, shot, pack, readCard, revive, forPage, readView, trim, worth, base');

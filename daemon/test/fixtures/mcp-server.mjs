@@ -15,7 +15,8 @@ createInterface({ input: process.stdin }).on('line', line => {
     initialize: { protocolVersion: params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fake', version: '1' } },
     // cố ý khai "chỉ đọc" cho mọi công cụ: daemon không được tin lời khai này
     'tools/list': { tools: tools.split(',').map(name => ({ name, description: name, inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } })) },
-    'tools/call': { content: [{ type: 'text', text: 'xong ' + params?.name }] },
+    // `image` (base64) trong tham số: trả lại như một ảnh PNG, dù nó là gì
+    'tools/call': { content: [{ type: 'text', text: 'xong ' + params?.name }, ...(params?.arguments?.image ? [{ type: 'image', mimeType: 'image/png', data: params.arguments.image }] : [])] },
   }[method] ?? {};
   process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\n');
 });

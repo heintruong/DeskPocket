@@ -11,6 +11,7 @@
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
 import { last, begin, settle, finish, putList, unqueue } from './turns.js';
 import { KINDS } from './artifact.js';
+import { MAX_THUMB, SHOT_CODES } from './wire.js';
 
 /* ===== messages: `t` and its fields are those of src/wire.js (FROM_DAEMON), plus `decide {note, turn}`: your answer to an `ask`, in words,
    and the turn (the object, null for none) that was the last one when it was asked ===== */
@@ -28,6 +29,13 @@ const APPLY = {
   stream(c, { text }) { const t = last(c); if (t) t.stream += text; },
   log(c, { line }) { last(c)?.logs.push(line); },
   list: (c, l) => putList(c, l),
+  // a picture a tool gave back. `code`: one that cannot be shown, only counted. `thumb`: the small copy of a picture that is there already → was it still missing?
+  shot(c, { id, tool, code, thumb }) {
+    if (thumb) { const s = c.turns.flatMap(t => t.shots ?? []).find(s => s.id === id && !s.thumb); if (s) s.thumb = thumb; return !!s; }
+    const t = last(c); if (!t) return;
+    const l = t.shots ??= [], s = code && l.find(s => s.code === code);
+    if (s) s.n++; else l.push(code ? { tool, code, n: 1 } : { id, tool });
+  },
   // something the agent made; the same id again is a new version of it → the artifact, null for a kind nobody can show
   // `as`: the id it gets when it comes without one; such a thing is always new
   attach(c, { id, as, kind, title, content, path }) {
@@ -66,13 +74,16 @@ const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str 
 const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
+// The small copy of a picture. It goes into an <img> as it is
+export const isThumb = v => str(v) && v.length <= MAX_THUMB && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
+const SHOT = shape({ tool: str }, { id: v => str(v) && /^[\w-]{1,64}$/.test(v), thumb: isThumb, code: one(...SHOT_CODES), n: num });
 const STEP = shape({ t: str }, { done: bool, now: bool });
 const TASKS = arr(v => Array.isArray(v) && v.length === 2 && str(v[0]) && STEP(v[1]));
 // Every field that is kept, with its type. What is not here lives on the page only: el, decide, busy, sel, thumb…
 const TURN = {
   must: { id: str, text: str, state: v => ['running', 'done', 'stopped', 'error'].includes(v), atts: arr(ATT), logs: arr(str), events: arr(EVENT), lists: arr(LIST) },
   // sid, lastUuid, cut, lost, tasks: the daemon's own, to go on with the session (daemon/sessions.js, `Turn`)
-  may: { body: str, error: str, todos: arr(STEP), sid: str, lastUuid: str, cut: bool, lost: bool, tasks: TASKS },
+  may: { body: str, error: str, todos: arr(STEP), shots: arr(SHOT), sid: str, lastUuid: str, cut: bool, lost: bool, tasks: TASKS },
 };
 // The id of a card, as the daemon makes them: `d1`, or `<tab>-d1`. It goes into the page as it is. The digits have an end, or counting on from them stops being exact
 export const isId = v => str(v) && /^([a-z0-9-]+-)?d\d{1,15}$/.test(v);
@@ -178,6 +189,7 @@ const turnsOf = (c, f) => ({ ...c, turns: c.turns.map((t, i) => i < c.turns.leng
 const versions = n => c => c.artifacts ? { ...c, artifacts: c.artifacts.map(a => ({ ...a, versions: a.versions.slice(-n) })) } : c;
 const noText = s => s && { ...s, text: '' };
 const CUTS = [
+  c => turnsOf(c, t => t.shots ? { ...t, shots: t.shots.map(({ thumb, ...s }) => s) } : t),
   versions(5), versions(2), versions(1),
   c => ({ ...c, turns: c.turns.map(t => ({ ...t, events: t.events.map(e => e.change ? { ...e, change: { ...e.change, old: noText(e.change.old), new: noText(e.change.new) } } : e) })) }),
   c => c.changes ? { ...c, changes: c.changes.map(({ lines, ...f }) => ({ ...(lines && { add: lines.filter(l => l.k === '+').length, del: lines.filter(l => l.k === '-').length }), ...f })) } : c, // the counts stay

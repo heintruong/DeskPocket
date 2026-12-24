@@ -9,7 +9,7 @@ import { last, resumable } from './turns.js';
 import { lineDiff } from './artifact.js';
 import { artChips, worked, todoRows, progOut } from './beside.js';
 import { label, modeTitle, folderName } from './controls.js';
-import { attsTpl } from './att-view.js';
+import { attsTpl, shotsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
@@ -76,7 +76,7 @@ function listTpl(t,l){
   ${l.items.map((i,n)=>html`<div class="wr" data-i=${n}><button class="wsel" role="checkbox" data-act="lpick" aria-checked=${l.sel.has(n)} aria-label="Chọn dòng này" ?disabled=${i.asked||!!kid(i)}><i></i></button><div class="wt">${i.ref?html`<span class="chip id">${unsafeHTML(reveal(i.ref))}</span>`:nothing}${unsafeHTML(reveal(i.title))}${i.detail?html`<small>${unsafeHTML(reveal(i.detail))}</small>`:nothing}</div>${btn(i)}</div>`)}</div>`;
 }
 const turnTpl=(c,t,all)=>{const a=answer(t);
- return html`<div class="turn" data-turn=${t.id}><div class="ubub">${attsTpl(t.atts)}${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${t.lists.map(l=>listTpl(t,l))}${unsafeHTML(endNote(c,t))}${t.state==='running'?nothing
+ return html`<div class="turn" data-turn=${t.id}><div class="ubub">${attsTpl(t.atts)}${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${shotsTpl(t.shots)}${t.lists.map(l=>listTpl(t,l))}${unsafeHTML(endNote(c,t))}${t.state==='running'?nothing
   :html`<div class="tfoot"><button class="fork" data-act="fork" data-turn=${t.id} title="Mở card mới, Claude nhớ tới hết lượt này">${unsafeHTML(I.branch)}Rẽ nhánh từ đây</button></div>`}</div>`};
 // ponytail: turns are keyed by their place in the list, which never changes (they are only added, or the last one starts over)
 export const threadTpl=(c,all)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex="0" role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>turnTpl(c,t,all))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
@@ -115,9 +115,9 @@ export const watchPerm=root=>root.querySelectorAll('.perm:not([data-seen])').for
 // A tool of an MCP server: which server, which tool, and every argument. All of it was written by Claude or by the server.
 const mcpBody=m=>`<div class="sum">Claude muốn dùng công cụ <b class="ltr">${reveal(m.tool)}</b>${m.server?` của máy chủ <b class="ltr">${reveal(m.server)}</b>`:''}:</div>${
  m.args.length?`<div class="cmd ask"><div>${m.args.map(a=>`<div class="arg"><b>${reveal(a.k)}</b>${reveal(a.v.text)}${cutNote(a.v)}</div>`).join('')}</div></div>`:'<div class="sum">Không có tham số</div>'}`;
-// forCard: the daemon says whether this tool may be allowed for the whole card, and checks the answer again
+// forCard: the daemon says whether this tool, or all tools of its server, may be allowed for the whole card, and checks the answer again
 export const permBtns=(d,id)=>{const on=id?` data-id="${id}"`:'';
- return `<div class="btns${d.forCard?' wrap':''}"><button class="btn pri" data-act="allow"${on}>Cho phép</button>${d.forCard?`<button class="btn" data-act="allowcard"${on} title="Không hỏi lại về công cụ này trong card này">Cho phép cả card</button>`:''}<button class="btn danger" data-act="deny"${on}>Từ chối</button></div>`};
+ return `<div class="btns${d.forCard?' wrap':''}"><button class="btn pri" data-act="allow"${on}>Cho phép</button><button class="btn danger" data-act="deny"${on}>Từ chối</button>${d.forCard?`<button class="btn line" data-act="allowcard"${on}>Cho phép công cụ này trong card</button><button class="btn line" data-act="allowall"${on} title="${esc(d.mcp.server)}">Cho phép mọi công cụ của <span class="ltr">${reveal(d.mcp.server)}</span> trong card</button>`:''}</div>`};
 export function permBody(d){
  const h=d.change,verb=h?.over?'ghi đè file':CELL[h?.mode]??VERB[d.tool]??'dùng công cụ';
  const top=`<div class="sum">Claude muốn ${verb}:</div><code class="cmd ask"><span>${reveal(d.command)}</span></code>`;

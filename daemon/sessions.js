@@ -14,6 +14,9 @@ import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
 import { JIRA, mcpRule, hider } from './mcp.js';
 import { createBlobs, blocks, oneLine } from './blobs.js';
+import { createShots } from './shots.js';
+import { fileKind } from '../src/wire.js';
+import { isThumb } from '../src/record.js';
 import { runDir } from './rundir.js';
 
 const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
@@ -436,7 +439,7 @@ export async function probeAccount(query) {
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
- * `granted`: công cụ MCP được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `noJira`: đã báo "Chưa nối Jira" ·
+ * `granted`: công cụ MCP, hoặc cả một máy chủ (`mcp__<tên>`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `noJira`: đã báo "Chưa nối Jira" ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
@@ -446,14 +449,14 @@ export async function probeAccount(query) {
  */
 
 /**
- * `blobs`: kho file đính kèm của tài khoản này · `prefix`: đứng trước id card, để id không trùng giữa các tài khoản · `models`: các model tài khoản này dùng được lúc này ·
+ * `blobs`: kho file đính kèm của tài khoản này · `shots`: kho ảnh do công cụ trả về · `prefix`: đứng trước id card, để id không trùng giữa các tài khoản · `models`: các model tài khoản này dùng được lúc này ·
  * `empty`: chỗ làm việc cố định cho card "Không thư mục", null khi không dùng được (khi đó là thư mục tạm) ·
  * `mcp`: máy chủ MCP của người dùng, đọc lại ở mỗi lượt ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, models?: () => {id: string, name: string}[], mcp?: () => Record<string, any>}} o
+ * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: () => Record<string, any>}} o
  */
-export function createSessions({ query, emit: tell, allowBypass, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), models = () => FALLBACK, mcp = () => ({}) }) {
+export function createSessions({ query, emit: tell, allowBypass, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => ({}) }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -558,7 +561,9 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     : cfg.folder !== null && typeof cfg.folder !== 'string' ? 'Thư mục không hợp lệ.' : null;
 
   /** Luật quyền của công cụ MCP trong card `e`: hook và `permit` cùng hỏi hàm này. @param {Card} e @returns {typeof mcpRule} */
-  const ruleOf = (e) => (tool, input) => { const r = mcpRule(tool, input); return r?.forCard && e.granted.has(tool) ? { ...r, act: 'allow' } : r; };
+  const ruleOf = (e) => (tool, input) => { const r = mcpRule(tool, input); return r?.forCard && (e.granted.has(tool) || e.granted.has(allOf(r.server))) ? { ...r, act: 'allow' } : r; };
+  /** Khóa trong `granted` cho mọi công cụ của một máy chủ; không trùng tên công cụ nào, vì tên công cụ còn `__` ở sau. */
+  const allOf = (/** @type {string} */ server) => 'mcp__' + server;
 
   const goodId = (/** @type {any} */ v) => typeof v === 'string' && UUID.test(v);
 
@@ -601,7 +606,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     }
     const ok = await ask('perm', askData(tool, input, e.cwd));
     back();
-    if (ok === 'card' && m?.forCard) e.granted.add(tool); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
+    if (m?.forCard && (ok === 'card' || ok === 'server')) e.granted.add(ok === 'card' ? tool : allOf(m.server)); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
     else if (ok !== true) return DENY;
     if (LOCK_TOOLS.includes(tool)) {
       if (e.mode === 'plan') await lockFolder(e, ac, opts?.signal, busy); // trong plan mode thì hook chưa lấy khóa
@@ -779,7 +784,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     };
     const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
     const busy = (/** @type {string} */ b) => update({ busy: b });
-    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s) });
+    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), shoot: shots.put });
     /** @type {Turn} */ let t;
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: x.atts.map(({ name, kind }) => ({ name, kind })), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
@@ -1124,6 +1129,12 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
     async view({ view }) {
       const code = saved?.look(view);
       return code ? failCode(code) : OK;
+    },
+
+    /** Bản nhỏ của một ảnh, do trang làm, để lưu cùng card. Chưa đáng tin: phải là ảnh thật, của một ảnh đang thiếu bản nhỏ. @param {{card: string, shot: any, data: any}} m */
+    async thumb({ card, shot, data }) {
+      const k = isThumb(data) ? fileKind(Buffer.from(data.slice(data.indexOf(',') + 1), 'base64')) : null;
+      return k?.kind === 'image' && data.startsWith(`data:${k.mime};`) && saved?.thumb(card, shot, data) ? OK : failCode('shot-bad');
     },
 
     /** @param {{folder: string|null}} m */

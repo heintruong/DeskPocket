@@ -1,7 +1,7 @@
 // Files that go along with a question: pick, paste, drop, check, upload. Both prompt boxes use it; the chips are in src/att-view.js.
 // It knows no card: whoever calls gives a holder `to` ({atts}) and says how to draw it. Kinds and limits: src/wire.js, shared with the daemon.
 // The backends and the Node tests import it too, so no lit-html here: that one needs a page.
-import { MAX_FILE, MAX_OTHER, MAX_ATTS, MAX_ATTS_SIZE, MAX_CARD, fileKind } from './wire.js';
+import { MAX_FILE, MAX_OTHER, MAX_ATTS, MAX_ATTS_SIZE, MAX_CARD, MAX_THUMB, fileKind } from './wire.js';
 
 // The daemon refuses with a code, the words are here; the codes after the blank line are the desk's own.
 export const SAY = {
@@ -47,13 +47,15 @@ export function pasted(data) {
 export const uploading = atts => !!atts?.some(a => a.up);
 
 const SIDE = 240; // px, the longest side of a thumbnail
-async function thumbOf(blob) { // a data: URL, so the CSP stays as it is
+/** max: the longest side Claude takes; a picture a tool gave back has none. */
+export async function thumbOf(blob, max = 8000) { // a data: URL, so the CSP stays as it is
   const b = await createImageBitmap(blob).catch(() => { throw fail('att-image'); });
-  if (Math.max(b.width, b.height) > 8000) throw fail('att-px');
+  if (Math.max(b.width, b.height) > max) throw fail('att-px');
   const k = Math.min(1, SIDE / Math.max(b.width, b.height)), cv = document.createElement('canvas');
   cv.width = Math.max(1, Math.round(b.width * k)); cv.height = Math.max(1, Math.round(b.height * k));
   cv.getContext('2d').drawImage(b, 0, 0, cv.width, cv.height); b.close();
-  return cv.toDataURL('image/webp', .85);
+  const s = cv.toDataURL('image/webp', .85); // a browser that writes no WebP gives a PNG, which may be too big to keep
+  return s.length <= MAX_THUMB ? s : cv.toDataURL('image/jpeg', .8);
 }
 /**
  * Attach `files` to `to.atts`: [{name, size, kind, thumb, file, up: still uploading, pct: of a big one, id, on, at: when it was uploaded}].

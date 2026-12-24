@@ -4,6 +4,8 @@ Trạng thái: **đã duyệt** (24/12), lát 0 đã đo xong.
 
 Chủ dự án bổ sung khi duyệt: "môi trường làm việc chính của đồng nghiệp là Windows, nên Windows cần được hỗ trợ tốt. Ngoài ra các mcp như bsk cũng cần chạy tốt. Như claude itself".
 
+**Quyết định mới (25/12), thay cho phần trình duyệt của bản duyệt đầu:** "tôi không yêu cầu gói bsk trong app này, chỉ đơn giản là khi làm việc có dùng bsk, và tôi mong muốn có thể ra lệnh cũng như nhận kết quả từ bsk bình thường, cũng như mọi mcp hay công cụ từ bên ngoài khác". Vì vậy DeskPocket không có luật riêng cho trình duyệt: bỏ danh sách môi trường và bảng quyền theo thao tác, tên miền. Lát 3 và 4 gộp thành một lát chung cho mọi MCP.
+
 ## Mục tiêu
 
 Lời chủ dự án (24/12): "xong mvp dùng được để đưa vào sử dụng thực tế cho đồng nghiệp check task Jira, test task trên các web production/stage/develop rồi update thông tin vào task,…"
@@ -65,18 +67,13 @@ Chủ dự án (24/12): Jira nằm trên site riêng của công ty, và Claude 
 
 ### Chạy trên Windows
 
-Tài liệu Claude Code trên web ghi sandbox không chạy trên Windows thường, chỉ chạy trong WSL2 (bản 2.1.355 thật ra có lệnh cài riêng, xem câu 4 cuối file). Vì vậy trên Windows đặt `failIfUnavailable: false`, và bản đầu **bỏ hẳn `Bash`** khỏi card. Việc xem Jira và test web không cần nó. Hai việc này phải đi cùng nhau: có `Bash` mà không có sandbox là nới lớp bảo vệ. macOS giữ nguyên.
+Tài liệu Claude Code trên web ghi sandbox không chạy trên Windows thường, chỉ chạy trong WSL2 (bản 2.1.355 thật ra có lệnh cài riêng, xem câu 3 cuối file). Vì vậy trên Windows đặt `failIfUnavailable: false`, và bản đầu **bỏ hẳn `Bash`** khỏi card. Việc xem Jira và test web không cần nó. Hai việc này phải đi cùng nhau: có `Bash` mà không có sandbox là nới lớp bảo vệ. macOS giữ nguyên.
 
 Phải kiểm: tên file `claude.exe`, đường dẫn dùng `\`, quyền file (0600 không có tác dụng như trên macOS), tắt tiến trình.
 
-### Trình duyệt: `bsk` đã có sẵn, thay cho Playwright
+### Trình duyệt: `bsk`, như mọi máy chủ MCP
 
-Không thêm `@playwright/mcp`. `bsk mcp` (browser-skill) là máy chủ MCP, đi cùng đường nạp ở trên, và dùng chính trình duyệt của người dùng nên các web cần test đã đăng nhập sẵn. Claude không nhận mật khẩu. `bsk` có tiến trình nền riêng, nên trình duyệt sống qua nhiều lượt mà daemon không phải giữ.
-
-- Công cụ của `bsk` gộp nhiều thao tác vào một tên (`bsk_interact`, `bsk_plan`), nên quyền phải xét cả tham số `action` và `steps`. Thao tác lạ thì hỏi.
-- Trang hiện tại lấy từ kết quả `bsk` trả về gần nhất. Không chắc thì coi như production.
-- Chạy mã trong trang, tải file lên, `bsk_debug`, `bsk_record`: hỏi từng lần.
-- Đồng nghiệp phải cài `bsk` và tiện ích trình duyệt của nó.
+Không thêm `@playwright/mcp`. `bsk mcp` (browser-skill) là máy chủ MCP người dùng đã cài, đi cùng đường nạp ở trên. Nó dùng chính trình duyệt của người dùng nên các web cần test đã đăng nhập sẵn. DeskPocket không biết gì riêng về nó: xin quyền và hiện kết quả như mọi máy chủ khác. Đồng nghiệp phải tự cài `bsk` và tiện ích trình duyệt của nó.
 
 ### Quyền
 
@@ -88,30 +85,19 @@ Nội dung task và trang web là dữ liệu chưa đáng tin: chữ trong đó
 | Công cụ Jira nhóm ghi | Luôn hỏi, thẻ hiện đúng nội dung và mã task, **kể cả ở chế độ "Tự sửa file" và "Bỏ qua hỏi quyền"** |
 | `jira_delete_issue` | Từ chối |
 | Công cụ Jira khác | Hỏi từng lần |
-| Công cụ của máy chủ MCP khác | Hỏi; người dùng có thể chọn cho phép công cụ đó trong cả card |
+| Công cụ của máy chủ MCP khác | Hỏi; người dùng có thể cho phép công cụ đó, hoặc mọi công cụ của máy chủ đó, trong cả card |
 | Máy không có `t4c-jira` | Card vẫn chạy, báo "Chưa nối Jira" |
-| Mở trang, xem, chụp ở tên miền có trong danh sách môi trường | Chạy luôn |
-| Bấm, gõ, gửi form ở `stage`, `develop` | Hỏi lần đầu cho mỗi card và môi trường, sau đó chạy luôn |
-| Bấm, gõ, gửi form ở `production` | Hỏi **từng lần** |
-| Tên miền không có trong danh sách | Hỏi từng lần, thẻ ghi tên miền |
-| Bấm ở stage mà bị chuyển sang production | Thao tác sau tính theo production |
-| Không biết đang ở trang nào | Coi như production |
-| `https://stage.example.com.evil.com` khi danh sách có `stage.example.com` | Không khớp, coi là tên miền lạ |
-| `file://`, `javascript:`, `data:` | Từ chối |
 | Mã task sai dạng (`ABC-1/../x`) | Từ chối, không gọi Jira |
-
-Danh sách môi trường (tên miền → production, stage, develop) khai trong cài đặt.
 
 ## Các lát
 
 0. **Thử khả thi:** xong 24/12, kết quả ở trên.
 1. **Chạy tốt trên Windows** (xong 24/12: đã thử với Claude thật, đã review và sửa theo review; chi tiết ở "Lát 1" dưới): daemon khởi động và làm trọn một lượt, bộ test qua trên cả macOS và Windows, `Bash` không có mặt trên Windows.
 2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card. Xong 25/12, đã thử với Haiku và Jira thật (chi tiết ở "Lát 2" dưới).
-3. **Jira ghi:** comment, ảnh, trạng thái, thẻ xin quyền riêng.
-4. **Trình duyệt qua `bsk`:** danh sách môi trường, bảng quyền ở trên, ảnh hiện trên card.
-5. **Phát cho đồng nghiệp:** một lệnh cài, một lệnh chạy, kiểm Node, đăng nhập Claude Code, `t4c-jira` và `bsk`, hướng dẫn một trang. Thử với một đồng nghiệp trước khi phát rộng.
+3. **Mọi công cụ MCP dùng được như trong Claude Code, và Jira ghi** (gộp lát 3 và 4 cũ): thẻ xin quyền cho phép theo công cụ hoặc theo máy chủ, Jira ghi hỏi từng lần, ảnh công cụ trả về hiện trên card. **Xong trên nhánh 25/12, chờ review.** Chi tiết ở "Lát 3" dưới.
+4. **Phát cho đồng nghiệp:** một lệnh cài, một lệnh chạy, kiểm Node, đăng nhập Claude Code, `t4c-jira` và `bsk`, hướng dẫn một trang. Thử với một đồng nghiệp trước khi phát rộng.
 
-Lát 1 tới 3 dùng được ngay cả khi chưa có lát 4. Mỗi lát: test, cập nhật `docs/`, review độc lập, thử với Haiku.
+Mỗi lát: test, cập nhật `docs/`, review độc lập, thử với Haiku.
 
 ## Lát 1: chạy tốt trên Windows
 
@@ -243,7 +229,7 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
 | Gọi `mcp__t4c-jira__jira_search` | `› t4c-jira · jira_search` |
-| Lời gọi bị hook chặn | Daemon gửi mã (`⊘ jira-write …`, `⊘ jira-key …`), giao diện chọn lời: "✕ Đã chặn t4c-jira · jira_add_comment: DeskPocket chưa ghi vào Jira" |
+| Lời gọi bị hook chặn | Daemon gửi mã (`⊘ jira-write …`, `⊘ jira-key …`; từ lát 3 `jira-write` không còn), giao diện chọn lời: "✕ Đã chặn t4c-jira · jira_add_comment: DeskPocket chưa ghi vào Jira" |
 | Công cụ trả lỗi có chữ bắt đầu bằng `⊘` | Vẫn đứng sau `✕`, không giả được dòng chặn |
 | Tên có `<b>` hay ký tự đảo chiều | Hiện nguyên chữ, không chạy |
 
@@ -285,9 +271,45 @@ Phiên chính thử lại trên bản đã sửa theo review (`16a72b4`):
 **Chưa kiểm:**
 - `bsk` thật. Máy chủ HTTP cần đăng nhập OAuth. Máy có cấu hình quản lý của công ty.
 
+## Lát 3: mọi công cụ MCP, Jira ghi, ảnh trên card
+
+Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18 và 19. Code: `daemon/mcp.js`, `daemon/shots.js`. Phần quyền ở đây thay cho bảng quyền của "Lát 2".
+
+**Quyền** (hook và `canUseTool` cho cùng kết quả, ở cả bốn chế độ)
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| `t4c-jira`, bốn công cụ đọc | Chạy luôn |
+| `t4c-jira`: comment, sửa comment, đổi trạng thái, tên lạ, viết hoa khác | Hỏi từng lần. Trang gửi "cả card" hay "cả máy chủ" thì coi như từ chối |
+| `t4c-jira`: `jira_delete_issue` | Từ chối, mã `jira-delete`, máy chủ không được gọi |
+| `issue_key` sai dạng ở bất kỳ công cụ `t4c-jira` nào; thiếu ở ba công cụ `jira_get_…` | Từ chối, mã `jira-key` |
+| Công cụ ghi của `t4c-jira` không có `issue_key` | Hỏi từng lần |
+| Máy chủ khác, công cụ thường (`bsk`, `notes`…), kể cả tên trùng bốn công cụ đọc | Hỏi; có "công cụ này trong card" và "mọi công cụ của máy chủ trong card" |
+| Máy chủ khác, công cụ `jira_…` không thuộc nhóm đọc (không phân biệt hoa thường) | Hỏi từng lần, kể cả khi đã cho phép cả máy chủ |
+| Cho phép công cụ trong card | Lần sau cùng công cụ không hỏi; công cụ khác của máy chủ đó vẫn hỏi |
+| Cho phép cả máy chủ trong card | Mọi công cụ thường của đúng máy chủ đó không hỏi; `notes2`, `Notes` vẫn hỏi |
+| Đã cho phép, rồi hỏi ở nhánh, card khác, card mở lại từ file | Hỏi lại |
+| Trang gửi giá trị lạ | Từ chối |
+| `mcp__x`; tên không tách rõ được máy chủ (`mcp__a___x`) | Hỏi từng lần |
+| Thẻ của `jira_add_comment` | Có mã task và đủ nội dung comment |
+
+**Đã kiểm (25/12, macOS):** mỗi dòng của hai bảng là một ca trong `daemon/test/mcp.test.mjs`, `mcp-real.test.mjs` (Claude Code thật, daemon thật, model và máy chủ giả), `scripts/record-test.mjs`. Đã xem trên trình duyệt, sáng và tối, khung thường và hẹp. **Chưa kiểm:** Windows, Claude thật với chữ `GUIDE` mới, `bsk` và Jira thật.
+
+**Ảnh** (bản gốc ở RAM của daemon, bản nhỏ do trang làm và lưu cùng card)
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Công cụ MCP trả PNG, JPEG, GIF, WebP | Tin `shot`, ảnh nhỏ ở đúng lượt; `GET /shot/<id>` trả đúng byte, kiểu theo chữ ký |
+| Khai `image/png` mà nội dung là HTML, SVG, PDF, hay base64 hỏng | Không hiện, card nói có ảnh không dùng được |
+| Ảnh quá 5 MB; ảnh thứ 13 của một lượt | Không hiện, card nói bao nhiêu ảnh bị bỏ và vì sao |
+| Trang gửi bản nhỏ không phải ảnh, quá cỡ, sai id, sai card, hoặc lần thứ hai | Từ chối, bản đang có giữ nguyên |
+| Khởi động lại daemon | Ảnh nhỏ còn, bấm vào thì xem bản nhỏ |
+| `GET /shot/<id>` không cookie, sai Host, từ trang khác, id lạ | 401, 403, 403, 404 |
+| Tổng ảnh gốc quá 100 MB | Bỏ ảnh gốc cũ nhất, bản nhỏ vẫn còn |
+| Card quá 2 MB | Ảnh nhỏ của lượt cũ bị cắt trước chữ |
+
 ## Còn chờ chủ dự án
 
 1. Mã một task Jira để thử, được phép comment và đổi trạng thái (cần cho lát 3).
-2. Danh sách tên miền production, stage, develop (cần cho lát 4).
-3. Đồng nghiệp đã có tài khoản Claude, `t4c-jira` và `bsk` trên máy chưa (cần cho lát 5).
-4. Sau bản đầu: có cần `Bash` trên Windows không. Claude Code 2.1.355 đi kèm SDK có lệnh `claude sandbox install` cho Windows thường: cần quyền quản trị, tạo một tài khoản Windows. Tài liệu trên web vẫn ghi không hỗ trợ. Chưa cài thì không khởi động được (đo 24/12). Có dùng nó để đưa `Bash` trở lại không là việc của chủ dự án; chưa thử cài.
+2. Đồng nghiệp đã có tài khoản Claude, `t4c-jira` và `bsk` trên máy chưa (cần cho lát 4).
+3. Sau bản đầu: có cần `Bash` trên Windows không. Claude Code 2.1.355 đi kèm SDK có lệnh `claude sandbox install` cho Windows thường: cần quyền quản trị, tạo một tài khoản Windows. Tài liệu trên web vẫn ghi không hỗ trợ. Chưa cài thì không khởi động được (đo 24/12). Có dùng nó để đưa `Bash` trở lại không là việc của chủ dự án; chưa thử cài.

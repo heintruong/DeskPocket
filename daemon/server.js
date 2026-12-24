@@ -145,6 +145,14 @@ function blob(req, res) {
   if (!w) no(mine ? 'att-tab' : 'att-offline');
 }
 
+/** Ảnh gốc do công cụ trả về (daemon/shots.js). Nội dung là của người ngoài: đúng kiểu theo chữ ký, mở riêng ra cũng không chạy được gì. @param {import('node:http').ServerResponse} res @param {string} id */
+function shot(res, id) {
+  const x = accounts.shot(id);
+  if (!x) return json(res, 404);
+  res.writeHead(200, { 'Content-Type': x.mime, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+  res.end(x.data);
+}
+
 /** Đang được nạp làm khung hay đối tượng nhúng trong trang khác. @param {import('node:http').IncomingMessage} req */
 const framed = (req) => ['iframe', 'frame', 'embed', 'object', 'fencedframe'].includes(String(req.headers['sec-fetch-dest']));
 
@@ -156,6 +164,7 @@ function handle(req, res) {
   if (req.method === 'POST' && url === '/msg') return hasCookie(req) ? msg(req, res) : json(res, 401);
   if (req.method === 'POST' && url === '/blob') return hasCookie(req) ? blob(req, res) : json(res, 401);
   if (req.method !== 'GET') return json(res, 404);
+  if (url.startsWith('/shot/')) return !hasCookie(req) ? json(res, 401) : fromOtherSite(req) || framed(req) ? json(res, 403) : shot(res, url.slice(6));
   const file = staticPath(ROOT, url);
   if (!file) return json(res, 404);
   const frame = file === path.join(ROOT, 'src', 'frame.html');

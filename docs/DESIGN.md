@@ -107,12 +107,13 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Thành phần | Lớp CSS | Khi nào dùng |
 |---|---|---|
 | Nút | `.btn`, `.btn.pri`, `.btn.danger`, `.btn.hold` | Thường · chính · nguy hiểm · giữ để xác nhận phá card |
-| Nhóm nút | `.btns` (`.wrap` để xuống dòng) | Mọi hàng nút |
+| Nhóm nút | `.btns` (`.wrap` để xuống dòng; `.btn.line` chiếm cả một dòng, chữ dài cắt bằng `…`) | Mọi hàng nút |
 | Chip | `.chip` (`.st` theo trạng thái, `.id` cho mã và tool) | Nhãn ngắn, không bấm được |
 | Chip bấm được | `.mchip`, `.art`, `.fold` | Đổi cấu hình, mở sản phẩm, thư mục |
 | Ô gõ | `.promptbox` | Ô gõ ở chân card và trong khung chi tiết |
 | File đính kèm | `.atts` > `.att` (`.pic` có hình, `.up` đang tải) | Thẻ trên ô gõ và trong bong bóng câu hỏi. File thường cao 26px, tên dài cắt bằng `…`; ảnh 52px vuông trên ô gõ, tối đa 120×84px trong bong bóng. Đang tải thì mờ 45%; file trên 5 MB thì mờ 80%, nền đầy dần theo phần trăm và có số |
 | Chỗ nhận file đang kéo | `.drop` | Viền đứt 2px `accent`, chỉ hiện ở nơi thả được |
+| Ảnh công cụ trả về | `.atts.shots` | Dưới câu trả lời của lượt, tối đa 120×84px như trong bong bóng. Ảnh không hiện được thì một dòng `.cut` nói số ảnh và lý do |
 | Xem ảnh lớn | `.imgv` | `<dialog>` cùng nền mờ với hộp chọn thư mục; bấm bất kỳ đâu hoặc `Esc` để đóng |
 | Vùng quyết định | `.decide`, `.run`, `.next` | Xin quyền, lựa chọn, kế hoạch · các bước chạy · bước tiếp theo |
 | Lượt không trọn | `.errbox` | Lỗi + **Thử lại**, Đã dừng + **Tiếp tục**. Một khung cho cả hai, nền lấy từ màu trạng thái của card. Lỗi dùng chữ `rose-t`; Đã dừng không phải lỗi nên dùng chữ `text` thường |

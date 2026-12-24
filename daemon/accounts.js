@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createSessions, probeAccount, cleanEnv, FALLBACK } from './sessions.js';
 import { FolderLock, Limiter } from './queue.js';
 import { createBlobs } from './blobs.js';
+import { createShots } from './shots.js';
 import { createStore } from './store.js';
 import { createSaved } from './saved.js';
 import { goodId, WIN } from './paths.js';
@@ -64,7 +65,7 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
  */
 export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, blobOpts, saveOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
-  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), desks = createStore(dir); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
+  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
@@ -77,7 +78,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, saved, models: () => a.models, mcp: () => readServers(configOf(id, home)) }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: () => readServers(configOf(id, home)) }) };
     accts.set(id, a);
     return a;
   }
@@ -258,6 +259,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     handle,
     /** Kho file đính kèm của tab `id`; tab không có thì undefined. @param {any} id */
     blobs: (id) => accts.get(id)?.store,
+    /** Ảnh gốc do công cụ trả về, undefined khi không còn. @param {string} id */
+    shot: (id) => shots.get(id),
     /** Hỏi lại các tài khoản có lần hỏi gần nhất cũ hơn `maxAgeMs`, hoặc đang chưa đăng nhập (có thể vừa đăng nhập ở terminal). */
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
     /** Một trang vừa nối: phát lại mọi bàn. Gọi trước khi trang gửi được câu nào. */
