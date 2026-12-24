@@ -5,7 +5,7 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout } from './layout.js';
-import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
+import { workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
@@ -764,7 +764,7 @@ function openModal(c,art){
  const ks=kids(c),noting=A?.id==='plan'&&c.decide?.kind==='plan'; // the plan waits on you: the box below takes notes on it
  const head=`<div class="ph"><div class="phm">${chain.length||A?`<div class="crumbs">${(A?[...chain,c]:chain).map(x=>`<button data-go="${x.id}">${esc(crumbName(x))}</button><span>›</span>`).join('')}</div>`:''}
    <div class="pht">${A?`${chip('id',AKIND[A.kind])}<div class="title">${esc(A.title)}</div>`:`${c.ref?chip('id',esc(c.ref)):''}<div class="title">${esc(nameOf(c))}</div>${stChip(c.status)}`}</div></div>
-   <span class="sp"></span>${c.cfg.folder!==undefined?`<span class="badge" title="${esc(c.cfg.folder??'Không thư mục')}">${esc(folderName(c.cfg.folder))}</span>`:''}<span class="badge">${esc(label('model',c.cfg.model))}</span><button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
+   <span class="sp"></span>${folderChip(c)}<button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
  const kidChips=ks.length?`<div class="kids"><span class="kl">Card nối sau</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}</button>`).join('')}</div>`:'';
  // lit keeps what did not change (the selection, the text you typed, the "ask about this" button, the scroll)
  paint(html`<div class="panel" style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}

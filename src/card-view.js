@@ -35,7 +35,7 @@ export function foot(c){
   <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${c.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
-const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
+export const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
 const headBtns=c=>`${c.type==='work'?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Đóng">${I.close}</button>`;
 // what a line says: logText (src/md.js)
 const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':'✕⊘'.includes(l[0])?'bad':''}">${reveal(logText(l))}</div>`;
