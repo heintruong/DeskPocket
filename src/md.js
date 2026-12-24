@@ -7,7 +7,7 @@ export const reveal = s => esc(String(s ?? '')).replace(HIDDEN, c => ' \n\t'.inc
   : `<span class="uc">U+${c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}</span>`);
 // One line of the log in words; the caller still reveal()s it. `› mcp__server__tool` reads "server · tool". `⊘ <code> <tool>`: the daemon
 // blocked that call, and the words for its code are chosen here. The words of a tool always come after ✕, so a tool cannot fake a ⊘.
-const BLOCKED = { 'jira-write': 'DeskPocket chưa ghi vào Jira', 'jira-key': 'mã task không đúng dạng' };
+const BLOCKED = { 'jira-write': 'DeskPocket chưa ghi vào Jira', 'jira-delete': 'DeskPocket không xóa task Jira', 'jira-long': 'nội dung quá dài để hiện hết trên thẻ', 'jira-key': 'mã task không đúng dạng' };
 export function logText(line) {
   const [, mark, code, server, tool] = /^(›|⊘ (\S+)) mcp__(.+?)__(.+)$/s.exec(line) ?? [];
   return !mark ? line : mark === '›' ? `› ${server} · ${tool}` : `✕ Đã chặn ${server} · ${tool}${Object.hasOwn(BLOCKED, code) ? ': ' + BLOCKED[code] : ''}`;
