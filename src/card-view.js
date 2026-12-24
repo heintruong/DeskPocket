@@ -7,7 +7,7 @@ import { I, esc, chip, stChip } from './ui.js';
 import { md, blocks, reveal } from './md.js';
 import { last } from './turns.js';
 import { lineDiff } from './artifact.js';
-import { artChips, worked } from './beside.js';
+import { artChips, worked, todoRows } from './beside.js';
 import { label, modeTitle, folderName } from './controls.js';
 import { attsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
@@ -77,7 +77,7 @@ document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thre
 export function todos(t){
  const l=t?.todos||[];if(!l.length)return '';const n=l.filter(x=>x.done).length;
  if(n===l.length)return `<div class="todos all">${I.check}${n}/${n} việc</div>`;
- return `<div class="todos">${l.map(x=>`<div class="td${x.done?' ok':''}"><span class="s">${x.done?I.check:''}</span>${esc(x.t)}</div>`).join('')}</div>`;
+ return `<div class="todos">${todoRows(l,t.state==='running')}</div>`;
 }
 // A card split off from another one, not started yet. Its text came from Claude and will be sent as your words, so all of it is here to
 // read before you press Bắt đầu: nothing is cut, and a box that scrolls says so (the same note as on a permission request).

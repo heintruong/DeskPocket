@@ -26,9 +26,12 @@ export const plain = t => {
 /** @param {number} n */
 const pad = n => String(n).padStart(2, '0');
 
-/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null}} o
- * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` */
-export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null }) {
+/** @typedef {Map<string, {t: string, done: boolean, now?: true}>} Tasks danh sách việc của Claude: task id -> mục; `now`: đang làm */
+
+/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks}} o
+ * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` ·
+ * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng */
+export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map() }) {
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
@@ -39,7 +42,8 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   let failed = false; // result gần nhất là lỗi
   /** @type {Map<string, string>} */ const pendingCreate = new Map(); // tool_use_id -> subject
   /** @type {Set<string>} */ const quiet = new Set(); // tool_use_id của ASK_TOOLS
-  /** @type {Map<string, {t: string, done: boolean}>} */ const todos = new Map(); // task id -> mục
+  /** @type {Set<string>} */ const pendingList = new Set(); // tool_use_id của TaskList
+  let todos = structuredClone(tasks);
   /** Đường dẫn trong thư mục làm việc thì tương đối; ngoài thư mục, kể cả qua symlink, thì giữ nguyên. @param {string} f */
   const shown = f => cwd && inside(f, cwd) ? path.relative(real(cwd), real(path.resolve(cwd, f))) || '.' : f;
   const update = (/** @type {object} */ patch) => emit({ t: 'update', card, patch });
@@ -69,9 +73,18 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
       else if (b.type === 'tool_use') {
         const i = b.input ?? {};
         if (b.name === 'TaskCreate') pendingCreate.set(b.id, String(i.subject ?? ''));
+        else if (b.name === 'TaskList') pendingList.add(b.id);
         else if (b.name === 'TaskUpdate') {
-          const x = todos.get(String(i.taskId));
-          if (i.status === 'completed' && x && !x.done) { x.done = true; sendTodos(); }
+          const id = String(i.taskId), x = todos.get(id);
+          if (!x) continue;
+          const was = JSON.stringify(x);
+          if (i.status === 'deleted') todos.delete(id);
+          else if (['pending', 'in_progress', 'completed'].includes(i.status)) {
+            x.done = i.status === 'completed';
+            if (i.status === 'in_progress') x.now = true; else delete x.now;
+          }
+          if (typeof i.subject === 'string' && i.subject.trim()) x.t = i.subject;
+          if (!todos.has(id) || JSON.stringify(x) !== was) sendTodos();
         } else if (ASK_TOOLS.includes(b.name)) quiet.add(b.id);
         else if (!TASK_TOOLS.includes(b.name)) {
           const file = i.file_path ?? i.notebook_path;
@@ -91,7 +104,17 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
       if (subject !== undefined) {
         pendingCreate.delete(b.tool_use_id);
         const id = m.tool_use_result?.task?.id;
-        if (!b.is_error && id != null) { todos.set(String(id), { t: subject, done: false }); sendTodos(); }
+        if (b.is_error || id == null) continue;
+        if (todos.has(String(id))) todos.clear(); // Claude Code đánh số lại từ đầu: danh sách cũ không còn
+        todos.set(String(id), { t: subject, done: false });
+        sendTodos();
+      } else if (pendingList.delete(b.tool_use_id) && !b.is_error) {
+        const l = m.tool_use_result?.tasks; // danh sách thật của Claude Code: thay cho bản dựng từ các lời gọi
+        if (!Array.isArray(l)) continue;
+        const was = JSON.stringify(list());
+        todos.clear();
+        for (const x of l) if (x?.id != null) todos.set(String(x.id), { t: String(x.subject ?? ''), done: x.status === 'completed', ...(x.status === 'in_progress' ? { now: true } : {}) });
+        if (JSON.stringify(list()) !== was) sendTodos();
       } else if (b.is_error && !quiet.has(b.tool_use_id)) {
         const c = typeof b.content === 'string' ? b.content : JSON.stringify(b.content ?? '');
         emit({ t: 'log', card, line: '✕ ' + cut(c, 80) });
@@ -148,13 +171,15 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         case 'result': onResult(m, more); break;
       }
     },
-    /** Claude chuyển sang câu kế: chốt câu trả lời của lượt đang chạy rồi tính lại từ đầu. Todo còn dở thì đi theo. */
+    /** Claude chuyển sang câu kế: chốt câu trả lời của lượt đang chạy rồi tính lại từ đầu. Danh sách việc đi theo, lượt cũ giữ bản của nó. */
     next() {
       if (!told && texts.length) update(answer(texts.join('\n\n')));
       texts = []; told = false; streamed = false; lastUuid = null; assistantError = undefined;
-      if ([...todos.values()].every(x => x.done)) todos.clear();
+      todos = structuredClone(todos);
     },
     todos: list,
+    /** Danh sách việc của lượt đang chạy, còn đổi theo lượt đó. */
+    tasks: () => todos,
     failed: () => failed,
     /** Tin cuối của câu trả lời, để resume hay fork tiếp; null khi Claude chưa thật sự trả lời. */
     lastUuid: () => lastUuid,

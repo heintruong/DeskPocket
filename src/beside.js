@@ -1,13 +1,12 @@
-// The cards that stand beside a piece of work and show what came of it: documents, Thành quả (changed files), Tiến độ (marks).
+// The cards that stand beside a piece of work and show what came of it: documents, Thành quả (changed files), Tiến độ (Claude's steps).
 // Here is what they say; putting them on the desk and taking them off (attach, pin, autoPin) is in src/app.js.
-import { cards, alive, nameOf, cardOf } from './state.js';
-import { stateOf } from './life.js';
+import { cards, nameOf } from './state.js';
 import { I, esc, chip } from './ui.js';
 import { md, reveal } from './md.js';
 import { frameDoc } from './artifact.js';
-import { worth } from './marks.js';
+import { listed, foldTodos } from './turns.js';
 import { attsTpl } from './att-view.js';
-import { html } from './vendor/lit-html/lit-html.js';
+import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
 // what the agent made (desk.attach): one chip each, opens the viewer in the expanded card
@@ -29,9 +28,8 @@ export const frame=(cls,a,v)=>`<iframe class="${cls}" sandbox="allow-scripts" ti
 addEventListener('message',e=>{if(e.data!=='dp-frame')return;const f=[...document.querySelectorAll('iframe[data-doc]')].find(f=>f.contentWindow===e.source);f?.contentWindow.postMessage(f.dataset.doc,'*')});
 
 const SOME=8; // files listed on a Thành quả card; the rest are one click away
-// Thành quả và Tiến độ không chép lại tên việc: card nguồn ở ngay bên cạnh, tên nằm ở title của đầu card
+// Thành quả (và Tiến độ) không chép lại tên việc: card nguồn ở ngay bên cạnh, tên nằm ở title của đầu card
 export function docHtml(c){ // a pinned artifact: always its latest version
- if(c.art==='progress')return progHtml(c);
  const a=docArt(c),v=a?.versions.at(-1),s=cards.get(c.src),said=c.art==='changes'&&s?.changed?.body; // what Claude said in the turn that last changed the files
  return c.art==='changes'?`<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id',AKIND.diff)}${a?`<span class="time">${a.changes.length} file</span>`:''}<span class="sp"></span>${a?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
   ${said?`<div class="planbox md docbox said">${md(said)}</div>`:''}
@@ -40,21 +38,17 @@ export function docHtml(c){ // a pinned artifact: always its latest version
   <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
   ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
 }
-/* ===== Tiến độ: what happened to a piece of work, one line each (docs/UI-SPEC.md §2). The desk notes most of it by itself; Claude adds
-   what the desk cannot see (desk.mark). Claude's own lines have a hollow dot, so its words never pass for something the desk saw. ===== */
-const MK={ask:'peri',you:'butter',todo:'mint',files:'peach',doc:'peri',done:'mint',bad:'rose',claude:'peri'};
-export const worked=c=>worth(c?.marks);
-export const mark=(c,add,...a)=>{if(alive(c)&&c.type==='work')add(c.marks??=[],...a)}; // add: one of the functions of src/marks.js
-const hhmm=t=>new Date(t).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
-function progHtml(c){
- const s=cards.get(c.src),ms=s?.marks||[],busy=s&&stateOf(s.status).busy;
- return `<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id','Tiến độ')}<span class="time">${ms.length} mốc</span><span class="sp"></span><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
-  <div class="marksw"><div class="marks">${ms.map((m,i,l)=>`<div class="mk${m.k==='claude'?' ai':''}${i===l.length-1&&!busy?' cur':''}" style="--c:var(--${MK[m.k]})" title="${m.k==='claude'?'Claude ghi: ':''}${esc(m.t)}"><i></i><span>${reveal(m.t)}</span><time>${hhmm(m.at)}</time></div>`).join('')}${
-   busy?`<div class="mk cur now" style="--c:var(--${stateOf(s.status).color})"><i></i><span>${esc(s.decide?'Đang chờ bạn…':s.busy||busy)}</span></div>`:''}</div></div>`;
+/* ===== Tiến độ: Claude's list of steps, over, at work or to do (docs/UI-SPEC.md §2) ===== */
+export const worked=c=>!!listed(c)?.todos.length;
+const todoRow=(x,live)=>`<div class="td${x.done?' ok':x.now&&live?' now':''}"><span class="s">${x.done?I.check:''}</span><span>${reveal(x.t)}</span></div>`;
+// live: the turn is running; once it is over nothing is being worked on, so a step left midway is just not done
+export const todoRows=(l,live)=>l.map(x=>todoRow(x,live)).join('');
+// A lit template: the scroll and the folded steps you opened stay as they are while the list moves on
+export function progTpl(c){
+ const s=cards.get(c.src),t=listed(s),l=t?.todos??[],{fold,rows}=foldTodos(l),live=t?.state==='running';
+ return html`${unsafeHTML(`<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id','Tiến độ')}<span class="time">${l.filter(x=>x.done).length}/${l.length} việc</span><span class="sp"></span><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>`)}
+  <div class="todos prog">${fold.length?html`<details><summary>${fold.length} việc đã xong</summary><div class="todos">${unsafeHTML(todoRows(fold))}</div></details>`:nothing}${l.length?unsafeHTML(todoRows(rows,live)):html`<div class="sum">Danh sách việc đang trống.</div>`}</div>`;
 }
-// a long list scrolls in its box and follows the newest mark until you scroll up; "⋯" at an edge says there is more that way
-export const markEdges=m=>{const w=m.parentElement;w.classList.toggle('up',m.scrollTop>2);w.classList.toggle('down',m.scrollHeight-m.scrollTop-m.clientHeight>2)};
-document.addEventListener('scroll',e=>{const m=e.target;if(!m.matches?.('.marks'))return;const c=cardOf(m);if(c){c.mfree=m.scrollHeight-m.scrollTop-m.clientHeight>24;c.mtop=m.scrollTop}markEdges(m)},true);
 
 // A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
 // Thành quả and Tiến độ have no box: typing there would add nothing to typing on the card itself.

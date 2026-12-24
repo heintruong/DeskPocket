@@ -5,9 +5,8 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 
 export const MAX_DOC = 200000; // ký tự
-const MAX_TITLE = 200, MAX_REF = 40, MAX_DETAIL = 2000, MAX_ITEMS = 100, MAX_MARK = 120;
-export const MAX_MARKS = 20; // mốc Claude đặt trong một lượt
-export const DESK_TOOLS = ['mcp__desk__document', 'mcp__desk__list', 'mcp__desk__mark']; // đúng tên, không theo tiền tố
+const MAX_TITLE = 200, MAX_REF = 40, MAX_DETAIL = 2000, MAX_ITEMS = 100;
+export const DESK_TOOLS = ['mcp__desk__document', 'mcp__desk__list']; // đúng tên, không theo tiền tố
 
 // Lời mô tả đã đo với Claude thật (docs/plans/2026-12-22-lat-2-card-la-mot-viec.md, "Mốc 2 và 3"). Đổi chữ nào thì đo lại.
 const ABOUT = `Put a document on the user's desk, next to this conversation, where they can read, keep and compare versions of it.
@@ -19,12 +18,6 @@ Calling it again with the same title replaces that document with a new version. 
 const ABOUT_LIST = `Show a list of separate work items as rows on the desk; the user can open any row as its own card. ALWAYS call this instead of writing the items as text whenever your answer is two or more things the user may act on one by one: tickets, tasks, unfinished items, bugs, review findings, suggestions to choose from. After calling it, do not repeat the items in text.
 This includes a review: when the user asks you to review or find problems and you found two or more, call this with one row per problem (location, reason and fix in its detail) instead of writing them as headings, bullets or a table.
 Do NOT call it when the user asks what something is, what it does or how it works: answer in text, even if you notice problems on the way.`;
-
-// Chưa đo với Claude thật: docs/plans/2026-12-23-tien-do.md, việc 4.
-const ABOUT_MARK = `Put one milestone on the user's desk: a single line that tells them, without opening the conversation, how far this piece of work has come.
-Use it during work with several steps, at the turning points the desk cannot see by itself: you found the cause, you chose an approach, a large part is finished, something unexpected changed the plan. A whole task usually has 2 to 6.
-Do NOT use it when you simply answer a question or explain something, nor for single actions (reading a file, running a command, one edit). Do not repeat a todo, a changed file, a document or the end of your turn: the desk already shows those.
-Say what you found or decided, not what you are about to do. Then keep working: it does not replace anything in your reply.`;
 
 const no = (/** @type {string} */ text) => ({ content: [{ type: /** @type {const} */ ('text'), text }], isError: true });
 
@@ -61,16 +54,8 @@ export const listTool = (show) => async (/** @type {any} */ a) => {
   return { content: [{ type: /** @type {const} */ ('text'), text: 'The list is on the desk and the user can read every row. Do not write the items again: finish with one or two sentences.' }] };
 };
 
-/** Mốc trên card Tiến độ. `show` trả false khi lượt này đã đủ mốc. @param {(text: string) => boolean} show */
-export const markTool = (show) => async (/** @type {any} */ a) => {
-  const text = typeof a?.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
-  if (!text || [...text].length > MAX_MARK) return no(`The text must be one line of 1 to ${MAX_MARK} characters.`);
-  if (!show(text)) return no(`This turn already has ${MAX_MARKS} milestones, the limit. Keep working without adding more.`);
-  return { content: [{ type: /** @type {const} */ ('text'), text: 'The milestone is on the desk. Keep working.' }] };
-};
-
-/** @param {{document: (d: {id: string, title: string, kind: 'md'|'html', content: string}) => void, list: (l: {id: string, title: string, items: Row[]}) => void, mark: (text: string) => boolean}} on */
-export const deskTools = ({ document, list, mark }) => createSdkMcpServer({ name: 'desk', alwaysLoad: true, tools: [
+/** @param {{document: (d: {id: string, title: string, kind: 'md'|'html', content: string}) => void, list: (l: {id: string, title: string, items: Row[]}) => void}} on */
+export const deskTools = ({ document, list }) => createSdkMcpServer({ name: 'desk', alwaysLoad: true, tools: [
   tool('document', ABOUT, {
     title: z.string().describe('Short name of the document, in the language of the user'),
     kind: z.enum(['md', 'html']).describe('md: Markdown. html: one self-contained page; scripts run, but nothing can be loaded from the network'),
@@ -84,7 +69,4 @@ export const deskTools = ({ document, list, mark }) => createSdkMcpServer({ name
       ref: z.string().optional().describe('Ticket id such as DEV-142, only if the source has one'),
     })).describe('One row per item, at most 100'),
   }, listTool(list)),
-  tool('mark', ABOUT_MARK, {
-    text: z.string().describe('One line, at most 120 characters, in the language of the user'),
-  }, markTool(mark)),
 ] });

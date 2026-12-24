@@ -10,7 +10,7 @@ import { createTranslator, short } from './translate.js';
 import { resolveFolder } from './security.js';
 import { HOME, real, inside, under, listFiles, listDirs } from './paths.js';
 import { createChanges } from './changes.js';
-import { deskTools, DESK_TOOLS, MAX_DOC, MAX_MARKS } from './desk-tools.js';
+import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
 import { createBlobs, blocks } from './blobs.js';
 import { runDir } from './rundir.js';
@@ -209,7 +209,7 @@ const locked = (cwd) => ({
 
 /**
  * @param {{cwd: string, folder: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
- *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, mark?: (text: string) => boolean, attached?: () => string|null|undefined, attRoot?: () => string, allowBypass?: boolean}} t
+ *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, attached?: () => string|null|undefined, attRoot?: () => string, allowBypass?: boolean}} t
  * `attached`: thư mục đính kèm của card, có thể mới có ở câu gõ thêm · `attRoot`: thư mục chứa file đính kèm của mọi card
  * @param {{model?: string, effort?: string, mode?: string}} cfg
  */
@@ -224,7 +224,7 @@ export function optionsFor(t, cfg) {
     includePartialMessages: true,
     extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
     tools: t.folder ? TOOLS : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
-    ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list, mark: t.mark }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
+    ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
     canUseTool: t.canUseTool,
     abortController: t.abortController,
     hooks: {
@@ -297,9 +297,10 @@ export async function probeAccount(query) {
 }
 
 /**
- * @typedef {{id: string, text: string, sid: string|null, lastUuid: string|null, files: number, saved: import('./blobs.js').Blob[], cut?: boolean}} Turn
+ * @typedef {{id: string, text: string, sid: string|null, lastUuid: string|null, files: number, saved: import('./blobs.js').Blob[], tasks: import('./translate.js').Tasks, cut?: boolean}} Turn
  * `sid`, `lastUuid`: session ghi lượt này và tin cuối của câu trả lời; `lastUuid` null khi Claude chưa thật sự trả lời ·
  * `files`: số file đính kèm của câu; `saved`: những file trong đó nằm trên đĩa, còn đó tới khi card đóng ·
+ * `tasks`: danh sách việc của Claude ở cuối lượt này ·
  * `cut`: session có thể đã ghi thêm câu mà người dùng lấy lại, nên lượt sau phải fork ngay sau `lastUuid`, không resume
  *
  * @typedef {{id: string, text: string, cfg: any, atts: import('./blobs.js').Blob[], uuid?: string}} Item một câu người dùng gửi; `uuid` gửi cho Claude Code nếu khác `id`;
@@ -483,6 +484,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   /**
    * Luật duy nhất chọn session và lời nhắn cho một lần chạy mới: docs/ARCHITECTURE.md mục 5. Đi ngược tới lượt gần nhất mà Claude
    * đã thật sự trả lời. Là lượt cuối của chính card này thì resume, còn lại fork ngay sau câu trả lời ấy; không có thì session mới.
+   * `tasks`: danh sách việc ở cuối lượt được nối tiếp, vì resume và fork đều nhớ tới hết lượt ấy.
    * Câu của các lượt chưa được trả lời trên đường đi được kèm làm bối cảnh. `t.text` là câu gốc nên bối cảnh không lồng nhau.
    * Gọi khi `e` không chạy. @param {Card} e @param {string} text @param {boolean} again Thử lại: session đang có lượt lỗi ở cuối nên luôn fork
    */
@@ -492,13 +494,13 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
       if (open) continue; // lượt nguồn còn đang chạy: chưa trả lời, cũng chưa bị hủy
       if (t.sid && t.lastUuid) {
         const own = c === e && tip && !again && !t.cut;
-        return { session: own ? { resume: t.sid } : { resume: t.sid, forkSession: true, resumeSessionAt: t.lastUuid }, text: withContext(said, text) };
+        return { session: own ? { resume: t.sid } : { resume: t.sid, forkSession: true, resumeSessionAt: t.lastUuid }, tasks: t.tasks, text: withContext(said, text) };
       }
       // file trên đĩa của chính card này thì Claude còn mở được; của card mà nó rẽ ra thì không
       const saved = c === e ? t.saved.flatMap((b) => b.file ? { name: b.name, file: b.file } : []) : [];
       said.unshift({ text: t.text, files: t.files - saved.length, saved });
     }
-    return { session: {}, text: withContext(said, text) };
+    return { session: {}, tasks: undefined, text: withContext(said, text) };
   }
 
   /**
@@ -581,7 +583,7 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
   function run(e, [first, ...rest], again = false) {
     const ac = new AbortController(), stopper = new AbortController(), input = openPrompt(), { cfg } = first;
     if (e.seed) { first = { ...first, text: [e.seed, first.text].filter(Boolean).join('\n\n') }; e.seed = ''; }
-    const { session, text } = route(e, first.text, again);
+    const { session, tasks, text } = route(e, first.text, again);
     Object.assign(e, { running: ac, stopper, input, pending: new Map(rest.map((x) => [x.id, x])), flying: null, locking: null, taken: false, answering: false, ended: false,
       model: cfg.model, effort: cfg.effort, changing: Promise.resolve() });
     e.mode = allowed(e, cfg.mode);
@@ -592,13 +594,12 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
     };
     const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
     const busy = (/** @type {string} */ b) => update({ busy: b });
-    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null });
+    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks });
     /** @type {Turn} */ let t;
-    let marks = 0; // mốc Claude đã đặt trong lượt `t`
     const begin = (/** @type {Item} */ x) => {
-      e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, saved: x.atts.filter((b) => b.box) });
-      marks = 0;
+      e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
       send({ t: 'turn', card: e.id, id: x.id, text: x.text });
+      if (tr.todos().some((d) => !d.done)) update({ todos: tr.todos() }); // còn việc dở thì lượt mới mang theo; xong hết thì chờ Claude đụng tới
     };
     begin(first);
     if (!e.titled) update({ title: short(first.text) });
@@ -613,12 +614,6 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
         planning: () => e.mode === 'plan', before: (tool, id) => before(e, tool, id),
         document: (d) => send({ t: 'attach', card: e.id, ...d, path: null }),
         list: (l) => send({ t: 'list', card: e.id, ...l }),
-        mark: (text) => {
-          if (marks >= MAX_MARKS) return false;
-          marks++;
-          send({ t: 'mark', card: e.id, text });
-          return true;
-        },
         attached: () => e.box?.dir,
         attRoot: blobs.root,
         settled: async () => {
@@ -643,7 +638,6 @@ export function createSessions({ query, emit, allowBypass, lock = new FolderLock
               e.answering = false;
               tr.next();
               begin(x);
-              if (tr.todos().length) update({ todos: tr.todos() });
             }
           }
           // lệnh đã xong, kể cả lỗi. Lệnh chạy nền thì tool trả về ngay, còn lệnh xong lúc có task_notification

@@ -8,7 +8,7 @@ assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', te
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 7);
+assert.equal(VERSION, 8);
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);
 assert.equal(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't', items: [] }), null);
 assert.match(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't' }), /items/);
@@ -18,14 +18,13 @@ assert.equal(check(FROM_UI, { t: 'acct-list', req: 1 }), null);
 assert.notEqual(check(FROM_UI, { t: 'acct-logout', req: 1, acct: 'claude' }), null, 'không còn đăng xuất');
 assert.match(check(FROM_UI, { t: 'acct-login', req: 1, acct: 'a' }), /kind/);
 assert.match(check(FROM_UI, { t: 'answer', req: 1, ask: 'a1', value: true }), /acct/);
-assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 7, accounts: [] }), null);
+assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 8, accounts: [] }), null);
 assert.match(check(FROM_DAEMON, { t: 'accounts' }), /list/);
 for (const m of [{ t: 'root', id: 'd1', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }, { t: 'status', auth: null, limits: null, queue: null }]) assert.match(check(FROM_DAEMON, m), /acct/);
 assert.equal(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'unsent', card: 'a' }), null);
 assert.match(check(FROM_DAEMON, { t: 'list', card: 'a', id: 'l', title: 'x' }), /items/);
-assert.equal(check(FROM_DAEMON, { t: 'mark', card: 'a', text: 'x' }), null);
-assert.match(check(FROM_DAEMON, { t: 'mark', card: 'a' }), /text/);
+assert.match(check(FROM_DAEMON, { t: 'mark', card: 'a', text: 'x' }), /lạ/); // bỏ từ bản 8
 assert.match(check(FROM_DAEMON, { t: 'attach', card: 'a', id: 'l', kind: 'md', title: 'x', path: null }), /content/);
 assert.notEqual(check(FROM_UI, { t: 'rm', req: 1 }), null);
 assert.notEqual(check(FROM_UI, { t: '__proto__', req: 1 }), null);

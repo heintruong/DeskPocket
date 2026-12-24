@@ -6,12 +6,11 @@ import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, GAP, edgeEls, drawEdges, relayout } from './layout.js';
 import { workTpl, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
-import { AKIND, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, worked, mark, markEdges, docAsk, docFoot } from './beside.js';
+import { AKIND, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
-import { addMark, addAllowed, addTurn, addTodos, DONE } from './marks.js';
 import { last, enqueue, begin, finish, unqueue, putList, claim } from './turns.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu } from './controls.js';
@@ -105,13 +104,12 @@ function render(c){
  if(c.status!==c.was){c.fresh=c.status==='done'&&c.type==='work';c.was=c.status;rows(c)}
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
- paint(c.type==='work'?workTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
+ paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
  syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'?cards.get(c.src):c));stick(c.inner);
- {const m=c.art==='progress'&&c.inner.querySelector('.marks');if(m){m.scrollTop=c.mfree?c.mtop:m.scrollHeight;markEdges(m)}}
  relayout();
  if(settings.autoPin&&(c.artifacts?.length||c.changes?.length||worked(c)))requestAnimationFrame(()=>autoPin(c));
- {const p=cards.get(c.pins?.progress);if(p)soon(p)} // its Tiến độ card says what it is doing now
 }
+const prog=c=>{const p=cards.get(c.pins?.progress);if(p)soon(p)}; // its Tiến độ card shows the same list
 const rows=c=>{const p=cards.get(c.parent);if(p?.turns.some(t=>t.lists.length))soon(p)}; // the list a card came from shows its state
 const soon=c=>{c.sq||=requestAnimationFrame(()=>{c.sq=0;if(alive(c))render(c)})}; // text and log lines as they come: at most one drawing per frame
 function closeCard(c){
@@ -151,7 +149,7 @@ const desk={
   if(parent.forking){parent.forking=false;focusPrompt(c)} // you asked for this branch: type right away
   return c;
  },
- turn(c,t){if(alive(c)){mark(c,addTurn,last(c),t);begin(c,t);c.fresh=false;render(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
+ turn(c,t){if(alive(c)){begin(c,t);c.fresh=false;render(c);prog(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
   const mine=c.queue.find(q=>q.id===id);let qs;
@@ -163,16 +161,14 @@ const desk={
   if(!alive(c))return;
   if(patch.status&&patch.status!=='wait')c.decide?.settle(c.decide.cancel); // no longer waiting on you
   const {body,todos,...rest}=patch,t=last(c);Object.assign(c,rest); // body and todos belong to the last turn; error to the card and, below, to the turn it ended
-  if(t&&todos){mark(c,addTodos,t.todos,todos);t.todos=todos.map(x=>({...x}))} // a copy: a backend may go on changing its own
-  if(patch.changes){c.changed=t;if(patch.changes.length)mark(c,addMark,'files',`Đã đổi ${patch.changes.length} file`)}
+  if(t&&todos)t.todos=todos;
+  if(patch.changes)c.changed=t;
   if(t&&body!=null){t.body=body;t.stream=''} // the final text replaces what streamed
-  if(t?.state==='running'&&['done','error'].includes(patch.status)){const how=patch.status==='error'?'error':body==null?'stopped':'done';finish(c,how,{body,error:patch.error}); // done without an answer: stopped
-   mark(c,addMark,how==='done'?'done':'bad',how==='done'?DONE:how==='stopped'?'Đã dừng':patch.error||'Có lỗi')}
-  if(patch.context!=null)setContext(patch.context,c.desk);render(c);
+  if(t?.state==='running'&&['done','error'].includes(patch.status)){const how=patch.status==='error'?'error':body==null?'stopped':'done';finish(c,how,{body,error:patch.error})} // done without an answer: stopped
+  if(patch.context!=null)setContext(patch.context,c.desk);render(c);if(todos||patch.status)prog(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
  },
  list(c,l){if(alive(c)){putList(c,l);render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
- mark(c,text){if(alive(c)){mark(c,addMark,'claude',text);soon(c)}}, // a milestone Claude sets, on the card's Tiến độ (docs/UI-SPEC.md §5)
  stream(c,text){const t=last(c);if(alive(c)&&t){t.stream+=text;soon(c)}},
  log(c,line){const t=last(c);if(alive(c)&&t){t.logs.push(line);soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
@@ -200,7 +196,7 @@ function attach(c,{id,kind,title,content,path}){
  const list=c.artifacts??=[];let a=id!=null&&list.find(x=>x.id===String(id));
  if(!a)list.push(a={id:String(id??'a'+(++aseq)),kind,title:title||'Không tên',path,versions:[]});
  else Object.assign(a,{kind,title:title||a.title,path:path??a.path});
- if(a.versions.at(-1)?.content!==String(content??'')){a.versions.push({content:String(content??''),at:Date.now()});mark(c,addMark,'doc',`${AKIND[a.kind]}: ${a.title}${a.versions.length>1?` · v${a.versions.length}`:''}`)}
+ if(a.versions.at(-1)?.content!==String(content??''))a.versions.push({content:String(content??''),at:Date.now()});
  render(c);
  const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
  return a.id;
@@ -228,7 +224,7 @@ function openDecision(c,kind,data,cancel){
  return new Promise(res=>{
   const d={kind,...data,cancel,done:false,opened:performance.now()},t=last(c),keep=e=>t?.events.push({...e,at:t.logs.length}); // stays in the turn's history
   d.settle=(v,note)=>{if(d.done)return;d.done=true;if(c.decide===d)c.decide=null;res(v);
-   if(!alive(c))return;if(note){keep({k:'decide',t:note});kind==='perm'&&v?mark(c,addAllowed,data.command):mark(c,addMark,'you',note);c.status='working'}render(c)};
+   if(!alive(c))return;if(note){keep({k:'decide',t:note});c.status='working'}render(c)};
   const {sel,...asked}=data;keep({k:'ask',kind,...asked});
   c.decide=d;c.status='wait';render(c);
  });
@@ -367,6 +363,7 @@ function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that e
  if(t.matches('.prompt')){e.preventDefault();sendBox(c,v)}else if(v)zoneKey(t,c,v);
 }
 world.addEventListener('keydown',e=>promptKey(e,cardOf(e.target)));
+world.addEventListener('toggle',()=>relayout(),true); // a <details> opened: its card is taller now
 function zoneKey(t,c,v){ // Enter in a decision's text box, on the card or in the expanded panel
  if(t.matches('input.other-in')){const d=c.decide;if(d?.sel?.size)sendPicks(d,v);else d?.settle(v,`Bạn trả lời: ${v}`)}
  else if(t.matches('input.pnote'))c.decide?.settle({ok:false,note:v},`Bạn góp ý kế hoạch: ${v}`);
@@ -423,7 +420,7 @@ function resize(c,w,h){
 }
 world.addEventListener('dblclick',e=>{if(e.target.closest('.rsz'))resize(cardOf(e.target))});
 const scrolls=el=>el&&(el.matches('.planbox')||el.scrollHeight>el.clientHeight);
-function* inScroll(el){while(el=el.closest('.prompt,.thread,.planbox,.marks,.decide .cmd,.decide .diff')){yield el;el=el.parentElement}}
+function* inScroll(el){while(el=el.closest('.prompt,.thread,.planbox,.prog,.decide .cmd,.decide .diff')){yield el;el=el.parentElement}}
 board.addEventListener('wheel',e=>{
  if(!e.ctrlKey&&!e.metaKey&&[...inScroll(e.target)].some(scrolls))return; // a chat, a long plan or command scrolls by itself
  e.preventDefault();const r=board.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;

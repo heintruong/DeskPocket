@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deskTools, documentTool, listTool, markTool, DESK_TOOLS } from '../desk-tools.js';
+import { deskTools, documentTool, listTool, DESK_TOOLS } from '../desk-tools.js';
 import { GUIDE } from '../guide.js';
 
 test('document: đúng thì đưa ra bàn; cùng tên là cùng tài liệu', async () => {
@@ -41,27 +41,14 @@ test('list: 101 dòng, dòng quá dài, thiếu tên, sai kiểu: trả lỗi, k
   assert.ok(!(await run({ title: 'a', items: many(100) })).isError);
 });
 
-test('mark: một dòng tối đa 120 ký tự, nguyên văn; trống, quá dài, sai kiểu, quá số mốc: báo lại cho Claude, không hiện gì', async () => {
-  const got = [], run = markTool(t => { if (got.length >= 2) return false; got.push(t); return true; });
-  for (const a of [{ text: ' ' }, { text: 'x'.repeat(121) }, { text: 5 }, {}, undefined]) assert.equal((await run(a)).isError, true, JSON.stringify(a)?.slice(0, 40));
-  assert.deepEqual(got, []);
-  assert.ok(!(await run({ text: ' Tìm ra\n nguyên nhân: <b>cookie</b> ' })).isError);
-  assert.ok(!(await run({ text: 'x'.repeat(120) })).isError);
-  assert.deepEqual(got, ['Tìm ra nguyên nhân: <b>cookie</b>', 'x'.repeat(120)]);
-  const r = await run({ text: 'thừa' });
-  const emoji = []; const say = markTool(t => { emoji.push(t); return true; }); // đếm ký tự như giao diện: một emoji là một
-  assert.ok(!(await say({ text: '🙂'.repeat(120) })).isError); assert.equal((await say({ text: '🙂'.repeat(121) })).isError, true);
-  assert.equal(emoji.length, 1);
-  assert.equal(r.isError, true); assert.match(r.content[0].text, /20/);
-});
-
 test('bộ hướng dẫn: dưới 300 token, nhắc đủ mọi công cụ của bàn', () => {
   assert.ok(GUIDE.length / 3 < 300, `${GUIDE.length} ký tự`); // tiếng Anh khoảng 4 ký tự một token; chia 3 là ước lượng dư
   for (const t of DESK_TOOLS) assert.match(GUIDE, new RegExp(`^- ${t.slice(11)}: `, 'm'));
+  assert.equal(GUIDE.match(/^- /gm).length, DESK_TOOLS.length); // không nhắc công cụ đã bỏ
 });
 
 test('máy chủ công cụ: tên desk, chỉ những công cụ đã khai', () => {
-  const s = deskTools({ document() {}, list() {}, mark: () => true });
+  const s = deskTools({ document() {}, list() {} });
   assert.deepEqual([s.type, s.name], ['sdk', 'desk']);
-  assert.deepEqual(DESK_TOOLS, ['mcp__desk__document', 'mcp__desk__list', 'mcp__desk__mark']);
+  assert.deepEqual(DESK_TOOLS, ['mcp__desk__document', 'mcp__desk__list']);
 });

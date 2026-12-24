@@ -167,7 +167,6 @@ const ON = {
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path }); },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
-  mark(m) { const c = byId.get(m.card); if (c) desk.mark(c, String(m.text)); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },
   async ask(m) {

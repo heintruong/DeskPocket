@@ -455,6 +455,49 @@ test('rẽ nhánh từ lượt còn đang chạy: không chờ, không coi câu 
   c.s.disconnectAll();
 });
 
+/* ===== danh sách việc của Claude sống qua các lượt ===== */
+const row = (t, done, now) => ({ t, done, ...(now ? { now: true } : {}) });
+let toolN = 0;
+const task = (name, input, result) => { const id = 'task' + ++toolN; return [said('A' + id, { type: 'tool_use', id, name, input }),
+  { type: 'user', parent_tool_use_id: null, uuid: 'R' + id, tool_use_result: result, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } }]; };
+const make = (id, subject) => task('TaskCreate', { subject }, { task: { id, subject } });
+const mark = (taskId, status) => task('TaskUpdate', { taskId, status }, { success: true });
+const does = (...ms) => async function* (call, o, sid) { yield init(sid); yield* ms.flat(); yield said('U' + ++toolN, text('ok')); yield ok; };
+/** Các danh sách mà card gửi trong lượt cuối. */
+const lists = (out, card) => out.slice(out.findLastIndex(m => m.t === 'turn' && m.card === card)).filter(m => m.t === 'update' && m.card === card && m.patch.todos).map(m => m.patch.todos);
+
+test('danh sách việc: hỏi tiếp trong card thì đi theo; xong hết thì lượt sau thêm hay mở lại vẫn trên danh sách cũ', async () => {
+  const c = chat({ lập: does(make('1', 'v1'), make('2', 'v2'), mark('1', 'completed')), hỏi: does(), xong: does(mark('2', 'completed')),
+    thêm: does(make('3', 'v3'), mark('3', 'completed')), mở: does(mark('1', 'in_progress')) });
+  const a = await c.ask('lập');
+  await c.say(a, 'hỏi'); assert.deepEqual(lists(c.out, a), [[row('v1', true), row('v2', false)]], 'còn việc dở: gửi lại ngay đầu lượt');
+  await c.say(a, 'xong'); assert.deepEqual(lists(c.out, a).at(-1), [row('v1', true), row('v2', true)]);
+  await c.say(a, 'hỏi'); assert.deepEqual(lists(c.out, a), [], 'xong hết: không nhắc lại');
+  await c.say(a, 'thêm'); assert.deepEqual(lists(c.out, a)[0], [row('v1', true), row('v2', true), row('v3', false)]);
+  await c.say(a, 'mở'); assert.deepEqual(lists(c.out, a), [[row('v1', false, true), row('v2', true), row('v3', true)]]);
+});
+
+test('danh sách việc: bấm Dừng giữa chừng rồi làm tiếp', async () => {
+  const c = chat({ lập: async function* (call, o, sid) { yield init(sid); yield* [make('1', 'v1'), make('2', 'v2'), mark('1', 'in_progress')].flat(); await interrupted(call); yield cut; },
+    tiếp: does(mark('1', 'completed'), mark('2', 'in_progress')) });
+  const a = await c.askNow('lập');
+  await until(() => lists(c.out, a).length === 3); await c.s.stop({ card: a }); await some();
+  await c.say(a, 'tiếp');
+  assert.deepEqual(lists(c.out, a), [[row('v1', false, true), row('v2', false)], [row('v1', true), row('v2', false)], [row('v1', true), row('v2', false, true)]]);
+});
+
+test('danh sách việc: Thử lại và rẽ nhánh bắt đầu bằng danh sách ở cuối lượt được nối tiếp, card gốc không đổi theo', async () => {
+  const c = chat({ lập: does(make('1', 'v1')), thêm: does(make('2', 'v2')), làm: does(mark('1', 'completed')), hỏi: does() });
+  const a = await c.ask('lập'), first = turnsOf(c.out, a)[0].id;
+  await c.say(a, 'thêm');
+  assert.deepEqual(await c.s.retry({ card: a, cfg: CFG }), { ok: true });
+  await until(() => c.calls.length === 3 && statuses(c.out, a).at(-1) === 'done');
+  assert.deepEqual(lists(c.out, a), [[row('v1', false)], [row('v1', false), row('v2', false)]], 'v2 của lần trước không còn');
+  const [n] = await c.fork(a, first);
+  await c.say(n, 'làm'); assert.deepEqual(lists(c.out, n), [[row('v1', false)], [row('v1', true)]]);
+  await c.say(a, 'hỏi'); assert.deepEqual(lists(c.out, a), [[row('v1', false), row('v2', false)]]);
+});
+
 test('tách hai việc: hai card chưa làm, chưa gọi Claude; câu đầu mở bằng đúng nội dung việc', async () => {
   const c = chat(), a = await c.ask('a'), t = turnsOf(c.out, a)[0].id;
   const [m, n] = await c.fork(a, t, [{ ref: 'DEV-1', title: 'Sửa login', detail: 'dòng 1\ndòng 2' }, { title: 'Viết test' }]);
@@ -1552,30 +1595,13 @@ test('hai card cùng thư mục, cùng file: Thành quả của card nào chỉ 
   assert.deepEqual(marks, { A: ['-1', '+A'], B: ['-3', '+B'] });
 });
 
-test('công cụ của bàn: chỉ `document`, `list` và `mark` được cho phép không hỏi, tên lạ cùng tiền tố vẫn hỏi; có cả khi Không thư mục', async () => {
-  const got = []; const r = await asking(async can => { got.push(await can('mcp__desk__document', { title: 'a' })); await can('mcp__desk__list', {}); await can('mcp__desk__mark', {}); got.push(await can('mcp__desk__khac', {})); });
+test('công cụ của bàn: chỉ `document` và `list` được cho phép không hỏi, tên lạ cùng tiền tố (kể cả `mark` đã bỏ) vẫn hỏi; có cả khi Không thư mục', async () => {
+  const got = []; const r = await asking(async can => { got.push(await can('mcp__desk__document', { title: 'a' })); await can('mcp__desk__list', {}); got.push(await can('mcp__desk__mark', {})); });
   const a = await r.reply(false);
   await until(() => doneOf(r.out, r.card));
-  assert.deepEqual([got[0], a.data.tool, got[1].behavior], [{ behavior: 'allow', updatedInput: { title: 'a' } }, 'mcp__desk__khac', 'deny']);
+  assert.deepEqual([got[0], a.data.tool, got[1].behavior], [{ behavior: 'allow', updatedInput: { title: 'a' } }, 'mcp__desk__mark', 'deny']);
   assert.deepEqual(Object.keys(r.calls[0].options.mcpServers), ['desk']);
   assert.equal(r.calls[0].options.strictMcpConfig, true);
-});
-
-test('mốc Claude đặt: thành tin `mark` của đúng card, tối đa 20 mỗi lượt; câu gõ thêm trong cùng lần chạy là lượt mới nên đếm lại', async () => {
-  let go; const gate = new Promise(r => { go = r; }), errs = [];
-  const r = chat({ dài: async function* (call, o, sid) {
-    const mark = async t => (await o.mcpServers.desk.instance._registeredTools.mark.handler({ text: t }, {})).isError === true;
-    yield init(sid);
-    for (let i = 1; i <= 21; i++) errs.push(await mark('mốc ' + i));
-    yield said('U1', text('một')); await gate;
-    yield replay(await call.read()); errs.push(await mark('lượt hai'));
-    yield said('U2', text('hai')); yield ok;
-  } });
-  const id = await r.askNow('dài'); await r.post(id, 'thêm'); go();
-  await until(() => doneOf(r.out, id));
-  const seen = r.out.filter(m => ['turn', 'mark'].includes(m.t) && m.card === id).map(m => m.text);
-  assert.deepEqual(seen, ['dài', ...Array.from({ length: 20 }, (_, i) => 'mốc ' + (i + 1)), 'thêm', 'lượt hai']);
-  assert.deepEqual(errs, [...Array(20).fill(false), true, false]);
 });
 
 test('bộ hướng dẫn: mọi lượt đều có, kể cả Không thư mục; là prompt tùy biến, không phải preset claude_code; lần hỏi tài khoản thì không', async () => {

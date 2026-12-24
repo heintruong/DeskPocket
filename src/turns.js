@@ -1,10 +1,10 @@
 // The turns of a card: one card is one piece of work, one turn is one thing you said and what came of it.
 // Pure functions that change the card in place; the desk (src/app.js) and scripts/turns-test.mjs share them.
-//   card.turns: [{id, text, atts, state: 'running'|'done'|'stopped'|'error', logs, events, stream, body, todos, lists, error}]
+//   card.turns: [{id, text, atts, state: 'running'|'done'|'stopped'|'error', logs, events, stream, body, todos, lists, error}]; todos: null until the backend sends a list in that turn
 //   card.queue: [{id, text, atts}] said while Claude was still busy, not read yet
 //   atts: the files that went along ([{name, kind, thumb?}], src/attach.js); these functions only carry them
 
-const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: [], lists: [], error: null });
+const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null });
 
 export const last = c => c.turns?.at(-1);
 export function enqueue(c, { id, text, atts = [] }) { (c.queue ??= []).push({ id, text, atts }); }
@@ -24,6 +24,15 @@ export function begin(c, t) {
 export function finish(c, state, { body, error } = {}) {
   const l = last(c); if (!l) return;
   Object.assign(l, { state, body: body ?? (l.stream || l.body), stream: '', error: error ?? null });
+}
+
+// Claude's list of steps, [{t, done, now?}] (now: at work on it), lives on across turns: this is the turn that
+// holds its latest version, an empty one too. A question in between does not hide it.
+export const listed = c => c?.turns?.findLast(t => t.todos);
+// A long list folds the steps that are over into one line; `fold` is empty for a short one
+export function foldTodos(l, max = 10) {
+  const long = l.length > max;
+  return { fold: long ? l.filter(x => x.done) : [], rows: long ? l.filter(x => !x.done) : l };
 }
 
 // What Claude never read, in the order it was typed: it goes back to the prompt box

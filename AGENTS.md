@@ -44,7 +44,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 ## 4. Quy trình
 
 1. **Tính năng mới hoặc thay đổi hành vi:** brainstorm → viết plan ngắn → chủ dự án duyệt → mới code. Plan nằm trong `docs/plans/<ngay>-<ten>.md` nếu dài hơn vài dòng.
-   - Plan đụng logic thuần (`src/wire.js`, `layout.js`, `marks.js`, `turns.js`, `folders.js`, `daemon/`) thì phần yêu cầu kèm bảng **đầu vào → đầu ra mong đợi**, gồm cả ca sai và ca biên. Mỗi dòng của bảng thành một ca trong bài test. Giao diện không cần bảng này.
+   - Plan đụng logic thuần (`src/wire.js`, `layout.js`, `turns.js`, `folders.js`, `daemon/`) thì phần yêu cầu kèm bảng **đầu vào → đầu ra mong đợi**, gồm cả ca sai và ca biên. Mỗi dòng của bảng thành một ca trong bài test. Giao diện không cần bảng này.
 2. **Sửa lỗi:** tìm nguyên nhân gốc trước. Sửa ở chỗ mọi luồng cùng đi qua, không vá từng chỗ.
 3. **Cập nhật tài liệu trong cùng lần thay đổi.** Đổi hành vi, API, token, chuẩn asset… thì sửa `docs/` ngay, không để "làm sau". Tài liệu trong `docs/` là hợp đồng cho người viết theme, vẽ nhân vật và backend sau này.
 4. **Git:**

@@ -10,6 +10,7 @@
 <style>
 /* Colors, radius, fonts… are CSS variables set by the active theme (src/themes/*.js). */
 *{box-sizing:border-box}
+html{--sub:color-mix(in srgb,var(--muted) 70%,var(--text))} /* small print that must stay readable: 4.5:1 on a card, on the desk */
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg,#F7F3EC);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer}
 input,textarea,select{font:inherit;color:inherit}
@@ -177,7 +178,7 @@ code,.mono{font-family:var(--mono)}
 .step.cur{color:var(--text)}
 .step.cur .s{border-color:var(--peri);border-top-color:transparent;animation:spin .8s linear infinite}
 .step.ok{color:var(--text)}
-.step.ok .s{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 32%,var(--card));color:var(--mint-t)}
+.step.ok .s,.td.ok .s{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 32%,var(--card));color:var(--mint-t)}
 .step.ok .s svg{width:10px;height:10px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .bar{height:5px;border-radius:5px;background:var(--hair);margin-top:11px;overflow:hidden}
@@ -471,10 +472,13 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .nq{font-size:12.5px;font-weight:600}
 .next .btn{height:28px}
 .todos{margin-top:10px;display:flex;flex-direction:column;gap:5px}
-.td{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
-.td .s{width:15px;height:15px;border-radius:5px;border:1.5px solid var(--line);display:grid;place-items:center;flex:none}
+.td{display:flex;align-items:flex-start;gap:8px;font-size:12.5px;line-height:1.45;overflow-wrap:anywhere;color:var(--sub)}
+.td .s{width:15px;height:15px;border-radius:5px;border:1.5px solid var(--muted);display:grid;place-items:center;flex:none;margin-top:1.5px}
+.td>:last-child{min-width:0}
 .td.ok{color:var(--text)}
-.td.ok .s{background:var(--mint);border-color:var(--mint);color:var(--mint-t)}
+.td.now{color:var(--text);font-weight:600}
+.td.now .s{border-radius:50%;border-color:var(--peri-t);border-top-color:transparent;animation:spin .8s linear infinite}
+@media (prefers-reduced-motion:reduce){.td.now .s,.step.cur .s{animation:none}}
 .td .s svg,.todos.all svg{width:10px;height:10px}
 .todos.all{flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--mint-t);font-weight:600}
 .errbox{margin-top:11px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;font-size:12.5px;color:var(--rose-t);background:color-mix(in srgb,var(--rose) 16%,var(--card))}
@@ -544,7 +548,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .frame{display:block;width:100%;height:min(60vh,560px);border:1px solid var(--hair);border-radius:10px;background:var(--card)}
 /* a work card floats on the desk; a card beside it (a document, Thành quả, Tiến độ) is a sheet lying on it: a ground close to the desk's,
    a drawn edge, no shadow. Its text sits on the sheet, no box inside; --muted is darkened there so small print stays readable */
-.card.doc{width:300px;--st:transparent;--paper:color-mix(in srgb,var(--card) 15%,var(--bg));--rim:color-mix(in srgb,var(--line) 50%,var(--edge));--sub:color-mix(in srgb,var(--muted) 70%,var(--text));background:var(--paper);box-shadow:0 0 0 1px var(--rim)}
+.card.doc{width:300px;--st:transparent;--paper:color-mix(in srgb,var(--card) 15%,var(--bg));--rim:color-mix(in srgb,var(--line) 50%,var(--edge));background:var(--paper);box-shadow:0 0 0 1px var(--rim)}
 .card.doc>div{--muted:var(--sub)}
 .card.doc:hover{box-shadow:0 0 0 1px var(--muted)}
 .card.doc.dragging{box-shadow:0 0 0 1px var(--rim),var(--shadow-hi)}
@@ -555,21 +559,11 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .card.doc .title svg{width:15px;height:15px;flex:none;color:var(--accent)}
 .docbox{max-height:260px;margin-top:8px;padding:0;border:0;border-radius:0;background:none;scrollbar-width:thin;scrollbar-color:var(--rim) transparent}
 .docbox code,.docbox pre{background:var(--card);border-color:var(--line)}
-/* Tiến độ: a rail of marks, the newest one stands out; a long list scrolls, "⋯" at an edge means more that way */
-.marksw{position:relative;margin-top:10px}
-.marksw::before,.marksw::after{content:"⋯";position:absolute;left:0;right:0;z-index:2;height:15px;line-height:13px;text-align:center;font-weight:700;color:var(--muted);background:var(--paper);opacity:0;pointer-events:none}
-.marksw::before{top:0}.marksw::after{bottom:0}
-.marksw.up::before,.marksw.down::after{opacity:1}
-.marks{display:flex;flex-direction:column;max-height:184px;overflow-y:auto;scrollbar-width:none}
-.mk{display:flex;align-items:baseline;gap:9px;padding:3.5px 0;font-size:12.5px;color:var(--muted);position:relative;flex:none}
-.mk:not(:last-child)::after{content:"";position:absolute;left:3.75px;top:14px;bottom:-8px;width:1.5px;background:var(--line)}
-.mk i{width:9px;height:9px;flex:none;border-radius:50%;background:var(--c,var(--line));transform:translateY(1px);position:relative;z-index:1}
-.mk.ai i{background:var(--paper);box-shadow:inset 0 0 0 2px var(--c)}
-.mk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mk time{font-size:11px;font-variant-numeric:tabular-nums}
-.mk.cur{color:var(--text);font-weight:600}.mk.cur span{white-space:normal}
-.mk.now i{animation:blinkdot 1s infinite}
-@media (prefers-reduced-motion:reduce){.mk.now i{animation:none}}
+/* Tiến độ: Claude's steps (.td); the ones that are over fold into one line when the list is long, and what is left scrolls */
+.prog{max-height:300px;overflow-y:auto;gap:7px;scrollbar-width:thin;scrollbar-color:var(--rim) transparent}
+.prog>*{flex:none}
+.prog summary{width:fit-content;cursor:pointer;font-size:12px;color:var(--muted);user-select:none}.prog summary:hover{color:var(--text)}
+.prog .todos{margin-top:7px;gap:7px}
 .docbox.said{max-height:132px}
 .thumb{margin-top:8px;height:180px;border:1px solid var(--hair);border-radius:9px;overflow:hidden}
 .thumbf{width:300%;height:300%;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}

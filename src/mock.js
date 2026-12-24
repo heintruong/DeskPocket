@@ -11,7 +11,7 @@
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
-// the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · files · plain Q&A.
+// the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · plain Q&A.
 
 import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
 import { SAY } from './attach.js';
@@ -24,7 +24,7 @@ const D = s => s.split('\n').map(l => ({ k: l[0], t: l.slice(2) }));
 const TASKS = [
   { card: { ref: 'DEV-142', title: 'Fix login redirect loop', summary: 'OAuth callback làm mất returnTo khi cookie session refresh trên Safari.',
             assignee: { name: 'Minh', color: 'peach' }, file: 'auth/callback.ts' },
-    work: { found: 'Tìm ra nguyên nhân: Safari làm mới cookie giữa chừng nên mất returnTo', chose: 'Chọn cách mang returnTo trong OAuth state, cookie chỉ để dự phòng', grep: 'returnTo', diff: D(`  @@ -31,7 +31,12 @@
+    work: { grep: 'returnTo', diff: D(`  @@ -31,7 +31,12 @@
 - const returnTo = req.cookies.returnTo
 + // Safari ITP refreshes the session cookie mid-flow: carry returnTo in OAuth state
 + const returnTo = decodeState(req.query.state).returnTo
@@ -38,7 +38,7 @@ const TASKS = [
             report: { title: 'Fix redirect loop', summary: 'Giữ returnTo qua lần refresh cookie, thêm test cho Safari ITP.' } } },
   { card: { ref: 'DEV-150', title: 'Add CSV export to reports', summary: 'Stream các dòng analytics đã lọc ra CSV chuẩn RFC-4180, có UTF-8 BOM cho Excel.',
             assignee: { name: 'An', color: 'peri' }, file: 'src/reports/export.ts' },
-    work: { found: 'Hàm cũ nối chuỗi bằng dấu phẩy nên vỡ khi ô có dấu phẩy', chose: 'Dùng csv-stringify có sẵn trong dự án, stream từng dòng', grep: 'exportReport', diff: D(`  @@ -14,9 +14,16 @@
+    work: { grep: 'exportReport', diff: D(`  @@ -14,9 +14,16 @@
 - return rows.map(r => Object.values(r).join(','))
 + import { stringify } from 'csv-stringify'
 + const BOM = '\\uFEFF'
@@ -51,7 +51,7 @@ const TASKS = [
             report: { title: 'CSV export added', summary: 'Dùng csv-stringify có sẵn, stream không buffer toàn bộ dữ liệu, kèm BOM cho Excel.' } } },
   { card: { ref: 'DEV-153', title: 'Update onboarding copy', summary: 'Làm mới tooltip empty-state và checklist chào mừng cho đợt launch Q4.',
             file: 'docs/welcome.md' }, // nobody assigned: a task card does not need an owner
-    work: { found: '14 chuỗi cần viết lại, key i18n giữ nguyên', chose: 'Viết lại theo giọng của trang chào mừng', grep: 'welcome', diff: D(`  @@ -3,6 +3,6 @@
+    work: { grep: 'welcome', diff: D(`  @@ -3,6 +3,6 @@
 -   "empty.title": "No data yet",
 +   "empty.title": "Bắt đầu với dự án đầu tiên",
 -   "empty.body": "Create something to get started.",
@@ -76,6 +76,7 @@ const pick = (text, cfg) =>
   : cfg?.mode === 'plan' || /kế hoạch|\bplan\b/i.test(text) ? 'plan'
   : /mockup|html|trang web|landing/i.test(text) ? 'mockup'
   : /tài liệu|viết doc|readme|hướng dẫn/i.test(text) ? 'doc'
+  : /dọn/i.test(text) ? 'tidy'
   : /tạo|dời|di chuyển|sửa|đổi tên|\bmove\b|rename/i.test(text) ? 'files'
   : 'chat';
 const short = t => { t = t.replace(/\s+/g, ' ').trim(); return (t[0]?.toUpperCase() + t.slice(1)).slice(0, 46) + (t.length > 46 ? '…' : ''); };
@@ -148,6 +149,7 @@ export const backend = {
     { label: 'Hỏi đáp', text: 'nên làm canvas hay sidebar? phân tích giúp' },
     { label: 'Kế hoạch', text: 'lên kế hoạch dời file ghi chú vào desk/' },
     { label: 'Sửa nhiều file', text: 'tạo thư mục desk/ và dời các file ghi chú vào đó' },
+    { label: 'Việc nhiều bước', text: 'dọn lại dự án trước khi ra bản mới' },
     { label: 'Tài liệu', text: 'viết tài liệu hướng dẫn cho người mới' },
     { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
     { label: 'Việc Jira', text: 'xem Jira, việc của tôi hôm nay' },
@@ -295,12 +297,17 @@ async function plan(c, desk, go, it) {
   }
 }
 
+// Claude's list of steps: at(n) = the first n are over and the next one is being worked on
+function steps(c, desk, ...names) {
+  let n = 0;
+  const send = () => desk.update(c, { todos: names.map((t, i) => ({ t, done: i < n, ...(i === n ? { now: true } : {}) })) });
+  return { at(i) { n = i; send(); }, add(...more) { names.push(...more); send(); }, drop(t) { names = names.filter(x => x !== t); send(); } };
+}
+
 async function files(c, desk, go, { cfg }) {
-  const todos = [{ t: 'Tìm file liên quan', done: false }, { t: 'Tạo thư mục desk/', done: false }, { t: 'Dời file và session chat', done: false }];
-  const tick = i => { todos[i].done = true; desk.update(c, { todos: [...todos] }); };
-  desk.update(c, { busy: 'đang làm…', todos: [...todos] }); desk.mood(c, 'type', 'làm nè!');
-  await read(c, desk, go, '› Glob **/*desk* · 6 file'); tick(0);
-  desk.mark(c, 'Có 6 file cần dời, 2 chỗ import trỏ tới chúng');
+  const list = steps(c, desk, 'Tìm file liên quan', 'Tạo thư mục desk/', 'Dời file và session chat');
+  desk.update(c, { busy: 'đang làm…' }); list.at(0); desk.mood(c, 'type', 'làm nè!');
+  await read(c, desk, go, '› Glob **/*desk* · 6 file'); list.at(1);
   if (!['edits', 'bypass'].includes(cfg?.mode)) { // auto-accept and bypass skip the question
     await go.step(600); desk.mood(c, 'wait', 'cần bạn duyệt!');
     const ok = await desk.permission(c, { tool: 'Bash', command: 'mkdir -p desk && git mv notes/desk*.md sessions/desk-*.jsonl desk/' });
@@ -308,9 +315,8 @@ async function files(c, desk, go, { cfg }) {
     if (!ok) return failed(c, desk, 'Không dời được file: bạn đã từ chối lệnh.');
   }
   desk.mood(c, 'type', 'dời nè…');
-  await read(c, desk, go, '› Bash mkdir -p desk'); tick(1);
-  await read(c, desk, go, '› Bash git mv … · 6 file'); tick(2);
-  desk.mark(c, 'Dời bằng git mv để giữ lịch sử, đã sửa lại import');
+  await read(c, desk, go, '› Bash mkdir -p desk'); list.at(2);
+  await read(c, desk, go, '› Bash git mv … · 6 file'); list.at(3);
   await finish(c, desk, go, 'Đã tạo `desk/`, dời 6 file cùng session chat vào đó và sửa 2 đường dẫn import.', { next: COMMIT, changes: [
       { path: 'desk/desk-idea.md', from: 'notes/desk-idea.md', status: 'renamed' },
       { path: 'desk/desk-plan.md', from: 'notes/desk-plan.md', status: 'renamed' },
@@ -328,6 +334,19 @@ async function files(c, desk, go, { cfg }) {
     ] }, 'xong rồi ✨');
 }
 
+/* ---- a long list of steps: over ten, so the ones that are over fold; Claude adds two and drops one on the way ---- */
+async function tidy(c, desk, go) {
+  const list = steps(c, desk, 'Đọc cấu trúc thư mục', 'Tìm file không còn ai dùng', 'Xóa import thừa', 'Gộp hai hàm định dạng ngày', 'Đổi tên biến khó hiểu',
+    'Tách phần đọc cấu hình', 'Viết test cho phần vừa tách', 'Cập nhật README', 'Soát lại lời báo lỗi trên giao diện', 'Chạy toàn bộ bài kiểm tra', 'Soát lại bản thay đổi', 'Viết ghi chú phát hành');
+  desk.update(c, { busy: 'đang dọn…' }); list.at(0); desk.mood(c, 'type', 'dọn nè!');
+  for (let i = 1; i <= 13; i++) {
+    await read(c, desk, go, `› Bash bước ${i}`); list.at(i);
+    if (i === 4) list.add('Sửa bài kiểm tra bị hỏng khi gộp hàm ngày', 'Báo lại các chỗ chưa chắc chắn');
+    if (i === 6) list.drop('Cập nhật README');
+  }
+  await finish(c, desk, go, 'Đã dọn xong. README không phải sửa nên tôi bỏ bước đó.', {}, 'sạch rồi ✨');
+}
+
 /* ---- devlog (shown as Jira, for the demo): one scenario among others ---- */
 async function devlog(c, desk, go) {
   desk.update(c, { busy: 'đọc Jira…' }); desk.mood(c, 'think', 'đọc Jira…');
@@ -339,13 +358,11 @@ async function task(c, desk, go, { text, cfg }) {
   const { card: k, work: w } = TASKS.find(t => text.toUpperCase().includes(t.card.ref)) ?? TASKS[0];
   desk.mood(c, 'type', 'typing!');
   await read(c, desk, go, `› Read ${k.file}`, `› Grep "${w.grep}" · 6 kết quả`);
-  desk.mark(c, w.found);
   const side = s => ({ text: w.diff.filter(l => (l.k === ' ' && !l.t.startsWith('@@')) || l.k === s).map(l => l.t).join('\n'), more: 0 });
   const ask = async data => { desk.mood(c, 'wait', 'cần bạn duyệt!'); const ok = await desk.permission(c, data); go.check(); desk.mood(c, 'type', 'typing!'); return ok; };
   if (!['edits', 'bypass'].includes(cfg?.mode) && !await ask({ tool: 'Edit', command: w.edit, change: { old: side('-'), new: side('+') } }))
     return failed(c, desk, 'Chưa sửa được file: bạn đã từ chối.');
   desk.log(c, `› Edit ${w.edit}  +${w.add} −${w.del}`);
-  desk.mark(c, w.chose);
   await go.step(600);
   const test = await ask({ tool: 'Bash', command: 'npm test' });
   await read(c, desk, go, ...(test ? ['› Bash npm test', '✓ 42 passed · 0 failed'] : ['✕ Bỏ qua test (bạn đã từ chối)']), `› Đọc lại ${w.edit}`);
@@ -362,4 +379,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, doc, mockup, plan, files, devlog, task };
+const SCENES = { chat, doc, mockup, plan, files, tidy, devlog, task };

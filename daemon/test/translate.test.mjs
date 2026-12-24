@@ -51,6 +51,7 @@ test('todos: 3 mục, cuối cùng đều done, không log TaskCreate', () => {
   const fin = td.at(-1).patch.todos;
   assert.equal(fin.length, 3);
   assert.ok(fin.every(x => x.done === true && typeof x.t === 'string'));
+  assert.ok(td.some(m => m.patch.todos.filter(x => x.now).length === 1), 'bản ghi thật có in_progress');
   assert.equal(out.some(m => m.t === 'log' && /Task(Create|Update|List|Get)/.test(m.line)), false);
 });
 
@@ -175,11 +176,74 @@ test('result khi còn câu chờ: gửi câu trả lời, chưa báo xong', () =
   assert.deepEqual(last(out).patch, { busy: 'đang nghĩ…', body: 'một', summary: 'một' });
 });
 
+test('todo: đang làm, xong, quay lại, đổi tên, xóa; id lạ, trạng thái lạ, không đổi gì: không gửi', () => {
+  const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) }), use = (name, input, id = 'u') => tr.feed({ type: 'assistant', parent_tool_use_id: null, uuid: 'a', message: { content: [{ type: 'tool_use', id, name, input }] } });
+  for (const id of ['1', '2']) {
+    use('TaskCreate', { subject: 'v' + id }, 't' + id);
+    tr.feed({ type: 'user', parent_tool_use_id: null, uuid: 'r', tool_use_result: { task: { id } }, message: { content: [{ type: 'tool_result', tool_use_id: 't' + id }] } });
+  }
+  const v = (t, done, now) => ({ t, done, ...(now ? { now: true } : {}) }), b = v('v2', false);
+  for (const [input, want] of [
+    [{ taskId: '1', status: 'in_progress' }, [v('v1', false, true), b]],
+    [{ taskId: '1', status: 'in_progress' }, null],
+    [{ taskId: '1', status: 'pending' }, [v('v1', false), b]],
+    [{ taskId: '1', status: 'in_progress', subject: 'mới' }, [v('mới', false, true), b]],
+    [{ taskId: '1', status: 'completed' }, [v('mới', true), b]],
+    [{ taskId: '1', status: 'in_progress' }, [v('mới', false, true), b]],
+    [{ taskId: '1', subject: ' ' }, null],
+    [{ taskId: '1', status: 'lạ' }, null],
+    [{ taskId: '9', status: 'completed' }, null],
+    [{ taskId: '1', description: 'x' }, null],
+    [{ taskId: '1', status: 'deleted' }, [b]],
+    [{ taskId: '1', status: 'completed' }, null],
+    [{ taskId: 2, status: 'deleted' }, []],
+  ]) { out.length = 0; use('TaskUpdate', input); assert.deepEqual(out.map(m => m.patch.todos), want ? [want] : [], JSON.stringify(input)); }
+});
+
 test('todo còn dở đi theo sang lượt mới', () => {
   const made = { type: 'user', parent_tool_use_id: null, uuid: 'r', tool_use_result: { task: { id: '1' } }, message: { content: [{ type: 'tool_result', tool_use_id: 't' }] } };
   const { out, tr } = run([{ type: 'assistant', parent_tool_use_id: null, uuid: 'a', message: { content: [{ type: 'tool_use', id: 't', name: 'TaskCreate', input: { subject: 'việc' } }] } }, made]);
   tr.next();
   assert.deepEqual(tr.todos(), [{ t: 'việc', done: false }]);
+});
+
+/** Một lời gọi tool Task* và kết quả của nó. */
+const task = (name, input, result, bad = false) => {
+  const id = 't' + Math.random();
+  return [{ type: 'assistant', parent_tool_use_id: null, uuid: 'a', message: { content: [{ type: 'tool_use', id, name, input }] } },
+    { type: 'user', parent_tool_use_id: null, uuid: 'r', tool_use_result: result, message: { content: [{ type: 'tool_result', tool_use_id: id, content: '', is_error: bad }] } }];
+};
+const create = (id, subject) => task('TaskCreate', { subject }, { task: { id, subject } });
+const row = (t, done, now) => ({ t, done, ...(now ? { now: true } : {}) });
+
+test('danh sách việc nối tiếp từ `tasks`: sửa được việc cũ, bản của lượt trước không đổi, xong hết vẫn giữ khi sang lượt', () => {
+  const old = new Map([['1', row('v1', true)], ['2', row('v2', true)]]), out = [];
+  const tr = createTranslator({ card: 'c1', emit: m => out.push(m), tasks: old });
+  const feed = ms => { out.length = 0; ms.forEach(m => tr.feed(m)); return out.map(m => m.patch?.todos); };
+  assert.deepEqual(feed(create('3', 'v3')), [[row('v1', true), row('v2', true), row('v3', false)]]);
+  assert.deepEqual(feed(task('TaskUpdate', { taskId: '1', status: 'in_progress' }, {})), [[row('v1', false, true), row('v2', true), row('v3', false)]]);
+  assert.deepEqual([...old.values()], [row('v1', true), row('v2', true)]);
+  const before = tr.tasks();
+  tr.next();
+  feed(task('TaskUpdate', { taskId: '1', status: 'completed' }, {}));
+  assert.deepEqual([before.get('1'), tr.tasks().get('1')], [row('v1', false, true), row('v1', true)]);
+});
+
+test('TaskCreate trả id đã có: Claude Code đánh số lại từ đầu, danh sách cũ bỏ đi', () => {
+  const { tr } = run([...create('1', 'cũ'), ...create('2', 'cũ 2'), ...create('1', 'mới')]);
+  assert.deepEqual(tr.todos(), [row('mới', false)]);
+});
+
+test('TaskList là nguồn đúng nhất: dựng lại danh sách, chỉ gửi khi khác; lỗi hay thiếu dữ liệu thì giữ nguyên', () => {
+  const T = (id, subject, status) => ({ id, subject, status, blockedBy: [] }), { out, tr } = run(create('9', 'lạc'));
+  const full = [T('1', 'v1', 'completed'), T('2', 'v2', 'in_progress'), T('3', 'v3', 'pending')], want = [row('v1', true), row('v2', false, true), row('v3', false)];
+  for (const [tasks, sent, bad] of [[full, want], [full, null], [undefined, null], ['x', null], [[], null, true], [[null, { subject: 'không id' }, ...full.slice(0, 1)], want.slice(0, 1)], [[], []], [[], null]]) {
+    out.length = 0;
+    for (const m of task('TaskList', {}, tasks && { tasks }, bad)) tr.feed(m);
+    assert.deepEqual(out.filter(m => m.patch?.todos).map(m => m.patch.todos), sent ? [sent] : [], JSON.stringify(tasks));
+  }
+  tr.feed(task('Other', {}, { tasks: full })[1]);
+  assert.deepEqual(tr.todos(), [], 'chỉ nhận từ TaskList');
 });
 
 test('khối chữ sau trong cùng một lượt cách khối trước một dòng trống, như `body`', () => {
