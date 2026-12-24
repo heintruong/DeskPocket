@@ -1,0 +1,47 @@
+// Telling you about a card while you are somewhere else: which change of state is worth a system notification, the page title, and a thin
+// layer over the browser's Notification. It knows no card and no setting: src/app.js calls it from the one place every state goes through.
+// A notification also shows on the lock screen: it says the state and the name of the work, never a command, a path or an answer.
+
+const KIND = { wait: 'need', error: 'error', done: 'done' }; // card status → kind; the others are no news (`stopped`: you did that yourself)
+const SAY = { need: 'Cần bạn duyệt', error: 'Có lỗi', done: 'Xong', lost: 'Mất kết nối với DeskPocket' };
+
+/** A card went from `prev` (none: it was just made, no news) to `next`: the kind of notification, or null. on: switched on and allowed by the browser; kinds: {need, error, done}. */
+export const shouldNotify = (prev, next, { away, on, kinds }) => away && on && prev && prev !== next && kinds[KIND[next]] ? KIND[next] : null;
+
+/** The connection went, and stopped `stopped` cards: one piece of news, not one per card. → the text under the title, or null for no notification.
+ *  It goes with the kind "Lỗi". silent: you know already (DeskPocket was opened in another tab). */
+export const lostNews = (stopped, { away, on, kinds, silent }) => away && on && kinds.error && !silent ? (stopped ? `${stopped} việc đang làm đã dừng` : '') : null;
+
+/** need: cards that need you; fresh: finished ones you have not looked at (not those you stopped). */
+export const tabTitle = (base, need, fresh) => (need ? `(${need}) ` : '') + (fresh ? `✓${fresh} ` : '') + base;
+
+const MAX = 80;
+const letters = new Intl.Segmenter('vi', { granularity: 'grapheme' }); // letters as you see them: a joined emoji, or a letter with its marks, is one
+// control characters count as spaces; the ones that turn the direction of the text could make a name read as something else: out
+const short = s => {
+  const l = [...letters.segment(s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim())].map(x => x.segment);
+  return l.length > MAX ? l.slice(0, MAX - 1).join('') + '…' : l.join('');
+};
+
+/* ---- the browser's side ---- */
+export const away = () => document.hidden || !document.hasFocus();
+/** 'granted' · 'denied' · 'default' (not asked yet) · 'none' (this browser has no notifications). */
+export const permission = () => globalThis.Notification?.permission ?? 'none';
+/** Only from a click of yours: the browser shows its own question. → the permission afterwards */
+export async function askPermission() {
+  try { await new Promise((ok, no) => Notification.requestPermission(ok)?.then(ok, no)); } catch {} // older Safari: a callback, no promise
+  return permission();
+}
+
+const shown = new Map(); // card id (or 'lost') → its notification, while it is there
+/** One per id: a new one takes the place of the one before (`tag`) and still alerts (`renotify`). open: runs when you click it. */
+export function show(kind, id, text, open) {
+  let n;
+  try { n = new Notification(SAY[kind], { body: short(text), tag: 'deskpocket-' + id, renotify: true, icon: 'assets/icon.svg' }); }
+  catch { return; } // Chrome on Android has the class but refuses to make one
+  shown.set(id, n);
+  n.onclick = () => { window.focus(); n.close(); open?.(); };
+  n.onclose = () => { if (shown.get(id) === n) shown.delete(id); }; // the one it replaced closes too, later
+}
+export function drop(id) { shown.get(id)?.close(); shown.delete(id); }
+export function clear() { for (const id of [...shown.keys()]) drop(id); }

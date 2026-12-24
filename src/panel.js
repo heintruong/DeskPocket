@@ -4,10 +4,15 @@ import { settingsHtml } from './desks.js';
 import { CFG, RISK } from './controls.js';
 import { mount } from './sprite.js';
 import { characterProblems } from './validate.js';
+import { permission, askPermission } from './notify.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
 const FIELD = { hairStyle: 'Đầu', outfit: 'Trang phục', accessory: 'Cầm tay', skin: 'Da', hair: 'Tóc/mũ', top: 'Áo', pants: 'Quần', shoes: 'Giày', accent: 'Điểm nhấn' };
+// why notifications cannot be switched on, by what the browser says
+const BLOCKED = { none: 'Trình duyệt này không hiện được thông báo.', default: 'Trình duyệt chưa cho phép hiện thông báo. Bấm Bật để được hỏi lại.',
+  denied: 'Trình duyệt đang chặn thông báo của DeskPocket. Bấm biểu tượng cạnh địa chỉ trang, cho phép Thông báo, rồi bật lại ở đây.' };
+let refused = false; // you pressed Bật and closed the browser's question
 let el, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, asking = false, busy = false;
@@ -24,6 +29,7 @@ export function initPanel(h) {
     else if (d.mode) { set({ mode: d.mode }); render(); }
     else if (d.chars) { set({ showChars: d.chars === 'on' }); render(); }
     else if (d.pin) { set({ autoPin: d.pin === 'on' }); render(); }
+    else if (d.notify) setNotify(d.notify === 'on');
     else if ('try' in d) hooks.preview();
     else if (d.sel) { sel = +d.sel; render(); }
     else if (d.pose) { pose = d.pose; big?.set(pose); el.querySelectorAll('[data-pose]').forEach(x => x.classList.toggle('on', x === b)); }
@@ -40,6 +46,7 @@ export function initPanel(h) {
     const t = e.target;
     if (t.dataset.acct) return saveAcct({ name: t.value }); // Enter, or the field lost focus
     if (t.dataset.cfg) return hooks.cfg({ [t.dataset.cfg]: t.value }); // redrawn by onChange below, like a pick on the top bar
+    if (t.dataset.kind) return set({ notify: { ...settings.notify, [t.dataset.kind]: t.checked } });
     if (t.dataset.set && t.dataset.set !== 'volume') set({ [t.dataset.set]: t.value });
     else if (t.dataset.c && t.tagName === 'SELECT') editChar(t.dataset.c, t.value);
     else return;
@@ -94,6 +101,18 @@ function renderAcct() {
   if (t.innerHTML !== rest) { rest = t.innerHTML; while (body.children.length > 1) body.lastChild.remove(); body.append(t.content); }
   lock();
 }
+// The switch is on only when the browser agrees; it is asked here, on your click, and nowhere else.
+async function setNotify(on) {
+  if (on) on = await askPermission() === 'granted', refused = !on;
+  set({ notify: { ...settings.notify, on } }); render();
+}
+function notifyHtml(seg) {
+  const p = permission(), { on, ...kinds } = settings.notify, ok = on && p === 'granted';
+  const why = p === 'none' || p === 'denied' || p === 'default' && (on || refused) ? BLOCKED[p] : ''; // on, but the permission was taken back since
+  return `<div class="fld"><span>Thông báo khi tôi ở chỗ khác</span>${seg('notify', [['on', 'Bật'], ['off', 'Tắt']], ok ? 'on' : 'off')}</div>
+    ${ok ? `<div class="kinds" role="group" aria-label="Báo khi">${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>` : ''}
+    <p class="hint" role="status">${why || 'Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác. Thông báo chỉ ghi trạng thái và tên việc.'}</p>`;
+}
 // text packs: all 6 colors; sheet packs: only the ramps the chosen sheet declares as swappable
 const colorFields = (P, c) => P.kind === 'sheet' ? Object.keys(P.SHEETS[c.sheet]?.swap || {}) : ['skin', 'hair', 'top', 'pants', 'shoes', 'accent'];
 
@@ -138,6 +157,7 @@ function render() {
     <div class="fld"><span>Chế độ</span>${seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode)}</div>
     <div class="fld"><span>Tự đưa ra bàn</span>${seg('pin', [['on', 'Bật'], ['off', 'Tắt']], settings.autoPin ? 'on' : 'off')}</div>
     <p class="hint">Bật: tài liệu, trang HTML và Thành quả (các file đã đổi) tự ra bàn cạnh card đã làm ra nó, tối đa 3 tài liệu mỗi lượt. Đóng một cái thì nó không tự ra lại.</p>
+    ${notifyHtml(seg)}
     <label class="fld"><span>Hiệu ứng</span><select data-set="fx">${choices('fx', styles)}</select></label>
     <label class="fld"><span>Âm thanh</span><select data-set="sound">${choices('sound', packs)}</select></label>
     <label class="fld"><span>Âm lượng</span><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume"></label>

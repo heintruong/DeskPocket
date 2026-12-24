@@ -17,7 +17,7 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 1. **Dễ thương nhưng chuyên nghiệp.** Màu pastel ấm, bo góc mềm, nhân vật pixel, hiệu ứng có hồn. Nhưng chữ rõ, bố cục gọn, không màu mè trên nội dung chính. Người dùng phải thấy vui khi làm việc, không thấy đang chơi game.
 2. **Một bàn làm việc, không phải khung chat.** Việc nằm thành card trên canvas, nối thành cây. Nhìn bàn là biết đang có những việc gì và chúng liên quan ra sao.
 3. **Kết quả trước, quá trình sau.** Card và khung chi tiết đưa câu trả lời, thay đổi, sản phẩm lên trên. Log và tool của lượt đã xong gập lại thành một dòng.
-4. **Việc cần bạn luôn thấy, làm bằng một cú bấm.** Quyết định (xin quyền, lựa chọn, kế hoạch) nằm ngay trên card. Dải "Việc của bạn" và phím `G` đưa bạn tới đúng chỗ. Tiêu đề tab đếm số việc chờ.
+4. **Việc cần bạn luôn thấy, làm bằng một cú bấm.** Quyết định (xin quyền, lựa chọn, kế hoạch) nằm ngay trên card. Dải "Việc của bạn" và phím `G` đưa bạn tới đúng chỗ. Tiêu đề tab đếm số việc chờ và việc vừa xong; ở chỗ khác thì có thông báo hệ thống, nếu người dùng bật.
 5. **Chuyển động và nhân vật có ý nghĩa, không cản việc.** Mỗi hiệu ứng kể một chuyện thật: card mới tới, việc xong, card bị đóng. Không trang trí suông. Không hiệu ứng nào che hay làm chậm nội dung.
 6. **Theo theme, không viết cứng.** Màu, hình khối, hiệu ứng, âm thanh, nhân vật đều đổi được bằng theme hoặc cài đặt. Giao diện chỉ đọc token.
 
@@ -121,7 +121,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Khung chat | `.thread`, `.turn` | Dùng chung cho card và khung chi tiết. Nút **Rẽ nhánh từ đây** hiện khi rê chuột, chỗ của nó luôn được chừa để chữ không nhảy |
 | Danh sách việc | `.wl`, `.wr`, `.wsel`, `.wgo` | Trong một lượt: mỗi dòng có ô chọn, mã, tên, chi tiết thu gọn hai dòng, nút **Tách ra**; đã tách thì thay bằng chip trạng thái của card đó |
 | Todo | `.todos` > `.td` (`.ok` xong, `.now` đang làm); `.prog` là khung của card Tiến độ | Cùng một dòng ở card việc và card Tiến độ. Ô vuông 15px: xong thì tick `mint-t` trên nền pha `mint` (như `.step.ok`), đang làm thì thành vòng tròn xoay viền `peri-t` (khác hẳn ô `.tick`), chữ đậm; giảm chuyển động thì đứng yên. Lượt đã dừng, lỗi hay xong thì không việc nào là đang làm: vẽ như chưa làm. Chưa làm thì chữ `--sub` (`muted` pha 30% `text`, đủ 4,5:1), viền ô `muted`. `.prog` cao tối đa 300px rồi cuộn; việc đã xong của danh sách dài nằm trong `<details>` |
-| Ô tick | `.tick` | Bật tắt một thứ ngay trên hàng đầu card (Tiến độ). `<input type="checkbox">` thật trong `<label>`, ô vuông cùng kiểu với ô chọn dòng `.wsel`, chữ 11.5px `muted`, không co: thư mục và mã co trước |
+| Ô tick | `.tick` | Bật tắt một thứ ngay trên hàng đầu card (Tiến độ), và chọn loại thông báo trong Cài đặt (`.kinds`, thẳng cột với ô điều khiển). `<input type="checkbox">` thật trong `<label>`, ô vuông cùng kiểu với ô chọn dòng `.wsel`, chữ 11.5px `muted`, không co: thư mục và mã co trước |
 | Thanh bôi đen | `#qbar` | Nổi cạnh đoạn đang bôi: Hỏi về đoạn này · Tách thành việc riêng |
 | Chữ đang chạy | `.stream` | Đoạn Claude đang viết dở, chữ thô 13px (khung chi tiết 13.5px). Đoạn đã xong thành markdown ngay và không vẽ lại nữa |
 | Viên thuốc nổi | `.ag-row`, toolbar, radio | Điều khiển nổi trên canvas |
@@ -147,6 +147,7 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 - **Nhãn nút** 1–3 chữ. Nhãn trạng thái dùng đúng bộ: Todo, Đang làm, Chờ bạn, Xong, Đã dừng, Lỗi.
 - **Báo lỗi** nói chuyện gì đã xảy ra và làm gì được tiếp: "Không dời được file: bạn đã từ chối lệnh." kèm nút **Thử lại**.
 - **Tính năng chưa có** báo thật thà bằng thông báo nhanh ("có ở bản thật"), không giả vờ chạy.
+- **Thông báo hệ thống:** tiêu đề là trạng thái ("Cần bạn duyệt", "Có lỗi", "Xong"), thân là tên việc, không gì khác. Mất kết nối: "Mất kết nối với DeskPocket", thân là số việc đã dừng. Nó hiện cả ở màn hình khóa nên không ghi lệnh, đường dẫn hay câu trả lời. Giọng nghiêm túc, không emoji.
 - **Bong bóng nhân vật** được phép tinh nghịch, rất ngắn, viết thường: "đọc nè…", "cần bạn duyệt!", "xong ✨". Chỉ ở bong bóng; nút, nhãn và lỗi giữ giọng nghiêm túc.
 - Giữ thuật ngữ quen thuộc của Claude Code khi người dùng đã biết (Plan mode, `/compact`, `@file`), không dịch gượng.
 

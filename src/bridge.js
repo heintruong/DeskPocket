@@ -40,8 +40,8 @@ function setAccounts(list) {
   tell();
 }
 
-function lost(note, action = null, error = CUT) {
-  const cards = [...byId.values()];
+function lost(note, action = null, error = CUT, silent = false) { // silent: người dùng tự gây ra, không cần báo
+  const cards = [...byId.values()], had = st.connected;
   byId = new Map(); idOf = new WeakMap(); lists.clear(); asked.clear(); // daemon bỏ mọi card khi đứt kết nối
   limits.clear(); // danh sách tài khoản thì giữ: tab vẫn hiện
   for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
@@ -50,9 +50,11 @@ function lost(note, action = null, error = CUT) {
   tell();
   for (const c of cards) { // phiên đã mất: card không chạy tiếp được nữa nên không mời Thử lại hay Tiếp tục
     if (c.queue.length) desk.unsent(c); // câu Claude chưa đọc quay lại ô gõ
-    if (['working', 'wait'].includes(c.status)) apply(c, { status: 'error', busy: null, error, retry: false });
-    else if (['error', 'stopped'].includes(c.status)) apply(c, { retry: false });
+    if (['error', 'stopped'].includes(c.status)) apply(c, { retry: false });
   }
+  const cut = cards.filter(c => ['working', 'wait'].includes(c.status));
+  if (had || cut.length) desk?.lost(cut, { error, silent }); // một lần cho cả sự kiện; các lần thử nối lại sau đó không tính
+  for (const c of cut) if (desk.alive(c)) effects(c, { status: 'error' });
   opened();
 }
 function stale() { // daemon chạy lại nên token mới: cookie của trang này không dùng được nữa
@@ -147,7 +149,7 @@ const ON = {
   accounts: m => setAccounts(m.list),
   bye() {
     es.close(); es = null; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
-    lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác. Hãy hỏi một câu mới.');
+    lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác. Hãy hỏi một câu mới.', true);
   },
   status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
   root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root(d, m.acct), d); },

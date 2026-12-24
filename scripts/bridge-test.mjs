@@ -10,13 +10,14 @@ let blobReply = () => [200, { id: 'b1', kind: 'image', size: 1 }]; const blobs =
 globalThis.fetch = async (url, o) => { if (url === '/blob') { blobs.push(o); const [status, m] = blobReply(); return { status, json: async () => m }; } const m = JSON.parse(o.body); sent.push(m); return { status: code, json: async () => reply(m) }; };
 const warns = []; console.warn = s => warns.push(s);
 const got = (t, f) => es.onmessage({ data: JSON.stringify({ t, ...f }) });
-const calls = [], live = new Set();
+const calls = [], losses = [], live = new Set();
 let answer, perm;
 const make = d => { const c = { queue: [], ...d }; live.add(c); return c; };
 const desk = {
   root: (d, on) => make({ ...d, desk: on }), child: (p, d) => make({ ...d, desk: p.desk }), alive: c => live.has(c), focus() {},
   // như desk thật: hết chờ thì hủy quyết định
   update: (c, p) => { if (p.status && p.status !== 'wait') answer?.(false); Object.assign(c, p); settle(c, p); },
+  lost(cs, { error, silent }) { losses.push([cs.length, silent]); for (const c of cs) this.update(c, { status: 'error', busy: null, error, retry: false }); },
   log: (c, l) => calls.push(['log', l]), stream: (c, t) => calls.push(['stream', t]),
   mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
   turn: (c, t) => { calls.push(['turn', c, t]); begin(c, t); }, unsent: (c, id) => { calls.push(['unsent', c]); (c.back ??= []).push(...unqueue(c, id).map(q => q.text)); },
@@ -249,6 +250,11 @@ reply = ok;
 assert.deepEqual([st.connected, r.status, r.retry, /giữa chừng/.test(r.error), sent.length, r.queue, root.status], [false, 'error', false, true, 0, [], 'done']);
 assert.deepEqual([halt.status, halt.retry, halt.queue, halt.back], ['stopped', false, [], []], 'card đã dừng: vẫn là Đã dừng, không mời Tiếp tục, câu của nút không vào ô gõ');
 assert.deepEqual(r.back.at(-1), 'chờ');
+const cutN = losses[0][0];
+assert.ok(cutN >= 1);
+assert.deepEqual(losses, [[cutN, false]], 'mất kết nối: báo cho bàn đúng một lần, mọi card trong một lời gọi');
+es.onerror(); await tick();
+assert.equal(losses.length, 1, 'thử nối lại mà vẫn hỏng: không báo thêm');
 welcome(); assert.ok(st.connected);
 assert.match(backend.blocked(r), /đã kết thúc/, 'giao diện chặn trước khi xóa chữ đang gõ');
 for (const f of [() => backend.retry(r, desk, {}), () => backend.prompt(r, 'q', desk, {}, 'u6'), () => backend.split(r, { turn: 'u1', items: [] }, desk)]) await assert.rejects(f, /đã kết thúc/);
@@ -257,7 +263,10 @@ backend.files('/y'); await tick();
 assert.equal(sent.at(-1).t, 'files', 'nối lại thì hỏi lại danh sách file');
 
 // tab khác chiếm: đóng hẳn, chỉ nối lại khi bấm
+got('root', { acct: 'claude', id: 'e1', data: { type: 'work', status: 'working' } }); got('root', { acct: B, id: 'e2', data: { type: 'work', status: 'wait' } });
+const pair = [...live].slice(-2);
 const old = es; got('bye', { reason: 'other-tab' });
+assert.deepEqual([losses.at(-1), pair.map(c => c.status)], [[2, true], ['error', 'error']], 'tab khác chiếm: card vẫn thành lỗi, nhưng không báo');
 assert.deepEqual([old.readyState, st.connected, st.action.label], [2, false, 'Dùng ở tab này']);
 old.onerror(); await tick();
 assert.equal(es, old, 'không tự nối lại');

@@ -19,6 +19,7 @@ import { pickDir } from './folders.js';
 import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js';
 import { attsTpl } from './att-view.js';
 import { mountWidgets } from './widgets.js';
+import * as notify from './notify.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 apply();
@@ -113,7 +114,8 @@ function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wir
 }
 function render(c){
  // "done" is news to you (the "Mới xong" pile of the strip) until you open, type into or jump to the card
- if(c.status!==c.was){c.fresh=stateOf(c.status).group==='done'&&c.type==='work';c.was=c.status;rows(c)}
+ // and, while you are not looking at the app, a system notification: every change of state, on any desk, comes through here
+ if(c.status!==c.was){tellAway(c,c.was);c.fresh=stateOf(c.status).group==='done'&&c.type==='work';c.was=c.status;rows(c)}
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
  paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
@@ -127,7 +129,7 @@ const soon=c=>{c.sq||=requestAnimationFrame(()=>{c.sq=0;if(alive(c))render(c)})}
 function closeCard(c){
  const all=[];(function walk(x){all.push(x);kids(x).forEach(walk)})(c);
  // the whole branch leaves the desk now (backend sees it gone, decisions resolve); only the picture takes its time
- for(const x of all){x.confirm?.cancel();cards.delete(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');
+ for(const x of all){x.confirm?.cancel();cards.delete(x.id);notify.drop(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');
   const g=edgeEls.get('e-'+x.id);if(g){g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
  backend.close?.(c,desk);
  if(c.art==='progress'&&alive(cards.get(c.src)))soon(cards.get(c.src)); // its box on the card loses the tick
@@ -177,6 +179,11 @@ const desk={
   settle(c,patch); // the answer, and how the turn ended: src/turns.js
   if(patch.context!=null)setContext(patch.context,c.desk);render(c);if(todos||patch.status)prog(c);
   const d=cards.get(c.pins?.changes);if(d){render(d);if(patch.changes)ping(d)} // its Thành quả card shows the last answer and the files
+ },
+ lost(cs,{error,silent}){ // the connection went: these cards stop with this error. One event, so at most one notification (silent: none)
+  cs=cs.filter(alive);cutting=true;
+  try{for(const c of cs){notify.drop(c.id);desk.update(c,{status:'error',busy:null,error,retry:false})}}finally{cutting=false}
+  const text=notify.lostNews(cs.length,{...notifyNow(),silent});if(text!=null)notify.show('lost','lost',text);
  },
  list(c,l){if(alive(c)){putList(c,l);render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
  stream(c,text){const t=last(c);if(alive(c)&&t){t.stream+=text;soon(c)}},
@@ -581,7 +588,7 @@ function showDesk(id){ // the composer stays as it is, with what you typed
  applyCam();syncDesk();
 }
 function dropDesk(id){ // its account is gone, and the backend dropped its cards already: they leave at once, no effects
- for(const c of [...cards.values()])if(c.desk===id){c.confirm?.cancel();cards.delete(c.id);selected.delete(c.id);c.decide?.settle(c.decide.cancel);edgeEls.delete('e-'+c.id)}
+ for(const c of [...cards.values()])if(c.desk===id){c.confirm?.cancel();cards.delete(c.id);notify.drop(c.id);selected.delete(c.id);c.decide?.settle(c.decide.cancel);edgeEls.delete('e-'+c.id)}
  layers.get(id).el.remove();layers.delete(id);if(mcard&&!alive(mcard))closeModal();
 }
 tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
@@ -610,10 +617,10 @@ const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s
 const agRow=c=>{const perm=c.decide?.kind==='perm',pickOne=c.decide?.kind==='choice';
  return `<div class="ag-it"><button data-go="${c.id}"><i style="--c:var(--${stateOf(c.status).color})"></i><span class="tt">${esc(cardName(c))}</span>${perm||pickOne?'':`<span class="sub">${esc(cardSub(c))}</span>`}</button>`+(pickOne?`<div data-id="${c.id}">${decideBox(c)}</div>`:'')
   +(perm?`<div class="ag-perm">${permBody(c.decide)}</div><div class="btns"><button class="btn pri" data-act="allow" data-id="${c.id}">Cho phép</button><button class="btn danger" data-act="deny" data-id="${c.id}">Từ chối</button></div>`:'')+`</div>`};
-function drawAgenda(){cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
- const p=piles(),counts={};let need=0; // the strip speaks about the desk on show; the tabs and the page title about every desk
- for(const c of cards.values()){const g=pileOf(c),n=counts[c.desk]??={you:0,run:0};if(g==='you'){n.you++;need++}else if(g==='run')n.run++}
- document.title=(need?`(${need}) `:'')+TITLE;drawTabs(counts);
+function drawAgenda(){drawTitle();cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
+ const p=piles(),counts={}; // the strip speaks about the desk on show; the tabs and the page title about every desk
+ for(const c of cards.values()){const g=pileOf(c),n=counts[c.desk]??={you:0,run:0};if(g==='you')n.you++;else if(g==='run')n.run++}
+ drawTabs(counts);
  agenda.classList.toggle('on',here().length>0);
  if(agOpen&&!p[agOpen].length)agOpen=null;
  const h=!PILES.some(([g])=>p[g].length)?`<span class="ag-calm">${I.check}Bàn yên tĩnh</span>`
@@ -621,6 +628,17 @@ function drawAgenda(){cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
   +(agOpen?`<div class="ag-list">${p[agOpen].map(agRow).join('')}</div>`:'');
  if(h!==agHTML){agenda.innerHTML=agHTML=h;watchPerm(agenda)} // rebuilding under the pointer would swallow a click
 })}
+// at once, not with the next frame: a hidden tab draws no frames, and that is when the title matters
+function drawTitle(){let need=0,done=0;for(const c of cards.values()){if(pileOf(c)==='you')need++;else if(c.status==='done'&&c.fresh)done++}document.title=notify.tabTitle(TITLE,need,done)} // ✓ is for finished work, not for what you stopped
+let cutting=false; // inside desk.lost
+const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
+function tellAway(c,was){
+ const k=!cutting&&notify.shouldNotify(was,c.status,notifyNow());
+ // a dialog is open (picking a folder…): changing desk under it would send what you are writing to another desk
+ if(k)notify.show(k,c.id,nameOf(c),()=>{if(!alive(c)||$('dialog[open]'))return;closeModal();showDesk(c.desk);goTo(c);select([c.id])});
+}
+// back at the app: what still hangs there goes. A little later, because a click on a notification also brings the window back and must land first
+for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>notify.away()||notify.clear(),300));
 function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
 function goTo(c){
  if(!alive(c))return;agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
