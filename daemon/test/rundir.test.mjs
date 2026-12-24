@@ -1,3 +1,4 @@
+import { WIN, mode, modeOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,9 +8,9 @@ import { spawnSync } from 'node:child_process';
 import { runDir, sweep } from '../rundir.js';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
-process.env.TMPDIR = path.join(base, 'tmp'); fs.mkdirSync(process.env.TMPDIR); // runDir chỉ ghi trong đây
+process.env.TMPDIR = process.env.TEMP = process.env.TMP = path.join(base, 'tmp'); fs.mkdirSync(process.env.TMPDIR); // runDir chỉ ghi trong đây
 process.on('exit', () => fs.rmSync(base, { recursive: true, force: true }));
-const dead = spawnSync(process.execPath, ['-e', '']).pid, mode = p => fs.lstatSync(p).mode & 0o777;
+const dead = spawnSync(process.execPath, ['-e', '']).pid;
 /** Như thể `p` thuộc người khác. */
 const foreign = (t, p) => { const real = fs.lstatSync; return t.mock.method(fs, 'lstatSync', (f, ...a) => { const s = real(f, ...a); if (f === p) s.uid += 1; return s; }); };
 
@@ -22,7 +23,8 @@ test('sweep: chỉ xóa thư mục thật, của mình, đúng tên, của tiế
   for (const n of [...gone, ...kept]) { fs.mkdirSync(path.join(at(n), 'att'), { recursive: true }); fs.writeFileSync(path.join(at(n), 'att', 'f'), 'f'); }
   fs.symlinkSync(out, path.join(at(gone[0]), 'link'));
   fs.writeFileSync(at(`dp-${dead}-ffffff`), 'file'); fs.symlinkSync(out, at(`dp-${dead}-llllll`));
-  foreign(t, at(other));
+  if (WIN) { kept.shift(); gone.push(other); kept.splice(kept.indexOf('dp-1-aaaaaa'), 1); fs.rmSync(at('dp-1-aaaaaa'), { recursive: true }); } // Windows: không có uid để biết của ai, và không có tiến trình số 1
+  else foreign(t, at(other));
   sweep(tmp);
   assert.deepEqual(fs.readdirSync(tmp).sort(), [...kept, `dp-${dead}-ffffff`, `dp-${dead}-llllll`].sort());
   assert.ok(kept.every(n => fs.existsSync(path.join(at(n), 'att', 'f'))));
@@ -33,12 +35,21 @@ test('sweep: chỉ xóa thư mục thật, của mình, đúng tên, của tiế
 test('runDir: bị dọn thì tạo lại đúng chỗ; chỗ cũ là symlink, của người khác, hay quyền khác 0700 thì mở thư mục mới', t => {
   const a = runDir(); assert.ok(a.startsWith(process.env.TMPDIR)); assert.equal(runDir(), a);
   fs.rmSync(a, { recursive: true });
-  assert.equal(runDir(), a); assert.equal(mode(a), 0o700); assert.deepEqual(fs.readdirSync(a).sort(), ['.git', 'empty']);
+  assert.equal(runDir(), a); assert.equal(modeOf(a), mode(0o700)); assert.deepEqual(fs.readdirSync(a).sort(), ['.git', 'empty']);
   const out = path.join(base, 'bay'); fs.mkdirSync(out, { mode: 0o700 });
   fs.rmSync(a, { recursive: true }); fs.symlinkSync(out, a);
   const b = runDir(); assert.notEqual(b, a); assert.deepEqual(fs.readdirSync(out), [], 'không ghi theo symlink');
+  if (WIN) return assert.equal(runDir(), b); // phần dưới là mode và uid
   fs.chmodSync(b, 0o755);
-  const c = runDir(); assert.notEqual(c, b); assert.equal(mode(c), 0o700);
+  const c = runDir(); assert.notEqual(c, b); assert.equal(modeOf(c), 0o700);
   const m = foreign(t, c), d = runDir(); m.mock.restore();
   assert.notEqual(d, c); assert.equal(runDir(), d);
+});
+
+test('xóa thư mục tạm không đi theo junction (Windows) hay symlink tới skill của dự án', () => {
+  const tmp = path.join(base, 'sweep2'), out = path.join(base, 'skill'), d = path.join(tmp, `dp-${dead}-skills`, 'cfg-1');
+  fs.mkdirSync(d, { recursive: true }); fs.mkdirSync(path.join(out, 'con-1'), { recursive: true }); fs.writeFileSync(path.join(out, 'con-1', 'SKILL.md'), 'x');
+  fs.symlinkSync(out, path.join(d, 's'), 'junction');
+  sweep(tmp);
+  assert.deepEqual([fs.readdirSync(tmp), fs.readFileSync(path.join(out, 'con-1', 'SKILL.md'), 'utf8')], [[], 'x']);
 });

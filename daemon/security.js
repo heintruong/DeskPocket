@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { realpathSync, statSync } from 'node:fs';
+import { WIN, realpath, oddName, remote } from './paths.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -21,6 +22,7 @@ export function staticPath(root, urlPath) {
   if (p.includes('\0')) return null;
   if (p === '/') p = '/index.html';
   let abs = path.resolve(root, '.' + p);
+  if (WIN && oddName(abs)) return null; // `/src/con` là thiết bị, không phải file
   /** @param {string} f */
   const real = (f) => { try { return realpathSync(f); } catch (e) { if (/** @type {any} */ (e).code === 'ENOENT') return f; throw e; } };
   let r;
@@ -36,15 +38,16 @@ export function staticPath(root, urlPath) {
  * @param {string} cwd
  */
 export function sameFolder(cwd) {
-  try { return path.isAbsolute(cwd) && realpathSync(cwd) === cwd && statSync(cwd).isDirectory(); } catch { return false; }
+  try { return path.isAbsolute(cwd) && realpath(cwd) === cwd && statSync(cwd).isDirectory(); } catch { return false; }
 }
 
 /** @param {string|null} input @returns {Promise<{cwd: string|null, error?: string}>} */
 export async function resolveFolder(input) {
   if (input === null) return { cwd: null };
   try {
-    const p = input === '~' || input.startsWith('~/') ? path.join(os.homedir(), input.slice(1)) : input;
+    const p = input === '~' || input.startsWith('~/') || (WIN && input.startsWith('~\\')) ? path.join(os.homedir(), input.slice(1)) : input;
     const cwd = await fs.realpath(p);
+    if (WIN && (remote(cwd, cwd) || oddName(cwd))) throw new Error('thiết bị'); // ổ mạng thì được
     if (!(await fs.stat(cwd)).isDirectory()) return { cwd: null, error: 'Đây không phải thư mục.' };
     return { cwd };
   } catch {

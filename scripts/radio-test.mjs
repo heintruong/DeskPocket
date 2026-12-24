@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { CHANNELS, trackUrl, createRadio } from '../src/radio.js';
 
+mock.timers.enable({ apis: ['setTimeout'] }); // từ đầu: hẹn 20 giây thật còn treo thì bài này 20 giây mới thoát
+
 assert.deepEqual(CHANNELS.map((c) => c.name), ['Late Night Jazz', 'Rainy Day Jazz', 'Morning Coffee Jazz', 'Cozy Fireside Jazz', 'Study Jazz', 'City Jazz After Dark', 'Upbeat Jazz']);
 const all = CHANNELS.flatMap((c) => c.tracks);
 assert.ok(CHANNELS.every((c) => c.tracks.length === 15));
@@ -69,7 +71,7 @@ function setup(id) {
 }
 { // trình duyệt không cho phát; phím nhạc dừng và phát
   const a = setup(); a.audio.reject = Object.assign(new Error(), { name: 'NotAllowedError' });
-  a.r.toggle(); await new Promise((f) => setTimeout(f)); assert.ok(!a.r.on && !a.r.busy);
+  a.r.toggle(); await new Promise((f) => setImmediate(f)); assert.ok(!a.r.on && !a.r.busy);
   const b = setup(); b.r.toggle(); b.fire('playing');
   b.audio.pause(); assert.ok(!b.r.on);
   b.audio.play(); b.fire('play'); assert.ok(b.r.on);
@@ -99,7 +101,6 @@ function setup(id) {
   assert.equal(audio.loads.length, 3); assert.ok(r.failed);
 }
 // chờ tải quá 20 giây, đồng hồ giả
-mock.timers.enable({ apis: ['setTimeout'] });
 const tick = (s) => mock.timers.tick(s * 1000);
 { // tải lần đầu mà treo: dừng, báo đúng một lần, không nhảy bài; bấm phát thì tải lại đúng bài
   const x = setup(), { audio, fire, r } = x;

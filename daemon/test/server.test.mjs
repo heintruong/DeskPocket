@@ -1,4 +1,5 @@
 // Chạy daemon/server.js thật ở một cổng trống: HOME tạm, không có đăng nhập, API trỏ vào cổng chết nên không thể gọi Claude thật.
+import { WIN, envOf, mode, modeOf } from '../../scripts/fake-home.mjs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -11,11 +12,13 @@ import { fileURLToPath } from 'node:url';
 
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
 let home, tmp, port, child, cookie, err = '';
+const kids = []; // mọi daemon đã chạy: một bài hỏng giữa chừng cũng không để lại tiến trình nào
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 async function start() {
   port = await freePort();
-  child = spawn(process.execPath, [SERVER, '--port', String(port)], { env: { PATH: process.env.PATH, TMPDIR: tmp, HOME: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child = spawn(process.execPath, [SERVER, '--port', String(port)], { env: { ...envOf(home, tmp), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  kids.push(child);
   child.stderr.on('data', d => { err += d; });
   await new Promise((r, rej) => { child.stdout.once('data', r); child.once('exit', () => rej(new Error('daemon thoát: ' + err))); });
 }
@@ -35,12 +38,16 @@ const origin = () => `http://localhost:${port}`;
 const post = (m, h = {}) => req('/msg', { method: 'POST', body: typeof m === 'string' ? m : JSON.stringify(m), headers: { cookie, origin: origin(), ...h } });
 
 before(async () => {
-  home = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-test-'));
+  home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-test-')), 'home'); // cấp ngoài cũng của bài này: tên thoát ra (`../x`) là thấy, và không lẫn với file có sẵn trong thư mục tạm chung
+  fs.mkdirSync(home);
   tmp = path.join(home, 'tmp'); fs.mkdirSync(tmp); // mọi thứ daemon ghi ra đĩa nằm trong đây
   await start();
   cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
 });
-after(() => { child.kill('SIGKILL'); fs.rmSync(home, { recursive: true, force: true }); });
+after(async () => {
+  for (const c of kids) if (c.exitCode === null && c.signalCode === null) { const gone = new Promise(r => c.once('exit', r)); c.kill('SIGKILL'); await gone; }
+  fs.rmSync(path.dirname(home), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // Windows: file còn mở thì chưa xóa được
+});
 
 test('đường dẫn hỏng, method lạ: có mã lỗi, daemon không chết', async () => {
   for (const p of ['//', '///', '//a', '/%', '/%zz', '/%00', '/src', '/src/', '/src/vendor', '/../daemon/server.js', '/daemon/server.js', '/AGENTS.md', '/.git', '/khong-co', '//events', 'http://[', '/?a=%'])
@@ -98,12 +105,12 @@ test('/blob: đủ các lớp của /msg, trần 5 MB và 50 MB, loại theo byt
     assert.deepEqual([r.code, JSON.parse(r.text).code], [404, 'att-tab'], String(acct));
   }
   // loại khác: trên đĩa, đúng 50 MB thì nhận, hơn thì cắt kể cả khi không khai cỡ (chunked), không để lại gì
-  const disk = () => fs.readdirSync(tmp, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name));
+  const disk = () => fs.readdirSync(tmp, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).filter(f => !WIN || path.relative(tmp, f).startsWith(`dp-${child.pid}-`)); // Claude Code trên Windows cũng để file của nó trong thư mục tạm
   const zip = await up(Buffer.alloc(50 * 1024 * 1024), { 'dp-name': encodeURIComponent('../../x.ZIP') });
   assert.deepEqual([zip.code, JSON.parse(zip.text).kind, JSON.parse(zip.text).size], [200, 'other', 50 * 1024 * 1024]);
   const [on] = disk(), dir = path.dirname(on);
   assert.equal(path.basename(on), JSON.parse(zip.text).id + '.zip');
-  assert.deepEqual([disk().length, fs.statSync(on).mode & 0o777, fs.statSync(dir).mode & 0o777], [1, 0o600, 0o700]);
+  assert.deepEqual([disk().length, modeOf(on), modeOf(dir)], [1, mode(0o600), mode(0o700)]);
   const big = await up(Buffer.alloc(50 * 1024 * 1024 + 1), { 'transfer-encoding': 'chunked' });
   assert.deepEqual([big.code, JSON.parse(big.text).code, disk().length], [413, 'att-huge', 1]);
   const none = await req('/msg', { method: 'POST', headers: { cookie, origin: origin() }, body: JSON.stringify({ t: 'ask', acct: 'claude', text: 'x', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [JSON.parse(zip.text).id], req: 9 }) });
@@ -170,8 +177,8 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   const again = await req('/events', { headers: { cookie }, keep: true });
   assert.match(String(await new Promise(r => again.res.once('data', r))), /"t":"welcome".*"auth":false/, 'lần nối sau biết luôn');
   again.res.destroy();
-  assert.equal(fs.statSync(path.join(home, '.deskpocket')).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(path.join(home, '.deskpocket', 'accounts.json')).mode & 0o777, 0o600);
+  assert.equal(modeOf(path.join(home, '.deskpocket')), mode(0o700));
+  assert.equal(modeOf(path.join(home, '.deskpocket', 'accounts.json')), mode(0o600));
 });
 
 test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang được nạp làm khung', async () => {
@@ -190,7 +197,7 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
   for (const d of ['sandbox allow-scripts', "default-src 'none'", "frame-ancestors 'self'"]) assert.ok(f.headers['content-security-policy'].split('; ').includes(d), d);
 });
 
-test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạm', async () => {
+test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạm', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM, không handler nào chạy: xem bài "chết đột ngột"' }, async () => {
   const mine = () => fs.readdirSync(tmp).filter(d => d.startsWith(`dp-${child.pid}-`));
   assert.equal(mine().length, 1);
   const { res } = await req('/events', { headers: { cookie }, keep: true }), desk = path.join(home, '.deskpocket'); // chưa đăng nhập và API là cổng chết: lượt này không tới được Claude
@@ -200,7 +207,7 @@ test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạ
   child.kill('SIGTERM');
   assert.equal(await code, 0);
   assert.equal(mine().length, 0);
-  assert.deepEqual([fs.readdirSync(desk).sort(), fs.statSync(path.join(desk, 'desk-claude.json')).mode & 0o777], [['accounts.json', 'desk-claude.json', 'empty'], 0o600]);
+  assert.deepEqual([fs.readdirSync(desk).sort(), modeOf(path.join(desk, 'desk-claude.json'))], [['accounts.json', 'desk-claude.json', 'empty'], mode(0o600)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(desk, 'desk-claude.json'), 'utf8')).cards.map(c => [c.id, c.turns[0].text]), [['d1', 'giữ câu này']]);
 });
 
@@ -210,6 +217,10 @@ test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ
   cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
   const sse = await req('/events', { headers: { cookie }, keep: true });
   await new Promise(r => sse.res.once('data', r));
+  const saved = () => { try { return fs.readFileSync(path.join(home, '.deskpocket', 'desk-claude.json'), 'utf8').includes('còn sau khi chết'); } catch { return false; } };
+  assert.equal(JSON.parse((await post({ t: 'ask', req: 1, acct: 'claude', text: 'còn sau khi chết', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [] })).text).t, 'ok');
+  for (let i = 0; i < 400 && !saved(); i++) await new Promise(r => setTimeout(r, 20));
+  assert.ok(saved(), 'bàn nằm trên đĩa mà không cần tắt êm');
   await req('/blob', { method: 'POST', body: Buffer.from([0, 1]), headers: { cookie, origin: origin(), 'dp-acct': 'claude' } });
   assert.equal(had().length, 1);
   const gone = new Promise(r => child.once('exit', r)); sse.res.on('error', () => {});
@@ -219,6 +230,9 @@ test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ
   for (const d of [path.join(tmp, live), path.join(tmp, 'dp-test-abcdef'), out]) fs.mkdirSync(d);
   fs.writeFileSync(path.join(out, 'x'), 'x'); fs.symlinkSync(out, path.join(tmp, link));
   await start();
+  cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
+  const back = await req('/events', { headers: { cookie }, keep: true }); let got = ''; back.res.on('error', () => {});
+  await new Promise(r => back.res.on('data', c => { got += c; if (got.includes('còn sau khi chết')) r(); })); back.res.destroy(); // bàn về lại
   for (let i = 0; i < 200 && had().length > 1; i++) await new Promise(r => setTimeout(r, 5));
   assert.deepEqual(had(), [link]);
   assert.ok(fs.existsSync(path.join(tmp, live)) && fs.existsSync(path.join(tmp, 'dp-test-abcdef')) && fs.existsSync(path.join(out, 'x')));

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const runs = ['check.mjs', ...readdirSync(new URL('.', import.meta.url)).filter(f => f.endsWith('-test.mjs')).sort()].map(f => [`scripts/${f}`]);
-runs.push(['--test', 'daemon/']);
+runs.push(['--test', 'daemon/test/*.test.mjs']); // mẫu tên, không phải thư mục: Node trên Windows hiểu thư mục là một module
 
 const LIMIT = 120; // seconds each run may take (all of them together need a few)
 const failed = [];

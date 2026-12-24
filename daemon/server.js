@@ -47,7 +47,7 @@ const emit = (msg) => { if (sse) send(sse, msg); };
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const accounts = createAccounts({
   home: os.homedir(), // các instance Claude Code nằm ở đây (~/.claude, ~/.claude-<tên>); danh sách tab ở ~/.deskpocket
-  claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, 'claude'), // đi kèm SDK
+  claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'claude.exe' : 'claude'), // đi kèm SDK
   query, emit, allowBypass: ALLOW_BYPASS, spawn,
 });
 accounts.refresh();

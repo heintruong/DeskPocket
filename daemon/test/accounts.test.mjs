@@ -1,4 +1,5 @@
 // Tài khoản: `spawn` và `query` giả, thư mục nhà giả trong thư mục tạm. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
+import { mode, modeOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,7 +49,13 @@ test('envFor: claude nguyên vẹn; instance khác có thư mục riêng trong t
   assert.deepEqual(envFor('claude', '/h', env), env);
   assert.equal('CLAUDE_CONFIG_DIR' in envFor('claude', '/h', { ...env, CLAUDE_CONFIG_DIR: '/h/.claude-worker' }), false, 'daemon chạy từ một instance khác: tab claude vẫn là mặc định');
   assert.equal('CLAUDE_CONFIG_DIR' in envFor('claude', '/h', env), false);
-  assert.deepEqual(envFor('claude-worker', '/h', env), { PATH: '/bin', ANTHROPIC_BASE_URL: 'u', CLAUDE_CONFIG_DIR: '/h/.claude-worker' });
+  assert.deepEqual(envFor('claude-worker', '/h', env), { PATH: '/bin', ANTHROPIC_BASE_URL: 'u', CLAUDE_CONFIG_DIR: path.join('/h', '.claude-worker') });
+});
+
+test('envFor trên Windows: tên biến viết hoa thường kiểu nào cũng là một biến', { skip: process.platform !== 'win32' && 'chỉ Windows không phân biệt hoa thường ở tên biến' }, () => {
+  const env = { Path: 'p', Anthropic_Api_Key: 'k', claude_config_dir: 'x' };
+  assert.deepEqual(envFor('claude', '/h', env), { Path: 'p', Anthropic_Api_Key: 'k' });
+  assert.deepEqual(envFor('claude-w', '/h', env), { Path: 'p', CLAUDE_CONFIG_DIR: path.join('/h', '.claude-w') });
 });
 
 const BAD = ['../x', 'claude/../x', 'claude-/../x', 'Claude-A', 'claude-', 'claude--a', 'claude-a-', 'claude-a b', 'claude-á', 'claude-a\n', '.claude', 'claudex', 'main', '', 'claude-' + 'a'.repeat(34),
@@ -71,9 +78,9 @@ test('thêm, đổi tên, mở lại: danh sách còn nguyên; file 0600, thư m
   for (const [name, color] of [['', 'rose'], ['   ', 'rose'], ['x'.repeat(25), 'rose'], [1, 'rose'], ['x', 'red'], ['x', '__proto__']])
     assert.equal((await a.handle['acct-set']({ acct: id, name, color })).ok, false, `${name} ${color}`);
   assert.equal((await a.handle['acct-set']({ acct: 'lạ', name: 'x', color: 'rose' })).ok, false);
-  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
-  assert.equal(fs.statSync(path.join(dir, 'accounts.json')).mode & 0o777, 0o600);
-  assert.equal(fs.statSync(path.join(home, '.claude-worker')).mode & 0o777, 0o700);
+  assert.equal(modeOf(dir), mode(0o700));
+  assert.equal(modeOf(path.join(dir, 'accounts.json')), mode(0o600));
+  assert.equal(modeOf(path.join(home, '.claude-worker')), mode(0o700));
   assert.deepEqual(fs.readdirSync(dir), ['accounts.json'], 'không còn thư mục accounts/');
   assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).version, 2);
   assert.deepEqual(make().list().map(x => [x.id, x.name, x.color]), [['claude', 'Cá nhân', 'peri'], [id, 'Việc công ty', 'rose']]);
@@ -99,7 +106,7 @@ test('mở instance có sẵn: không đổi quyền, không ghi đè gì trong 
   fs.writeFileSync(path.join(d, '.credentials.json'), 'bí mật');
   fs.writeFileSync(path.join(d, 'settings.json'), '{"a":1}');
   assert.equal(await add('claude-old'), 'claude-old');
-  assert.equal(fs.statSync(d).mode & 0o777, 0o755);
+  assert.equal(modeOf(d), mode(0o755));
   assert.deepEqual([fs.readdirSync(d).sort(), fs.readFileSync(path.join(d, '.credentials.json'), 'utf8'), fs.readFileSync(path.join(d, 'settings.json'), 'utf8')],
     [['.credentials.json', 'settings.json'], 'bí mật', '{"a":1}']);
   fs.symlinkSync(outside, path.join(home, '.claude-link'));
@@ -226,8 +233,8 @@ test('đóng tab: không gọi claude, thư mục instance còn nguyên, mở l�
   assert.equal(out.find(m => m.t === 'root').acct, id);
   a.disconnectAll(); await a.idle();
   assert.deepEqual(await a.handle['acct-remove']({ acct: id }), { ok: true });
-  assert.deepEqual([spawns.length, a.list().map(x => x.id), a.of(id), fs.readdirSync(d), fs.readFileSync(path.join(d, '.credentials.json'), 'utf8'), fs.statSync(d).mode & 0o777],
-    [0, ['claude'], undefined, ['.credentials.json'], 'bí mật', 0o700]);
+  assert.deepEqual([spawns.length, a.list().map(x => x.id), a.of(id), fs.readdirSync(d), fs.readFileSync(path.join(d, '.credentials.json'), 'utf8'), modeOf(d)],
+    [0, ['claude'], undefined, ['.credentials.json'], 'bí mật', mode(0o700)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).list.map(x => x.id), ['claude']);
   assert.match((await a.handle['acct-remove']({ acct: id })).message, /không còn/, 'tin đóng thứ hai');
   assert.equal(await add('claude-w'), id);

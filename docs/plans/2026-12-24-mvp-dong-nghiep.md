@@ -1,0 +1,177 @@
+# MVP cho đồng nghiệp: Jira và test web
+
+Trạng thái: **đã duyệt** (24/12), lát 0 đã đo xong.
+
+Chủ dự án bổ sung khi duyệt: "môi trường làm việc chính của đồng nghiệp là Windows, nên Windows cần được hỗ trợ tốt. Ngoài ra các mcp như bsk cũng cần chạy tốt. Như claude itself".
+
+## Mục tiêu
+
+Lời chủ dự án (24/12): "xong mvp dùng được để đưa vào sử dụng thực tế cho đồng nghiệp check task Jira, test task trên các web production/stage/develop rồi update thông tin vào task,…"
+
+Một vòng làm việc hoàn chỉnh trên bàn:
+
+1. Hỏi "việc của tôi hôm nay" → danh sách task Jira hiện thành dòng, mở dòng nào thì thành card dòng đó (đã có sẵn cơ chế danh sách và tách việc).
+2. Trong card: "test task này trên stage" → Claude đọc task, mở trình duyệt, làm theo các bước, chụp ảnh.
+3. Claude soạn kết quả (đạt hay không, các bước, ảnh). Người dùng xem trên card, bấm cho phép thì comment, ảnh và trạng thái mới lên Jira.
+
+**Không làm ở bản này:** tạo task mới, sửa mô tả task, Confluence, chạy test theo lịch, nhiều người chung một bàn, server chung, tự viết file test Playwright.
+
+**Coi là hỏng nếu:** có gì lên Jira hoặc thay đổi dữ liệu trên production mà người dùng chưa thấy và chưa bấm cho phép.
+
+## Đã đo (24/12, Haiku thật, hai máy chủ MCP giả chạy trên máy)
+
+| Câu hỏi | Kết quả |
+|---|---|
+| `locked()` của daemon có cho thêm máy chủ công cụ không | Có, cả HTTP lẫn tiến trình con, ở card có và không có thư mục |
+| Header chứa token có được gửi không | Có |
+| Công cụ mới có dừng xin quyền không | Có, mọi lần gọi đều qua `canUseTool`; từ chối comment thì máy chủ không nhận được gì |
+| Tiến trình công cụ có nằm trong sandbox của Claude Code không | **Không**: nó ghi file ngoài thư mục và ra mạng được. Lớp bảo vệ là thẻ xin quyền, không phải sandbox |
+
+Đo thêm trên máy Windows 11 thật ("Dev PC", Node 24, bản `main` chép vào thư mục tạm, thư mục nhà giả):
+
+| Câu hỏi | Kết quả |
+|---|---|
+| Bộ test chạy trên Windows | Giao diện qua 13/14 bài (hỏng `radio-test`). Daemon hỏng 19 ca và có một bài treo quá 100 giây nên chưa có số đủ; phần lớn vì quyền file kiểu Unix, và vì Windows lấy thư mục nhà từ `USERPROFILE` chứ không từ `HOME` |
+| Claude khởi động với `locked()` hiện tại | **Không**: "Sandbox required but unavailable". Phải có `failIfUnavailable: false` trên Windows |
+| `t4c-jira` thật, Haiku, chỉ tìm task | Nối được, 67 công cụ, tìm task thành công |
+| Công cụ có khai là chỉ đọc không | `t4c-jira`: 39/67 công cụ khai `readOnly`. `bsk mcp`: 11 công cụ, không cái nào khai |
+| Chế độ "Bỏ qua hỏi quyền", chỉ có `canUseTool` | Lệnh ghi **chạy luôn, không hỏi** |
+| Như trên, thêm hook `PreToolUse` trả `ask` | Thẻ hiện, lệnh không chạy. Đúng trên cả macOS và Windows |
+
+Chưa đo: Claude điều khiển web qua `bsk`, `jira_add_comment_with_images`, ghi vào Jira thật.
+
+## Cách làm đề xuất
+
+### MCP: nạp máy chủ người dùng đã cài, như Claude Code
+
+Daemon đọc máy chủ khai ở mức người dùng trong cấu hình của instance (`~/.claude.json`, hay `.claude.json` trong thư mục instance) và đưa vào `mcpServers`. `t4c-jira`, `bsk` và máy chủ khác đều đi đường này. Chưa nạp ở bản đầu: connector của claude.ai, máy chủ do plugin mang theo.
+
+### Jira: dùng lại máy chủ `t4c-jira` đang có
+
+Chủ dự án (24/12): Jira nằm trên site riêng của công ty, và Claude Code hằng ngày đã thao tác qua máy chủ MCP `t4c-jira`. Vì vậy **không** tự viết công cụ Jira và **không** có ô dán token.
+
+Đã xem lịch sử Claude Code trên Mac này (chỉ đếm tên công cụ và tên trường): 309 lần gọi, tất cả từ các phiên SSH, thư mục `C:\workspace\…`. Tức là `t4c-jira` được cài trên một **máy Windows**, trên Mac này không có.
+
+- `strictMcpConfig` giữ nguyên: chỉ máy chủ do daemon đưa vào mới được nạp.
+- Cấu hình nằm trong `.mcp.json` của dự án thì là lệnh do repo quyết định, nên phải hiện lệnh cho người dùng đồng ý một lần. Lệnh đổi thì hỏi lại.
+- DeskPocket không chép, không ghi log, không gửi ra trang phần `env` và `headers` của cấu hình.
+- Quyền ghi theo **đúng tên** công cụ. Công cụ không có trong bảng (tạo task, sửa sprint…) thì hỏi từng lần. Riêng `jira_delete_issue` bị từ chối.
+- Việc hỏi phải nằm ở hook `PreToolUse`, không chỉ ở `canUseTool`: xem kết quả đo.
+
+| Nhóm | Công cụ |
+|---|---|
+| Đọc | `jira_search`, `jira_get_issue`, `jira_get_issue_images`, `jira_get_transitions`, `jira_download_attachments` (nếu nó ghi file ra máy thì bỏ) |
+| Ghi, luôn hỏi | `jira_add_comment`, `jira_add_comment_with_images`, `jira_edit_comment`, `jira_transition_issue` |
+
+### Chạy trên Windows
+
+Tài liệu Claude Code trên web ghi sandbox không chạy trên Windows thường, chỉ chạy trong WSL2 (bản 2.1.355 thật ra có lệnh cài riêng, xem câu 4 cuối file). Vì vậy trên Windows đặt `failIfUnavailable: false`, và bản đầu **bỏ hẳn `Bash`** khỏi card. Việc xem Jira và test web không cần nó. Hai việc này phải đi cùng nhau: có `Bash` mà không có sandbox là nới lớp bảo vệ. macOS giữ nguyên.
+
+Phải kiểm: tên file `claude.exe`, đường dẫn dùng `\`, quyền file (0600 không có tác dụng như trên macOS), tắt tiến trình.
+
+### Trình duyệt: `bsk` đã có sẵn, thay cho Playwright
+
+Không thêm `@playwright/mcp`. `bsk mcp` (browser-skill) là máy chủ MCP, đi cùng đường nạp ở trên, và dùng chính trình duyệt của người dùng nên các web cần test đã đăng nhập sẵn. Claude không nhận mật khẩu. `bsk` có tiến trình nền riêng, nên trình duyệt sống qua nhiều lượt mà daemon không phải giữ.
+
+- Công cụ của `bsk` gộp nhiều thao tác vào một tên (`bsk_interact`, `bsk_plan`), nên quyền phải xét cả tham số `action` và `steps`. Thao tác lạ thì hỏi.
+- Trang hiện tại lấy từ kết quả `bsk` trả về gần nhất. Không chắc thì coi như production.
+- Chạy mã trong trang, tải file lên, `bsk_debug`, `bsk_record`: hỏi từng lần.
+- Đồng nghiệp phải cài `bsk` và tiện ích trình duyệt của nó.
+
+### Quyền
+
+Nội dung task và trang web là dữ liệu chưa đáng tin: chữ trong đó có thể xúi Claude làm việc khác. Vì vậy quyền do daemon quyết theo bảng, không theo lời Claude.
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Công cụ Jira nhóm đọc | Chạy luôn |
+| Công cụ Jira nhóm ghi | Luôn hỏi, thẻ hiện đúng nội dung và mã task, **kể cả ở chế độ "Tự sửa file" và "Bỏ qua hỏi quyền"** |
+| `jira_delete_issue` | Từ chối |
+| Công cụ Jira khác | Hỏi từng lần |
+| Công cụ của máy chủ MCP khác | Hỏi; người dùng có thể chọn cho phép công cụ đó trong cả card |
+| Máy không có `t4c-jira` | Card vẫn chạy, báo "Chưa nối Jira" |
+| Mở trang, xem, chụp ở tên miền có trong danh sách môi trường | Chạy luôn |
+| Bấm, gõ, gửi form ở `stage`, `develop` | Hỏi lần đầu cho mỗi card và môi trường, sau đó chạy luôn |
+| Bấm, gõ, gửi form ở `production` | Hỏi **từng lần** |
+| Tên miền không có trong danh sách | Hỏi từng lần, thẻ ghi tên miền |
+| Bấm ở stage mà bị chuyển sang production | Thao tác sau tính theo production |
+| Không biết đang ở trang nào | Coi như production |
+| `https://stage.example.com.evil.com` khi danh sách có `stage.example.com` | Không khớp, coi là tên miền lạ |
+| `file://`, `javascript:`, `data:` | Từ chối |
+| Mã task sai dạng (`ABC-1/../x`) | Từ chối, không gọi Jira |
+
+Danh sách môi trường (tên miền → production, stage, develop) khai trong cài đặt.
+
+## Các lát
+
+0. **Thử khả thi:** xong 24/12, kết quả ở trên.
+1. **Chạy tốt trên Windows** (xong 24/12: đã thử với Claude thật, đã review và sửa theo review; chi tiết ở "Lát 1" dưới): daemon khởi động và làm trọn một lượt, bộ test qua trên cả macOS và Windows, `Bash` không có mặt trên Windows.
+2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card.
+3. **Jira ghi:** comment, ảnh, trạng thái, thẻ xin quyền riêng.
+4. **Trình duyệt qua `bsk`:** danh sách môi trường, bảng quyền ở trên, ảnh hiện trên card.
+5. **Phát cho đồng nghiệp:** một lệnh cài, một lệnh chạy, kiểm Node, đăng nhập Claude Code, `t4c-jira` và `bsk`, hướng dẫn một trang. Thử với một đồng nghiệp trước khi phát rộng.
+
+Lát 1 tới 3 dùng được ngay cả khi chưa có lát 4. Mỗi lát: test, cập nhật `docs/`, review độc lập, thử với Haiku.
+
+## Lát 1: chạy tốt trên Windows
+
+Lý do và luật: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, "Trên Windows". Thư mục làm việc trong bảng là `C:\w\Work`.
+
+Phiên chính đã chạy với Claude thật trên Dev PC (24/12, nhà giả):
+
+| Câu hỏi | Kết quả |
+|---|---|
+| Đọc, ghi file; thẻ xin quyền | Chạy đúng |
+| Skill của dự án nối bằng junction | Claude dùng được |
+| Hỏi tiếp sau khi daemon bị giết | Nối lại đúng mạch |
+| `CLAUDE.md` của dự án | Được nạp |
+| `claudeMdExcludes` viết bằng `\` hay `/` | Khớp cả hai |
+| CSV đính kèm | Đọc được |
+| `.docx` đính kèm | Không mở được, và Haiku khuyên chép file vào dự án, làm vậy cũng vô ích. Đã viết lại câu báo, **chưa đo lại** |
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Cấu hình lượt trên `win32` | `failIfUnavailable: false` **và** không có `Bash`; `disallowedTools` gồm `Bash`, `PowerShell`, `Monitor`, cả ở lần hỏi tài khoản |
+| `Bash`, `PowerShell`, `Monitor` vẫn được gọi trên `win32`, kể cả ở "Bỏ qua hỏi quyền" | Hook từ chối |
+| Cấu hình lượt trên macOS, Linux | Y như cũ: có `Bash`, sandbox bắt buộc |
+| `src\a.txt`, `src/a.txt`, `C:\W\WORK\SRC\A.TXT`, `.\src\..\src\a.txt` | Trong thư mục |
+| `..\Work2\s.txt`, `~\x`, `C:\Windows\win.ini`, `\Windows`, `Z:\x` | Ngoài, từ chối đọc |
+| `link\s.txt`, `LINK\s.txt` với `link` là junction ra ngoài | Ngoài, từ chối đọc |
+| `\\server\share\x`, `//server/share/x`, `\\.\pipe\x`, `\\?\C:\w\Work\a.txt` | Ngoài, và không hỏi đĩa |
+| `\\SRV\Share\a` khi thư mục làm việc ở `\\srv\share`, có hay không có `\` cuối | Cùng ổ mạng, xét như thường |
+| `v1\x` với `v1` là junction vòng (`realpath` lỗi khác "không có") | Ngoài, từ chối đọc; lệnh cấm ghi vẫn cấm |
+| `NUL`, `con.txt`, `COM1`, `a.txt:x`, `a.txt::$DATA`, `a.txt.`, `a.txt ` (cách ở cuối) | Từ chối cả đọc lẫn ghi |
+| `console.js`, `com10`, `null`, `my con` | Tên thường, cho qua |
+| Glob `src\*.txt`, `C:/w/Work/src/*` | Cho qua |
+| Glob `..\*`, `{..\Work2,src}\*`, `@(C:\Windows\|src)\*`, `\\srv\share\*` | Từ chối |
+| Đọc file đính kèm của chính card, viết bằng `\`, `/` hay chữ hoa | Không hỏi |
+| Đọc thư mục đính kèm của card khác, hay `a.zip:x` | Không có ngoại lệ |
+| Ghi vào thư mục đính kèm, kể cả qua `\\?\C:\…`, `//./C:/…`, `\\localhost\C$\…` | Từ chối |
+| Ghi ra `\\srv\share\x` khi thư mục làm việc không ở ổ đó | Từ chối, không chạm tới máy đó |
+| Chọn `~/.deskpocket` làm thư mục qua `\\?\` hay `\\localhost\C$` | Từ chối |
+| Chọn thư mục bằng chữ hoa, bằng `/`, thừa `\` ở cuối | Luôn ra một đường dẫn chuẩn |
+| Chọn `\\.\C:\`, `NUL`, thư mục không có | Báo lỗi |
+| `dirs` với `/` | Danh sách ổ đĩa |
+| Hai ổ mạng chết | Hỏi tối đa hai ổ một lúc, trả lời trong khoảng 2 giây, ổ đã biết vẫn hiện |
+| Hai tab cùng hỏi danh sách ổ | Dùng chung một lần dò |
+| `GET /src\..\..\x`, `/src/con`, `/src/a.js::$DATA`, `/C:/Windows/win.ini` | 404 |
+| Hộp chọn thư mục: lên một cấp từ `C:\` hay `\\srv\share` | Về "Máy này" |
+| Hộp chọn thư mục: gõ dở `\\srv\share` | Chưa mở, chờ có `\` sau tên ổ |
+| `Anthropic_Api_Key` trong môi trường, tab không phải `claude` | Bị bỏ như `ANTHROPIC_API_KEY` |
+| Daemon bị giết đột ngột | Bàn còn nguyên, lần khởi động sau dọn thư mục tạm |
+
+**Kết quả 25/12, sau khi sửa theo review:** `node scripts/test.mjs` qua hết 15 bài ở cả hai máy. Daemon có 286 ca:
+
+| Máy | Qua | Bỏ qua | Lý do bỏ qua |
+|---|---|---|---|
+| macOS, Node 26 | 280 | 6 | 5 ca cần ổ đĩa Windows, 1 ca tên biến môi trường không phân biệt hoa thường |
+| Dev PC, Windows 11, Node 24 | 282 | 4 | SIGTERM trên Windows giết ngay; siết quyền `0755` về `0700`; 2 ca theo dõi file do `Bash` đổi |
+
+Daemon chạy trên Dev PC với nhà giả, trang chính và hộp chọn thư mục (ổ đĩa, đường dẫn dán vào, tên có dấu) đã thử bằng trình duyệt. **Chưa kiểm:** câu báo file nhị phân bản mới với Haiku, ổ mạng thật ở máy khác, Ctrl+C trong cửa sổ Windows.
+
+## Còn chờ chủ dự án
+
+1. Mã một task Jira để thử, được phép comment và đổi trạng thái (cần cho lát 3).
+2. Danh sách tên miền production, stage, develop (cần cho lát 4).
+3. Đồng nghiệp đã có tài khoản Claude, `t4c-jira` và `bsk` trên máy chưa (cần cho lát 5).
+4. Sau bản đầu: có cần `Bash` trên Windows không. Claude Code 2.1.355 đi kèm SDK có lệnh `claude sandbox install` cho Windows thường: cần quyền quản trị, tạo một tài khoản Windows. Tài liệu trên web vẫn ghi không hỗ trợ. Chưa cài thì không khởi động được (đo 24/12). Có dùng nó để đưa `Bash` trở lại không là việc của chủ dự án; chưa thử cài.

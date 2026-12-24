@@ -1,3 +1,4 @@
+import { WIN } from '../../scripts/fake-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import os from 'node:os';
@@ -22,10 +23,10 @@ test('checkOrigin', () => {
 });
 
 test('staticPath', () => {
-  const root = '/r';
-  assert.equal(staticPath(root, '/'), '/r/index.html');
-  assert.equal(staticPath(root, '/src/app.js'), '/r/src/app.js');
-  assert.equal(staticPath(root, '/assets/characters/a.png'), '/r/assets/characters/a.png');
+  const root = path.resolve('/r'), at = (...p) => path.join(root, ...p);
+  assert.equal(staticPath(root, '/'), at('index.html'));
+  assert.equal(staticPath(root, '/src/app.js'), at('src', 'app.js'));
+  assert.equal(staticPath(root, '/assets/characters/a.png'), at('assets', 'characters', 'a.png'));
   for (const p of ['/../daemon/server.js', '/%2e%2e/.env', '/daemon/package.json', '/.git/config', '/src/../daemon/x', '/src/%00x', '/%zz'])
     assert.equal(staticPath(root, p), null, p);
 });

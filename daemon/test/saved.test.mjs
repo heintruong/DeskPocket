@@ -1,4 +1,5 @@
 // Bản lưu của bàn (daemon/saved.js), chạy qua `createAccounts` thật với `query` giả và thư mục nhà tạm. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
+import { mode, modeOf, lockOut } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,7 +49,7 @@ test('một lượt đủ thứ: file ghi ngay khi xong, quyền 0600, readCard 
   await w.ask('làm việc');
   await until(() => w.out.some(m => m.t === 'ask'), 'câu hỏi'); await w.s.answer({ ask: w.out.find(m => m.t === 'ask').ask, value: true });
   const t0 = Date.now(); await until(() => card(w.doc())?.status === 'done', 'file'); assert.ok(Date.now() - t0 < 1500, 'không chờ hết 2 giây');
-  assert.deepEqual([fs.statSync(w.file()).mode & 0o777, fs.statSync(w.dir).mode & 0o777, fs.readdirSync(w.dir).sort()], [0o600, 0o700, ['accounts.json', 'desk-claude.json', 'empty']]);
+  assert.deepEqual([modeOf(w.file()), modeOf(w.dir), fs.readdirSync(w.dir).sort()], [mode(0o600), mode(0o700), ['accounts.json', 'desk-claude.json', 'empty']]);
   const d = w.doc(), c = readCard(card(d)), [t] = c.turns;
   assert.deepEqual([d.version, d.n, c.title, c.status, c.cfg, t.state, t.body, t.logs, t.sid, t.lastUuid], [1, 1, 'Làm việc', 'done', CFG, 'done', 'Xong rồi.', ['› Read a.txt'], 's1', 'u3']);
   assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'ls', at: 1 }]]);
@@ -138,8 +139,8 @@ test('card quá lớn thì cắt trong file; file có sẵn của bản mới h�
   fs.writeFileSync(w.file(), '{"version":99}');
   await w.ask('một'); await w.status('d1', 'done'); await w.a.idle();
   assert.equal(fs.readdirSync(w.dir).filter(f => f.startsWith('desk-claude.json.moi-')).length, 1); assert.ok(!card(w.doc()).trimmed);
-  const say = t.mock.method(console, 'error', () => {}); fs.chmodSync(w.dir, 0o500);
-  try { await w.prompt('d1', 'hai'); await until(() => w.out.filter(m => m.patch?.status === 'done').length === 2, 'lượt hai'); await w.a.idle(); } finally { fs.chmodSync(w.dir, 0o700); }
+  const say = t.mock.method(console, 'error', () => {}); const free = lockOut(t, w.dir, 'writeFile');
+  try { await w.prompt('d1', 'hai'); await until(() => w.out.filter(m => m.patch?.status === 'done').length === 2, 'lượt hai'); await w.a.idle(); } finally { free(); }
   assert.deepEqual([say.mock.callCount(), String(say.mock.calls[0].arguments[0])], [1, 'Không lưu được bàn desk-claude: EACCES']); assert.equal(card(w.doc()).turns.length, 1);
   await w.a.idle(); const c = card(w.doc()); assert.deepEqual([c.trimmed, c.turns.map(x => [x.text, !!x.body, x.sid])], [true, [['một', false, 's1'], ['hai', true, 's1']]]);
 });

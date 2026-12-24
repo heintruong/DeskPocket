@@ -1,4 +1,5 @@
 // Kho (daemon/store.js) trong thư mục tạm, không đụng ~/.deskpocket thật. Bảng ca: docs/plans/2026-12-24-lat-3-luu-tru.md.
+import { WIN, mode, modeOf, lockOut } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,14 +14,13 @@ function world() {
   process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   return { root, dir, file, store: createStore(dir), ls: () => fs.existsSync(dir) ? fs.readdirSync(dir).sort() : null };
 }
-const mode = f => fs.statSync(f).mode & 0o777;
 
 test('không có file → doc null, đọc không tạo gì; ghi rồi đọc lại y như cũ, chỉ chủ máy đọc được', async () => {
   const { dir, file, store, ls } = world();
   assert.deepEqual([await store.read(KEY), ls()], [{ doc: null, note: null }, null]);
   await store.write(KEY, { cards: [{ a: 'chữ' }] });
   assert.deepEqual(await store.read(KEY), { doc: { version: FORMAT, cards: [{ a: 'chữ' }] }, note: null });
-  assert.deepEqual([mode(dir), mode(file), ls()], [0o700, 0o600, [KEY + '.json']]);
+  assert.deepEqual([modeOf(dir), modeOf(file), ls()], [mode(0o700), mode(0o600), [KEY + '.json']]);
 });
 
 test('file hỏng: để sang bên, báo corrupt; bản mới hơn: để sang bên, báo newer; lần ghi sau không đè lên chúng', async () => {
@@ -34,15 +34,15 @@ test('file hỏng: để sang bên, báo corrupt; bản mới hơn: để sang b
   }
 });
 
-test('ghi dở còn .tmp thì file chính nguyên vẹn; ghi hỏng thì báo lỗi, file cũ còn nguyên, không để lại rác', async () => {
+test('ghi dở còn .tmp thì file chính nguyên vẹn; ghi hỏng thì báo lỗi, file cũ còn nguyên, không để lại rác', async t => {
   const { dir, file, store, ls } = world();
   await store.write(KEY, { n: 1 }); fs.writeFileSync(file + '.99-1.tmp', '{"n":');
   assert.equal((await store.read(KEY)).doc.n, 1);
-  fs.rmSync(file + '.99-1.tmp'); fs.chmodSync(dir, 0o500);
-  try { await assert.rejects(store.write(KEY, { n: 2 }), { code: 'EACCES' }); } finally { fs.chmodSync(dir, 0o700); }
+  fs.rmSync(file + '.99-1.tmp'); let free = lockOut(t, dir, 'writeFile');
+  try { await assert.rejects(store.write(KEY, { n: 2 }), { code: 'EACCES' }); } finally { free(); }
   assert.deepEqual([(await store.read(KEY)).doc.n, ls()], [1, [KEY + '.json']]);
   await store.write(KEY, { n: 3 }); assert.equal((await store.read(KEY)).doc.n, 3, 'lỗi trước không chặn lần ghi sau');
-  fs.chmodSync(file, 0); await assert.rejects(store.read(KEY), { code: 'EACCES' }); assert.deepEqual(ls(), [KEY + '.json'], 'không đọc được không có nghĩa là hỏng');
+  free = lockOut(t, file, 'readFile'); await assert.rejects(store.read(KEY), { code: 'EACCES' }); assert.deepEqual(ls(), [KEY + '.json'], 'không đọc được không có nghĩa là hỏng'); free();
 });
 
 test('tên tab sai: từ chối, không chạm đĩa; ghi chồng nhau thì lần cuối thắng', async () => {
@@ -64,12 +64,12 @@ test('symlink: ở file đích thì chỉ symlink bị thay, ở tên file tạm
   await store.write(KEY, { n: 3 }); assert.deepEqual([(await store.read(KEY)).doc.n, ls()], [3, [KEY + '.json']]);
   const b = world(), real = path.join(b.root, 'thật'); fs.mkdirSync(real, { mode: 0o755 }); fs.writeFileSync(path.join(real, KEY + '.json'), '{hỏng'); fs.symlinkSync(real, b.dir);
   await assert.rejects(b.store.write(KEY, { n: 1 }), { code: 'ENOTDIR' }); await assert.rejects(b.store.read(KEY), { code: 'ENOTDIR' }, 'cũng không đổi tên file hỏng ở đó');
-  assert.deepEqual([fs.readdirSync(real), mode(real)], [[KEY + '.json'], 0o755]);
+  assert.deepEqual([fs.readdirSync(real), modeOf(real)], [[KEY + '.json'], mode(0o755)]);
 });
 
-test('thư mục có sẵn 0755 thì siết về 0700', async () => {
+test('thư mục có sẵn 0755 thì siết về 0700', { skip: WIN && 'Windows không có quyền kiểu Unix: dựa vào quyền của thư mục người dùng' }, async () => {
   const { dir, store } = world(); fs.mkdirSync(dir); fs.chmodSync(dir, 0o755);
-  await store.write(KEY, {}); assert.equal(mode(dir), 0o700);
+  await store.write(KEY, {}); assert.equal(modeOf(dir), 0o700);
 });
 
 test('mở kho: dọn file tạm của daemon đã chết; của daemon còn sống và file khác thì để yên', async () => {

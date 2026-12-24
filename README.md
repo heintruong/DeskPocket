@@ -11,7 +11,7 @@ cd daemon && npm install && cd ..   # một lần
 node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --allow-bypass
 ```
 
-Mở http://localhost:5180. Daemon dùng đăng nhập Claude Code sẵn có trên máy (chạy `claude` rồi gõ `/login`). Mới thử trên macOS với Node 26. Làm riêng giao diện với dữ liệu giả thì chạy `python3 scripts/serve.py` và mở `?mock`. App dùng ES module nên phải mở qua server, không mở thẳng file được. Server này tắt cache, nên sửa code xong chỉ cần tải lại trang.
+Mở http://localhost:5180. Daemon dùng đăng nhập Claude Code sẵn có trên máy (chạy `claude` rồi gõ `/login`). Đã thử trên macOS (Node 26). Đã thử trên Windows 11 (Node 24) với Claude thật; ở đó Claude **không có công cụ `Bash`**, vì DeskPocket chưa dùng sandbox trên Windows. Làm riêng giao diện với dữ liệu giả thì chạy `python3 scripts/serve.py` và mở `?mock`. App dùng ES module nên phải mở qua server, không mở thẳng file được. Server này tắt cache, nên sửa code xong chỉ cần tải lại trang.
 
 ## Cấu trúc
 
@@ -33,6 +33,7 @@ src/attach.js           file đính kèm: chọn, dán, kéo thả, kiểm loạ
 src/att-view.js         thẻ của file đính kèm, xem ảnh lớn
 src/notify.js           thông báo hệ thống khi bạn ở chỗ khác, tiêu đề tab trình duyệt
 src/folders.js          hộp chọn thư mục làm việc
+src/path.js             tách, nối đường dẫn kiểu macOS và Windows
 src/md.js               markdown nhỏ cho câu trả lời (escape trước khi định dạng)
 src/radio.js            radio: 7 kênh, danh sách bài và điều khiển thẻ `<audio>`
 src/artifact.js         sản phẩm của agent: diff theo dòng, khung HTML sandbox
@@ -64,10 +65,11 @@ daemon/saved.js         bản lưu của mỗi bàn: dựng card từ tin đã p
 daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh sách, luật dọn
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
-daemon/test/            kiểm tra daemon (`node --test daemon/`)
+daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"`)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
+scripts/fake-home.mjs   thư mục nhà giả cho bài kiểm tra daemon, để không đụng nhà thật
 scripts/check.mjs       kiểm tra asset nhân vật, theme, CSS tiện ích và màu trong index.html
 scripts/md-test.mjs     kiểm tra src/md.js
 scripts/artifact-test.mjs  kiểm tra src/artifact.js
@@ -79,7 +81,7 @@ scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
 scripts/notify-test.mjs  kiểm tra thông báo và tiêu đề tab với Notification giả (src/notify.js)
-scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js)
+scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js, src/path.js)
 scripts/radio-test.mjs  kiểm tra radio với thẻ audio giả (src/radio.js)
 scripts/serve.py        server dev (tắt cache)
 scripts/draw-people.py  vẽ hai bộ office và workers, xuất sprite sheet PNG

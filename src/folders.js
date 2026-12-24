@@ -1,6 +1,7 @@
 // The folder picker: browse the folders of this machine and pick one to work in. UI only: `browse(folder)` → {path, home, list}
 // comes from the backend (folder null = home; it may reject with a message to show).
 import { render, html, nothing } from './vendor/lit-html/lit-html.js';
+import { WIN, sep, topOf, join, parent, baseName } from './path.js';
 
 const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase(); // "du an" finds "Dự án"
 /** Names that contain `q`, those starting with it first. Hidden folders only when `q` starts with a dot. */
@@ -10,16 +11,18 @@ export function matches(list, q) {
 }
 /** The path as steps to click; everything up to the home folder is one step. */
 export function crumbs(path, home) {
-  const inHome = path === home || path.startsWith(home + '/'), out = [{ name: 'Máy này', path: '/' }];
-  let at = inHome ? home : '';
-  if (inHome) out.push({ name: home.split('/').at(-1), path: home });
-  for (const name of path.slice(at.length).split('/').filter(Boolean)) out.push({ name, path: at += '/' + name });
+  const s = sep(path), inHome = path === home || path.startsWith(home + s), out = [{ name: 'Máy này', path: '/' }], top = topOf(path);
+  let at = inHome ? home : top;
+  if (inHome) out.push({ name: home.split(s).at(-1), path: home });
+  else if (top) out.push({ name: top.replace(/\\$/, ''), path: top });
+  for (const name of path.slice(at.length).split(s).filter(Boolean)) out.push({ name, path: at = join(at, name) });
   return out;
 }
 /** A typed or pasted path: the folder to open and what is left to filter by. null when it is only a name. */
 export function typed(value, cur) {
-  const i = value.lastIndexOf('/') + 1, head = value.slice(0, i);
-  return i ? { head, dir: /^[/~]/.test(head) ? head : `${cur}/${head}` } : null;
+  const win = WIN.test(cur) || WIN.test(value), i = Math.max(value.lastIndexOf('/'), win ? value.lastIndexOf('\\') : -1) + 1, head = value.slice(0, i);
+  if (win && /^\\(\\[^\\]*(\\[^\\]*)?)?$/.test(value)) return null; // `\\server\share` still being typed
+  return i ? { head, dir: /^[/~]/.test(head) || (win && /^(\\|[a-z]:)/i.test(head)) ? head : join(cur, head) } : null;
 }
 
 const MAX = 300; // rows drawn at once; typing finds the rest
@@ -30,7 +33,7 @@ export function pickDir(browse, current) {
   const dlg = document.createElement('dialog'); dlg.className = 'fpick'; dlg.setAttribute('aria-label', 'Chọn thư mục làm việc');
   document.body.append(dlg);
   let cur = null, rows = [], sel = -1, err = '', busy = false, seq = 0;
-  const input = () => dlg.querySelector('input'), child = n => (cur.path === '/' ? '' : cur.path) + '/' + n;
+  const input = () => dlg.querySelector('input'), child = n => join(cur.path, n);
 
   const draw = () => {
     const q = input()?.value ?? '';
@@ -50,7 +53,7 @@ export function pickDir(browse, current) {
       </div>
       <div class="ff"><span class="khint"><kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd> mở · <kbd>⌫</kbd> lên một cấp</span>
         <button class="btn" @click=${() => dlg.close()}>Hủy</button>
-        <button class="btn pri" ?disabled=${!to || busy || root} title=${root ? 'Cả máy thì quá rộng. Hãy mở một thư mục bên trong.' : to ?? ''} @click=${choose}>${to && !root ? html`Chọn “<span>${to.split('/').at(-1)}</span>”` : 'Chọn'}</button></div>`, dlg);
+        <button class="btn pri" ?disabled=${!to || busy || root} title=${root ? 'Cả máy thì quá rộng. Hãy mở một thư mục bên trong.' : to ?? ''} @click=${choose}>${to && !root ? html`Chọn “<span>${baseName(to)}</span>”` : 'Chọn'}</button></div>`, dlg);
   };
   const target = () => sel >= 0 ? child(rows[sel]) : input()?.value.trim() ? null : cur?.path; // the highlighted folder, or the open one; none when what you typed matches nothing
   // a row can be a symlink: hand over the real path, as the daemon remembers it, or the menu would list the folder twice
@@ -79,11 +82,11 @@ export function pickDir(browse, current) {
     const v = input().value, step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (step && rows.length) { e.preventDefault(); sel = sel < 0 ? (step > 0 ? 0 : rows.length - 1) : (sel + step + rows.length) % rows.length; draw(); dlg.querySelector('.fr.on').scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter') { e.preventDefault(); if (busy || e.repeat) return; if (v.trim() === '~') go(null); else if (sel >= 0) go(child(rows[sel])); else if (!v.trim()) choose(); }
-    else if (e.key === 'Backspace' && !v && !e.repeat && cur && !busy && cur.path !== '/') { e.preventDefault(); go(cur.path.replace(/\/[^/]+$/, '') || '/'); }
+    else if (e.key === 'Backspace' && !v && !e.repeat && cur && !busy && cur.path !== '/') { e.preventDefault(); go(parent(cur.path)); }
   }
   dlg.addEventListener('keydown', e => e.stopPropagation()); // the desk's shortcuts stay out; Esc closes the dialog by itself
   dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
   draw(); dlg.showModal(); input().focus();
-  go(current ? current.replace(/\/[^/]+\/?$/, '') || '/' : null);
+  go(current ? parent(current) : null);
   return new Promise(done => dlg.addEventListener('close', () => { seq++; dlg.remove(); done(dlg.returnValue || null); }));
 }

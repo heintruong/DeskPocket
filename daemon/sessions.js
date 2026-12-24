@@ -8,7 +8,7 @@ import path from 'node:path';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder, sameFolder } from './security.js';
-import { HOME, real, inside, target, under, listFiles, listDirs } from './paths.js';
+import { HOME, WIN, real, realpath, inside, target, under, remote, backdoor, oddName, listFiles, listDirs, listDrives } from './paths.js';
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
@@ -17,6 +17,15 @@ import { runDir } from './rundir.js';
 
 const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
   'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
+const COMMANDS = ['Bash', 'PowerShell', 'Monitor']; // mọi công cụ chạy được lệnh
+/**
+ * Công cụ và sandbox theo nền tảng, quyết ở **một chỗ** vì hai việc phải đi cùng nhau. Trên Windows sandbox phải cài riêng (`claude sandbox install`,
+ * cần quyền quản trị); chưa cài mà bắt buộc có thì Claude Code không khởi động (đã đo 24/12), còn cho chạy thiếu sandbox thì lệnh chạy trần. Nên ở đó
+ * bỏ hẳn mọi công cụ chạy lệnh, ba lớp: không có trong `tools`, cấm bằng `disallowedTools`, và hook từ chối. @param {string} os
+ */
+const shell = (os) => os === 'win32'
+  ? { tools: TOOLS.filter((t) => !COMMANDS.includes(t)), lock: { sandbox: { enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: false }, disallowedTools: COMMANDS } }
+  : { tools: TOOLS, lock: { sandbox: { enabled: true, allowUnsandboxedCommands: false } } };
 const LOCK_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', bypass: 'bypassPermissions' };
 const STRICT = ['plan', 'ask', 'edits', 'bypass']; // từ chặt tới lỏng
@@ -41,7 +50,7 @@ const DENY = { behavior: 'deny', message: 'Người dùng từ chối.' };
 
 /** Bỏ biến của phiên Claude host để Claude Code con chạy như mở từ terminal. @param {NodeJS.ProcessEnv} env */
 export const cleanEnv = (env) => Object.fromEntries(Object.entries(env).filter(([k]) => !(
-  k === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k === 'AI_AGENT' || k.startsWith('CLAUDE_AGENT_SDK_') ||
+  (k = WIN ? k.toUpperCase() : k) === 'CLAUDECODE' || k === 'CLAUDE_PID' || k === 'CLAUDE_EFFORT' || k === 'AI_AGENT' || k.startsWith('CLAUDE_AGENT_SDK_') ||
   (k.startsWith('CLAUDE_CODE_') && k !== 'CLAUDE_CODE_OAUTH_TOKEN' && !k.startsWith('CLAUDE_CODE_USE_')))));
 
 const emptyDir = () => path.join(runDir(), 'empty');
@@ -56,7 +65,7 @@ function skillsOf(cwd) {
   try { names = fs.readdirSync(src); } catch {} // chưa có, hoặc không phải thư mục
   for (const n of names) {
     const dir = path.join(src, n), md = path.join(dir, 'SKILL.md');
-    try { if (fs.statSync(md).isFile() && inside(dir, cwd) && inside(md, cwd)) out.set(n, fs.realpathSync(dir)); } catch {}
+    try { if (fs.statSync(md).isFile() && inside(dir, cwd) && inside(md, cwd)) out.set(n, realpath(dir)); } catch {}
   }
   return out;
 }
@@ -73,12 +82,15 @@ function configRoot(cwd) {
   const keep = (/** @type {string} */ d, /** @type {(n: string) => boolean} */ ok) => {
     for (const n of fs.readdirSync(d)) if (!ok(n)) fs.rmSync(path.join(d, n), { recursive: true, force: true });
   };
-  const has = (/** @type {string} */ n) => { try { return fs.readlinkSync(path.join(skills, n)); } catch { return null; } };
+  const has = (/** @type {string} */ n) => { try { return path.resolve(fs.readlinkSync(path.join(skills, n))); } catch { return null; } };
   fs.mkdirSync(skills, { recursive: true, mode: 0o700 });
   keep(root, (n) => n === '.claude');
   keep(dir, (n) => n === 'skills');
   keep(skills, (n) => want.has(n) && has(n) === want.get(n));
-  for (const [n, real] of want) if (has(n) === null) fs.symlinkSync(real, path.join(skills, n));
+  for (const [n, real] of want) if (has(n) === null) {
+    // Windows: symlink cần quyền quản trị, junction thì không. Junction không trỏ được tới ổ mạng: khi đó thiếu skill, lượt vẫn chạy
+    try { fs.symlinkSync(real, path.join(skills, n), 'junction'); } catch (e) { if (!WIN) throw e; }
+  }
   return root;
 }
 
@@ -98,6 +110,7 @@ const MAX_PATH = 1024, MAX_WORK = 2000; // ký tự · tổng số đoạn đư�
  * (`src/*` + `/../*.js`, `**` + `/!(src/old)/*`). Mỗi bước chỉ quét chuỗi một lần. @param {string} s
  */
 function climbs(s) {
+  if (WIN) s = s.replaceAll('\\', '/');
   const wild = s.search(/[*?[]/);
   if (wild >= 0 && /\/\.\.(\/|$)/.test(s.slice(wild))) return true;
   if (s.split(')').some((x) => { const i = x.search(/[@?*+!]\(/); return i >= 0 && /[/~]|\.\./.test(x.slice(i)); })) return true;
@@ -106,14 +119,15 @@ function climbs(s) {
 }
 /**
  * Các cách hiểu đường dẫn `p`: nguyên văn, và từng nhánh của `{a,b}` (kể cả lồng nhau) sau khi bỏ dấu `\` và cắt hai đầu. Ta không biết Claude
- * Code hiểu theo cách nào, nên chỉ một cách ra ngoài là coi như ra ngoài. null: không phải chuỗi, hoặc quá dài để xét. @param {any} p @returns {string[]|null}
+ * Code hiểu theo cách nào, nên chỉ một cách ra ngoài là coi như ra ngoài. Windows: `\` vừa là dấu ngăn thư mục (nguyên văn) vừa có thể là dấu thoát
+ * (bỏ đi); `C:\a\b` bỏ dấu thì chỉ còn một cái tên `C:ab`, không trỏ tới đâu, nên không xét. null: không phải chuỗi, hoặc quá dài để xét. @param {any} p @returns {string[]|null}
  */
 function readings(p) {
   if (typeof p !== 'string' || p.length > MAX_PATH) return null;
-  const out = new Set([p]), todo = new Set([p, p.replaceAll('\\', '')]);
+  const out = new Set([p]), bare = p.replaceAll('\\', ''), todo = new Set(WIN && /^[a-z]:\\/i.test(p) && !bare.includes('/') ? [p] : [p, bare]);
   let work = 0;
   for (const s of todo) { // ngoặc trong cùng trước; nhánh mới thêm vào `todo` cũng được xét
-    if ((work += s.split('/').length) > MAX_WORK) return null;
+    if ((work += s.split(WIN ? /[\\/]/ : '/').length) > MAX_WORK) return null;
     const m = /\{([^{}]*)(?:\}|$)/.exec(s); // thiếu ngoặc đóng thì coi như đóng ở cuối
     if (!m) { out.add(trim(s)); continue; }
     if (todo.size > MAX_WORK) return null;
@@ -178,13 +192,13 @@ export function askData(tool, input, cwd) {
   const i = input ?? {}, main = i[SHOW[tool]];
   const command = typeof main === 'string' ? main : JSON.stringify(i);
   if (!['Write', 'Edit', 'NotebookEdit'].includes(tool)) return { tool, command };
-  const far = (readings(command) ?? [command]).find((p) => !inside(p, cwd)), abs = target(far ?? command, cwd); // hiểu được thành chỗ ở ngoài thì báo theo chỗ đó
+  const far = (readings(command) ?? [command]).find((p) => !inside(p, cwd)), abs = target(far ?? command, cwd), away = WIN && remote(abs, cwd); // `away`: ở máy khác, chưa được phép thì chưa hỏi đĩa · hiểu được thành chỗ ở ngoài thì báo theo chỗ đó
   /** @type {Record<string, any>} */
   const change = { old: tool === 'Edit' ? clip(i.old_string) : null, new: clip({ Write: i.content, Edit: i.new_string, NotebookEdit: i.new_source }[tool]) };
-  if (tool === 'Write' && fs.existsSync(abs)) change.over = true;
+  if (tool === 'Write' && !away && fs.existsSync(abs)) change.over = true;
   if (tool === 'Edit' && i.replace_all) change.all = true;
   if (tool === 'NotebookEdit') Object.assign(change, { mode: String(i.edit_mode ?? 'replace'), cell: String(i.cell_id ?? '') });
-  if (far !== undefined) change.outside = real(abs);
+  if (far !== undefined) { change.outside = abs; if (!away) try { change.outside = real(abs); } catch {} }
   return { tool, command, change };
 }
 
@@ -261,9 +275,9 @@ const decide = (d, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUs
 /**
  * Phần khóa chung của **mọi** `query()` thật: chỉ nạp CLAUDE.md và skill của dự án. Đổi gì ở đây thì chạy lại các kịch bản trong
  * docs/plans/2026-12-22-lat-1-claude-that.md, mục "Kết quả spike".
- * @param {string} cwd @param {boolean} [fixed] `cwd` là ~/.deskpocket/empty: không đọc hướng dẫn nằm ở thư mục cha của nó
+ * @param {string} cwd @param {boolean} [fixed] `cwd` là ~/.deskpocket/empty: không đọc hướng dẫn nằm ở thư mục cha của nó @param {string} [os]
  */
-const locked = (cwd, fixed = false) => ({
+const locked = (cwd, fixed = false, os = process.platform) => ({
   cwd,
   // không có dòng này thì .claude/settings.json của dự án chạy được mã, đổi địa chỉ API, tự cho phép lệnh; managedSettings không khóa hết
   projectConfigRoot: configRoot(cwd),
@@ -275,7 +289,7 @@ const locked = (cwd, fixed = false) => ({
     useAutoModeDuringPlan: false, // plan mode không để một model khác tự duyệt lệnh thay người dùng
     // CLAUDE.md và rules đọc từ `cwd` chứ không từ projectConfigRoot. CLAUDE.md là symlink ra ngoài thư mục thì bỏ;
     // file nó `@` tới mà nằm ngoài thì Claude Code tự bỏ. ponytail: không xét CLAUDE.md trong thư mục con
-    claudeMdExcludes: [`${HOME}/.claude/**`, `${HOME}/CLAUDE.md`, '**/.claude/rules/**',
+    claudeMdExcludes: [path.join(HOME, '.claude/**'), path.join(HOME, 'CLAUDE.md'), '**/.claude/rules/**', // trên Windows khớp cả `\\` lẫn `/` (đã đo)
       ...['CLAUDE.md', '.claude/CLAUDE.md'].map((f) => path.join(cwd, f)).filter((f) => !inside(f, cwd)),
       ...(fixed ? ['CLAUDE.md', 'CLAUDE.local.md', '.claude/**'].map((f) => path.join(path.dirname(cwd), f)) : [])],
   },
@@ -283,7 +297,7 @@ const locked = (cwd, fixed = false) => ({
   managedSettings: { allowManagedPermissionRulesOnly: true, allowManagedHooksOnly: true, strictKnownMarketplaces: [] },
   strictMcpConfig: true,
   mcpServers: {},
-  sandbox: { enabled: true, allowUnsandboxedCommands: false },
+  ...shell(os).lock,
   // Claude Code tự đọc mọi `@đường-dẫn` trong câu hỏi, không qua hook và không hỏi, kể cả khi chữ đó do Claude viết (dòng danh sách, đoạn trích).
   // Tắt đi thì Claude phải gọi Read, đi qua hook như mọi lần đọc. (`permissions.blockFileToolReadsOutsideWorkingDirectories` cũng chặn được
   // nhưng từ chối luôn cả Write ra ngoài mà người dùng muốn duyệt.)
@@ -294,11 +308,11 @@ const locked = (cwd, fixed = false) => ({
  * @param {{cwd: string, folder: boolean, fixed?: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
  *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, attached?: () => string|null|undefined, attRoot?: () => string, allowBypass?: boolean}} t
  * `attached`: thư mục đính kèm của card, có thể mới có ở câu gõ thêm · `attRoot`: thư mục chứa file đính kèm của mọi card
- * @param {{model?: string, effort?: string, mode?: string}} cfg
+ * @param {{model?: string, effort?: string, mode?: string}} cfg @param {string} [os] nền tảng, để kiểm cấu hình của Windows từ máy khác
  */
-export function optionsFor(t, cfg) {
+export function optionsFor(t, cfg, os = process.platform) {
   return {
-    ...locked(t.cwd, t.fixed),
+    ...locked(t.cwd, t.fixed, os),
     systemPrompt: GUIDE, // prompt tùy biến; không đặt thì SDK gửi chuỗi rỗng, nên chỉ thêm một khối. Preset `claude_code` đổi cách Claude làm mọi việc
     model: cfg.model,
     effort: cfg.effort,
@@ -306,19 +320,25 @@ export function optionsFor(t, cfg) {
     ...(t.allowBypass ? { allowDangerouslySkipPermissions: true } : {}), // chỉ khi daemon chạy với --allow-bypass; chưa bật gì, chỉ cho phép đổi sang sau
     includePartialMessages: true,
     extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
-    tools: t.folder ? TOOLS : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
+    tools: t.folder ? shell(os).tools : ['AskUserQuestion'], // "Không thư mục": không tool nào chạm máy; kế hoạch thì viết thẳng vào câu trả lời
     ...(t.document ? { mcpServers: { desk: deskTools({ document: t.document, list: t.list }) } } : {}), // chạy trong daemon; ngoài nó không có máy chủ công cụ nào
     canUseTool: t.canUseTool,
     abortController: t.abortController,
     hooks: {
       PreToolUse: [{
-        matcher: 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit',
+        matcher: 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit' + (os === 'win32' ? '|PowerShell|Monitor' : ''),
         onFailure: 'block', // không lấy được khóa thư mục thì không sửa
         timeout: 86400, // chờ khóa thư mục có thể lâu (nhánh khác đang chờ người dùng duyệt)
         hooks: [async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ { signal }) => {
+          if (os === 'win32' && COMMANDS.includes(input.tool_name)) return decide('deny', 'Commands are not available on Windows.');
           const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
+          // trước mọi phép hỏi đĩa. Cũng chặn lối vòng vào file đính kèm: `\\?\C:\…`, `\\localhost\C$\…` là ổ đĩa của chính máy này
+          if (WIN && ['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && readings(file)?.some((p) => remote(target(p, t.cwd), t.cwd)))
+            return decide('deny', 'DeskPocket does not write to device paths or to another network share. Use a normal path in the working directory.');
           if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && t.attRoot && (readings(file)?.some((p) => under(target(p, t.cwd), /** @type {any} */ (t).attRoot())) ?? true))
-            return decide('deny', 'Attached files are read-only. Copy the file into the working directory first.');
+            return decide('deny', WIN ? 'Attached files are read-only. Write a new file in the working directory instead.' : 'Attached files are read-only. Copy the file into the working directory first.');
+          if (WIN && ['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && (readings(file)?.some((p) => oddName(target(p, t.cwd))) ?? file != null)) // luồng phụ thì không hiện ở Thành quả
+            return decide('deny', 'Windows does not allow this file name: no colon, no trailing dot or space, no device name such as CON or NUL.');
           const read = t.folder && inAttached(input.tool_name, input.tool_input, t.cwd, t.attached?.());
           const d = t.folder && !read ? outsideCwd(input.tool_name, input.tool_input, t.cwd) : null;
           if (d === 'deny') return decide('deny', 'DeskPocket chỉ cho đọc file trong thư mục làm việc.');
@@ -461,7 +481,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
   }
   saved?.ready.then(() => saved.wake(wake)); // trước mọi việc khác chờ `ready`
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
-  const ours = (/** @type {string} */ cwd) => !!own && under(cwd, own);
+  const ours = (/** @type {string} */ cwd) => !!own && ((WIN && backdoor(cwd)) || under(cwd, own));
   /** Vì sao card này không chạy được: thư mục làm việc không còn là thư mục thật, chứa cả chỗ tạm của DeskPocket, hoặc nằm trong chỗ cất dữ liệu của nó. @param {Card} e */
   const stuck = (e) => !e.folder ? null : unfit(e.cwd);
   const unfit = (/** @type {string} */ cwd) => !sameFolder(cwd) || inside(runDir(), cwd) ? 'folder-gone' : ours(cwd) ? 'folder-own' : null;
@@ -1077,6 +1097,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
 
     /** Các thư mục con, cho hộp chọn thư mục; `null` là thư mục nhà. @param {{folder: string|null}} m */
     async dirs({ folder }) {
+      if (WIN && folder === '/') { emit({ t: 'dirs', folder, path: '/', home: real(HOME), list: await listDrives() }); return OK; } // trên mọi ổ đĩa
       const r = await resolveFolder(folder ?? '~');
       if (!r.cwd) return fail(r.error ?? 'Không tìm thấy thư mục này.');
       let list;

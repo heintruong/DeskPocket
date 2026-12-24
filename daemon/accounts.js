@@ -11,7 +11,7 @@ import { FolderLock, Limiter } from './queue.js';
 import { createBlobs } from './blobs.js';
 import { createStore } from './store.js';
 import { createSaved } from './saved.js';
-import { goodId } from './paths.js';
+import { goodId, WIN } from './paths.js';
 import { fixedEmpty } from './rundir.js';
 
 export { FALLBACK, goodId };
@@ -37,9 +37,10 @@ export function modelList(raw) {
  * @param {string} id @param {string} home thư mục nhà @param {Record<string, string|undefined>} env
  */
 export function envFor(id, home, env) {
-  if (id === 'claude') { const { CLAUDE_CONFIG_DIR: _, ...rest } = env; return rest; }
-  const login = (/** @type {string} */ k) => k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDE_CODE_OAUTH_TOKEN' || k.startsWith('CLAUDE_CODE_USE_');
-  return { ...Object.fromEntries(Object.entries(env).filter(([k]) => !login(k))), CLAUDE_CONFIG_DIR: path.join(home, '.' + id) };
+  const drop = (/** @type {(k: string) => boolean} */ f) => Object.fromEntries(Object.entries(env).filter(([k]) => !f(WIN ? k.toUpperCase() : k))); // Windows không phân biệt hoa thường ở tên biến
+  if (id === 'claude') return drop((k) => k === 'CLAUDE_CONFIG_DIR');
+  const login = (/** @type {string} */ k) => k === 'CLAUDE_CONFIG_DIR' || k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDE_CODE_OAUTH_TOKEN' || k.startsWith('CLAUDE_CODE_USE_');
+  return { ...drop(login), CLAUDE_CONFIG_DIR: path.join(home, '.' + id) };
 }
 
 const goodName = (/** @type {any} */ v) => typeof v === 'string' && v.trim().length >= 1 && v.trim().length <= 24;

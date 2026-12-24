@@ -1,5 +1,6 @@
 // Hỏi tiếp card đã lưu (lát 2 của docs/plans/2026-12-24-lat-3-luu-tru.md): nạp card sống từ file, kiểm những gì đọc từ file, dừng và giữ.
 // `createAccounts` thật, `query` giả, thư mục nhà tạm. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
+import { WIN, mode, modeOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -108,8 +109,8 @@ test('model trong file không nằm trong danh sách của tài khoản: từ ch
 
 test('thư mục trong file: đã xóa, là symlink, là file, tương đối, chứa chỗ tạm của daemon: chỉ để xem (`folder-gone`), không chạy; đưa về chỗ cũ thì chạy lại', async () => {
   const h = home(), work = tmp(), box = tmp(); let w = await h.open(); await w.ask('một', { folder: work }); await w.status('d1', 'done'); const turn = w.out.find(m => m.t === 'turn').id; await w.shut();
-  fs.symlinkSync(work, path.join(box, 'link')); fs.mkdirSync(path.join(work, 'con')); fs.writeFileSync(path.join(box, 'file'), ''); const n = h.calls.length;
-  for (const folder of [path.join(box, 'mất'), path.join(box, 'link'), path.join(box, 'link', 'con'), path.join(box, 'file'), '.', '', work + '/../' + path.basename(work), path.dirname(work), '/']) {
+  fs.symlinkSync(work, path.join(box, 'link')); fs.mkdirSync(path.join(work, 'trong')); fs.writeFileSync(path.join(box, 'file'), ''); const n = h.calls.length;
+  for (const folder of [path.join(box, 'mất'), path.join(box, 'link'), path.join(box, 'link', 'trong'), path.join(box, 'file'), '.', '', work + '/../' + path.basename(work), path.dirname(work), '/']) {
     h.edit(cs => { cs[0].cfg.folder = folder; }); w = await h.open(); assert.equal(w.card('d1').code, 'folder-gone', folder);
     for (const r of [w.prompt('d1', 'x', { folder: work }), w.s.retry({ card: 'd1', cfg: CFG, atts: [] })]) assert.equal((await r).code, 'folder-gone', folder);
     await w.s.split({ card: 'd1', turn, items: [] }); const { id } = w.out.findLast(m => m.t === 'child'); assert.equal((await w.prompt(id, 'x')).code, 'folder-gone', 'nhánh cũng vậy'); await w.s.close({ card: id });
@@ -191,7 +192,7 @@ test('session đã bị Claude Code dọn: mã `session-gone`; câu sau mở ses
 
 test('"Không thư mục": luôn ở ~/.deskpocket/empty (0700, chỉ có .git trống); có thứ lạ bên trong hoặc là symlink thì dùng chỗ tạm và để yên nó', async () => {
   const h = home(), dir = path.join(h.dir, '.deskpocket', 'empty'); let w = await h.open(); await w.ask('một'); await w.status('d1', 'done'); await w.shut();
-  assert.deepEqual([h.calls[0].options.cwd, fs.statSync(dir).mode & 0o777, fs.readdirSync(dir), fs.readdirSync(path.join(dir, '.git'))], [dir, 0o700, ['.git'], []]);
+  assert.deepEqual([h.calls[0].options.cwd, modeOf(dir), fs.readdirSync(dir), fs.readdirSync(path.join(dir, '.git'))], [dir, mode(0o700), ['.git'], []]);
   w = await h.open(); await w.prompt('d1', 'hai'); await w.status('d1', 'done'); assert.equal(h.calls[1].options.cwd, dir);
   fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'x'); await w.prompt('d1', 'ba'); await until(() => h.calls[2]?.text, 'lượt ba');
   assert.ok(h.calls[2].options.cwd !== dir && fs.existsSync(path.join(dir, 'CLAUDE.md'))); await w.shut();
@@ -199,7 +200,7 @@ test('"Không thư mục": luôn ở ~/.deskpocket/empty (0700, chỉ có .git t
   fs.mkdirSync(at('a')); fs.symlinkSync(at('a'), at('b')); assert.equal(fixedEmpty(at('b')), null, 'symlink');
   fs.mkdirSync(at('c')); fs.symlinkSync(at('a'), path.join(at('c'), '.git')); assert.equal(fixedEmpty(at('c')), null, '.git là symlink');
   fs.mkdirSync(path.join(at('d'), '.git'), { recursive: true }); fs.writeFileSync(path.join(at('d'), '.git', 'config'), ''); assert.equal(fixedEmpty(at('d')), null, '.git có cấu hình');
-  fs.mkdirSync(at('e'), { mode: 0o755 }); assert.equal(fixedEmpty(at('e')), at('e')); assert.equal(fs.statSync(at('e')).mode & 0o777, 0o700);
+  fs.mkdirSync(at('e'), { mode: 0o755 }); assert.equal(fixedEmpty(at('e')), at('e')); assert.equal(modeOf(at('e')), mode(0o700));
   assert.deepEqual([at('a'), at('b'), at('mất'), '.', at('b') + '/../a'].map(sameFolder), [true, false, false, false, false]);
 });
 
@@ -302,12 +303,15 @@ test('lời giao việc của card Todo: dựng lại từ chữ hiện trên ca
 });
 
 test('thư mục trong ~/.deskpocket không bao giờ là thư mục làm việc, chọn mới hay đọc từ file; đổi sang chỗ khác có thật, đổi qua lại với "Không thư mục" thì theo file', async () => {
-  const h = home(), own = path.join(h.dir, '.deskpocket'), a = tmp(), b = tmp(); let w = await h.open(); for (const d of ['con', 'empty']) fs.mkdirSync(path.join(own, d));
-  for (const f of [own, path.join(own, 'empty'), path.join(own, 'con')]) assert.equal((await w.ask('x', { folder: f })).code, 'folder-own', f);
+  const h = home(), own = path.join(h.dir, '.deskpocket'), a = tmp(), b = tmp(); let w = await h.open(); for (const d of ['trong', 'empty']) fs.mkdirSync(path.join(own, d));
+  for (const f of [own, path.join(own, 'empty'), path.join(own, 'trong')]) assert.equal((await w.ask('x', { folder: f })).code, 'folder-own', f);
+  if (WIN) for (const f of ['\\\\?\\' + own, '\\\\.\\' + own, ...['localhost', '127.0.0.1'].map(m => own.replace(/^([A-Z]):/i, `\\\\${m}\\$1$$`))]) {
+    const r = await w.ask('x', { folder: f }); assert.ok(r.code === 'folder-own' || (r.ok === false && /Không tìm thấy/.test(r.message)), f + JSON.stringify(r)); // không có quyền vào `C$` thì không tìm thấy
+  }
   assert.equal(h.calls.length, 0);
   await w.ask('một', { folder: a }); await w.status('d1', 'done'); await w.ask('hai'); await w.status('d2', 'done'); await w.shut();
   for (const f of [own, path.join(own, 'empty')]) { h.edit(cs => { cs[0].cfg.folder = f; }); w = await h.open(); assert.deepEqual([w.card('d1').code, (await w.prompt('d1', 'x')).code], ['folder-own', 'folder-own']); await w.shut(); }
-  const run = async id => { await w.prompt(id, 'x'); await w.status(id, 'done'); const o = h.calls.at(-1).options; return [o.cwd, o.tools.includes('Bash')]; };
+  const run = async id => { await w.prompt(id, 'x'); await w.status(id, 'done'); const o = h.calls.at(-1).options; return [o.cwd, o.tools.includes('Edit')]; };
   h.edit(cs => { cs[0].cfg.folder = b; }); w = await h.open(); assert.deepEqual([w.card('d1').data.cfg.folder, await run('d1')], [b, [b, true]], 'trang thấy đúng chỗ sẽ chạy'); await w.shut();
   h.edit(cs => { delete cs[0].cfg.folder; cs[1].cfg.folder = a; }); w = await h.open(); assert.deepEqual([await run('d1'), await run('d2')], [[path.join(own, 'empty'), false], [a, true]]); await w.shut();
 });

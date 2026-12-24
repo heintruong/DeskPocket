@@ -3,7 +3,7 @@
 // Mỗi lần chạy một translator: nhớ session, uuid cuối, chữ và todo của lượt đang chạy; `next()` khi sang lượt kế.
 
 import path from 'node:path';
-import { inside, real } from './paths.js';
+import { inside, real, relative } from './paths.js';
 
 const AUTH_ERROR = 'Chưa đăng nhập Claude Code. Chạy `claude` trong terminal rồi gõ /login, sau đó bấm Thử lại.';
 const ASK_TOOLS = ['AskUserQuestion', 'ExitPlanMode']; // card đã giữ câu hỏi và câu trả lời
@@ -45,7 +45,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   /** @type {Set<string>} */ const pendingList = new Set(); // tool_use_id của TaskList
   let todos = structuredClone(tasks);
   /** Đường dẫn trong thư mục làm việc thì tương đối; ngoài thư mục, kể cả qua symlink, thì giữ nguyên. @param {string} f */
-  const shown = f => cwd && inside(f, cwd) ? path.relative(real(cwd), real(path.resolve(cwd, f))) || '.' : f;
+  const shown = f => cwd && inside(f, cwd) ? relative(real(cwd), real(path.resolve(cwd, f))) || '.' : f;
   const update = (/** @type {object} */ patch) => emit({ t: 'update', card, patch });
   const list = () => [...todos.values()].map(x => ({ ...x }));
   const sendTodos = () => update({ todos: list() });

@@ -1,3 +1,4 @@
+import '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deskTools, documentTool, listTool, DESK_TOOLS } from '../desk-tools.js';

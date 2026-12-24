@@ -2,6 +2,7 @@
 // UI only: values are handed to the backend in `cfg` (see docs/UI-SPEC.md §4, §6).
 import { settings, set, DEFAULTS } from './look.js';
 import { pasted } from './attach.js';
+import { baseName } from './path.js';
 
 export const CFG = {
   model:  [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['fable', 'Fable'], ['haiku', 'Haiku']], // until the account's own list arrives: setModels
@@ -128,7 +129,7 @@ export function closedMenu(anchor, list, { reopen, forget }) {
 
 // Work folder of a root card: one folder per root, its whole branch works there (cfg.folder).
 // null = no folder (Claude only talks, reads and edits no files); undefined = not chosen yet.
-export const folderName = f => f === null ? 'Không thư mục' : f ? f.split('/').filter(Boolean).at(-1) : 'Chọn thư mục';
+export const folderName = f => f === null ? 'Không thư mục' : f ? baseName(f) : 'Chọn thư mục';
 export function folderMenu(anchor, current, folders, onPick, onBrowse) {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui';

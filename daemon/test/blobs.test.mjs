@@ -1,3 +1,4 @@
+import { mode, modeOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -65,15 +66,21 @@ test('đĩa: tên do daemon đặt, đuôi làm sạch, quyền chỉ chủ máy
   for (const n of names) {
     const r = d.a.put(n, ZIP), [b] = d.a.hold([r.id], d.a.box()).list;
     assert.deepEqual([r.kind, r.size, b.data], ['other', 5, null]);
-    assert.match(path.relative(d.root, b.file), /^card-[A-Za-z0-9]{6}\/[0-9a-f-]{36}(\.[a-z0-9]{1,10})?$/, n);
+    assert.match(path.relative(d.root, b.file).split(path.sep).join('/'), /^card-[A-Za-z0-9]{6}\/[0-9a-f-]{36}(\.[a-z0-9]{1,10})?$/, n);
     assert.doesNotMatch(b.name, /[\p{Cc}\p{Cf}]/u);
     assert.deepEqual(fs.readFileSync(b.file), ZIP);
-    assert.deepEqual([fs.statSync(b.file).mode & 0o777, fs.statSync(path.dirname(b.file)).mode & 0o777], [0o600, 0o700]);
+    assert.deepEqual([modeOf(b.file), modeOf(path.dirname(b.file))], [mode(0o600), mode(0o700)]);
   }
   assert.deepEqual([d.all.size(), d.all.disk(), d.files().length], [0, 5 * names.length, names.length]);
   assert.deepEqual(fs.readdirSync(d.base), ['att'], 'không gì lọt ra ngoài');
   const [b] = d.a.hold([d.a.put('x\n\ny.docx', ZIP).id], d.a.box()).list, [t] = blocks([b]);
   assert.ok(t.text.startsWith(`[Attached file: x y.docx]\n\nSaved at ${b.file}\n`));
+});
+
+test('câu báo file đính kèm: Windows không có Bash nên không bảo Claude chép file; máy khác giữ nguyên chữ', () => {
+  const b = { kind: 'other', name: 'a.zip', data: null, file: '/t/a.zip' }, say = os => blocks([b], os)[0].text;
+  for (const os of ['darwin', 'linux']) assert.equal(say(os), '[Attached file: a.zip]\n\nSaved at /t/a.zip\nThis is a read-only copy outside your working directory. Copy it into the working directory if you need to change it.');
+  assert.match(say('win32'), /Saved at \/t\/a\.zip\n.*CSV, read it as usual.*Word, Excel or zip cannot be opened here, wherever.*does not help.*PDF or CSV/); assert.doesNotMatch(say('win32'), /Copy it/);
 });
 
 test('đĩa: chỗ ghi đang là symlink thì từ chối, không ghi theo', () => {

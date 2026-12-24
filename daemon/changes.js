@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { real, inside, listFiles } from './paths.js';
+import { WIN, real, inside, relative, listFiles } from './paths.js';
 import { diffLines } from '../src/artifact.js';
 
 const BIG = 200 * 1024;
@@ -30,6 +30,7 @@ const same = (x, y) => x === y || (!!why(x) && !!why(y));
 /** Không đi theo symlink, không treo ở ống dẫn. @param {string} abs @returns {State} */
 function readFile(abs) {
   let fd;
+  if (WIN) try { if (fs.lstatSync(abs).isSymbolicLink()) return null; } catch { return null; } // Windows không có O_NOFOLLOW
   try { fd = fs.openSync(abs, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch { return null; }
   try {
     const st = fs.fstatSync(fd);
@@ -134,9 +135,9 @@ export function createChanges(cwd) {
       const nb = typeof r.notebook_path === 'string' && typeof r.original_file === 'string';
       const file = nb ? r.notebook_path : 'originalFile' in r ? r.filePath : null;
       if (typeof file !== 'string') return null;
+      if (!inside(file, root)) return null; // trước `real`: trên Windows `real` ném khi không biết file trỏ đi đâu
       const abs = real(path.resolve(root, file));
-      if (!inside(abs, root)) return null;
-      const p = path.relative(root, abs), was = nb ? r.original_file : r.originalFile;
+      const p = relative(root, abs), was = nb ? r.original_file : r.originalFile;
       const created = !nb && was == null && (r.type === 'create' || r.oldString === '');
       const a = readFile(abs);
       add(p, created ? null : was == null ? LON : text(was), a); // Claude Code bỏ bản cũ khi nó quá lớn

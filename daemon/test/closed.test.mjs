@@ -1,5 +1,6 @@
 // Kho "Đã đóng" (lát 3 của docs/plans/2026-12-24-lat-3-luu-tru.md): cất nhánh, mở lại, xóa hẳn, luật dọn, file kho không đáng tin.
 // `createAccounts` thật, `query` giả, thư mục nhà tạm. Không gọi Claude thật, không đụng ~/.claude* hay ~/.deskpocket.
+import { mode, modeOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -63,7 +64,7 @@ test('đóng nhánh → tắt → mở lại daemon → kho còn → mở lại 
   await w.s.split({ card: 'd1', turn, items: [] }); await w.look({ d1: { x: 5, y: 6, fresh: true, draft: 'gõ dở' }, d2: { x: 7, y: 8 } });
   assert.deepEqual(await w.close('d1'), { ok: true, id: 'd1' }); const [x] = w.closed(); assert.deepEqual([w.closed().length, x.id, x.count, x.name, x.folder, Math.abs(Date.now() - x.at) < 5000], [1, 'd1', 2, 'Một', work, true]);
   assert.ok(!JSON.stringify(w.closed()).includes(h.calls[0].sid)); await w.shut();
-  assert.deepEqual([h.doc().cards, h.doc().n, h.kept().items.length, fs.statSync(h.box).mode & 0o777], [[], 2, 1, 0o600]);
+  assert.deepEqual([h.doc().cards, h.doc().n, h.kept().items.length, modeOf(h.box)], [[], 2, 1, mode(0o600)]);
   w = await h.open(); assert.deepEqual([w.closed().map(c => c.id), w.card('d1'), w.out.map(m => m.t).filter(t => t !== 'accounts')], [['d1'], undefined, ['desk', 'closed']]);
   w.out.length = 0; assert.deepEqual(await w.reopen('d1'), { ok: true });
   assert.deepEqual(w.out.filter(m => ['restore', 'closed'].includes(m.t)).map(m => [m.t, m.id, m.parent, m.at]), [['restore', 'd1', null, { x: 5, y: 6, draft: 'gõ dở' }], ['restore', 'd2', 'd1', { x: 7, y: 8 }], ['closed', undefined, undefined, undefined]]);

@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { WIN, realpath } from './paths.js';
 
-/** Thư mục thật (không phải symlink) của chính người dùng này → stat, không thì null. @param {string} p */
+/** Thư mục thật (không phải symlink) của chính người dùng này → stat, không thì null. Windows không có uid và mode: dựa vào quyền của thư mục người dùng (TEMP, thư mục nhà). @param {string} p */
 const mine = (p) => {
-  try { const s = fs.lstatSync(p); return s.isDirectory() && s.uid === process.getuid?.() ? s : null; } catch { return null; }
+  try { const s = fs.lstatSync(p); return s.isDirectory() && (WIN || s.uid === process.getuid?.()) ? s : null; } catch { return null; }
 };
 const remove = (/** @type {string} */ p) => { if (mine(p)) try { fs.rmSync(p, { recursive: true, force: true }); } catch {} };
 
@@ -21,10 +22,10 @@ export function runDir() {
   if (tmpRoot) {
     try { fs.mkdirSync(tmpRoot, { mode: 0o700 }); } catch {} // thường là đã có; ai đó vừa chiếm chỗ thì bị bắt ở dòng dưới
     const s = mine(tmpRoot);
-    if (!s || (s.mode & 0o777) !== 0o700) tmpRoot = null;
+    if (!s || (!WIN && (s.mode & 0o777) !== 0o700)) tmpRoot = null;
   }
   if (!tmpRoot) {
-    const dir = tmpRoot = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), `dp-${process.pid}-`));
+    const dir = tmpRoot = fs.mkdtempSync(path.join(realpath(os.tmpdir()), `dp-${process.pid}-`));
     process.once('exit', () => remove(dir));
   }
   for (const d of ['.git', 'empty']) fs.mkdirSync(path.join(tmpRoot, d), { recursive: true, mode: 0o700 });
@@ -43,10 +44,10 @@ export function fixedEmpty(dir) {
       try { fs.mkdirSync(d, { mode: 0o700 }); } catch {} // đã có: dòng dưới xét
       const s = mine(d);
       if (!s) return null;
-      if (s.mode & 0o077) fs.chmodSync(d, 0o700);
+      if (!WIN && s.mode & 0o077) fs.chmodSync(d, 0o700);
     }
     const other = (/** @type {string} */ d, /** @type {string[]} */ ok) => fs.readdirSync(d).some((n) => !ok.includes(n));
-    return other(dir, ['.git', '.DS_Store']) || other(git, []) ? null : fs.realpathSync(dir);
+    return other(dir, ['.git', '.DS_Store']) || other(git, []) ? null : realpath(dir);
   } catch { return null; }
 }
 
