@@ -31,9 +31,9 @@ const SAVED = { // vì sao bàn đã lưu không về được (SAVED_CODES, VIE
   'view-too-big': 'Ghi chú và chữ đang gõ trên bàn này quá dài nên chỗ sắp xếp mới chưa được lưu. Hãy bớt chữ.',
   'view-bad': 'Chỗ sắp xếp mới của bàn này chưa lưu được.',
 };
-/** Máy không có Claude Code để chạy: bản cài thiếu file. Daemon không gửi `agent` thì coi như có. */
+/** Bản cài thiếu Claude Code đi kèm SDK (máy có cài CLI riêng cũng không thay được: DeskPocket chỉ chạy bản đi kèm). Daemon không gửi `agent` thì coi như có. */
 const noAgent = a => a?.agent === false;
-const NO_AGENT = 'Máy này chưa có Claude Code.', GET_AGENT = 'Tắt DeskPocket, xóa thư mục <code>daemon/node_modules</code>, chạy <code>node scripts/setup.mjs</code> rồi mở lại.';
+const NO_AGENT = 'DeskPocket thiếu bản Claude Code đi kèm.', GET_AGENT = 'Tắt DeskPocket, xóa thư mục <code>daemon/node_modules</code>, chạy <code>node scripts/setup.mjs</code> rồi mở lại.';
 const SAMPLE = '<a class="btn wide" href="?mock" target="_blank" rel="noopener">Xem bản mẫu</a>'; // chạy được mà không cần agent
 /** Kết nối chung (backend.onStatus) gộp với tài khoản đang xem → chấm kết nối và viên thuốc báo. show: có hiện viên thuốc không. */
 export function notice(conn, acct) {

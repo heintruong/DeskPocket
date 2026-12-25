@@ -323,7 +323,7 @@ Một lệnh cài: `node scripts/setup.mjs` (cũng dùng để cập nhật). M�
 | Node dưới 24 | Dừng, nói bản đang có và bản cần. 24 là bản cũ nhất đã chạy thử |
 | `npm` lỗi | Dừng, mã thoát 1, nói cách xử lý |
 | Đã cài đủ | Không cài lại, xong trong khoảng 2 giây; `package-lock.json` không đổi |
-| Tải thiếu `claude.exe` (gói tùy chọn: npm vẫn báo xong) | Cài vẫn xong. Daemon gửi `agent: false`; viên thuốc, menu `+` và trang Tài khoản nói máy chưa có Claude Code, cách cài, và dẫn tới bản mẫu |
+| Tải thiếu `claude.exe` (gói tùy chọn: npm vẫn báo xong) | Cài vẫn xong. Daemon gửi `agent: false`; viên thuốc, menu `+` và trang Tài khoản nói thiếu bản Claude Code đi kèm, cách cài, và dẫn tới bản mẫu |
 | Có Claude Code, chưa đăng nhập | Như cũ, thêm đường tới bản mẫu |
 | Cập nhật lúc DeskPocket đang chạy | npm vẫn báo xong nhưng bản cũ chạy tiếp và có thể để lại file thừa: hướng dẫn và lệnh cài nhắc tắt rồi mở lại |
 

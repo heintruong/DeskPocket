@@ -84,7 +84,7 @@ node daemon/server.js
 | `Cổng 5180 đang bận` | DeskPocket đang chạy ở cửa sổ khác. Không phải thì chạy `node daemon/server.js --port 5190` và mở cổng đó |
 | `Cannot find package …` khi chạy | Chưa cài thư viện: `node scripts/setup.mjs` |
 | `Chưa cài được thư viện` | Xem lại mạng, chạy lại |
-| "Máy này chưa có Claude Code" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, chạy `node scripts/setup.mjs` rồi mở lại |
+| "DeskPocket thiếu bản Claude Code đi kèm" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, chạy `node scripts/setup.mjs` rồi mở lại |
 | Card báo "Chưa nối Jira" | `claude mcp get t4c-jira` xem nó có ở mức người dùng (User config) và nối được không. Chưa thì làm theo mục 3 |
 | Claude không điều khiển được trình duyệt | `bsk doctor`, làm theo gợi ý nó in ra |
 

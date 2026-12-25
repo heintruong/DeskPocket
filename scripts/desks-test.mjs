@@ -30,7 +30,7 @@ assert.deepEqual(notice({ connected: null, note: 'Đang nối…' }, undefined),
 assert.deepEqual(notice(on, { auth: false }), { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' });
 assert.deepEqual(notice(on, me), { color: 'mint', text: 'Đã nối với DeskPocket · a@b.c', show: false, action: null });
 assert.equal(notice(on, { ...me, limits: { status: 'rejected' } }).text, 'Đã nối với DeskPocket · a@b.c · chạm giới hạn dùng Claude');
-assert.deepEqual(notice(on, { auth: false, agent: false }), { color: 'rose', text: 'Máy này chưa có Claude Code.', show: true, action: 'agent' }, 'không có agent thì nói điều đó trước, đăng nhập chưa làm được');
+assert.deepEqual(notice(on, { auth: false, agent: false }), { color: 'rose', text: 'DeskPocket thiếu bản Claude Code đi kèm.', show: true, action: 'agent' }, 'không có agent thì nói điều đó trước, đăng nhập chưa làm được');
 assert.equal(notice(on, { auth: false, agent: true }).action, 'login');
 assert.equal(notice(on, { auth: null, email: null }).show, false, 'đang hỏi Claude Code: chưa báo gì');
 assert.equal(notice({ connected: true }, undefined).text, 'Đã nối với DeskPocket', 'mock: không có onStatus, danh sách chưa về');
@@ -72,7 +72,7 @@ for (const auth of [false, true, null]) { // đang chờ đăng nhập thắng m
 for (const auth of [null, false]) { // máy không có agent: không mời đăng nhập, vẫn xem được bản mẫu
   h = page({ auth, agent: false });
   assert.equal(dos(h), 'check ask');
-  assert.ok(h.includes('Máy này chưa có Claude Code.') && h.includes('href="?mock"'));
+  assert.ok(h.includes('DeskPocket thiếu bản Claude Code đi kèm.') && h.includes('href="?mock"'));
 }
 assert.ok(page({ auth: false }).includes('href="?mock"') && !page({ auth: true }).includes('?mock'));
 
