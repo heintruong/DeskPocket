@@ -1,13 +1,12 @@
 # Cài DeskPocket trên máy của bạn
 
-Hướng dẫn cho đồng nghiệp dùng Windows. Các lệnh gõ trong **PowerShell** hoặc Windows Terminal, từng dòng một.
+Hướng dẫn cho đồng nghiệp dùng Windows.
 
 ## 1. Cần có trước
 
 | Thứ | Ghi chú |
 |---|---|
-| [Node.js](https://nodejs.org) 24 trở lên | Xem bản đang có: `node -v` |
-| [Git](https://git-scm.com) và quyền đọc repo DeskPocket | Chưa có quyền thì hỏi người gửi bạn trang này |
+| [Node.js](https://nodejs.org) 24 trở lên | Tải bản LTS, bấm Next tới hết |
 
 Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thật thì thêm:
 
@@ -16,23 +15,17 @@ Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thậ
 | Tài khoản Claude | Đã đăng nhập Claude Code trên máy thì DeskPocket dùng luôn đăng nhập đó |
 | Máy chủ MCP bạn cần (không bắt buộc) | Cho Claude dùng công cụ ngoài: Jira, Trello, trình duyệt… |
 
-## 2. Cài
+## 2. Cài và chạy
 
-```powershell
-git clone https://github.com/heintruong/DeskPocket.git
-cd DeskPocket
-node scripts/setup.mjs
-```
+1. Tải [bản mới nhất](https://github.com/heintruong/DeskPocket/archive/refs/heads/main.zip).
+2. Bấm chuột phải vào file zip, chọn **Extract All**. Đặt thư mục ở chỗ nào bạn muốn giữ lâu dài.
+3. Mở thư mục vừa giải nén, bấm đúp **DeskPocket.cmd**.
 
-Lệnh cuối kiểm Node và cài thư viện (tải vài trăm MB).
+Windows có thể hỏi vì file tải từ mạng: chọn **Run**, hoặc **More info → Run anyway**. Lần đầu nó tải vài trăm MB thư viện, xong thì trình duyệt tự mở http://localhost:5180.
 
-## 3. Chạy
+## 3. Dùng hằng ngày
 
-```powershell
-node daemon/server.js
-```
-
-Mở http://localhost:5180. Giữ cửa sổ lệnh mở khi làm việc; tắt bằng `Ctrl+C`. Bàn được lưu, lần sau mở lại vẫn còn.
+Bấm đúp **DeskPocket.cmd**. Giữ cửa sổ đen mở khi làm việc; đóng nó là tắt DeskPocket. Bàn được lưu, lần sau mở lại vẫn còn.
 
 - **Xem thử, chưa cần Claude:** mở http://localhost:5180/?mock. Đây là bản mẫu với dữ liệu giả, không gọi Claude.
 - **Chưa đăng nhập:** app báo ngay trên bàn, kèm nút **Đăng nhập**.
@@ -69,22 +62,20 @@ Card mới dùng được ngay, không phải khởi động lại DeskPocket. D
 
 ## 6. Cập nhật
 
-Tắt DeskPocket trước (`Ctrl+C`), không thì bản cũ vẫn chạy tiếp và để lại file thừa. Rồi trong thư mục DeskPocket:
+1. Đóng cửa sổ DeskPocket đang chạy, không thì bản cũ vẫn chạy tiếp.
+2. Tải lại [bản mới nhất](https://github.com/heintruong/DeskPocket/archive/refs/heads/main.zip) và giải nén ra thư mục mới.
+3. Bấm đúp **DeskPocket.cmd** trong thư mục mới. Bàn của bạn nằm ở chỗ khác nên vẫn còn; thư mục cũ xóa được.
 
-```powershell
-git pull
-node scripts/setup.mjs
-node daemon/server.js
-```
+Dùng Git thì `git pull` rồi bấm đúp **DeskPocket.cmd**: thư viện đổi thì nó tự cài lại.
 
 ## 7. Khi gặp lỗi
 
 | Thấy | Làm |
 |---|---|
-| `Cổng 5180 đang bận` | DeskPocket đang chạy ở cửa sổ khác. Không phải thì chạy `node daemon/server.js --port 5190` và mở cổng đó |
-| `Cannot find package …` khi chạy | Chưa cài thư viện: `node scripts/setup.mjs` |
-| `Chưa cài được thư viện` | Xem lại mạng, chạy lại |
-| "DeskPocket thiếu bản Claude Code đi kèm" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, chạy `node scripts/setup.mjs` rồi mở lại |
+| `Cổng 5180 đang bận` | Một app khác đang dùng cổng đó. Mở PowerShell trong thư mục DeskPocket, chạy `.\DeskPocket.cmd --port 5190` |
+| `Máy chưa có Node.js` dù vừa cài | Đóng mọi cửa sổ đen rồi bấm lại; vẫn thế thì khởi động lại máy |
+| `Chưa cài được thư viện` | Xem lại mạng, bấm lại **DeskPocket.cmd** |
+| "DeskPocket thiếu bản Claude Code đi kèm" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, rồi bấm lại **DeskPocket.cmd** |
 | "Chưa nối được máy chủ MCP: …" | Chạy `claude mcp list` xem máy chủ đó báo lỗi gì, sửa xong thì hỏi lại |
 | Claude nói không có công cụ mà bạn đã cài | Trong thư mục của card, chạy `claude mcp list`. Có mà bị tắt thì bật lại bằng `/mcp` trong `claude`. Dự án khai nó mà bạn đã bấm Từ chối thì mở card mới, app sẽ hỏi lại |
 

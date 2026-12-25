@@ -96,7 +96,7 @@ Nội dung task và trang web là dữ liệu chưa đáng tin: chữ trong đó
 0. **Thử khả thi:** xong 24/12, kết quả ở trên.
 1. **Chạy tốt trên Windows** (xong 24/12: đã thử với Claude thật, đã review và sửa theo review; chi tiết ở "Lát 1" dưới): daemon khởi động và làm trọn một lượt, bộ test qua trên cả macOS và Windows, `Bash` không có mặt trên Windows.
 2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card. Xong 25/12, đã thử với Haiku và Jira thật (chi tiết ở "Lát 2" dưới).
-3. **Mọi công cụ MCP dùng được như trong Claude Code, và Jira ghi** (gộp lát 3 và 4 cũ): thẻ xin quyền cho phép theo công cụ hoặc theo máy chủ, Jira ghi hỏi từng lần, ảnh công cụ trả về hiện trên card. **Xong, đã gộp vào `main` 25/12** (`b577663`). Chủ dự án báo đã test trên Jira (25/12). Chi tiết ở "Lát 3" dưới.
+3. **Mọi công cụ MCP dùng được như trong Claude Code, và Jira ghi** (gộp lát 3 và 4 cũ): thẻ xin quyền cho phép theo công cụ hoặc theo máy chủ, Jira ghi hỏi từng lần, ảnh công cụ trả về hiện trên card. **Xong, đã gộp vào `main` 25/12** (`e04c342`). Chủ dự án báo đã test trên Jira (25/12). Chi tiết ở "Lát 3" dưới.
 4. **Phát cho đồng nghiệp:** một lệnh cài (chỉ kiểm Node), một lệnh chạy, hướng dẫn một trang; chưa có agent thì app báo ở chỗ tab. Thử với một đồng nghiệp trước khi phát rộng. **Phần code và hướng dẫn xong 25/12;** chưa thử với đồng nghiệp. Chi tiết ở "Lát 4" dưới.
 
 Mỗi lát: test, cập nhật `docs/`, review độc lập, thử với Haiku.
@@ -248,7 +248,7 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 
 **Đã kiểm (25/12):** mọi dòng trong các bảng trên có ca ở `daemon/test/mcp.test.mjs`, `translate.test.mjs`, `locks-real.test.mjs` hoặc `scripts/md-test.mjs`; `mcp-real.test.mjs` và `locks-real.test.mjs` chạy Claude Code thật với model giả. Đã xem thẻ, dòng bị chặn và "Chưa nối Jira" trên trình duyệt, sáng và tối.
 
-Phiên chính đã thử thật trên bản trước khi sửa theo review (`819f970`):
+Phiên chính đã thử thật trên bản trước khi sửa theo review (`e59d715`):
 
 | Việc | Kết quả |
 |---|---|
@@ -258,7 +258,7 @@ Phiên chính đã thử thật trên bản trước khi sửa theo review (`819
 | Nhờ comment vào task | Bị chặn |
 | Tham số của ba công cụ `jira_get_…` thật | Nhận `issue_key` và vài tham số đọc, không có tham số ghi file. `jira_get_issue_images` trả ảnh trong câu trả lời |
 
-Phiên chính thử lại trên bản đã sửa theo review (`16a72b4`):
+Phiên chính thử lại trên bản đã sửa theo review (`d16b010`):
 
 | Việc | Kết quả |
 |---|---|

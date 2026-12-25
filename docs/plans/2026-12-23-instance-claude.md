@@ -1,6 +1,6 @@
 # Tab là một instance Claude · Plan ngắn
 
-Ngày: 2026-12-23 · Trạng thái: **chủ dự án chốt trong chat 23/12, đang làm** trên nhánh `feat/tai-khoan` (commit thứ hai, sau `28f40b9`).
+Ngày: 2026-12-23 · Trạng thái: **chủ dự án chốt trong chat 23/12, đang làm** trên nhánh `feat/tai-khoan` (commit thứ hai, sau `3545405`).
 
 Nối tiếp [plan tài khoản](2026-12-23-tai-khoan.md). Giữ nguyên: mỗi tab một tài khoản, một bàn riêng; cầu nối, bàn riêng, model thật. Chỉ đổi **đăng nhập của tab cất ở đâu** và **vòng đời của tab**.
 

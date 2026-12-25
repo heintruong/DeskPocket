@@ -16,6 +16,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 
 ```bash
 node scripts/setup.mjs        # một lần, và khi daemon/package.json đổi: kiểm Node, cài thư viện
+node scripts/start.mjs        # cài nếu cần, chạy, mở trình duyệt; trên Windows bấm đúp DeskPocket.cmd là chạy nó
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N, --allow-bypass)
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
 node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test "daemon/test/*.test.mjs"

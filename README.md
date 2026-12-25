@@ -71,6 +71,7 @@ daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
+DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs)
 scripts/setup.mjs       kiểm Node, cài thư viện của daemon (không đụng tới Claude)
 scripts/fake-home.mjs   thư mục nhà giả cho bài kiểm tra daemon, để không đụng nhà thật
 scripts/check.mjs       kiểm tra asset nhân vật, theme, CSS tiện ích và màu trong index.html
