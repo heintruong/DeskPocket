@@ -147,7 +147,7 @@ export const radio = {
 1. Tạo `src/widgets/<id>.js` theo khuôn trên.
 2. Trong `src/widgets.js`: import nó và thêm vào `WIDGETS`. Đầu danh sách nằm dưới cùng, cái sau xếp lên trên.
 3. Chạy `node scripts/check.mjs`, rồi xem ở `?mock`: sáng, tối, và cửa sổ hẹp hơn 920px.
-4. Thêm một dòng vào bảng thành phần của [DESIGN.md](DESIGN.md) và cây thư mục trong README.
+4. Thêm một dòng vào bảng thành phần của [DESIGN.md](DESIGN.md) và cây thư mục trong `README.vi.md`.
 
 **Luật.** Dòng có ✓ thì `check.mjs` bắt được **lỗi thường gặp**, không phải bảo đảm: nó vẫn lọt những thứ như tên màu hiếm, `.w-x ~ .card`, token không tồn tại, hay `style=` viết trong HTML. Bộ kiểm qua không có nghĩa là đúng luật; người review vẫn phải đọc CSS.
 

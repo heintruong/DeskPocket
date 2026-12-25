@@ -4,7 +4,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 
 ## 1. Dự án đang ở đâu
 
-- DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.md](README.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- DeskPocket là "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Tổng quan và cấu trúc thư mục: [README.vi.md](README.vi.md). Kiến trúc hệ thống, các quyết định đã chốt và kết quả rà kiến trúc: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Giai đoạn hiện tại: đã nối Claude thật (lát 1), mỗi card là một việc (lát 2, [plan](docs/plans/2026-12-22-lat-2-card-la-mot-viec.md)), và mỗi tab một tài khoản với bàn riêng ([plan](docs/plans/2026-12-23-tai-khoan.md)); tab là một instance Claude Code ở thư mục nhà ([plan](docs/plans/2026-12-23-instance-claude.md)).** Claude chạy local qua daemon và Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Mở với `?mock` thì vẫn là kịch bản giả trong `src/mock.js`. Bàn được lưu ở `~/.deskpocket/` và mở lại được, card cũ hỏi tiếp đúng mạch, đóng card là cất vào kho "Đã đóng" để mở lại sau ([plan](docs/plans/2026-12-24-lat-3-luu-tru.md)). Chưa có: devlog.
 - Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
 - **Không cắt khả năng của agent.** Việc gì làm được trong Claude Code thì trong card cũng phải làm được; "dễ thương hơn" không phải lý do để bỏ. Công cụ bên ngoài (MCP như Jira, `bsk`…) chỉ cần dùng được bình thường qua **một cơ chế chung**: không viết tính năng hay luật riêng cho từng công cụ khi chủ dự án chưa yêu cầu (chốt 25/12). DeskPocket trung lập: không gắn cứng công cụ nào, vào dự án nào thì theo hướng dẫn và công cụ của dự án đó ([plan](docs/plans/2026-12-25-trung-lap.md)).
@@ -54,6 +54,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
    - Plan đụng logic thuần (`src/wire.js`, `layout.js`, `turns.js`, `folders.js`, `daemon/`) thì phần yêu cầu kèm bảng **đầu vào → đầu ra mong đợi**, gồm cả ca sai và ca biên. Mỗi dòng của bảng thành một ca trong bài test. Giao diện không cần bảng này.
 2. **Sửa lỗi:** tìm nguyên nhân gốc trước. Sửa ở chỗ mọi luồng cùng đi qua, không vá từng chỗ.
 3. **Cập nhật tài liệu trong cùng lần thay đổi.** Đổi hành vi, API, token, chuẩn asset… thì sửa `docs/` ngay, không để "làm sau". Tài liệu trong `docs/` là hợp đồng cho người viết theme, vẽ nhân vật và backend sau này.
+   - **Phần giới thiệu công khai lấy tiếng Anh làm bản chính** (mô tả repo, [README.md](README.md)); tiếng Việt là một ngôn ngữ được hỗ trợ, ở `README.vi.md` (chốt 25/12). Đổi tính năng hay cách cài thì sửa cả hai.
 4. **Git:**
    - Mỗi tính năng hoặc lỗi làm trên một nhánh riêng, không làm thẳng trên `main`.
    - **Chỉ commit hoặc push khi chủ dự án yêu cầu.**
