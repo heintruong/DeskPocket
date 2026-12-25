@@ -21,7 +21,7 @@ DeskPocket runs on your own computer and uses the Claude Code login you already 
 
 You need [Node.js](https://nodejs.org) 24 or later. For real work you also need a Claude account; the demo works without one.
 
-**Windows:** download the [latest version](https://github.com/heintruong/DeskPocket/archive/refs/heads/main.zip), extract it and double-click `DeskPocket.cmd`. It installs what it needs, starts the app and opens your browser.
+**Windows:** download the [latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.cmd`. It installs what it needs, starts the app and opens your browser. When a new version is released, it asks whether to update the next time you open it.
 
 **macOS, or from a terminal:**
 

@@ -32,6 +32,7 @@ if (WIN) {
     let [code, text] = cmd(dir, []); assert.equal(code, 1); assert.match(text, /Chưa giải nén/);
     fs.writeFileSync(path.join(dir, 'scripts', 'start.mjs'), 'console.log(JSON.stringify([process.cwd(), process.argv.slice(2)]))');
     const sys = path.join(process.env.SystemRoot, 'System32'); [code, text] = cmd(dir, [], { PATH: sys, Path: sys, ProgramFiles: dir, ProgramW6432: dir }); assert.equal(code, 1); assert.match(text, /chưa có Node\.js/);
+    fs.appendFileSync(path.join(dir, 'scripts', 'start.mjs'), `;(await import('node:fs')).writeFileSync('DeskPocket.cmd', 'echo ĐỌC NHẦM\\r\\n'.repeat(200))`); // như khi cập nhật thay file này
     [code, text] = cmd(dir, ['a', 'b']); assert.equal(code, 0, text); assert.deepEqual(JSON.parse(text), [fs.realpathSync.native(dir), ['a', 'b']]);
   } finally { fs.rmSync(path.dirname(dir), { recursive: true, force: true }); }
 }

@@ -17,7 +17,7 @@ Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thậ
 
 ## 2. Cài và chạy
 
-1. Tải [bản mới nhất](https://github.com/heintruong/DeskPocket/archive/refs/heads/main.zip).
+1. Tải [bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip).
 2. Bấm chuột phải vào file zip, chọn **Extract All**. Đặt thư mục ở chỗ nào bạn muốn giữ lâu dài.
 3. Mở thư mục vừa giải nén, bấm đúp **DeskPocket.cmd**.
 
@@ -62,9 +62,9 @@ Card mới dùng được ngay, không phải khởi động lại DeskPocket. D
 
 ## 6. Cập nhật
 
-1. Đóng cửa sổ DeskPocket đang chạy, không thì bản cũ vẫn chạy tiếp.
-2. Tải lại [bản mới nhất](https://github.com/heintruong/DeskPocket/archive/refs/heads/main.zip) và giải nén ra thư mục mới.
-3. Bấm đúp **DeskPocket.cmd** trong thư mục mới. Bàn của bạn nằm ở chỗ khác nên vẫn còn; thư mục cũ xóa được.
+Mỗi lần mở, DeskPocket tự xem có bản mới không. Có thì cửa sổ đen hỏi: bấm **Enter** để cập nhật, gõ **k** rồi Enter để để sau. Bàn của bạn nằm ở chỗ khác nên không bị đụng tới. DeskPocket đang mở sẵn thì đóng cửa sổ đen rồi mở lại mới thấy câu hỏi.
+
+Bạn có tự sửa file trong thư mục DeskPocket thì bản cập nhật sẽ thay chúng. Bản trước đó còn ở thư mục `.update\old`, tới lần cập nhật sau.
 
 Dùng Git thì `git pull` rồi bấm đúp **DeskPocket.cmd**: thư viện đổi thì nó tự cài lại.
 
@@ -74,6 +74,7 @@ Dùng Git thì `git pull` rồi bấm đúp **DeskPocket.cmd**: thư viện đ�
 |---|---|
 | `Cổng 5180 đang bận` | Một app khác đang dùng cổng đó. Mở PowerShell trong thư mục DeskPocket, chạy `.\DeskPocket.cmd --port 5190` |
 | `Máy chưa có Node.js` dù vừa cài | Đóng mọi cửa sổ đen rồi bấm lại; vẫn thế thì khởi động lại máy |
+| `Chưa cập nhật được` | DeskPocket vẫn chạy bản đang có, lần mở sau sẽ hỏi lại. Lặp lại mãi thì tải zip ở mục 2 và giải nén ra thư mục mới |
 | `Chưa cài được thư viện` | Xem lại mạng, bấm lại **DeskPocket.cmd** |
 | "DeskPocket thiếu bản Claude Code đi kèm" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, rồi bấm lại **DeskPocket.cmd** |
 | "Chưa nối được máy chủ MCP: …" | Chạy `claude mcp list` xem máy chủ đó báo lỗi gì, sửa xong thì hỏi lại |

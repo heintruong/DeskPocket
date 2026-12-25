@@ -57,6 +57,7 @@ Cả hai nửa đã chạy (lát 1). Mở với `?mock` thì backend là `src/mo
 | Chạy lệnh | **Không** bật "Bỏ qua quyền" từ giao diện, trừ khi daemon được chạy với cờ cho phép riêng. **Bật sandbox** cho lệnh Bash; xem lại sau spike nếu nó cản việc bình thường. Trên Windows DeskPocket chưa dùng sandbox nên không có Bash (24/12, mục 7 "Trên Windows") | [Chốt] 22/12 |
 | Nhiều tài khoản | **Mỗi tab là một tài khoản Claude với một bàn riêng.** **Mỗi tab là một instance Claude Code** đặt ở thư mục nhà, dùng chung được với terminal: `claude` là đăng nhập mặc định của máy (`~/.claude`), `claude-<tên>` có thư mục cấu hình `~/.claude-<tên>` (`CLAUDE_CONFIG_DIR`; ở terminal: `alias claude-worker='CLAUDE_CONFIG_DIR=~/.claude-worker claude'`). Instance gắn với một tài khoản: chưa đăng nhập hoặc mất đăng nhập thì đăng nhập bằng `claude auth login` (gói Claude hoặc Console) do Claude Code tự làm trên trình duyệt; **không có đăng xuất**, cần tài khoản khác thì tạo instance khác. Đóng tab không đăng xuất, không xóa gì trên đĩa; DeskPocket không bao giờ xóa instance. Mỗi tài khoản một bộ session trong daemon; khóa thư mục và giới hạn 3 lượt chạy dùng chung, vì đó là giới hạn của máy. Chi tiết: mục 6, 7, [plan tài khoản](plans/2026-12-23-tai-khoan.md) và [plan instance](plans/2026-12-23-instance-claude.md). **Trước khi phát hành cho người khác** phải bỏ cách đăng nhập gói Claude hoặc được Anthropic duyệt (dòng "Đăng nhập" ở trên) | [Chốt] 23/12 |
 | Nhạc radio | **Tạm thời** phát thẳng MP3 của Purrple Cat (CC BY 4.0, 7 kênh theo 7 tuyến trên jazzplaylist.com) từ `purrplecat-audio.pages.dev`, bằng thẻ `<audio>`, danh sách cố định trong `src/radio.js`. Nguồn chính thức khi phát hành còn mở. Đã bỏ YouTube vì bị đòi xác nhận robot ([plan](plans/2026-12-22-radio.md)) | [Tạm] 23/12 |
+| Phát hành và cập nhật | Bản zip trên GitHub Releases, **tự hỏi cập nhật khi mở** (`scripts/update.mjs`). Chỉ dành cho bản zip; làm bản desktop thì đọc mục 11 trước | [Chốt] 25/12 |
 | Devlog, nhiều người cùng làm | Chưa thiết kế | [Chưa quyết] |
 
 ## 3. Công nghệ giao diện
@@ -500,6 +501,45 @@ Không thấy vấn đề ở: ranh giới token và theme, hợp đồng vòng 
 2. **Lát 2, mỗi card là một việc.** Theo [plan lát 2](plans/2026-12-22-lat-2-card-la-mot-viec.md): khung chat nhiều lượt, rẽ nhánh từ một lượt, kế hoạch, câu hỏi lựa chọn, tài liệu, Thành quả, danh sách và tách việc. Đã gộp vào `main` 22/12. Ảnh và file đính kèm: [plan riêng](plans/2026-12-24-gui-anh-va-file.md). Subagent, worktree để plan sau.
 3. **Lát 3, lưu trữ (xong):** sự thật chuyển sang daemon, mở lại app thấy bàn cũ, card đã đóng mở lại được.
 4. **Nhiều tài khoản** (23/12, [plan](plans/2026-12-23-tai-khoan.md)): mỗi tab một tài khoản, một bàn riêng, model lấy thật. Làm trước lát 3 theo ý chủ dự án.
-5. **Sau đó, theo PRD:** devlog, nhiều người cùng làm, đóng gói app desktop, API key trước khi phát hành.
+5. **Sau đó, theo PRD:** devlog, nhiều người cùng làm, đóng gói app desktop (đọc mục 11 trước), API key trước khi phát hành.
 
 Mỗi lát có plan riêng trong `docs/plans/`, chủ dự án duyệt trước khi code.
+
+## 11. Phát hành và cập nhật
+
+### Bản zip (đang dùng, chốt 25/12)
+
+`scripts/start.mjs` gọi `scripts/update.mjs` mỗi lần mở, trước khi cài thư viện và chạy daemon:
+
+1. Xem `releases/latest` của repo chuyển hướng về bản nào. Không gửi gì ngoài yêu cầu đó, chờ tối đa 3 giây.
+2. Bản đó mới hơn `version` trong `daemon/package.json` (nơi duy nhất ghi số bản) thì hỏi. Người dùng không đồng ý thì không tải gì.
+3. Tải `DeskPocket.zip` của bản đó, giải nén vào `.update/new`, kiểm số bản, rồi đổi tên từng mục vào chỗ. Bản cũ nằm lại ở `.update/old`, `node_modules` được giữ.
+4. Lỗi ở bước nào thì trả mọi thứ về chỗ cũ và chạy bản đang có. Bản clone (có `.git`) không tự cập nhật.
+
+Chỉ bản được phát hành mới tới người dùng, push lên `main` thì không. **Chưa có chữ ký số:** file được tin vì tải qua HTTPS từ repo này, nên ai chiếm được tài khoản GitHub thì đưa được mã tới mọi máy. Tài khoản đó phải bật xác thực hai bước.
+
+Phát hành một bản, chỉ khi chủ dự án yêu cầu: tăng `version` trong `daemon/package.json`, chạy hết test, commit và push `main`, rồi:
+
+```bash
+git archive --format=zip --prefix=DeskPocket/ -o /tmp/DeskPocket.zip HEAD
+gh release create v0.1.0 /tmp/DeskPocket.zip --target main --title "DeskPocket 0.1.0" --notes "Có gì mới"
+```
+
+Thẻ phải là `v` cộng đúng số bản, file phải tên `DeskPocket.zip`: sai một trong hai thì máy người dùng không cập nhật.
+
+### Khi làm bản cài desktop: phải cân nhắc
+
+Chưa quyết dùng công nghệ đóng gói nào. Lúc viết plan cho bản desktop thì xét từng điểm:
+
+| Điểm | Vì sao |
+|---|---|
+| **Bỏ `scripts/update.mjs` và `DeskPocket.cmd`**, dùng bộ cập nhật của công cụ đóng gói | Cách thay file tại chỗ không dùng được cho app đã cài: thư mục cài có thể không cho ghi, và sửa file bên trong làm hỏng chữ ký. Để cả hai cùng chạy thì chúng giẫm lên nhau |
+| **Ký số** cho Windows và macOS, bộ cập nhật kiểm chữ ký | Bản zip chưa có lớp này |
+| **Dữ liệu giữ ở `~/.deskpocket`** | Người dùng bản zip chuyển sang không mất bàn. Gỡ app không được tự xóa thư mục này |
+| **Đường chuyển từ zip sang desktop** | Máy dùng bản zip chỉ hiểu `DeskPocket.zip` ở địa chỉ cũ. Cần một bản zip cuối báo và dẫn tới bộ cài; đừng đổi hay gỡ địa chỉ này trước khi mọi người đã chuyển |
+| **Repo chuyển về riêng tư** | Máy người dùng tải không đăng nhập, nên cập nhật sẽ ngừng. Cần một repo public riêng chỉ chứa bản phát hành, và một bản zip trỏ sang đó trước khi đóng repo này |
+| **Hai bản cùng chạy** | Zip và desktop dùng chung `~/.deskpocket` và cổng 5180. Phải chặn hoặc nhận ra nhau |
+| **Node và Claude Code đi kèm** | Bộ cài phải mang theo Node; bản zip đang nhờ Node người dùng tự cài |
+| **Giữ thói quen** | Hỏi trước khi cập nhật, và lỗi thì vẫn mở được bản đang có |
+
+Dịch vụ hosted thì cập nhật trên server, không dùng gì ở mục này.

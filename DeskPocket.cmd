@@ -15,5 +15,5 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node scripts\start.mjs %*
-if errorlevel 1 pause
+rem Một dòng: cập nhật thay cả file này lúc nó đang chạy, mà cmd đọc file dần từng dòng
+node scripts\start.mjs %* & (if errorlevel 1 pause) & exit /b

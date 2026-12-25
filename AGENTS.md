@@ -94,7 +94,7 @@ Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ d�
 - Card ↔ session Claude: **đã chốt nguyên tắc** mỗi card một session ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 2). Đóng card thì session được giữ để mở lại từ kho "Đã đóng" (chốt 24/12). Chi tiết từng loại card nằm trong plan tích hợp.
 - Devlog là gì: file trong repo, Jira, Linear hay GitHub Issues; card task tạo từ đâu.
 - Nhiều tài khoản: **đã chốt** mỗi tab một tài khoản, một bàn riêng; tab là một instance Claude Code ([docs/UI-SPEC.md](docs/UI-SPEC.md) mục 4). Còn mở: ô dán API key, cách đăng nhập khi phát hành cho người khác.
-- Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết.
+- Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết. Bản cài desktop chưa làm: trước khi viết plan phải đọc [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 11 (cách cập nhật của bản zip, và những điểm phải cân nhắc khi thay nó).
 - Lưu trữ: **đã chốt** bố cục bàn và lịch sử card lưu ở file của daemon ([plan](docs/plans/2026-12-24-lat-3-luu-tru.md)). Còn mở: nhiều dự án, lưu trên server.
 - Mức tương đương Claude Code ở bản đầu.
 - Các loại card còn thiếu: terminal, preview, trình duyệt của agent. (Câu hỏi lựa chọn, plan, lỗi đã có, là vùng trên card.)
