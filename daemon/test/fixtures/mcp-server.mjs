@@ -1,11 +1,11 @@
 // Máy chủ MCP stdio giả cho test: node mcp-server.mjs <file ghi lại> <công cụ,công cụ…> [chờ bao nhiêu ms mới trả lời]
-// Mỗi dòng của file ghi lại là một JSON: {start: {argv, env, cwd}} lúc mở, {call: {name, arguments}} mỗi lần công cụ được gọi thật.
+// Mỗi dòng của file ghi lại là một JSON: {start: {argv, env, cwd, pid}} lúc mở, {call: {name, arguments}} mỗi lần công cụ được gọi thật.
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
 const [file, tools, wait = '0'] = process.argv.slice(2);
 const note = o => appendFileSync(file, JSON.stringify(o) + '\n');
-note({ start: { argv: process.argv.slice(2), env: process.env.FAKE_TOKEN ?? null, cwd: process.cwd() } });
+note({ start: { argv: process.argv.slice(2), env: process.env.FAKE_TOKEN ?? null, cwd: process.cwd(), pid: process.pid } });
 await new Promise(r => setTimeout(r, Number(wait)));
 createInterface({ input: process.stdin }).on('line', line => {
   const { id, method, params } = JSON.parse(line);

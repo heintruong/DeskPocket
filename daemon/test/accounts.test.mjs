@@ -58,6 +58,7 @@ test('envFor: claude nguyên vẹn; instance khác có thư mục riêng trong t
   assert.deepEqual(envFor('claude', '/h', env), env);
   assert.equal('CLAUDE_CONFIG_DIR' in envFor('claude', '/h', { ...env, CLAUDE_CONFIG_DIR: '/h/.claude-worker' }), false, 'daemon chạy từ một instance khác: tab claude vẫn là mặc định');
   assert.equal('CLAUDE_CONFIG_DIR' in envFor('claude', '/h', env), false);
+  assert.equal(envFor('claude-worker', '/h', { ...env, CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' }).CLAUDE_CODE_USE_POWERSHELL_TOOL, '1', 'không phải biến đăng nhập');
   assert.deepEqual(envFor('claude-worker', '/h', env), { PATH: '/bin', ANTHROPIC_BASE_URL: 'u', CLAUDE_CONFIG_DIR: path.join('/h', '.claude-worker') });
 });
 

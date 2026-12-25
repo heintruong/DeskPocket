@@ -6,6 +6,8 @@ Chủ dự án bổ sung khi duyệt: "môi trường làm việc chính của �
 
 **Quyết định mới (25/12), thay cho phần trình duyệt của bản duyệt đầu:** "tôi không yêu cầu gói bsk trong app này, chỉ đơn giản là khi làm việc có dùng bsk, và tôi mong muốn có thể ra lệnh cũng như nhận kết quả từ bsk bình thường, cũng như mọi mcp hay công cụ từ bên ngoài khác". Vì vậy DeskPocket không có luật riêng cho trình duyệt: bỏ danh sách môi trường và bảng quyền theo thao tác, tên miền. Lát 3 và 4 gộp thành một lát chung cho mọi MCP.
 
+**Thay đổi 25/12:** luật quyền riêng của Jira, câu "Chưa nối Jira" và việc bỏ lệnh trên Windows trong file này đã được thay bằng [plan trung lập](2026-12-25-trung-lap.md).
+
 ## Mục tiêu
 
 Lời chủ dự án (24/12): "xong mvp dùng được để đưa vào sử dụng thực tế cho đồng nghiệp check task Jira, test task trên các web production/stage/develop rồi update thông tin vào task,…"
@@ -266,7 +268,7 @@ Phiên chính thử lại trên bản đã sửa theo review (`16a72b4`):
 | Haiku, mọi việc chưa xong kèm tóm tắt | 27 dòng, đủ |
 | Nhờ comment vào một mã không có thật | Bị chặn, card báo bằng tiếng Việt |
 
-**Hạn chế:** khai báo 67 công cụ của `t4c-jira` làm câu đầu của mỗi card tốn khoảng 29.000 token (các câu sau đọc từ cache). Xem lại sau lát 3.
+**Hạn chế:** khai báo 67 công cụ của `t4c-jira` làm câu đầu của mỗi card tốn khoảng 29.000 token (các câu sau đọc từ cache). **Đã sửa 25/12** bằng `ToolSearch`: chỉ nạp công cụ khi cần ([ARCHITECTURE](../ARCHITECTURE.md), mục rủi ro đã biết). Đã đo với Haiku và Jira thật, chỉ đọc ([số đo](2026-12-25-trung-lap.md)).
 
 **Chưa kiểm:**
 - `bsk` thật. Máy chủ HTTP cần đăng nhập OAuth. Máy có cấu hình quản lý của công ty.
@@ -334,4 +336,4 @@ Một lệnh cài: `node scripts/setup.mjs` (cũng dùng để cập nhật). M�
 1. **Đăng nhập khi đưa cho người khác.** [ARCHITECTURE.md](../ARCHITECTURE.md) mục 2 đã chốt: trước khi phát hành cho người khác phải chuyển sang API key hoặc được Anthropic duyệt. Đồng nghiệp dùng đăng nhập Claude Code của chính họ, trên máy của họ, có tính là "phát hành" không?
    - Hai điều kiện khác cũng ghi là phải xong trước khi có người dùng khác: lệnh `Bash` có `git` luôn hỏi quyền (mục 7, chưa làm; không ảnh hưởng Windows vì ở đó không có `Bash`, nên hướng dẫn chỉ nói về Windows), và nguồn nhạc của radio (README, đang phát thẳng từ máy chủ của Purrple Cat).
 2. Đồng nghiệp đã có tài khoản Claude, `t4c-jira`, `bsk` và quyền đọc repo chưa; ai thử đầu tiên.
-3. Sau bản đầu: có cần `Bash` trên Windows không. Claude Code 2.1.355 đi kèm SDK có lệnh `claude sandbox install` cho Windows thường: cần quyền quản trị, tạo một tài khoản Windows. Tài liệu trên web vẫn ghi không hỗ trợ. Chưa cài thì không khởi động được (đo 24/12). Có dùng nó để đưa `Bash` trở lại không là việc của chủ dự án; chưa thử cài.
+3. ~~`Bash` trên Windows.~~ Đã quyết 25/12: lệnh chạy bằng PowerShell, có hỏi quyền ([plan](2026-12-25-trung-lap.md), lát C).

@@ -14,7 +14,7 @@ import { createStore } from './store.js';
 import { createSaved } from './saved.js';
 import { goodId, WIN } from './paths.js';
 import { fixedEmpty } from './rundir.js';
-import { readServers } from './mcp.js';
+import { readServers, createTrust } from './mcp.js';
 
 export { FALLBACK, goodId };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -41,7 +41,7 @@ export function modelList(raw) {
 export function envFor(id, home, env) {
   const drop = (/** @type {(k: string) => boolean} */ f) => Object.fromEntries(Object.entries(env).filter(([k]) => !f(WIN ? k.toUpperCase() : k))); // Windows không phân biệt hoa thường ở tên biến
   if (id === 'claude') return drop((k) => k === 'CLAUDE_CONFIG_DIR');
-  const login = (/** @type {string} */ k) => k === 'CLAUDE_CONFIG_DIR' || k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDE_CODE_OAUTH_TOKEN' || k.startsWith('CLAUDE_CODE_USE_');
+  const login = (/** @type {string} */ k) => k === 'CLAUDE_CONFIG_DIR' || k === 'ANTHROPIC_API_KEY' || k === 'ANTHROPIC_AUTH_TOKEN' || k === 'CLAUDE_CODE_OAUTH_TOKEN' || (k.startsWith('CLAUDE_CODE_USE_') && k !== 'CLAUDE_CODE_USE_POWERSHELL_TOOL');
   return { ...drop(login), CLAUDE_CONFIG_DIR: path.join(home, '.' + id) };
 }
 
@@ -65,7 +65,7 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
  */
 export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, blobOpts, saveOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
-  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
+  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
@@ -78,7 +78,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: () => readServers(configOf(id, home)) }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd), trust }) };
     accts.set(id, a);
     return a;
   }

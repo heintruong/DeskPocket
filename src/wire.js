@@ -79,8 +79,8 @@ export function check(table, msg) {
   return null;
 }
 
-// Các trường card mà `update` được đổi; khóa khác bị bỏ. `jira`: 'off' khi lượt này không có công cụ Jira, null khi đã nối lại; không lưu.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'jira'];
+// Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp'];
 
 export function cleanPatch(patch) {
   const out = {};

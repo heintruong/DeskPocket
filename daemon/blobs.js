@@ -197,9 +197,9 @@ export function createBlobs({ ttl = 10 * 60_000, max = 100 * 1024 * 1024, maxDis
   };
 }
 
-/** Các file thành khối nội dung của tin nhắn (kiểu `MessageParam` của SDK). Khối ảnh không có chỗ ghi tên, nên tên đứng ngay trước nó. Windows không có Bash (shell trong daemon/sessions.js) nên không bảo Claude chép file. @param {Blob[]} atts @param {string} [os] @returns {any[]} */
-export const blocks = (atts, os = process.platform) => atts.flatMap(({ kind, mime, name, data, file }) =>
-  !data ? { type: 'text', text: `[Attached file: ${name}]\n\nSaved at ${file}\nThis is a read-only copy outside your working directory. ${os === 'win32' ? 'If it is plain text such as CSV, read it as usual. Binary formats such as Word, Excel or zip cannot be opened here, wherever the file is: there is no shell to unpack or convert them, and copying the file into the working directory does not help. For those, ask the user to attach a PDF or CSV instead, or to paste the text.' : 'Copy it into the working directory if you need to change it.'}` }
+/** Các file thành khối nội dung của tin nhắn (kiểu `MessageParam` của SDK). Khối ảnh không có chỗ ghi tên, nên tên đứng ngay trước nó. @param {Blob[]} atts @returns {any[]} */
+export const blocks = (atts) => atts.flatMap(({ kind, mime, name, data, file }) =>
+  !data ? { type: 'text', text: `[Attached file: ${name}]\n\nSaved at ${file}\nThis is a read-only copy outside your working directory. Copy it into the working directory if you need to change it.` }
   : kind === 'image' ? [{ type: 'text', text: `[Attached image: ${name}]` }, { type: 'image', source: { type: 'base64', media_type: mime, data: data.toString('base64') } }]
   : kind === 'pdf' ? { type: 'document', title: name, source: { type: 'base64', media_type: 'application/pdf', data: data.toString('base64') } }
   : { type: 'text', text: `[Attached file: ${name}]\n\n${new TextDecoder().decode(data)}` });

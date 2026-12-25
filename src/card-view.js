@@ -25,10 +25,10 @@ export const errBox=c=>{
 };
 // the mode is on the button below; what was chosen before does not carry over by itself
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
-const NO_JIRA='Chưa nối Jira nên Claude không xem được việc trên đó. Máy chủ t4c-jira phải cài trong Claude Code ở mức người dùng (--scope user). Sửa xong thì hỏi lại. Việc khác vẫn làm được.';
+const noMcp=names=>`Chưa nối được máy chủ MCP: ${names.join(', ')}. Claude chưa dùng được công cụ ở đó, việc khác vẫn làm được. Chạy claude mcp list trong terminal để kiểm tra, sửa xong thì hỏi lại.`;
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
- const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED)||(c.jira==='off'&&NO_JIRA); // lowered: without a folder there is nothing to allow
+ const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED)||(c.noMcp?.length&&noMcp(c.noMcp)); // lowered: without a folder there is nothing to allow
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
  return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${why?html`<div class="sum why">${why}</div>`:nothing}${attsTpl(c.atts,true)}
@@ -101,7 +101,7 @@ export const brief=c=>c.turns.length?'':(isTask(c)?taskBox(c):c.summary?`<div cl
 export const planBtns=`<button class="btn pri" data-act="approve" data-mode="edits">Duyệt · tự nhận sửa file</button><button class="btn" data-act="approve" data-mode="ask">Duyệt · hỏi từng lần</button>`;
 // A permission request, the same on the card, in the strip and in the history: a verb that fits the tool, then exactly what it will do.
 // d = {tool, command, change?} (docs/UI-SPEC.md §5); reveal() spells out characters that would not show.
-const VERB={Bash:'chạy lệnh',Write:'ghi file',Edit:'sửa file',NotebookEdit:'sửa notebook',Read:'đọc file',WebFetch:'mở trang web',WebSearch:'tìm trên web'};
+const VERB={Bash:'chạy lệnh',PowerShell:'chạy lệnh PowerShell',Write:'ghi file',Edit:'sửa file',NotebookEdit:'sửa notebook',Read:'đọc file',WebFetch:'mở trang web',WebSearch:'tìm trên web'};
 const CELL={insert:'thêm ô vào notebook',delete:'xóa ô trong notebook'};
 const FOLD='<div class="cut fold-note">Khung trên còn phần chưa hiện: cuộn trong khung để xem hết.</div>';
 const cutNote=v=>v?.more?`<div class="cut">Còn ${v.more} dòng không hiện hết ở đây</div>`:'';
@@ -113,7 +113,9 @@ const fitNote=p=>{const n=p?.querySelector('.fold-note');if(n)n.hidden=[...p.que
 const sizes=new ResizeObserver(es=>new Set(es.map(e=>e.target.closest('.perm'))).forEach(fitNote));
 export const watchPerm=root=>root.querySelectorAll('.perm:not([data-seen])').forEach(p=>{p.dataset.seen=1;p.querySelectorAll('.ask,.ask>*').forEach(b=>sizes.observe(b))});
 // A tool of an MCP server: which server, which tool, and every argument. All of it was written by Claude or by the server.
-const mcpBody=m=>`<div class="sum">Claude muốn dùng công cụ <b class="ltr">${reveal(m.tool)}</b>${m.server?` của máy chủ <b class="ltr">${reveal(m.server)}</b>`:''}:</div>${
+// No tool: the project itself asks to start that server, and the arguments are its entry in .mcp.json.
+const mcpBody=m=>`<div class="sum">${m.tool?`Claude muốn dùng công cụ <b class="ltr">${reveal(m.tool)}</b>${m.server?` của máy chủ <b class="ltr">${reveal(m.server)}</b>`:''}:`
+ :`Dự án này muốn mở máy chủ MCP <b class="ltr">${reveal(m.server)}</b>, khai trong file .mcp.json của nó. ${m.args.every(a=>['type','url','headers'].includes(a.k))?'Những gì Claude gửi cho máy chủ sẽ tới địa chỉ dưới đây':'Máy chủ chạy với toàn quyền của bạn trên máy'}, nên chỉ cho phép khi bạn tin dự án. Cho phép rồi thì ở thư mục này không hỏi lại, tới khi nội dung dưới đây đổi.`}</div>${
  m.args.length?`<div class="cmd ask"><div>${m.args.map(a=>`<div class="arg"><b>${reveal(a.k)}</b>${reveal(a.v.text)}${cutNote(a.v)}</div>`).join('')}</div></div>`:'<div class="sum">Không có tham số</div>'}`;
 // forCard: the daemon says whether this tool, or all tools of its server, may be allowed for the whole card, and checks the answer again
 export const permBtns=(d,id)=>{const on=id?` data-id="${id}"`:'';

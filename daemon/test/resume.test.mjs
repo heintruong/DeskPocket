@@ -94,7 +94,7 @@ test('chế độ quyền trong file: `edits`, `bypass`, chế độ lạ luôn 
   h.edit(cs => { cs[0].cfg.mode = 'bypass'; }); w = await h.open(); const n = h.calls.length;
   assert.equal((await w.prompt('d1', 'x', { mode: 'bypass' })).ok, false); assert.equal((await w.s.retry({ card: 'd1', cfg: { ...CFG, mode: 'bypass' }, atts: [] })).ok, false); assert.equal(h.calls.length, n);
   await w.prompt('d1', 'x', w.card('d1').data.cfg); await w.status('d1', 'done');
-  const o = h.calls.at(-1).options; assert.deepEqual([o.permissionMode, !!o.allowDangerouslySkipPermissions, o.sandbox.enabled], ['default', false, true]);
+  const o = h.calls.at(-1).options; assert.deepEqual([o.permissionMode, !!o.allowDangerouslySkipPermissions, o.sandbox.enabled], ['default', false, process.platform !== 'win32']);
   await w.a.idle(); assert.equal(h.doc().cards[0].lowered, undefined, 'lượt mới gỡ lời báo');
   // người dùng nâng lại; card còn sống qua một lần tải lại trang thì giữ
   await w.prompt('d1', 'y', { mode: 'edits' }); await w.status('d1', 'done'); await w.shut(); w.out.length = 0; await w.a.play();

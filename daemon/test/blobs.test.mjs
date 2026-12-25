@@ -77,10 +77,8 @@ test('đĩa: tên do daemon đặt, đuôi làm sạch, quyền chỉ chủ máy
   assert.ok(t.text.startsWith(`[Attached file: x y.docx]\n\nSaved at ${b.file}\n`));
 });
 
-test('câu báo file đính kèm: Windows không có Bash nên không bảo Claude chép file; máy khác giữ nguyên chữ', () => {
-  const b = { kind: 'other', name: 'a.zip', data: null, file: '/t/a.zip' }, say = os => blocks([b], os)[0].text;
-  for (const os of ['darwin', 'linux']) assert.equal(say(os), '[Attached file: a.zip]\n\nSaved at /t/a.zip\nThis is a read-only copy outside your working directory. Copy it into the working directory if you need to change it.');
-  assert.match(say('win32'), /Saved at \/t\/a\.zip\n.*CSV, read it as usual.*Word, Excel or zip cannot be opened here, wherever.*does not help.*PDF or CSV/); assert.doesNotMatch(say('win32'), /Copy it/);
+test('câu báo file đính kèm: có đường dẫn, và chép vào thư mục nếu cần sửa', () => {
+  assert.equal(blocks([{ kind: 'other', name: 'a.zip', data: null, file: '/t/a.zip' }])[0].text, '[Attached file: a.zip]\n\nSaved at /t/a.zip\nThis is a read-only copy outside your working directory. Copy it into the working directory if you need to change it.');
 });
 
 test('đĩa: chỗ ghi đang là symlink thì từ chối, không ghi theo', () => {

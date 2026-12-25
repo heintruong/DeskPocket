@@ -275,10 +275,9 @@ test('log: file trong thư mục làm việc hiện đường dẫn tương đ�
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('công cụ MCP bị chặn: mã và tên, không phải lời; kết quả lỗi của công cụ khác vẫn sau ✕, bỏ phần đầu của hook', () => {
+test('kết quả lỗi của công cụ luôn đứng sau ✕, bỏ phần đầu của hook', () => {
   const use = (id, name, input) => ({ type: 'assistant', parent_tool_use_id: null, uuid: 'a' + id, message: { content: [{ type: 'tool_use', id, name, input }] } });
   const bad = (id, content) => ({ type: 'user', parent_tool_use_id: null, uuid: 'r' + id, message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content }] } });
-  const J = 'mcp__t4c-jira__', lines = run([use('1', J + 'jira_delete_issue', { issue_key: 'DEV-1' }), bad('1', `PreToolUse:${J}jira_delete_issue hook error: DeskPocket does not delete`), use('2', J + 'jira_get_issue', {}), bad('2', 'x'),
-    use('3', J + 'jira_search', {}), bad('3', '⊘ jira-delete mcp__a__b'), use('4', 'Read', { file_path: '/x' }), bad('4', 'PreToolUse:Read hook error: ngoài thư mục')]).out.filter(m => m.t === 'log').map(m => m.line);
-  assert.deepEqual(lines.filter(l => l[0] !== '›'), [`⊘ jira-delete ${J}jira_delete_issue`, `⊘ jira-key ${J}jira_get_issue`, '✕ ⊘ jira-delete mcp__a__b', '✕ ngoài thư mục']);
+  const lines = run([use('1', 'mcp__a__b', {}), bad('1', '⊘ x mcp__a__b'), use('2', 'Read', { file_path: '/x' }), bad('2', 'PreToolUse:Read hook error: ngoài thư mục')]).out.filter(m => m.t === 'log').map(m => m.line);
+  assert.deepEqual(lines.filter(l => l[0] !== '›'), ['✕ ⊘ x mcp__a__b', '✕ ngoài thư mục']);
 });

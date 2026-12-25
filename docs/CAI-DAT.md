@@ -14,8 +14,7 @@ Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thậ
 | Thứ | Để làm gì |
 |---|---|
 | Tài khoản Claude | Đã đăng nhập Claude Code trên máy thì DeskPocket dùng luôn đăng nhập đó |
-| `t4c-jira` trong Claude Code | Xem và cập nhật task Jira |
-| `bsk` và tiện ích trình duyệt của nó | Cho Claude thử trang web trên trình duyệt của bạn. Kiểm tra: `bsk doctor` |
+| Máy chủ MCP bạn cần (không bắt buộc) | Cho Claude dùng công cụ ngoài: Jira, Trello, trình duyệt… |
 
 ## 2. Cài
 
@@ -38,33 +37,34 @@ Mở http://localhost:5180. Giữ cửa sổ lệnh mở khi làm việc; tắt 
 - **Xem thử, chưa cần Claude:** mở http://localhost:5180/?mock. Đây là bản mẫu với dữ liệu giả, không gọi Claude.
 - **Chưa đăng nhập:** app báo ngay trên bàn, kèm nút **Đăng nhập**.
 
-### Nối Jira và trình duyệt
+### Nối công cụ ngoài (MCP)
 
-DeskPocket dùng các máy chủ MCP cài trong Claude Code ở **mức người dùng** (`--scope user`). `claude mcp add` mặc định chỉ cài cho một dự án, nên nếu Claude Code dùng được mà DeskPocket thì không, hãy thêm lại:
+DeskPocket không kèm công cụ nào. Nó dùng các máy chủ MCP bạn đã cài trong Claude Code, như khi chạy `claude` ở thư mục đó:
+
+- **Của dự án:** dự án có file `.mcp.json` thì lần đầu DeskPocket hỏi có mở không, kèm lệnh sẽ chạy. Dự án lạ thì đọc kỹ rồi mới cho phép.
+- **Bạn cài cho một dự án:** `claude mcp add` chạy trong thư mục dự án. Có ở mọi card mở thư mục đó.
+- **Bạn cài cho mọi nơi:** thêm `--scope user`. Chỉ loại này có ở card **Không thư mục**.
+
+Ví dụ cài cho mọi nơi. Giữ dấu nháy quanh `'--'`, vì PowerShell có thể bỏ mất nó:
 
 ```powershell
-claude mcp add --scope user bsk '--' bsk mcp
+claude mcp add --scope user tên-máy-chủ -e TÊN_BIẾN=giá_trị '--' node C:\đường\dẫn\tới\máy-chủ.js
 ```
 
-Với `t4c-jira`, vào thư mục dự án đang dùng nó, chạy `claude mcp get t4c-jira` để xem lệnh và các biến, rồi thêm lại đúng như vậy. Giữ dấu nháy quanh `'--'`, vì PowerShell có thể bỏ mất nó:
-
-```powershell
-claude mcp add --scope user t4c-jira -e TÊN_BIẾN=giá_trị '--' node C:\đường\dẫn\tới\máy-chủ.js
-```
-
-Card mới dùng được ngay, không phải khởi động lại DeskPocket.
+Card mới dùng được ngay, không phải khởi động lại DeskPocket. Dùng công cụ nào, lấy task ở đâu thì ghi trong `CLAUDE.md` của dự án: Claude đọc nó khi card mở ở thư mục đó.
 
 ## 4. Thử một vòng
 
-1. Nhấn `N`, hỏi "Việc của tôi trên Jira hôm nay". Lần đầu app hỏi thư mục làm việc: chọn **Không thư mục** nếu chỉ xem Jira và test web. Các task hiện thành danh sách.
-2. Mở một dòng thành card riêng, rồi nhờ: "Test task này trên stage".
-3. Claude xin phép trước khi dùng trình duyệt. Bạn cho phép từng lần, hoặc cho cả card.
-4. Nhờ Claude ghi kết quả vào task. **Mỗi lần ghi vào Jira đều hỏi**, và thẻ hiện đủ nội dung sẽ ghi. Đọc rồi mới bấm Cho phép.
+1. Nhấn `N`, chọn thư mục dự án của bạn, rồi hỏi: "Dự án này làm gì? Chạy test giúp mình".
+2. Claude xin phép trước khi chạy lệnh. Đọc lệnh trên thẻ rồi bấm **Cho phép**.
+3. Đã nối công cụ quản lý task (Jira, Trello…) thì hỏi "Việc của tôi hôm nay". Các task hiện thành danh sách, mở một dòng thành card riêng.
+4. Lần đầu Claude dùng công cụ ngoài cũng xin phép. Bạn cho phép từng lần, công cụ đó trong cả card, hoặc mọi công cụ của máy chủ đó trong cả card.
 
 ## 5. Nên biết
 
-- `bsk` dùng trình duyệt thật của bạn, với các trang bạn đã đăng nhập. Test trên production thì đọc kỹ thẻ xin quyền, và đừng cho phép cả card.
-- Trên Windows, Claude trong DeskPocket không chạy lệnh (terminal) và không mở được file Word, Excel, zip. Hãy gửi PDF, CSV, ảnh hoặc dán chữ.
+- **Lệnh bạn cho phép chạy với toàn quyền của bạn trên máy**, không có lớp ngăn nào như trên macOS. Dự án lạ thì xem kỹ trước khi cho phép, kể cả `npm test`.
+- **"Cho phép mọi công cụ của …" gồm cả công cụ ghi và xóa**, ví dụ sửa hay xóa task. Muốn xem từng lần ghi thì đừng bấm nút đó.
+- Công cụ điều khiển trình duyệt có thể dùng trình duyệt thật, với các trang bạn đã đăng nhập. Test trên production thì đọc kỹ từng thẻ.
 - Hội thoại lưu dạng chữ thường ở hai chỗ trong thư mục người dùng của bạn: `.deskpocket`, và `.claude` như khi dùng Claude Code. Nội dung chỉ gửi tới Claude và các công cụ bạn cho phép.
 
 ## 6. Cập nhật
@@ -85,7 +85,7 @@ node daemon/server.js
 | `Cannot find package …` khi chạy | Chưa cài thư viện: `node scripts/setup.mjs` |
 | `Chưa cài được thư viện` | Xem lại mạng, chạy lại |
 | "DeskPocket thiếu bản Claude Code đi kèm" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, chạy `node scripts/setup.mjs` rồi mở lại |
-| Card báo "Chưa nối Jira" | `claude mcp get t4c-jira` xem nó có ở mức người dùng (User config) và nối được không. Chưa thì làm theo mục 3 |
-| Claude không điều khiển được trình duyệt | `bsk doctor`, làm theo gợi ý nó in ra |
+| "Chưa nối được máy chủ MCP: …" | Chạy `claude mcp list` xem máy chủ đó báo lỗi gì, sửa xong thì hỏi lại |
+| Claude nói không có công cụ mà bạn đã cài | Trong thư mục của card, chạy `claude mcp list`. Có mà bị tắt thì bật lại bằng `/mcp` trong `claude`. Dự án khai nó mà bạn đã bấm Từ chối thì mở card mới, app sẽ hỏi lại |
 
 Chưa được nữa thì gửi người phát DeskPocket ảnh màn hình và những dòng trong cửa sổ lệnh. Che token trước khi gửi.

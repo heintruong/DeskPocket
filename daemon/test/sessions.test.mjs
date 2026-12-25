@@ -20,7 +20,7 @@ async function until(f, what = 'điều kiện') {
   for (let i = 0; i < 500; i++) { if (f()) return; await tick(); }
   assert.fail('Chờ mãi không thấy ' + what);
 }
-const SANDBOX = { enabled: true, allowUnsandboxedCommands: false, ...(WIN ? { failIfUnavailable: false } : { filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } }) };
+const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
 const CFG = { model: 'haiku', mode: 'ask', effort: 'low', folder: null };
 const tmps = [];
 const tmp = () => { const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'dp-test-'))); tmps.push(d); return d; };
@@ -128,7 +128,7 @@ test('ask: một card, một lượt, không có card con; done, usage; options 
   assert.equal(calls[0].text, turn.text);
   assert.equal(calls[0].got[0].uuid, msg);
   const o = calls[0].options;
-  assert.deepEqual(o.tools, ['AskUserQuestion']); // Không thư mục: chỉ hỏi lại người dùng, không tool nào chạm máy
+  assert.deepEqual(o.tools, ['AskUserQuestion', 'ToolSearch']); // Không thư mục: chỉ hỏi lại người dùng và tìm công cụ MCP, không tool nào chạm máy
   assert.ok(o.cwd && o.cwd.includes('dp-'));
   assert.equal(o.model, 'haiku');
   assert.equal(o.effort, 'low');
@@ -1254,7 +1254,7 @@ test('card có thư mục: file loại khác nằm trên đĩa, câu có đườ
   assert.equal(await hook(0, 'Read', { file_path: f2 }), 'deny', 'của card khác');
   assert.equal(await hook(1, 'Read', { file_path: f1 }), 'deny');
   assert.equal(await hook(0, 'Glob', { path: k.root, pattern: '**' }), 'deny');
-  if (WIN) assert.ok(!calls[0].options.tools.includes('Bash')); else assert.equal(outsideCwd('Bash', { command: 'unzip -l ' + f1 }, dir), 'ask', 'lệnh thì vẫn hỏi');
+  assert.equal(outsideCwd(WIN ? 'PowerShell' : 'Bash', { command: 'unzip -l ' + f1 }, dir), 'ask', 'lệnh thì vẫn hỏi');
   for (const f of [f1, f2, path.join(path.dirname(f1), 'mới')]) for (const t of ['Write', 'Edit']) assert.equal(await hook(0, t, { file_path: f }), 'deny', t);
   assert.equal(await hook(0, 'NotebookEdit', { notebook_path: f1 }), 'deny');
   if (process.platform === 'darwin' || WIN) for (const f of [f1.toUpperCase(), path.join(path.dirname(f1).toUpperCase(), 'mới'), ...(WIN ? [f1.replaceAll('\\', '/')] : ['/System/Volumes/Data' + f1])]) {

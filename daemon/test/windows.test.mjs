@@ -14,25 +14,34 @@ const only = { skip: !WIN && 'cần ổ đĩa của Windows' };
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-win-'))); dirs.push(d); return d; };
 
-test('không có sandbox thì không có lệnh: hai việc luôn đi cùng nhau; macOS và Linux giữ nguyên', async () => {
-  const tools = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet'];
+test('lệnh theo nền tảng: Windows có PowerShell không sandbox, chỉ ở card có thư mục, và không tự cho phép khi bỏ qua hỏi quyền; macOS và Linux giữ nguyên', async () => {
+  const tools = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch'];
   const cwd = tmp(), of = (platform, folder = true) => { const o = optionsFor({ cwd, folder }, { mode: 'ask' }, platform); return [o.sandbox, o.tools, o.disallowedTools, o.hooks.PreToolUse[0].matcher]; };
   const CMD = ['Bash', 'PowerShell', 'Monitor'], M = 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit';
   for (const os of ['darwin', 'linux']) assert.deepEqual(of(os), [{ enabled: true, allowUnsandboxedCommands: false, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } }, tools, undefined, M], os);
   assert.equal('disallowedTools' in optionsFor({ cwd, folder: true }, { mode: 'ask' }, 'darwin'), false);
-  assert.deepEqual(of('win32'), [{ enabled: true, allowUnsandboxedCommands: false, failIfUnavailable: false }, tools.filter(t => t !== 'Bash'), CMD, M + '|PowerShell|Monitor']);
-  for (const os of ['darwin', 'linux', 'win32']) for (const folder of [true, false]) {
-    const [sandbox, list, banned] = of(os, folder);
-    if (sandbox.failIfUnavailable === false) assert.deepEqual(banned, CMD, os);
-    assert.ok(sandbox.failIfUnavailable !== false || !list.some(t => /bash|shell|monitor/i.test(t)), `${os}: có lệnh thì phải bắt buộc có sandbox`);
-  }
-  const { sandbox, tools: real } = optionsFor({ cwd, folder: true }, { mode: 'ask' }); // nền tảng đang chạy
-  assert.deepEqual([sandbox.failIfUnavailable, real.includes('Bash')], WIN ? [false, false] : [undefined, true]);
-  const may = async (os, tool_name) => (await optionsFor({ cwd, folder: true }, { mode: 'bypass' }, os).hooks.PreToolUse[0].hooks[0]({ tool_name, tool_input: { command: 'dir' } }, 't', { signal: new AbortController().signal })).hookSpecificOutput?.permissionDecision;
-  for (const t of CMD) assert.equal(await may('win32', t), 'deny', t);
-  assert.equal(await may('darwin', 'Bash'), undefined);
+  const win = tools.map(t => t === 'Bash' ? 'PowerShell' : t);
+  assert.deepEqual(of('win32'), [{ enabled: false }, win, ['Bash', 'Monitor'], M + '|PowerShell|Monitor']);
+  assert.deepEqual(of('win32', false).slice(0, 3), [{ enabled: false }, ['AskUserQuestion', 'ToolSearch'], CMD]);
+  for (const os of ['darwin', 'linux']) for (const folder of [true, false]) { const [sandbox] = of(os, folder); assert.deepEqual([sandbox.enabled, 'failIfUnavailable' in sandbox], [true, false], os + ': bắt buộc có sandbox'); }
+  const env = os => optionsFor({ cwd, folder: true }, { mode: 'ask' }, os).env.CLAUDE_CODE_USE_POWERSHELL_TOOL; assert.equal(env('win32'), '1');
+  const may = async (os, tool_name, { folder = true, permission_mode = 'default', command = 'dir', ...t } = {}) => (await optionsFor({ cwd, folder, ...t }, { mode: 'ask' }, os).hooks.PreToolUse[0].hooks[0]({ tool_name, permission_mode, tool_input: { command } }, 't', { signal: new AbortController().signal })).hookSpecificOutput?.permissionDecision;
+  for (const t of ['Bash', 'Monitor']) assert.equal(await may('win32', t), 'deny', t);
+  for (const t of CMD) assert.equal(await may('win32', t, { folder: false }), 'deny', t + ', không thư mục');
+  for (const m of ['default', 'acceptEdits', 'plan']) assert.equal(await may('win32', 'PowerShell', { permission_mode: m }), undefined, m + ': Claude Code tự quyết');
+  for (const m of ['bypassPermissions', 'dontAsk', 'auto', undefined]) assert.equal(await may('win32', 'PowerShell', { permission_mode: m ?? '' }), 'ask', String(m));
+  for (const command of ['git status', 'dir; GIT.exe diff', '& "git" log', 'g""it status', "gi't' status", 'gi`t status', 'gi“t” status', 'dir ."."', 'cat “C:\\x”']) assert.equal(await may('win32', 'PowerShell', { command }), 'ask', command);
+  assert.equal(await may('win32', 'PowerShell', { bypassing: () => true }), 'ask', 'vừa đổi sang bỏ qua hỏi quyền');
+  assert.equal(await may('darwin', 'Bash', { permission_mode: 'bypassPermissions' }), undefined);
   let probe; await probeAccount(a => { probe = a.options; return { accountInfo: async () => ({}), supportedModels: async () => [] }; });
   assert.deepEqual(probe.disallowedTools, WIN ? CMD : undefined, 'cả lần hỏi tài khoản');
+});
+
+test('Windows: lệnh PowerShell chạm ra ngoài thư mục thì hỏi, viết kiểu nào cũng vậy; không hỏi đĩa ở máy khác', only, () => {
+  const cwd = tmp(), out = tmp(), at = command => outsideCwd('PowerShell', { command }, cwd); fs.mkdirSync(path.join(cwd, 'src')); fs.symlinkSync(out, path.join(cwd, 'ra'), 'junction');
+  for (const c of ['npm test', 'Get-ChildItem -Recurse src', 'Get-Content .\\src\\a.js', 'git status; git diff', `Get-Content "${cwd}\\src\\a.js"`, 'Get-Content -Path:src\\a.js', 'Get-ChildItem | Where-Object { $_.Length -gt 10 }', '', 'Get-ChildItem *.js']) assert.equal(at(c), null, c);
+  for (const c of ['Get-Content ..\\x', 'gc ~/.ssh/id', 'gc $HOME\\x', 'gc $env:USERPROFILE\\x', 'gc ${env:TEMP}', 'gc C:\\Windows\\win.ini', 'gc C:x', "gc 'C:\\Program Files\\x'", 'gc -Path:C:\\x', 'gc /Windows/win.ini', 'gci HKCU:\\Software', 'gci env:', 'gc FileSystem::C:\\x', '[IO.File]::ReadAllText("a")',
+    `gc "${out}\\x"`, 'gc ra\\x', 'gc \\\\may-khac\\o\\x', 'gc //may-khac/o/x', 'gc \\\\?\\C:\\x', 'gc $_x', 'gc NUL', Array.from({ length: 3000 }, (_, i) => 'a' + i).join(' ')]) assert.equal(at(c), 'ask', c.slice(0, 60));
 });
 
 test('tên mà Windows hiểu khác chữ viết ra: thiết bị, luồng phụ, dấu chấm và khoảng trắng ở cuối', () => {

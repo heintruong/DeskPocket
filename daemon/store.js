@@ -13,10 +13,11 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 /** @param {string} dir thư mục gốc; chưa có thì tạo lúc ghi, thư mục chứa nó phải có sẵn @param {number} [max] */
 export function createStore(dir, max = MAX_FILE) {
-  /** Khóa thành tên file nên chỉ nhận đúng hai dạng, tên tab đúng dạng instance. @param {string} key */
+  /** Khóa thành tên file nên chỉ nhận đúng ba dạng, tên tab đúng dạng instance. @param {string} key */
+  const good = (key) => key === 'trust' || goodId(/^(?:desk|closed)-(.+)$/s.exec(key)?.[1]);
+  /** @param {string} key */
   function fileOf(key) {
-    const m = /^(?:desk|closed)-(.+)$/s.exec(key);
-    if (!m || !goodId(m[1])) throw new Error('Khóa của kho không hợp lệ.');
+    if (!good(key)) throw new Error('Khóa của kho không hợp lệ.');
     return path.join(dir, key + '.json');
   }
   /** Chỉ ghi vào thư mục thật; là của chính người dùng mà người khác vào được thì siết lại. */
@@ -30,8 +31,8 @@ export function createStore(dir, max = MAX_FILE) {
   async function sweep() {
     if (!(await fsp.lstat(dir)).isDirectory()) return;
     for (const f of await fsp.readdir(dir)) {
-      const m = /^(?:desk|closed)-(.+)\.json\.(\d+)-\d+\.tmp$/.exec(f);
-      if (m && goodId(m[1]) && !alive(Number(m[2]))) await fsp.rm(path.join(dir, f), { force: true });
+      const m = /^(.+)\.json\.(\d+)-\d+\.tmp$/.exec(f);
+      if (m && good(m[1]) && !alive(Number(m[2]))) await fsp.rm(path.join(dir, f), { force: true });
     }
   }
   const tooBig = () => Object.assign(new Error('File lưu quá lớn.'), { code: 'EFBIG' });

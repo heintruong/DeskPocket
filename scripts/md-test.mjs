@@ -82,10 +82,9 @@ assert.equal(reveal('echo ok #\nrm\t-rf <a>'), 'echo ok #\nrm\t-rf &lt;a&gt;');
 for (const [c, h] of [['\u202e', '202E'], ['\u2066', '2066'], ['\u200b', '200B'], ['\u200d', '200D'], ['\ufeff', 'FEFF'], ['\r', '000D'], ['\x1b', '001B'], ['\u00a0', '00A0'], ['\u2028', '2028'],
   ['\u3164', '3164'], ['\ufe0f', 'FE0F'], ['\u{e0041}', 'E0041'], ['\u{e0100}', 'E0100']]) assert.equal(reveal(`a${c}b`), `a${uc(h)}b`);
 for (const s of ['tiếng Việt: ừ ẫ', 'tie\u0302\u0301ng', '👨‍👩‍👧 ⚠️ ❤️‍🔥 👍🏽', '日本語 العربية']) assert.equal(reveal(s), s);
-// dòng thao tác của công cụ MCP: tên đọc được, lý do bị chặn theo mã; dòng khác giữ nguyên
-for (const [l, t] of [['› mcp__t4c-jira__jira_search', '› t4c-jira · jira_search'], ['⊘ jira-write mcp__t4c-jira__jira_add_comment', '✕ Đã chặn t4c-jira · jira_add_comment: DeskPocket chưa ghi vào Jira'],
-  ['⊘ jira-delete mcp__t4c-jira__jira_delete_issue', '✕ Đã chặn t4c-jira · jira_delete_issue: DeskPocket không xóa task Jira'],
-  ['⊘ jira-key mcp__t4c-jira__jira_get_issue', '✕ Đã chặn t4c-jira · jira_get_issue: mã task không đúng dạng'], ['⊘ constructor mcp__a__b', '✕ Đã chặn a · b'],
+// dòng thao tác của công cụ MCP: tên đọc được; dòng ⊘ chỉ còn trong card đã lưu từ trước; dòng khác giữ nguyên
+for (const [l, t] of [['› mcp__t4c-jira__jira_search', '› t4c-jira · jira_search'], ['⊘ jira-delete mcp__t4c-jira__jira_delete_issue', '✕ Đã chặn t4c-jira · jira_delete_issue'],
+  ['⊘ constructor mcp__a__b', '✕ Đã chặn a · b'],
   ['› Bash echo mcp__a__b', '› Bash echo mcp__a__b'], ['✕ ⊘ jira-write mcp__a__b', '✕ ⊘ jira-write mcp__a__b'], ['› mcp__x', '› mcp__x'], ['', '']]) assert.equal(logText(l), t);
 assert.equal(reveal(logText('› mcp__a__<b>\u202e')), `› a · &lt;b&gt;${uc('202E')}`);
 console.log('md: ok');
