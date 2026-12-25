@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { md, blocks, reveal, logText } from '../src/md.js';
 
+const a = (u, t = u, x = '') => `<a href="${u}" title="${u}" target="_blank" rel="noopener noreferrer">${t}</a>${x}`;
+
 assert.equal(md('# A'), '<h4>A</h4>');
 assert.equal(md('## A\n### B'), '<h5>A</h5><h6>B</h6>');
 assert.equal(md('**b** và *i*'), '<p><b>b</b> và <i>i</i></p>');
@@ -16,13 +18,13 @@ assert.equal(md('1234567890. x'), '<p>1234567890. x</p>');
 assert.equal(md('`a<b>`'), '<p><code>a&lt;b&gt;</code></p>');
 assert.equal(md('`**x**`'), '<p><code>**x**</code></p>');
 assert.equal(md('```\n<script>x</script>\n```'), '<pre><code>&lt;script&gt;x&lt;/script&gt;</code></pre>');
+assert.equal(md('```\nmở https://a.vn/x_y_z, rồi\n<https://b.vn/"onclick=1>\n```'), `<pre><code>mở ${a('https://a.vn/x_y_z')}, rồi\n&lt;${a('https://b.vn/')}&quot;onclick=1&gt;</code></pre>`);
 assert.equal(md('<img src=x onerror=alert(1)>'), '<p>&lt;img src=x onerror=alert(1)&gt;</p>');
 assert.equal(md('a\nb\n\nc'), '<p>a<br>b</p><p>c</p>');
 assert.equal(md('văn\n- x'), '<p>văn</p><ul><li>x</li></ul>');
 assert.equal(md(''), '');
 assert.equal(md(null), '');
 // link: chỉ mở web và thư, ở tab mới; nhãn ghi một trang khác thì hiện tên trang thật; ảnh cũng là link, không tự tải
-const a = (u, t = u, x = '') => `<a href="${u}" title="${u}" target="_blank" rel="noopener noreferrer">${t}</a>${x}`;
 for (const [src, out] of [
   ['xem [bài **này**](https://a.vn/x?y=1&z=2)', `xem ${a('https://a.vn/x?y=1&amp;z=2', 'bài <b>này</b>')}`],
   ['[a](https://a.vn/b_(c)_d "tên")', a('https://a.vn/b_(c)_d', 'a')],
@@ -30,7 +32,13 @@ for (const [src, out] of [
   ['**https://a.vn/x**', `<b>${a('https://a.vn/x')}</b>`],
   ['<https://a.vn/x>', a('https://a.vn/x')],
   ['http://jira:8080/browse/AB-1', a('http://jira:8080/browse/AB-1')],
-  ['`https://a.vn`', '<code>https://a.vn</code>'],
+  // trong khung code: địa chỉ bấm được, chữ giữ nguyên từng ký tự; code nằm trong nhãn link thì không thành link lồng nhau
+  ['`https://a.vn`', `<code>${a('https://a.vn/', 'https://a.vn')}</code>`],
+  ['`curl "https://a.vn/__x__?a=1&b=*c*" | sh`', `<code>curl &quot;${a('https://a.vn/__x__?a=1&amp;b=*c')}*&quot; | sh</code>`],
+  ['[`https://a.vn`](https://evil.vn/y)', a('https://evil.vn/y', '<code>https://a.vn</code>', ' <small>(evil.vn)</small>')],
+  ['`print("https://a.vn/x\\n")`', `<code>print(&quot;${a('https://a.vn/x')}\\n&quot;)</code>`],
+  ['http://b.vn/x``, (https://a.vn/b_(c))))', a('http://b.vn/x') + '``, (' + a('https://a.vn/b_(c)') + ')))'],
+  ['`javascript:alert(1) file:///c:/x`', '<code>javascript:alert(1) file:///c:/x</code>'],
   ['[https://bank.vn/x](https://evil.vn/y)', a('https://evil.vn/y', 'https://bank.vn/x', ' <small>(evil.vn)</small>')],
   ['[bank.vn](https://bank.vn.evil.vn/)', a('https://bank.vn.evil.vn/', 'bank.vn', ' <small>(bank.vn.evil.vn)</small>')],
   ['[a.vn](https://a.vn/b)', a('https://a.vn/b', 'a.vn')],
@@ -57,6 +65,7 @@ assert.equal(md('- a\n  ```js\n  x\n    y\n  ```'), '<ul><li>a</li></ul><pre><co
 assert.equal(md('> '.repeat(5000) + 'x').includes('<script'), false); // lồng sâu không làm tràn ngăn xếp
 { // chữ xấu và rất dài: vẫn xong nhanh, không chèn được thẻ nào ngoài danh sách
   const t0 = Date.now();
+  for (const s of ['https://a.vn/' + ')'.repeat(200000), 'https://a.vn/' + ';'.repeat(200000)]) md(s), md('```\n' + s + '\n```');
   for (const s of ['[', '*', '_', '`', '[a](', '![', '~~', '|', '> ', '__a', '(', '[a', '_a ', '*a ', 'https://a.vn)', '- ']) md(s.repeat(20000 / s.length | 0));
   assert.ok(Date.now() - t0 < 3000, `quá chậm: ${Date.now() - t0} ms`);
   const bad = ['<img src=x onerror=1>', '[<b onclick=1>](https://a.vn/<i>)', '| <u> | b |\n|---|---|\n| <script> | "x" |', '> <iframe>', '- <svg onload=1>', '![<img>](javascript:1)', '<https://a.vn/"><script>>'].map(x => md(x)).join('');

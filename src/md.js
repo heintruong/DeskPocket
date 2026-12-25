@@ -19,6 +19,17 @@ const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '
 const UNESC = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const plain = h => h.replace(/&(?:amp|lt|gt|quot|#39);/g, m => UNESC[m]);
 const web = u => { try { const x = new URL(plain(u)); return /^(https?|mailto):$/.test(x.protocol) ? x : null; } catch { return null; } };
+const anchor = (x, label) => `<a href="${esc(x.href)}" title="${esc(x.href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+// Bare addresses in escaped text; `link(address)` makes the HTML
+const bare = (s, link) => s.replace(/https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s\u0000|`\\])+/g, u => {
+  let end = u.length, extra = u.split(')').length - u.split('(').length; // punctuation after the address is the sentence's; a ")" is the address's only when it opened there
+  for (;;) {
+    const c = u[end - 1];
+    if (/[.,:!?*~'\]}]/.test(c) || c === ';' && !u.endsWith('&amp;', end)) end--; else if (c === ')' && extra > 0) end--, extra--; else break;
+  }
+  const a = u.slice(0, end); return web(a) ? link(a) + u.slice(end) : u;
+});
+const inCode = h => bare(h, a => anchor(web(a), a)); // the address as written: no bold or italics in code
 function inline(s) {
   const held = [], hold = h => `\u0000${held.push(h) - 1}\u0000`;
   const back = h => h.replace(/\u0000(\d+)\u0000/g, (_, i) => back(held[i])); // what is held only holds what came before it
@@ -28,22 +39,15 @@ function inline(s) {
     const x = web(u), says = plain(back(label).replace(/<[^>]*>/g, '')), host = x?.host ?? '';
     if (!x) return `${hold(style(label))}${says === plain(u) ? '' : ' ' + hold(`<code>${u}</code>`)}`; // a path in the folder, or a scheme that is not opened from here
     const other = /[^\s.]\.[^\s.]/.test(says) && host && !says.toLowerCase().includes(host);
-    return hold(`<a href="${esc(x.href)}" title="${esc(x.href)}" target="_blank" rel="noopener noreferrer">${icon}${style(label)}</a>`) + (other ? hold(` <small>(${esc(host)})</small>`) : '');
+    return hold(anchor(x, icon + style(label))) + (other ? hold(` <small>(${esc(host)})</small>`) : '');
   };
   s = esc(s.replace(/\u0000/g, '')).replace(/(`+)(.+?)\1(?!`)/g, (_, _t, c) => hold(`<code>${c}</code>`)); // code spans keep their stars
   const URL_ = '((?:[^\\s()\\u0000]|\\([^\\s()\\u0000]*\\))+)(?:\\s+&(?:quot|#39);[^\\u0000]*?&(?:quot|#39);)?\\)';
   s = s.replace(new RegExp(`!\\[([^\\[\\]]*)\\]\\(${URL_}`, 'g'), (_, alt, u) => link(alt || 'Mở ảnh', u, 'Ảnh: '))
     .replace(new RegExp(`\\[((?:[^\\[\\]]|\\[[^\\[\\]]*\\])+)\\]\\(${URL_}`, 'g'), (_, t, u) => link(t, u))
     .replace(/&lt;((?:https?:\/\/|mailto:)(?:(?!&gt;)[^\s\u0000])+)&gt;/g, (_, u) => link(u, u))
-    .replace(/https?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s\u0000|])+/g, u => {
-      let end = u.length; // punctuation after the address is the sentence's; a ")" is the address's only when it opened there
-      for (;;) {
-        const c = u[end - 1], cut = u.slice(0, end);
-        if (/[.,:!?*~'\]}]/.test(c) || c === ';' && !/&amp;$/.test(cut) || c === ')' && cut.split(')').length > cut.split('(').length) end--; else break;
-      }
-      const a = u.slice(0, end); return web(a) ? link(a, a) + u.slice(end) : u;
-    });
-  return back(style(s));
+    .replace(/\u0000(\d+)\u0000/g, (t, i) => held[i].startsWith('<code>') ? hold(`<code>${inCode(held[i].slice(6, -7))}</code>`) : t); // only code outside a link is still here: a link never holds another
+  return back(style(bare(s, a => link(a, a))));
 }
 
 // The same text cut at its blank lines (never inside a code block): md(text) is every block's md, joined. A block that is
@@ -96,7 +100,7 @@ export function md(text, deep = 0) {
     if (FENCE.test(line)) {
       flush(); const pad = line.search(/\S/), pre = [];
       while (++i < lines.length && !FENCE.test(lines[i])) pre.push(lines[i].slice(Math.min(pad, Math.max(0, lines[i].search(/\S|$/)))));
-      out.push(`<pre><code>${esc(pre.join('\n'))}</code></pre>`); continue;
+      out.push(`<pre><code>${inCode(esc(pre.join('\n')))}</code></pre>`); continue;
     }
     const h = line.match(/^(#{1,6})\s+(.*)/), li = line.match(/^(\s*)(?:[-*+]|(\d{1,9})[.)])\s+(.*)/);
     if (!line.trim()) flush();
