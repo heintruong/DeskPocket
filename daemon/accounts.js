@@ -121,7 +121,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     fs.renameSync(tmp, file);
   }
 
-  const list = () => [...accts.values()].map((a) => ({ id: a.id, name: a.name, color: a.color, main: a.id === 'claude', auth: a.auth, email: a.email, plan: a.plan,
+  const list = () => [...accts.values()].map((a) => ({ id: a.id, name: a.name, color: a.color, main: a.id === 'claude', agent: fs.existsSync(claude), auth: a.auth, email: a.email, plan: a.plan,
     models: a.models, folders: a.sessions.folders(), login: a.login, error: a.error }));
   /** Gửi cả danh sách, nếu khác lần gửi trước. */
   function publish() {

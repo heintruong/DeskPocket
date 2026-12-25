@@ -94,8 +94,8 @@ Nội dung task và trang web là dữ liệu chưa đáng tin: chữ trong đó
 0. **Thử khả thi:** xong 24/12, kết quả ở trên.
 1. **Chạy tốt trên Windows** (xong 24/12: đã thử với Claude thật, đã review và sửa theo review; chi tiết ở "Lát 1" dưới): daemon khởi động và làm trọn một lượt, bộ test qua trên cả macOS và Windows, `Bash` không có mặt trên Windows.
 2. **Nạp MCP của người dùng và Jira đọc:** "việc của tôi" thành danh sách, mở dòng thành card. Xong 25/12, đã thử với Haiku và Jira thật (chi tiết ở "Lát 2" dưới).
-3. **Mọi công cụ MCP dùng được như trong Claude Code, và Jira ghi** (gộp lát 3 và 4 cũ): thẻ xin quyền cho phép theo công cụ hoặc theo máy chủ, Jira ghi hỏi từng lần, ảnh công cụ trả về hiện trên card. **Xong trên nhánh 25/12, chờ review.** Chi tiết ở "Lát 3" dưới.
-4. **Phát cho đồng nghiệp:** một lệnh cài, một lệnh chạy, kiểm Node, đăng nhập Claude Code, `t4c-jira` và `bsk`, hướng dẫn một trang. Thử với một đồng nghiệp trước khi phát rộng.
+3. **Mọi công cụ MCP dùng được như trong Claude Code, và Jira ghi** (gộp lát 3 và 4 cũ): thẻ xin quyền cho phép theo công cụ hoặc theo máy chủ, Jira ghi hỏi từng lần, ảnh công cụ trả về hiện trên card. **Xong, đã gộp vào `main` 25/12** (`b577663`). Chủ dự án báo đã test trên Jira (25/12). Chi tiết ở "Lát 3" dưới.
+4. **Phát cho đồng nghiệp:** một lệnh cài (chỉ kiểm Node), một lệnh chạy, hướng dẫn một trang; chưa có agent thì app báo ở chỗ tab. Thử với một đồng nghiệp trước khi phát rộng. **Phần code và hướng dẫn xong 25/12;** chưa thử với đồng nghiệp. Chi tiết ở "Lát 4" dưới.
 
 Mỗi lát: test, cập nhật `docs/`, review độc lập, thử với Haiku.
 
@@ -295,7 +295,7 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18 và
 | Công cụ ghi Jira, mọi tham số quá 100.000 ký tự | Từ chối, mã `jira-long`, bảo Claude viết ngắn lại |
 | Nhiều công cụ gọi cùng lúc, thẻ đầu trả "công cụ này" hoặc "mọi công cụ của máy chủ" | Thẻ đang chờ mà đã được phép thì chạy luôn; công cụ khác, công cụ hỏi từng lần và card khác vẫn hỏi |
 
-**Đã kiểm (25/12, macOS):** mỗi dòng của hai bảng là một ca trong `daemon/test/mcp.test.mjs`, `mcp-real.test.mjs` (Claude Code thật, daemon thật, model và máy chủ giả), `scripts/record-test.mjs`. Đã xem trên trình duyệt, sáng và tối, khung thường và hẹp. **Chưa kiểm:** Windows, Claude thật với chữ `GUIDE` mới, `bsk` và Jira thật.
+**Đã kiểm (25/12, macOS):** mỗi dòng của hai bảng là một ca trong `daemon/test/mcp.test.mjs`, `mcp-real.test.mjs` (Claude Code thật, daemon thật, model và máy chủ giả), `scripts/record-test.mjs`. Đã xem trên trình duyệt, sáng và tối, khung thường và hẹp. Bộ test qua hết trên Windows (25/12, Node 24). Jira thật: chủ dự án báo đã test. **Chưa kiểm:** Claude thật với chữ `GUIDE` mới, `bsk` thật qua card.
 
 **Ảnh** (bản gốc ở RAM của daemon, bản nhỏ do trang làm và lưu cùng card). "Bản gốc" là thứ Claude Code đưa ra: nó đã thu nhỏ ảnh lớn và thay ảnh hỏng bằng chữ trước khi daemon thấy.
 
@@ -312,8 +312,26 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18 và
 | Tổng ảnh gốc quá 100 MB | Bỏ ảnh gốc cũ nhất, bản nhỏ vẫn còn |
 | Card quá 2 MB | Ảnh nhỏ của lượt cũ bị cắt trước chữ |
 
+## Lát 4: phát cho đồng nghiệp
+
+Một lệnh cài: `node scripts/setup.mjs` (cũng dùng để cập nhật). Một lệnh chạy: `node daemon/server.js`. Hướng dẫn: [CAI-DAT.md](../CAI-DAT.md). Lệnh cài chạy bằng `node` chứ không phải `npm run`, vì PowerShell có thể chặn `npm.ps1`.
+
+**Chủ dự án chốt 25/12:** việc cài đặt không dính với Claude. Agent được chọn khi thêm tab, nên chưa có agent thì báo ở đó; người chưa có agent vẫn xem được bản mẫu (`?mock`). Vì vậy lệnh cài thôi kiểm đăng nhập, `t4c-jira` và `bsk`.
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| Node dưới 24 | Dừng, nói bản đang có và bản cần. 24 là bản cũ nhất đã chạy thử |
+| `npm` lỗi | Dừng, mã thoát 1, nói cách xử lý |
+| Đã cài đủ | Không cài lại, xong trong khoảng 2 giây; `package-lock.json` không đổi |
+| Tải thiếu `claude.exe` (gói tùy chọn: npm vẫn báo xong) | Cài vẫn xong. Daemon gửi `agent: false`; viên thuốc, menu `+` và trang Tài khoản nói máy chưa có Claude Code, cách cài, và dẫn tới bản mẫu |
+| Có Claude Code, chưa đăng nhập | Như cũ, thêm đường tới bản mẫu |
+| Cập nhật lúc DeskPocket đang chạy | npm vẫn báo xong nhưng bản cũ chạy tiếp và có thể để lại file thừa: hướng dẫn và lệnh cài nhắc tắt rồi mở lại |
+
+**Đã kiểm (25/12, Windows 11, Node 24, nhà giả):** cài từ bản sao sạch ở thư mục có dấu và khoảng trắng, chạy lại, bản clone đổi xuống dòng thành CRLF qua hết bộ test, không có `npm`; daemon không có `claude.exe` và daemon chưa đăng nhập, xem trên Edge chạy ẩn. Đã review độc lập và sửa theo review. **Chưa kiểm:** máy của một đồng nghiệp, Node dưới 24, đăng nhập thật, macOS.
+
 ## Còn chờ chủ dự án
 
-1. Mã một task Jira để thử, được phép comment và đổi trạng thái (cần cho lát 3).
-2. Đồng nghiệp đã có tài khoản Claude, `t4c-jira` và `bsk` trên máy chưa (cần cho lát 4).
+1. **Đăng nhập khi đưa cho người khác.** [ARCHITECTURE.md](../ARCHITECTURE.md) mục 2 đã chốt: trước khi phát hành cho người khác phải chuyển sang API key hoặc được Anthropic duyệt. Đồng nghiệp dùng đăng nhập Claude Code của chính họ, trên máy của họ, có tính là "phát hành" không?
+   - Hai điều kiện khác cũng ghi là phải xong trước khi có người dùng khác: lệnh `Bash` có `git` luôn hỏi quyền (mục 7, chưa làm; không ảnh hưởng Windows vì ở đó không có `Bash`, nên hướng dẫn chỉ nói về Windows), và nguồn nhạc của radio (README, đang phát thẳng từ máy chủ của Purrple Cat).
+2. Đồng nghiệp đã có tài khoản Claude, `t4c-jira`, `bsk` và quyền đọc repo chưa; ai thử đầu tiên.
 3. Sau bản đầu: có cần `Bash` trên Windows không. Claude Code 2.1.355 đi kèm SDK có lệnh `claude sandbox install` cho Windows thường: cần quyền quản trị, tạo một tài khoản Windows. Tài liệu trên web vẫn ghi không hỗ trợ. Chưa cài thì không khởi động được (đo 24/12). Có dùng nó để đưa `Bash` trở lại không là việc của chủ dự án; chưa thử cài.

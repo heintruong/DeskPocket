@@ -45,6 +45,14 @@ test('modelList', () => {
   assert.deepEqual(modelList(null), FALLBACK);
 });
 
+test('agent: có file chạy Claude Code hay không, xem lại mỗi lần gửi danh sách', () => {
+  const { make, home } = world(), exe = path.join(home, 'claude-gia');
+  const a = make({ claude: exe });
+  assert.equal(a.list()[0].agent, false);
+  fs.writeFileSync(exe, '');
+  assert.equal(a.list()[0].agent, true, 'cài thêm sau: lần gửi kế tiếp đã biết');
+});
+
 test('envFor: claude nguyên vẹn; instance khác có thư mục riêng trong thư mục nhà và không còn biến đăng nhập của máy', () => {
   const env = { PATH: '/bin', ANTHROPIC_API_KEY: 'k', ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 'o', CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BASE_URL: 'u' };
   assert.deepEqual(envFor('claude', '/h', env), env);

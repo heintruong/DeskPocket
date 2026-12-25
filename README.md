@@ -7,11 +7,11 @@ Một "bàn làm việc" để làm việc với Claude bằng **card trên canv
 ## Chạy
 
 ```bash
-cd daemon && npm install && cd ..   # một lần
+node scripts/setup.mjs              # một lần, và sau mỗi lần lấy bản mới: kiểm Node, cài thư viện
 node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --allow-bypass
 ```
 
-Mở http://localhost:5180. Daemon dùng đăng nhập Claude Code sẵn có trên máy (chạy `claude` rồi gõ `/login`). Đã thử trên macOS (Node 26). Đã thử trên Windows 11 (Node 24) với Claude thật; ở đó Claude **không có công cụ `Bash`**, vì DeskPocket chưa dùng sandbox trên Windows. Làm riêng giao diện với dữ liệu giả thì chạy `python3 scripts/serve.py` và mở `?mock`. App dùng ES module nên phải mở qua server, không mở thẳng file được. Server này tắt cache, nên sửa code xong chỉ cần tải lại trang.
+Mở http://localhost:5180. Gửi cho đồng nghiệp: [docs/CAI-DAT.md](docs/CAI-DAT.md). Daemon dùng đăng nhập Claude Code sẵn có trên máy (chạy `claude` rồi gõ `/login`). Đã thử trên macOS (Node 26). Đã thử trên Windows 11 (Node 24) với Claude thật; ở đó Claude **không có công cụ `Bash`**, vì DeskPocket chưa dùng sandbox trên Windows. Làm riêng giao diện với dữ liệu giả thì chạy `python3 scripts/serve.py` và mở `?mock`. App dùng ES module nên phải mở qua server, không mở thẳng file được. Server này tắt cache, nên sửa code xong chỉ cần tải lại trang.
 
 ## Cấu trúc
 
@@ -71,6 +71,7 @@ daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
+scripts/setup.mjs       kiểm Node, cài thư viện của daemon (không đụng tới Claude)
 scripts/fake-home.mjs   thư mục nhà giả cho bài kiểm tra daemon, để không đụng nhà thật
 scripts/check.mjs       kiểm tra asset nhân vật, theme, CSS tiện ích và màu trong index.html
 scripts/md-test.mjs     kiểm tra src/md.js
@@ -92,6 +93,7 @@ scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (m�
 
 ## Tài liệu
 
+- [docs/CAI-DAT.md](docs/CAI-DAT.md): một trang cho đồng nghiệp: cài, chạy, thử một vòng, cập nhật, khi gặp lỗi.
 - [docs/DESIGN.md](docs/DESIGN.md): tinh thần thiết kế, bố cục, card, màu, chữ, khoảng cách, thành phần dùng chung, chuyển động, lời văn, trợ năng, nợ thiết kế.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): kiến trúc hệ thống (trình duyệt, daemon local, Agent SDK), các quyết định đã chốt, giao thức, bảo mật, kết quả rà kiến trúc, lộ trình.
 - [docs/UI-SPEC.md](docs/UI-SPEC.md): loại card, luật hoạt động, `desk` API giữa giao diện và backend, các điểm chưa quyết cho PRD.

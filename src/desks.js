@@ -31,10 +31,15 @@ const SAVED = { // vì sao bàn đã lưu không về được (SAVED_CODES, VIE
   'view-too-big': 'Ghi chú và chữ đang gõ trên bàn này quá dài nên chỗ sắp xếp mới chưa được lưu. Hãy bớt chữ.',
   'view-bad': 'Chỗ sắp xếp mới của bàn này chưa lưu được.',
 };
+/** Máy không có Claude Code để chạy: bản cài thiếu file. Daemon không gửi `agent` thì coi như có. */
+const noAgent = a => a?.agent === false;
+const NO_AGENT = 'Máy này chưa có Claude Code.', GET_AGENT = 'Tắt DeskPocket, xóa thư mục <code>daemon/node_modules</code>, chạy <code>node scripts/setup.mjs</code> rồi mở lại.';
+const SAMPLE = '<a class="btn wide" href="?mock" target="_blank" rel="noopener">Xem bản mẫu</a>'; // chạy được mà không cần agent
 /** Kết nối chung (backend.onStatus) gộp với tài khoản đang xem → chấm kết nối và viên thuốc báo. show: có hiện viên thuốc không. */
 export function notice(conn, acct) {
   if (conn.connected === false) return { color: 'rose', text: conn.note, show: true, action: null };
   if (conn.connected === null) return { color: 'butter', text: conn.note, show: false, action: null };
+  if (noAgent(acct)) return { color: 'rose', text: NO_AGENT, show: true, action: 'agent' };
   if (acct?.auth === false) return { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' };
   const kept = [acct?.saved, acct?.savedClosed].filter(k => Object.hasOwn(SAVED, k ?? '')).map(k => SAVED[k]).join(' '); // của bàn và của Đã đóng: không che nhau
   if (kept) return { color: 'butter', text: kept, show: true, action: 'saved' };
@@ -42,8 +47,9 @@ export function notice(conn, acct) {
     text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}` };
 }
 
-/** Menu của nút `+`: các instance chưa mở (`list`: tên từ backend.desks.instances()), rồi ô gõ tạo instance mới. Tên là dữ liệu ngoài: escape. */
-export function addMenuHtml(list) {
+/** Menu của nút `+`. `agent` false: không có gì để chọn, nói vì sao và dẫn tới bản mẫu. Còn lại: các instance chưa mở (`list`: tên từ backend.desks.instances()), rồi ô gõ tạo instance mới. Tên là dữ liệu ngoài: escape. */
+export function addMenuHtml(list, agent = true) {
+  if (!agent) return `<div class="mh">Chưa có agent nào để chọn</div><div class="mnote">${NO_AGENT} ${GET_AGENT}</div>${SAMPLE}`;
   return (list.length ? '<div class="mh">Mở instance</div>' + list.map(id =>
     `<button class="mi" data-inst="${esc(id)}">${esc(id)}<small>${id === 'claude' ? 'Đăng nhập mặc định của Claude Code trên máy' : `~/.${esc(id)}`}</small></button>`).join('') : '')
     + '<div class="mh">Tạo instance mới</div><label class="mnew"><span>claude-</span><input maxlength="33" placeholder="tên" aria-label="Tên instance mới, sau claude-" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'
@@ -69,11 +75,13 @@ export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' }
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
   const [color, say, btns] = a.login ? ['butter', 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.', btn('cancel', 'Hủy', ' wide')]
+    : noAgent(a) ? ['rose', NO_AGENT, `<p class="hint">${GET_AGENT}</p>${btn('check', 'Kiểm tra lại', ' wide')}${SAMPLE}`]
     : a.auth === true ? ['mint', [a.email, a.plan].filter(Boolean).map(esc).join(' · ') || 'Đã đăng nhập',
       btn('check', 'Kiểm tra lại', ' wide')] // không có Đăng xuất: instance gắn với một tài khoản
     : a.auth === false ? ['rose', 'Chưa đăng nhập',
       '<button class="btn pri wide" data-do="login" data-kind="claude">Đăng nhập bằng gói Claude</button>'
-      + '<button class="btn wide" data-do="login" data-kind="console">Dùng Console (trả theo lượt dùng)</button>']
+      + '<button class="btn wide" data-do="login" data-kind="console">Dùng Console (trả theo lượt dùng)</button>'
+      + `<p class="hint">Chưa có tài khoản Claude? Bạn vẫn xem được bản mẫu.</p>${SAMPLE}`]
     : ['butter', 'Đang hỏi Claude Code…', ''];
   const pick = (k, head) => `<label class="fld"><span>${head}</span><select data-cfg="${k}">${cfg[k].map(([v, l]) =>
     `<option value="${esc(v)}"${v === claude[k] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;

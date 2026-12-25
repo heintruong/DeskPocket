@@ -30,6 +30,8 @@ assert.deepEqual(notice({ connected: null, note: 'Đang nối…' }, undefined),
 assert.deepEqual(notice(on, { auth: false }), { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' });
 assert.deepEqual(notice(on, me), { color: 'mint', text: 'Đã nối với DeskPocket · a@b.c', show: false, action: null });
 assert.equal(notice(on, { ...me, limits: { status: 'rejected' } }).text, 'Đã nối với DeskPocket · a@b.c · chạm giới hạn dùng Claude');
+assert.deepEqual(notice(on, { auth: false, agent: false }), { color: 'rose', text: 'Máy này chưa có Claude Code.', show: true, action: 'agent' }, 'không có agent thì nói điều đó trước, đăng nhập chưa làm được');
+assert.equal(notice(on, { auth: false, agent: true }).action, 'login');
 assert.equal(notice(on, { auth: null, email: null }).show, false, 'đang hỏi Claude Code: chưa báo gì');
 assert.equal(notice({ connected: true }, undefined).text, 'Đã nối với DeskPocket', 'mock: không có onStatus, danh sách chưa về');
 
@@ -66,6 +68,13 @@ for (const auth of [false, true, null]) { // đang chờ đăng nhập thắng m
   assert.equal(dos(h), 'cancel ask');
   assert.ok(h.includes('>Hủy<'));
 }
+
+for (const auth of [null, false]) { // máy không có agent: không mời đăng nhập, vẫn xem được bản mẫu
+  h = page({ auth, agent: false });
+  assert.equal(dos(h), 'check ask');
+  assert.ok(h.includes('Máy này chưa có Claude Code.') && h.includes('href="?mock"'));
+}
+assert.ok(page({ auth: false }).includes('href="?mock"') && !page({ auth: true }).includes('?mock'));
 
 h = page({ id: 'claude', main: true, auth: true, email: 'a@b.c' });
 assert.equal(dos(h), 'check ask', 'claude: đóng được như mọi tab, không Đăng xuất');
@@ -104,6 +113,8 @@ assert.ok(h.includes('Đóng tab này? Card được giữ lại, mở lại tab
 assert.ok(h.trimStart().startsWith('<label class="fld"><span>Tên</span><input data-acct="name"'), 'ô tên là phần tử đầu: src/panel.js dựa vào đó');
 
 /* menu của nút + */
+h = addMenuHtml(['claude'], false);
+assert.ok(h.includes('Chưa có agent nào để chọn') && h.includes('href="?mock"') && !/data-inst|<input/.test(h), 'không có agent: chỉ có lời báo và bản mẫu');
 h = addMenuHtml(['claude', 'claude-personal', 'claude-<x>']);
 assert.deepEqual([...h.matchAll(/data-inst="([^"]+)">([^<]+)<small>([^<]+)/g)].map(m => m.slice(1)), [['claude', 'claude', 'Đăng nhập mặc định của Claude Code trên máy'],
   ['claude-personal', 'claude-personal', '~/.claude-personal'], ['claude-&lt;x&gt;', 'claude-&lt;x&gt;', '~/.claude-&lt;x&gt;']]);

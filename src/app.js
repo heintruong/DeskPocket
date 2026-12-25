@@ -637,7 +637,7 @@ function drawNotice(){
  const n=notice(conn,acct()),dot=$('#conn'),el=$('#notice'),b=$('button',el);
  dot.title=n.text;dot.setAttribute('aria-label',n.text);dot.style.setProperty('--c',`var(--${n.color})`);
  el.hidden=!n.show;$('span',el).textContent=n.text;
- const a=n.action==='login'?{label:'Đăng nhập',run:()=>togglePanel(true,'acct')}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
+ const a=n.action==='login'||n.action==='agent'?{label:n.action==='login'?'Đăng nhập':'Xem cách cài',run:()=>togglePanel(true,'acct')}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
  b.hidden=!a;if(a){b.textContent=a.label;b.onclick=a.run}
 }
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
@@ -671,7 +671,7 @@ function dropDesk(id){takeDown(id);layers.get(id).el.remove();layers.delete(id)}
 tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
 // `+`: a tab for a Claude Code instance, one that is on the machine or a new one. Locked while the backend answers: a double click opens one
 $('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return p.catch(e=>toast(e.message)).finally(()=>{b.disabled=false})};
- wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list),newInstance,
+ wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list,acct()?.agent!==false),newInstance,
   inst=>wait(backend.desks.add(inst).then(id=>{showDesk(id);togglePanel(true,'acct')})),toast)))}; // a new tab opens on its account page, to sign in if it has to
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(mArt&&mcard)return openModal(mcard,null); // first Esc: from the artifact back to its card

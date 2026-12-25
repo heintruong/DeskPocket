@@ -16,7 +16,7 @@ for (const args of runs) {
   const name = `node ${args.join(' ')}`;
   console.log(`\n▶ ${name}`);
   if (args[0] === '--test' && !existsSync(new URL('../daemon/node_modules', import.meta.url))) {
-    console.error('✕ thiếu daemon/node_modules: chạy `cd daemon && npm install` trước');
+    console.error('✕ thiếu daemon/node_modules: chạy `node scripts/setup.mjs` trước');
     failed.push(name);
     continue;
   }

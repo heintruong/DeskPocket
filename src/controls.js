@@ -153,13 +153,13 @@ export function addMenu(anchor, html, parse, onPick, onError) {
   m.innerHTML = html;
   const inp = m.querySelector('input');
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.inst); } };
-  inp.onkeydown = e => {
+  if (inp) inp.onkeydown = e => { // no field when there is no agent to choose
     if (e.key !== 'Enter' || e.isComposing) return;
     const r = parse(inp.value);
     if (r.error) return onError(r.error);
     closeMenu(); onPick(r.id);
   };
-  show(m, anchor); open = m; inp.focus();
+  show(m, anchor); open = m; (inp ?? m.querySelector('a'))?.focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
 
