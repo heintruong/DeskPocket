@@ -1,27 +1,38 @@
-# DeskPocket
+<p align="center"><img src="assets/icon.svg" width="112" alt=""></p>
 
-English · [Tiếng Việt](README.vi.md)
+<h1 align="center">DeskPocket</h1>
 
-A desk for working with Claude Code. Instead of one long chat, **every task is a card on a canvas**: it holds its own full conversation, and the documents, file changes and follow-up tasks it produces appear as cards next to it. A small pixel character works on each card.
+<p align="center"><b>A desk for working with Claude Code.</b><br>Every task is a card on a canvas, not another scroll through one long chat.</p>
 
-DeskPocket runs on your own computer and uses the Claude Code login you already have. It works with the instructions and tools of whichever project you open.
+<p align="center">
+  <a href="https://github.com/heintruong/DeskPocket/releases/latest"><img src="https://img.shields.io/github/v/release/heintruong/DeskPocket?color=6E77EE" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS-4573C9" alt="Windows, macOS">
+  <img src="https://img.shields.io/badge/Node.js-24%2B-3C873A" alt="Node.js 24+">
+</p>
 
-> **Status:** early version, in daily use with real Claude. The app is in Vietnamese for now; more languages are planned.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="README.vi.md">Tiếng Việt</a>
+</p>
 
-## What it does
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desk-dark.webp">
+  <img src="docs/images/desk-light.webp" alt="A DeskPocket desk: a to-do list split into cards. One card is done with its file changes beside it, another is asking for permission to edit a file.">
+</picture>
 
-- **Cards:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry. Your desk is saved and comes back when you reopen the app; closed cards can be reopened.
-- **You stay in control:** permission requests, questions and plans appear on the card, showing exactly what is about to happen.
-- **Results on the desk:** documents and HTML pages with version history, and a diff of every file a card changed.
-- **Your project's setup:** reads `CLAUDE.md` and project skills, and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them.
-- **Several accounts:** each tab is a separate Claude Code login with its own desk.
-- **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
+Each card holds its own full conversation. The documents, file changes and follow-up tasks it produces appear as cards next to it, and a small pixel character works on each one. DeskPocket runs on your own computer with the Claude Code login you already have.
 
-## Try it
+> [!NOTE]
+> Early version, in daily use with real Claude. The app is in Vietnamese for now; more languages are planned. The screenshots show the built-in demo.
+
+## Quick start
 
 You need [Node.js](https://nodejs.org) 24 or later. For real work you also need a Claude account; the demo works without one.
 
-**Windows:** download the [latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.cmd`. It installs what it needs, starts the app and opens your browser. When a new version is released, it asks whether to update the next time you open it.
+**Windows:** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.cmd`. It installs what it needs, starts the app and opens your browser. When a new version is released, it asks whether to update the next time you open it.
 
 **macOS, or from a terminal:**
 
@@ -31,15 +42,71 @@ cd DeskPocket
 node scripts/start.mjs
 ```
 
-The app opens at http://localhost:5180. For the demo with made-up data, go to http://localhost:5180/?mock.
+The app opens at http://localhost:5180. **Just looking?** Go to http://localhost:5180/?mock for the demo with made-up data.
 
-**Before you approve a command on Windows:** commands run in PowerShell with your full user rights, without a sandbox. DeskPocket asks before running anything that is not read-only, so read the request carefully in projects you do not know.
+> [!WARNING]
+> On Windows, commands run in PowerShell with your full user rights, without a sandbox. DeskPocket asks before running anything that is not read-only, so read each request carefully in projects you do not know.
+
+## Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/decisions-dark.webp">
+  <img src="docs/images/decisions-light.webp" alt="Two cards waiting for you: a plan to approve and a question with options.">
+</picture>
+
+**You stay in control.** Permission requests, questions and plans appear on the card, showing exactly what is about to happen.
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.webp">
+  <img src="docs/images/results-light.webp" alt="A finished card with the HTML page it made shown as a card beside it.">
+</picture>
+
+**Results on the desk.** Documents and HTML pages with version history, and a diff of every file a card changed.
+
+</td>
+</tr>
+</table>
+
+- **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry.
+- **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be reopened.
+- **Your project's setup:** reads `CLAUDE.md` and project skills, and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them.
+- **Several accounts:** each tab is a separate Claude Code login with its own desk.
+- **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
+
+## How it works
+
+```mermaid
+flowchart TB
+  A["Browser<br>cards on a canvas"] <-->|localhost only| B["DeskPocket daemon<br>Node.js"]
+  B <-->|Claude Agent SDK| C["Claude Code<br>one session per card"]
+  C --> D["Your project<br>files, commands, MCP"]
+  B --> E[("~/.deskpocket<br>saved desks")]
+```
+
+The interface is plain HTML, CSS and JavaScript with no build step. The daemon runs on your machine and keeps your desks there.
 
 ## Documentation
 
-The documentation is in Vietnamese: [installation guide](docs/CAI-DAT.md), [architecture and security](docs/ARCHITECTURE.md), [UI specification](docs/UI-SPEC.md), [design](docs/DESIGN.md), [themes](docs/THEMES.md), [characters](docs/CHARACTERS.md). The source layout is in [README.vi.md](README.vi.md#cấu-trúc), and the working rules for contributors and agents are in [AGENTS.md](AGENTS.md).
+The documentation is in Vietnamese.
 
-Run all checks (they never call the real Claude):
+| Guide | What is inside |
+|---|---|
+| [Installation guide](docs/CAI-DAT.md) | Install, first run, updates, troubleshooting |
+| [Architecture and security](docs/ARCHITECTURE.md) | System design, protocol, localhost protections |
+| [UI specification](docs/UI-SPEC.md) | Card types, rules and the `desk` API |
+| [Design](docs/DESIGN.md) | Layout, components, motion and wording |
+| [Themes](docs/THEMES.md) · [Characters](docs/CHARACTERS.md) | Make your own look and pixel characters |
+
+## Development
+
+The source layout is in [README.vi.md](README.vi.md#cấu-trúc), and the working rules for contributors and agents are in [AGENTS.md](AGENTS.md). Run all checks (they never call the real Claude):
 
 ```bash
 node scripts/test.mjs
