@@ -1,21 +1,109 @@
-# DeskPocket
+<p align="center"><img src="assets/icon.svg" width="112" alt=""></p>
 
-[English](README.md) · Tiếng Việt
+<h1 align="center">DeskPocket</h1>
 
-Một "bàn làm việc" để làm việc với Claude bằng **card trên canvas** thay cho khung chat. Mỗi card là một việc với khung chat đầy đủ bên trong; tài liệu, thành quả và nhánh mới là các card nối thêm, có nhân vật pixel làm việc trên từng card. Xin quyền, câu hỏi lựa chọn, kế hoạch và bước tiếp theo nằm ngay trên card. Dùng cho mọi việc với Claude (hỏi đáp, lên kế hoạch, sửa file…); lấy task từ devlog chỉ là một kịch bản.
+<p align="center"><b>Bàn làm việc để làm việc với Claude Code.</b><br>Mỗi việc là một card trên canvas, thay cho một khung chat dài.</p>
 
-> Trạng thái: **đã nối Claude thật**, chạy local. Đã có: hỏi đáp chữ chạy dần, log tool, todo, xin quyền trên card, Dừng, Thử lại, chọn thư mục làm việc, nhiều lượt trong một card, rẽ nhánh, plan mode, câu hỏi lựa chọn, tài liệu và Thành quả tự ra bàn, danh sách việc để tách từng dòng thành card riêng, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), thông báo hệ thống khi bạn ở tab hoặc cửa sổ khác (bật trong Cài đặt), **mỗi tab một tài khoản Claude với bàn riêng** (mỗi tab là một instance Claude Code ở thư mục nhà, `~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal; đăng nhập, đặt tên, chọn mặc định trong ngăn cài đặt; model lấy thật từ Claude Code). Bàn được lưu trong `~/.deskpocket` và về lại khi mở app; card cũ hỏi tiếp được, và việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được. Máy chủ MCP đã cài trong Claude Code, và máy chủ dự án khai trong `.mcp.json` (hỏi trước khi mở), dùng được trên card; công cụ nào cũng xin quyền khi gọi, cho phép được theo công cụ hoặc theo máy chủ trong từng card, và ảnh nó trả về hiện trên card. Chưa có: devlog.
+<p align="center">
+  <a href="https://github.com/heintruong/DeskPocket/releases/latest"><img src="https://img.shields.io/github/v/release/heintruong/DeskPocket?color=6E77EE" alt="Bản phát hành mới nhất"></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS-4573C9" alt="Windows, macOS">
+  <img src="https://img.shields.io/badge/Node.js-24%2B-3C873A" alt="Node.js 24+">
+</p>
 
-## Chạy
+<p align="center">
+  <a href="#bắt-đầu">Bắt đầu</a> ·
+  <a href="#tính-năng">Tính năng</a> ·
+  <a href="#cách-hoạt-động">Cách hoạt động</a> ·
+  <a href="#tài-liệu">Tài liệu</a> ·
+  <a href="README.md">English</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desk-dark.webp">
+  <img src="docs/images/desk-light.webp" alt="Một bàn DeskPocket: danh sách việc được tách thành card. Một card đã xong, các file đã đổi nằm bên cạnh; card khác đang xin quyền sửa file.">
+</picture>
+
+Mỗi card giữ trọn cuộc trò chuyện của nó. Tài liệu, thành quả và nhánh mới là các card nối thêm bên cạnh, có nhân vật pixel làm việc trên từng card. DeskPocket chạy ngay trên máy bạn, dùng đăng nhập Claude Code sẵn có.
+
+> [!NOTE]
+> Bản đầu, đang dùng hằng ngày với Claude thật. Chưa có: devlog. Ảnh chụp từ bản mẫu có sẵn trong app.
+
+## Bắt đầu
+
+Cần [Node.js](https://nodejs.org) 24 trở lên. Để làm việc thật thì cần thêm tài khoản Claude; bản mẫu thì không.
+
+**Windows:** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén rồi bấm đúp `DeskPocket.cmd`. Nó tự cài thứ cần thiết, chạy app và mở trình duyệt. Có bản mới thì lần mở sau nó hỏi bạn có cập nhật không. Hướng dẫn từng bước: [docs/CAI-DAT.md](docs/CAI-DAT.md).
+
+**macOS, hoặc chạy từ terminal:**
+
+```bash
+git clone https://github.com/heintruong/DeskPocket.git
+cd DeskPocket
+node scripts/start.mjs
+```
+
+App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://localhost:5180/?mock để xem bản mẫu với dữ liệu giả.
+
+> [!WARNING]
+> Trên Windows, lệnh chạy bằng PowerShell với toàn quyền của bạn, không có sandbox. Lệnh nào không phải chỉ đọc DeskPocket đều hỏi trước, nên với dự án lạ hãy đọc kỹ từng yêu cầu.
+
+## Tính năng
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/decisions-dark.webp">
+  <img src="docs/images/decisions-light.webp" alt="Hai card đang chờ bạn: một kế hoạch cần duyệt và một câu hỏi lựa chọn.">
+</picture>
+
+**Bạn luôn là người quyết.** Xin quyền, câu hỏi lựa chọn và kế hoạch nằm ngay trên card, cho thấy đúng điều sắp xảy ra.
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.webp">
+  <img src="docs/images/results-light.webp" alt="Một card đã xong, trang HTML nó làm ra nằm thành card bên cạnh.">
+</picture>
+
+**Thành quả nằm trên bàn.** Tài liệu và trang HTML có lịch sử phiên bản, kèm diff của mọi file mà card đã đổi.
+
+</td>
+</tr>
+</table>
+
+- **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
+- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được.
+- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill của dự án, dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ nào cũng xin quyền khi gọi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
+- **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
+- **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
+
+## Cách hoạt động
+
+```mermaid
+flowchart LR
+  A["Trình duyệt<br>card trên canvas"] <-->|chỉ localhost| B["Daemon DeskPocket<br>Node.js"]
+  B <-->|Claude Agent SDK| C["Claude Code<br>mỗi card một session"]
+  C --> D["Dự án của bạn<br>file, lệnh, MCP"]
+  B --> E[("~/.deskpocket<br>bàn đã lưu")]
+```
+
+## Phát triển
 
 ```bash
 node scripts/setup.mjs              # một lần, và sau mỗi lần lấy bản mới: kiểm Node, cài thư viện
 node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --allow-bypass
+python3 scripts/serve.py            # chỉ giao diện với dữ liệu giả, mở ?mock
 ```
 
-Mở http://localhost:5180. Gửi cho đồng nghiệp: [docs/CAI-DAT.md](docs/CAI-DAT.md). Daemon dùng đăng nhập Claude Code sẵn có trên máy (chạy `claude` rồi gõ `/login`). Đã thử trên macOS (Node 26). Đã thử trên Windows 11 (Node 24) với Claude thật; ở đó Claude chạy lệnh bằng **PowerShell, không có sandbox**, nên lệnh nào không phải chỉ đọc đều hỏi. Làm riêng giao diện với dữ liệu giả thì chạy `python3 scripts/serve.py` và mở `?mock`. App dùng ES module nên phải mở qua server, không mở thẳng file được. Server này tắt cache, nên sửa code xong chỉ cần tải lại trang.
+Daemon dùng đăng nhập Claude Code sẵn có trên máy (chạy `claude` rồi gõ `/login`). Đã thử trên macOS (Node 26) và Windows 11 (Node 24) với Claude thật. App dùng ES module nên phải mở qua server, không mở thẳng file được. `serve.py` tắt cache, nên sửa code xong chỉ cần tải lại trang. Quy ước cho người đóng góp và agent: [AGENTS.md](AGENTS.md).
 
 ## Cấu trúc
+
+<details>
+<summary>Cây thư mục, mỗi file một dòng</summary>
 
 ```
 index.html              khung trang và CSS (mọi màu đọc từ token của theme)
@@ -94,6 +182,8 @@ scripts/serve.py        server dev (tắt cache)
 scripts/draw-people.py  vẽ hai bộ office và workers, xuất sprite sheet PNG
 scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (mẫu cho họa sĩ)
 ```
+
+</details>
 
 ## Tài liệu
 
