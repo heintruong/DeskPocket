@@ -83,7 +83,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   A["Browser<br>cards on a canvas"] <-->|localhost only| B["DeskPocket daemon<br>Node.js"]
   B <-->|Claude Agent SDK| C["Claude Code<br>one session per card"]
   C --> D["Your project<br>files, commands, MCP"]

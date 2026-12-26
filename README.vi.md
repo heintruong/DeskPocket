@@ -83,7 +83,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 ## Cách hoạt động
 
 ```mermaid
-flowchart LR
+flowchart TB
   A["Trình duyệt<br>card trên canvas"] <-->|chỉ localhost| B["Daemon DeskPocket<br>Node.js"]
   B <-->|Claude Agent SDK| C["Claude Code<br>mỗi card một session"]
   C --> D["Dự án của bạn<br>file, lệnh, MCP"]
