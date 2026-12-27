@@ -1,2 +1,4 @@
 # cmd.exe đọc sai file chỉ có LF khi trong đó có chữ có dấu: giữ CRLF y nguyên, kể cả trong file zip của GitHub
 *.cmd -text
+# sh thì ngược lại: một file CRLF không chạy được
+*.command text eol=lf
