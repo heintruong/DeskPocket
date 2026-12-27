@@ -631,7 +631,7 @@ const syncMode=()=>{$('#theme').innerHTML=document.documentElement.dataset.mode=
 $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'?'light':'dark'});
 onChange(syncMode);syncMode();
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
-initPanel({button:$('#customize'),live:()=>probe(connect),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
+initPanel({button:$('#customize'),live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
  cfg:p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}, // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
  const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);
@@ -702,7 +702,8 @@ $('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return
  wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list,acct()?.agent!==false),newInstance,
   inst=>wait(backend.desks.add(inst).then(id=>{showDesk(id);togglePanel(true,'acct')})),toast)))}; // a new tab opens on its account page, to sign in if it has to
 document.addEventListener('keydown',e=>{
- if(e.key==='Escape'){if(mArt&&mcard)return openModal(mcard,null); // first Esc: from the artifact back to its card
+ if(e.key==='Escape'){if(mArt?.full&&mcard){mArt.full=false;return openModal(mcard)} // out of the full window first
+  if(mArt&&mcard)return openModal(mcard,null); // then from the artifact back to its card
   closeComposer();closeModal();select([])}
  if(e.target.closest?.('input,textarea,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey)return;
  if(mArt?.id==='changes'&&mcard&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const n=mcard.changes.length;mArt.f=((mArt.f||0)+(e.key==='ArrowDown'?1:n-1))%n;return openModal(mcard)}
@@ -739,7 +740,7 @@ function drawAgenda(){drawTitle();cancelAnimationFrame(agQ);agQ=requestAnimation
  if(h!==agHTML){agenda.innerHTML=agHTML=h;watchPerm(agenda)} // rebuilding under the pointer would swallow a click
 })}
 // at once, not with the next frame: a hidden tab draws no frames, and that is when the title matters
-function drawTitle(){let need=0,done=0;for(const c of cards.values()){if(pileOf(c)==='you')need++;else if(c.status==='done'&&c.fresh)done++}document.title=notify.tabTitle(TITLE,need,done)} // ✓ is for finished work, not for what you stopped
+function drawTitle(){let need=0,done=0;for(const c of cards.values()){if(pileOf(c)==='you')need++;else if(c.status==='done'&&c.fresh)done++}document.title=notify.tabTitle(TITLE,need,done)} // finished work counts, what you stopped does not
 let cutting=false; // inside desk.lost
 const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
 function tellAway(c,was){
@@ -784,7 +785,7 @@ function artView(a){
  return `<div class="vbar"><button class="ico" id="mback" title="Về card (Esc)">${I.back}</button>${a.path?`<code>${esc(a.path)}</code>`:''}<span class="sp"></span>
   ${n>1?`<div class="vers">${a.versions.map((_,i)=>`<button data-v="${i}"${i===vi?' class="on"':''}>v${i+1}</button>`).join('')}</div>`:''}
   ${a.kind==='md'&&vi>0?`<button class="btn${cmp?' on':''}" id="mcmp">So với v${vi}</button>`:''}
-  ${a.kind==='html'?`<button class="btn" id="mfull">Toàn màn hình</button>`:''}
+  ${a.kind==='html'||a.kind==='browser'?`<button class="btn" id="mfull">${a.kind==='browser'&&mArt.full?'Thu lại':'Toàn màn hình'}</button>`:''}
   <button class="btn" id="mpin">${cards.get(mcard.pins?.[a.id])?'Tới bản ghim':'Ghim ra bàn'}</button></div>`
   +(a.kind==='browser'?liveView(mcard):a.kind==='diff'?diffView(a):a.kind==='html'?frame('frame',a,v):cmp?`<div class="diff cmp">${diffRows(lineDiff(a.versions[vi-1].content,v.content))}</div>`:`<div class="md">${md(v.content)}</div>`);
 }
@@ -805,7 +806,7 @@ function openModal(c,art){
    <span class="sp"></span>${folderChip(c)}<button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
  const kidChips=ks.length?`<div class="kids"><span class="kl">Card nối sau</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}</button>`).join('')}</div>`:'';
  // lit keeps what did not change (the selection, the text you typed, the "ask about this" button, the scroll)
- paint(html`<div class=${A?.kind==='browser'?'panel wide':'panel'} style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
+ paint(html`<div class=${A?.kind==='browser'?mArt.full?'panel wide max':'panel wide':'panel'} style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
   ${A?html`<div class="pb">${unsafeHTML(`<section class="mres view">${artView(A)}</section>${noting?forCard(c,`<div class="btns wrap">${planBtns}</div>`):''}`)}</div>`
    :html`<div class="pb chat" data-card=${c.id}>${unsafeHTML(c.meta||brief(c)?`<div class="pbrief">${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${isTask(c)?titleOf(c):''}${brief(c)}</div>`:'')}${threadTpl(c,true)}</div>`}
   <div class="pf" data-card=${c.id}>${noting?unsafeHTML(`<div class="promptbox"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`)
@@ -835,7 +836,7 @@ modal.addEventListener('click',e=>{
  const fb=e.target.closest('[data-f]');if(fb&&mArt){mArt.f=+fb.dataset.f;return openModal(mcard)}
  const vb=e.target.closest('[data-v]');if(vb&&mArt){const i=+vb.dataset.v,n=artOf(mcard,mArt.id).versions.length;mArt.v=i===n-1?null:i;mArt.cmp=false;return openModal(mcard)} // the latest keeps following new versions
  if(e.target.closest('#mcmp')&&mArt){mArt.cmp=!mArt.cmp;return openModal(mcard)}
- if(e.target.closest('#mfull'))return modal.querySelector('iframe.frame')?.requestFullscreen?.();
+ if(e.target.closest('#mfull')){if(mArt?.id!=='browser')return modal.querySelector('iframe.frame')?.requestFullscreen?.();mArt.full=!mArt.full;openModal(mcard);return modal.querySelector('.livekeys')?.focus({preventScroll:true})} // the browser: the panel takes the window, its head and its box are put away (CSS). Not the browser's own full screen: that one may be refused, and Esc is ours here
  if(e.target.closest('#mpin')&&mArt)return pin(mcard,mArt.id);
  const go=e.target.closest('[data-go]');if(go){const k=cards.get(go.dataset.go);if(k)openModal(k,null);return}
  const b=e.target.closest('[data-act]'),c=b&&cards.get(b.closest('[data-card]')?.dataset.card);if(!c)return;

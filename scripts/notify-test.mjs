@@ -37,7 +37,7 @@ for (const [what, n, o, want] of [
 ]) assert.equal(lostNews(n, o), want, what);
 
 /* ---- bảng 2 của plan ---- */
-for (const [need, fresh, want] of [[0, 0, 'DeskPocket'], [1, 0, '(1) DeskPocket'], [0, 2, '✓2 DeskPocket'], [1, 2, '(1) ✓2 DeskPocket']])
+for (const [need, fresh, want] of [[0, 0, 'DeskPocket'], [1, 0, '(1) DeskPocket'], [0, 2, '(2) DeskPocket'], [1, 2, '(3) DeskPocket']])
   assert.equal(tabTitle('DeskPocket', need, fresh), want);
 
 /* ---- lớp bọc Notification ---- */

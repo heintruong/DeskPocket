@@ -34,7 +34,9 @@ Cần [Node.js](https://nodejs.org) 24 trở lên. Để làm việc thật thì
 
 **Windows:** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén rồi bấm đúp `DeskPocket.cmd`. Nó tự cài thứ cần thiết, chạy app và mở trình duyệt. Có bản mới thì lần mở sau nó hỏi bạn có cập nhật không. Hướng dẫn từng bước: [docs/CAI-DAT.md](docs/CAI-DAT.md).
 
-**macOS, hoặc chạy từ terminal:**
+**macOS, Linux:** trong cùng thư mục đã giải nén, bấm đúp `DeskPocket.command` (macOS; lần đầu bấm chuột phải vào file rồi chọn **Open**, vì file tải từ mạng) hoặc chạy `./DeskPocket.command` trong terminal. Nó làm đúng như file của Windows.
+
+**Chạy từ terminal, dùng Git:**
 
 ```bash
 git clone https://github.com/heintruong/DeskPocket.git
@@ -160,12 +162,13 @@ daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh s
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"`)
-extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khác đang điều khiển (bg.js), lệnh được phép (input.js)
+extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khác đang điều khiển (bg.js), lệnh được phép (input.js), icon xuất từ assets/icon.svg (icons/)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
 scripts/update.mjs      bản zip tự cập nhật từ GitHub Releases khi mở (docs/ARCHITECTURE.md mục 11)
 DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs)
+DeskPocket.command      như trên cho macOS (bấm đúp) và Linux (./DeskPocket.command)
 scripts/setup.mjs       kiểm Node, cài thư viện của daemon (không đụng tới Claude)
 scripts/fake-home.mjs   thư mục nhà giả cho bài kiểm tra daemon, để không đụng nhà thật
 scripts/check.mjs       kiểm tra asset nhân vật, theme, CSS tiện ích và màu trong index.html

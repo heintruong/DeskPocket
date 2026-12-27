@@ -88,10 +88,12 @@ function stale() { // daemon chạy lại nên token mới: cookie của trang n
   es?.close(); es = null;
   lost('DeskPocket vừa khởi động lại', reload);
 }
-const send = (msg, more) => fetch('/msg', { method: 'POST', body: JSON.stringify(msg), ...more });
+// Tab khác đã chiếm kết nối thì không gửi gì: daemon không phân biệt được trang nào gửi, nên vẫn chạy và trả lời sang tab kia, còn trang này chờ mãi
+const OFF = {}; let taken = false; // taken: từ `bye` tới lần nối lại
+const send = (msg, more) => !taken ? fetch('/msg', { method: 'POST', body: JSON.stringify(msg), ...more }) : Promise.reject(OFF);
 
 function connect(quiet) { // quiet: tự thử lại, giữ nguyên thông báo mất kết nối
-  es?.close();
+  es?.close(); taken = false;
   if (!quiet) status({ connected: null, note: 'Đang nối với DeskPocket…', action: null });
   const me = es = new EventSource('/events');
   me.onmessage = e => {
@@ -139,7 +141,8 @@ globalThis.document?.addEventListener('visibilitychange', () => { if (document.h
 const post = async (msg, more) => { const m = await reply(send({ ...msg, req: ++req }, more)); if (m.t !== 'ok') throw new Error('DeskPocket gặp lỗi. Hãy thử lại.'); return m; };
 /** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã. */
 async function reply(sent) {
-  const r = await sent.catch(() => null);
+  const r = await sent.catch(e => e === OFF ? OFF : null);
+  if (r === OFF) throw new Error('DeskPocket đang mở ở tab khác. Bấm “Dùng ở tab này” rồi thử lại.');
   if (!r) throw new Error('Không gửi được tới DeskPocket. Hãy thử lại.');
   if (r.status === 401) { stale(); throw new Error('DeskPocket vừa khởi động lại. Hãy tải lại trang.'); }
   const m = await r.json().catch(() => null);
@@ -202,21 +205,21 @@ const ASK = {
   plan: [(c, d, told) => desk.approve(c, { plan: d.plan }, told), 'duyệt giúp nha!'],
   choice: [(c, d, told) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }, told), 'hỏi bạn nè!'],
 };
-let auto = { cmd: false, mcp: false };
+let auto = { cmd: false, mcp: false }, ext = null; // ext: thư mục của tiện ích trên máy này, daemon cho biết khi nối
 const tellAuto = () => post({ t: 'auto', ...auto });
 const ON = {
   welcome(m) {
     if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về tab này
     status({ connected: true, action: null });
-    setAccounts(m.accounts);
+    setAccounts(m.accounts); ext = m.ext ?? null;
     if (auto.cmd || auto.mcp) tellAuto(); // daemon không nhớ: mỗi lần nối là tắt, tới khi trang nói lại
     opened();
   },
   accounts: m => setAccounts(m.list),
   bye() {
     shown.clear(); // từ đây bố cục của tab kia mới là mới nhất
-    es.close(); es = null; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
+    es.close(); es = null; taken = true; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
     lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác.', true);
   },
   status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
@@ -282,6 +285,7 @@ const ON = {
 const ids = atts => atts.map(a => a.id);
 export const backend = {
   commands: [], samples: [],
+  extDir: () => ext, // thư mục của tiện ích trên máy này, null khi chưa nối
   setAuto({ cmd, mcp }) { auto = { cmd: !!cmd, mcp: !!mcp }; return st.connected ? tellAuto() : Promise.resolve(); }, // tự cho phép, theo Cài đặt
   open(d) { desk = d; }, // giao diện đã sẵn sàng: từ đây card đã lưu lên bàn được
   ready,
@@ -345,7 +349,7 @@ export const backend = {
   /** Thư mục con của `folder` (null: thư mục nhà) → {path, home, list}. */
   async browse(folder = null) {
     const p = new Promise(r => dirs.set(folder, r)); // `dirs` có thể tới trước khi POST trả lời
-    await post({ t: 'dirs', folder });
+    try { await post({ t: 'dirs', folder }); } catch (e) { dirs.delete(folder); throw e; }
     return p;
   },
   // ponytail: hỏi một lần cho mỗi thư mục, file tạo sau đó chỉ hiện khi nối lại; cần tươi hơn thì hỏi lại mỗi lần mở menu

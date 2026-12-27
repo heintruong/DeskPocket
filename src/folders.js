@@ -49,7 +49,7 @@ export function pickDir(browse, current) {
         ${rows.map((n, i) => html`<button class="fr${i === sel ? ' on' : ''}" id=${'fp' + i} role="option" aria-selected=${i === sel} tabindex="-1" title=${n}
           @click=${e => e.detail < 2 && go(child(n))}>${FOLDER}<span>${n}</span><i>›</i></button>`)}
         ${all.length > MAX ? html`<p>Còn ${all.length - MAX} thư mục nữa. Gõ tên để tìm.</p>` : nothing}
-        ${rows.length ? nothing : html`<p>${!cur || busy ? 'Đang mở…' : q ? 'Không có thư mục nào khớp.' : 'Không có thư mục con nào ở đây.'}</p>`}
+        ${rows.length || (err && !cur) ? nothing : html`<p>${!cur || busy ? 'Đang mở…' : q ? 'Không có thư mục nào khớp.' : 'Không có thư mục con nào ở đây.'}</p>`}
       </div>
       <div class="ff"><span class="khint"><kbd>↑</kbd><kbd>↓</kbd> <kbd>Enter</kbd> mở · <kbd>⌫</kbd> lên một cấp</span>
         <button class="btn" @click=${() => dlg.close()}>Hủy</button>
