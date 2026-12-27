@@ -87,7 +87,7 @@ export class Limiter {
 export class DecisionQueue {
   constructor() {
     this.n = 0;
-    /** @type {Map<string, {open: Ask|null, waiting: Array<{ask: Ask, resolve: (v: any) => void, free: () => boolean}>}>} */
+    /** @type {Map<string, {open: Ask|null, free?: () => boolean, waiting: Array<{ask: Ask, resolve: (v: any) => void, free: () => boolean}>}>} */
     this.cards = new Map();
     /** @type {Map<string, (v: any) => void>} ask id đang mở -> resolve */
     this.opened = new Map();
@@ -118,13 +118,13 @@ export class DecisionQueue {
       if (!c) this.cards.set(card, (c = { open: null, waiting: [] }));
       const ask = { ask: 'a' + ++this.n, card, kind, data };
       if (c.open) c.waiting.push({ ask, resolve: done, free });
-      else this.#start(c, ask, done);
+      else this.#start(c, ask, done, free);
     });
   }
 
-  /** @param {{open: Ask|null}} c @param {Ask} ask @param {(v: any) => void} resolve */
-  #start(c, ask, resolve) {
-    c.open = ask;
+  /** @param {{open: Ask|null, free?: () => boolean}} c @param {Ask} ask @param {(v: any) => void} resolve @param {() => boolean} free */
+  #start(c, ask, resolve, free) {
+    c.open = ask; c.free = free;
     this.opened.set(ask.ask, resolve);
     this.handler(ask);
   }
@@ -140,10 +140,13 @@ export class DecisionQueue {
       card.open = null;
       let next = card.waiting.shift();
       for (; next?.free(); next = card.waiting.shift()) next.resolve(true);
-      if (next) this.#start(card, next.ask, next.resolve);
+      if (next) this.#start(card, next.ask, next.resolve, next.free);
     }
     return true;
   }
+
+  /** Quyết định đang mở mà nay khỏi hỏi (`free`) thì trả `true`. */
+  recheck() { for (const c of [...this.cards.values()]) if (c.open && c.free?.()) this.answer(c.open.ask, true); }
 
   /** @param {string} card @param {any} value */
   cancelCard(card, value) {

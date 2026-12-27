@@ -44,18 +44,32 @@ Ví dụ cài cho mọi nơi. Giữ dấu nháy quanh `'--'`, vì PowerShell có
 claude mcp add --scope user tên-máy-chủ -e TÊN_BIẾN=giá_trị '--' node C:\đường\dẫn\tới\máy-chủ.js
 ```
 
-Card mới dùng được ngay, không phải khởi động lại DeskPocket. Dùng công cụ nào, lấy task ở đâu thì ghi trong `CLAUDE.md` của dự án: Claude đọc nó khi card mở ở thư mục đó.
+Card mới dùng được ngay, không phải khởi động lại DeskPocket. Dùng công cụ nào, lấy task ở đâu thì ghi trong `CLAUDE.md` của dự án: Claude đọc nó khi card mở ở thư mục đó. `CLAUDE.md` và skill riêng của bạn (`~/.claude/CLAUDE.md`, `~/.claude/skills`) cũng có tác dụng trong mọi card, như ở terminal.
+
+### Xem trình duyệt khi agent test (không bắt buộc)
+
+Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì bấm và gõ được. Cần cài tiện ích DeskPocket một lần:
+
+1. Mở `chrome://extensions` (Edge: `edge://extensions`), bật **Chế độ dành cho nhà phát triển**.
+2. Bấm **Tải tiện ích đã giải nén**, chọn thư mục `extension` trong thư mục DeskPocket.
+3. Tải lại trang DeskPocket. ⚙ → **Trình duyệt** cho biết đã nối với tiện ích chưa; công tắc **Xem trình duyệt khi agent test** ở đó bật sẵn.
+
+- Mở DeskPocket trong **cùng trình duyệt và cùng hồ sơ** với tab đang test, ở cổng 5180. Playwright tự mở một trình duyệt riêng nên không chiếu được.
+- Trong lúc chiếu, trình duyệt hiện thanh báo tiện ích đang gỡ lỗi. Bấm **Hủy** ở đó là ngừng chiếu tới hết lượt.
+- Tiện ích xin quyền gỡ lỗi, một quyền mạnh. Nó chỉ gắn vào tab đang bị công cụ khác điều khiển, và hình không được lưu ở đâu.
 
 ## 4. Thử một vòng
 
 1. Nhấn `N`, chọn thư mục dự án của bạn, rồi hỏi: "Dự án này làm gì? Chạy test giúp mình".
-2. Claude xin phép trước khi chạy lệnh. Đọc lệnh trên thẻ rồi bấm **Cho phép**.
+2. Claude xin phép trước khi chạy lệnh. Đọc lệnh trên thẻ rồi bấm **Cho phép**, hoặc nút cho phép trong cả card nếu không muốn bị hỏi lại ở card đó. Tìm web, mở trang cũng có nút như vậy.
 3. Đã nối công cụ quản lý task (Jira, Trello…) thì hỏi "Việc của tôi hôm nay". Các task hiện thành danh sách, mở một dòng thành card riêng.
 4. Lần đầu Claude dùng công cụ ngoài cũng xin phép. Bạn cho phép từng lần, công cụ đó trong cả card, hoặc mọi công cụ của máy chủ đó trong cả card.
 
 ## 5. Nên biết
 
 - **Lệnh bạn cho phép chạy với toàn quyền của bạn trên máy**, không có lớp ngăn nào như trên macOS. Dự án lạ thì xem kỹ trước khi cho phép, kể cả `npm test`.
+- **Trên macOS**, lệnh chạy trong một vùng an toàn: chỉ ghi được trong thư mục dự án và không nối được với chương trình khác trên máy. Lệnh nào cần hơn thế thì thẻ ghi **ngoài vùng an toàn**; cho phép là nó chạy với toàn quyền của bạn.
+- **Không muốn bị hỏi:** Cài đặt → Quyền có hai công tắc, **Tự cho phép lệnh** và **Tự cho phép công cụ ngoài (MCP)**, mặc định tắt. Bật thì Claude chạy mà không hỏi ở mọi card, kể cả lệnh xóa file. Plan mode vẫn hỏi.
 - **"Cho phép mọi công cụ của …" gồm cả công cụ ghi và xóa**, ví dụ sửa hay xóa task. Muốn xem từng lần ghi thì đừng bấm nút đó.
 - Công cụ điều khiển trình duyệt có thể dùng trình duyệt thật, với các trang bạn đã đăng nhập. Test trên production thì đọc kỹ từng thẻ.
 - Hội thoại lưu dạng chữ thường ở hai chỗ trong thư mục người dùng của bạn: `.deskpocket`, và `.claude` như khi dùng Claude Code. Nội dung chỉ gửi tới Claude và các công cụ bạn cho phép.
@@ -75,6 +89,7 @@ Dùng Git thì `git pull` rồi bấm đúp **DeskPocket.cmd**: thư viện đ�
 | `Cổng 5180 đang bận` | Một app khác đang dùng cổng đó. Mở PowerShell trong thư mục DeskPocket, chạy `.\DeskPocket.cmd --port 5190` |
 | `Máy chưa có Node.js` dù vừa cài | Đóng mọi cửa sổ đen rồi bấm lại; vẫn thế thì khởi động lại máy |
 | `Chưa cập nhật được` | DeskPocket vẫn chạy bản đang có, lần mở sau sẽ hỏi lại. Lặp lại mãi thì tải zip ở mục 2 và giải nén ra thư mục mới |
+| "Tiện ích DeskPocket khác bản với app" | Mở `chrome://extensions`, bấm nút tải lại ở tiện ích DeskPocket, rồi tải lại trang |
 | `Chưa cài được thư viện` | Xem lại mạng, bấm lại **DeskPocket.cmd** |
 | "DeskPocket thiếu bản Claude Code đi kèm" | Lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, rồi bấm lại **DeskPocket.cmd** |
 | "Chưa nối được máy chủ MCP: …" | Chạy `claude mcp list` xem máy chủ đó báo lỗi gì, sửa xong thì hỏi lại |

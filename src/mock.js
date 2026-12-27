@@ -72,7 +72,7 @@ const ACTIONS = {
 const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] };
 
 const pick = (text, cfg) =>
-  /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
+  /dịch vụ khác/i.test(text) ? 'outside' : /trình duyệt/i.test(text) ? 'browser' : /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
   : /\bmcp\b/i.test(text) ? 'mcp'
   : /jira|devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
@@ -160,7 +160,8 @@ const closed = {
 };
 
 export const backend = {
-  shot: id => shots.get(id),
+  shot: id => shots.get(id), livePort,
+  setAuto: async a => { auto = a; },
   desks, closed,
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
@@ -180,6 +181,8 @@ export const backend = {
     { label: 'Việc Jira', text: 'xem Jira, việc của tôi hôm nay' },
     { label: 'Công cụ MCP', text: 'dùng mcp: ghi chú và chụp trang đăng nhập' },
     { label: 'Công cụ của dự án', text: 'dùng mcp riêng của dự án' },
+    { label: 'Lệnh ra ngoài', text: 'chạy lệnh cần dịch vụ khác trên máy' },
+    { label: 'Test trên trình duyệt', text: 'test trang đăng nhập trên trình duyệt' },
     { label: 'Dừng lúc tắt', text: 'mở lại app khi hai việc còn đang làm dở' },
   ],
   folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
@@ -358,7 +361,7 @@ async function files(c, desk, go, { cfg }) {
   await read(c, desk, go, '› Glob **/*desk* · 6 file'); list.at(1);
   if (!['edits', 'bypass'].includes(cfg?.mode)) { // auto-accept and bypass skip the question
     await go.step(600); desk.mood(c, 'wait', 'cần bạn duyệt!');
-    const ok = await desk.permission(c, { tool: 'Bash', command: 'mkdir -p desk && git mv notes/desk*.md sessions/desk-*.jsonl desk/' });
+    const ok = auto.cmd || await desk.permission(c, { tool: 'Bash', command: 'mkdir -p desk && git mv notes/desk*.md sessions/desk-*.jsonl desk/', forCard: true });
     go.check();
     if (!ok) return failed(c, desk, 'Không dời được file: bạn đã từ chối lệnh.');
   }
@@ -412,7 +415,7 @@ async function task(c, desk, go, { text, cfg }) {
     return failed(c, desk, 'Chưa sửa được file: bạn đã từ chối.');
   desk.log(c, `› Edit ${w.edit}  +${w.add} −${w.del}`);
   await go.step(600);
-  const test = await ask({ tool: 'Bash', command: 'npm test' });
+  const test = auto.cmd || await ask({ tool: 'Bash', command: 'npm test' });
   await read(c, desk, go, ...(test ? ['› Bash npm test', '✓ 42 passed · 0 failed'] : ['✕ Bỏ qua test (bạn đã từ chối)']), `› Đọc lại ${w.edit}`);
   await finish(c, desk, go, `**${k.ref} · ${w.report.title}.** ${w.report.summary}`,
     { next: COMMIT, changes: [{ path: w.edit, status: 'modified', lines: w.diff }, ...(w.more || [])] }, 'xong rồi ✨');
@@ -449,7 +452,7 @@ async function mcp(c, desk, go, { text }) {
     [true, 'notes', 'list_pages', []],
     [true, 'tasks', 'add_comment', [arg('issue', 'DEV-142'), arg('comment', 'Đã sửa lỗi đăng nhập trên stage.\n\n- Nguyên nhân: cookie hết hạn sớm\n- Đã thử lại 3 lần, đều đạt')]],
   ]) {
-    const free = forCard && (all.has(server) || all.has(`${server} ${tool}`));
+    const free = forCard && (auto.mcp || all.has(server) || all.has(`${server} ${tool}`));
     if (!free) desk.mood(c, 'wait', 'cần bạn duyệt!');
     const ok = free || await desk.permission(c, { tool: `mcp__${server}__${tool}`, command: `${server} · ${tool}`, mcp: { server, tool, args }, forCard });
     go.check(); desk.mood(c, 'type', 'typing!');
@@ -466,6 +469,67 @@ async function mcp(c, desk, go, { text }) {
   await finish(c, desk, go, 'Đã chạy xong các công cụ bạn cho phép:\n\n1. Tạo trang\n- có thẻ\n- có nội dung\n2. Chụp trang đăng nhập\n\n3. Liệt kê trang\n\n4. Ghi comment vào DEV-142');
 }
 
+// commands the sandbox stops: the first try fails, then the card asks to run them outside it. "mọi lệnh trong card" and the switch in Cài đặt skip the question
+let auto = { cmd: false, mcp: false };
+async function outside(c, desk, go) {
+  let all = false; desk.mood(c, 'type', 'typing!');
+  await read(c, desk, go, '› Bash docker compose ps', '✕ Operation not permitted');
+  for (const command of ['docker compose up -d db', 'docker compose ps', 'psql -h localhost -c "select count(*) from orders"']) {
+    if (!all && !auto.cmd) {
+      desk.mood(c, 'wait', 'cần bạn duyệt!');
+      const ok = await desk.permission(c, { tool: 'Bash', command, outside: true, forCard: true }); go.check();
+      if (!ok) return failed(c, desk, 'Chưa xem được: bạn đã từ chối lệnh.');
+      all = ok === 'card'; desk.mood(c, 'type', 'typing!');
+    }
+    await read(c, desk, go, `› Bash ${command}`);
+  }
+  await finish(c, desk, go, 'Cơ sở dữ liệu đã chạy, có **1.204** đơn hàng.');
+}
+
+/* ---- a page tested in a browser: livePort is the extension (extension/bg.js) with one drawn tab in it ---- */
+const page = { step: 0, name: '', x: 0, y: 0, hits: 0 }; // what the pretend tab shows; you can click and type in it
+let port = null, tabs = 0; // the page that listens · tabs opened so far
+function drawPage() {
+  const cv = document.createElement('canvas'), g = cv.getContext('2d'), w = cv.width = 1280, h = cv.height = 800;
+  g.drawImage(shotOf(w, h), 0, 0);
+  g.fillStyle = '#33405c'; g.font = '500 22px sans-serif'; g.fillText(page.name || 'Email', 450, 325); g.fillText(page.step > 1 ? '••••••••' : 'Mật khẩu', 450, 429);
+  g.fillStyle = '#ffffff'; g.fillText(page.step > 2 ? 'Đang đăng nhập…' : `Đăng nhập${page.hits ? ` (${page.hits})` : ''}`, 450, 533);
+  g.fillStyle = '#e05a7a'; g.beginPath(); g.arc(page.x, page.y, 9 + 3 * Math.sin(performance.now() / 160), 0, 7); g.fill();
+  return cv.toDataURL('image/jpeg', .7).split(',')[1];
+}
+function livePort() {
+  let hear = () => {}, tab = null, level = 'pause', due = true, over = false, at = 0;
+  const say = m => setTimeout(() => over || hear(m));
+  const loop = now => {
+    if (over) return; requestAnimationFrame(loop);
+    if (tab == null || level === 'pause' || !due || now - at < (level === 'full' ? 0 : 200)) return;
+    due = false; at = now; say({ t: 'frame', tab, data: drawPage(), w: 1280, h: 800 });
+  };
+  requestAnimationFrame(loop); say({ t: 'hello', v: 2, tabs: [] });
+  return port = {
+    onMessage: { addListener(f) { hear = f; } }, onDisconnect: { addListener() {} }, disconnect() { over = true; },
+    postMessage(m) {
+      if (m.t === 'show') { if (tab !== m.tab) say({ t: 'name', tab: m.tab, title: 'Đăng nhập · example.test', url: 'https://example.test/login' }); tab = m.tab; level = m.level; due = true; }
+      else if (m.t === 'drop') tab = null;
+      else if (m.t === 'ack') due = true;
+      else if (m.kind === 'mouse') { Object.assign(page, { x: m.x, y: m.y }); if (m.type === 'mousePressed') page.hits++; }
+      else if (m.kind === 'text') page.name += m.text;
+      else if (m.key === 'Backspace' && m.type !== 'keyUp') page.name = page.name.slice(0, -1);
+    }, opened: () => say({ t: 'tab', tab: ++tabs }),
+  };
+}
+async function browser(c, desk, go) {
+  Object.assign(page, { step: 0, name: '', x: 640, y: 120, hits: 0 });
+  desk.update(c, { busy: 'đang mở trang…' }); desk.mood(c, 'type', 'test nè!');
+  desk.log(c, '› mcp__browser__navigate'); await go.step(600); port?.opened(); await go.step(1500);
+  for (const [tool, name, x, y] of [['type', 'minh@example.test', 600, 315], ['type', 'minh@example.test', 600, 420], ['click', 'minh@example.test', 640, 525]]) {
+    desk.log(c, `› mcp__browser__${tool}`); page.step++; page.name ||= name;
+    for (let i = 1, { x: a, y: b } = page; i <= 20; i++) { page.x = a + (x - a) * i / 20; page.y = b + (y - b) * i / 20; await go.step(40); }
+    await go.step(1500);
+  }
+  await finish(c, desk, go, 'Đã test trang đăng nhập: gõ email, mật khẩu rồi bấm **Đăng nhập**. Trang chuyển đúng, không có lỗi.');
+}
+
 // commit / PR / deploy: the steps run on the card that asked for them, then Claude suggests what could come next
 async function action(c, desk, go, it, kind) {
   const A = ACTIONS[kind], run = desk.run(c, { label: A.label, steps: A.steps });
@@ -475,4 +539,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, doc, mockup, plan, files, tidy, devlog, task, mcp };
+const SCENES = { chat, doc, mockup, plan, files, tidy, devlog, task, mcp, browser, outside };

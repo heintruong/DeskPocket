@@ -12,6 +12,8 @@ import { PACKS } from '../assets/characters/index.js';
 const KEY = 'deskpocket.settings';
 export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, characters: {}, notify: { on: false, need: true, error: true, done: false }, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
   claude: { model: 'opus', mode: 'ask', effort: 'high' }, // defaults for cards made by hand (top bar, src/controls.js)
+  auto: { cmd: false, mcp: false }, // allowed without asking on every card: commands, tools of MCP servers (the daemon is told by src/app.js)
+  live: true, // show the browser tab an agent is testing (src/live.js); it only does something once the extension is installed, and installing that is the yes
   desk: 'claude', desks: {} }; // the desk (account tab, named after its Claude Code instance) on show; `claude` is that desk's, the other desks' wait in `desks` (showDesk in src/app.js)
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
@@ -19,6 +21,7 @@ export const settings = { ...DEFAULTS, ...saved };
 if (Array.isArray(settings.characters) || !settings.characters) settings.characters = {}; // pre-pack format → start fresh
 settings.claude = { ...DEFAULTS.claude, ...settings.claude };
 settings.notify = { ...DEFAULTS.notify, ...settings.notify };
+settings.auto = { ...DEFAULTS.auto, ...settings.auto };
 if (typeof settings.desk !== 'string' || !settings.desks || typeof settings.desks !== 'object') Object.assign(settings, { desk: 'claude', desks: {} });
 if (settings.desk === 'main') settings.desk = 'claude'; // saved before tabs were instances: the machine's own sign-in was `main`
 if (settings.desks.main) { settings.desks = { claude: settings.desks.main, ...settings.desks }; delete settings.desks.main; }

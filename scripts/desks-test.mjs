@@ -110,7 +110,7 @@ assert.ok(page({}, [], { risk: 'Claude chạy mọi lệnh, không hỏi' }).inc
 h = page({ auth: true }, undefined, { asking: true });
 assert.equal(dos(h), 'check keep remove');
 assert.ok(h.includes('Đóng tab này? Card được giữ lại, mở lại tab thì xem lại được. Đăng nhập của instance giữ nguyên.') && h.includes('>Thôi<') && h.includes('btn danger" data-do="remove">Đóng<'));
-assert.ok(h.trimStart().startsWith('<label class="fld"><span>Tên</span><input data-acct="name"'), 'ô tên là phần tử đầu: src/panel.js dựa vào đó');
+assert.match(h, /^<div class="set"><div><label for="s-name"[^>]*>Tên<\/label>.*?<\/div><input id="s-name"[^>]* data-acct="name"/, 'dòng tên là phần tử đầu: src/panel.js dựa vào đó');
 
 /* menu của nút + */
 h = addMenuHtml(['claude'], false);

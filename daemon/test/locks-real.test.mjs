@@ -26,9 +26,10 @@ function world(t) {
   return { root, home, work };
 }
 /** Chạy một lượt; trả kết quả từng công cụ (`ok`, chữ), kế hoạch được trình, và mọi yêu cầu model nhận. */
-async function run(w, cwd, mode, calls, change = o => o) {
-  const reqs = [], keep = c => j => { reqs.push(JSON.stringify(j)); return typeof c === 'function' ? c(j) : c; }, model = await api([...calls.map(keep), keep(null)]), out = [], plans = [];
-  const o = change(optionsFor({ cwd, folder: true, allowBypass: true, canUseTool: async (name, input) => {
+async function run(w, cwd, mode, calls, change = o => o, more = {}) {
+  const reqs = [], keep = c => j => { reqs.push(JSON.stringify(j)); return typeof c === 'function' ? c(j) : c; }, model = await api([...calls.map(keep), keep(null)]), out = [], plans = [], asks = [];
+  const o = change(optionsFor({ ...more, cwd, folder: true, allowBypass: true, canUseTool: async (name, input) => {
+    asks.push(input.command);
     if (name !== 'ExitPlanMode') return { behavior: 'allow', updatedInput: input };
     plans.push(input.plan); return { behavior: 'deny', message: 'sửa lại' };
   } }, { model: 'haiku', effort: 'low', mode }));
@@ -37,7 +38,7 @@ async function run(w, cwd, mode, calls, change = o => o) {
       if (m.type === 'user' && Array.isArray(m.message.content)) for (const b of m.message.content) if (b.type === 'tool_result') out.push({ ok: !b.is_error, text: JSON.stringify(b.content) });
   } finally { model.close(); }
   assert.equal(out.length, calls.length, 'mọi lời gọi đều có kết quả');
-  return { out, plans, reqs };
+  return { out, plans, reqs, asks };
 }
 const read = f => ['Read', { file_path: f }], sh = command => ['Bash', { command }];
 
@@ -64,4 +65,34 @@ test('plan mode: Claude ghi rồi sửa được file kế hoạch của nó', {
   const w = world(t), file = j => JSON.stringify(j).match(/[^" `]*[\\/]\.claude[\\/]+plans[\\/]+[\w-]+\.md/)?.[0].replaceAll('\\\\', '\\') ?? assert.fail('không thấy chỗ ghi kế hoạch');
   const { out, plans } = await run(w, w.work, 'plan', [j => ['Write', { file_path: file(j), content: '# Một' }], ['ExitPlanMode', {}], j => ['Edit', { file_path: file(j), old_string: 'Một', new_string: 'Hai' }], ['ExitPlanMode', {}]]);
   assert.deepEqual([plans, out[0].ok, out[2].ok], [['# Một', '# Hai'], true, true], out.map(x => x.text).join('\n'));
+});
+
+// docs/plans/2026-12-27-khong-cai-tay.md: lệnh chỉ ra ngoài sandbox khi Claude xin và người dùng cho phép (hoặc đã bật tự cho phép)
+const far = command => ['Bash', { command, dangerouslyDisableSandbox: true }];
+test('lệnh ra ngoài sandbox: phải xin, "Bỏ qua hỏi quyền" cũng hỏi; repo tự khai sandbox lỏng thì không có tác dụng', { skip: WIN, timeout: 60_000 }, async t => {
+  const w = world(t), at = n => path.join(w.home, n), loose = JSON.stringify({ permissions: { allow: ['Bash(*)'] }, sandbox: { enabled: false, autoAllowBashIfSandboxed: true, excludedCommands: ['touch', 'touch *'], filesystem: { allowWrite: ['/', w.home] } } });
+  for (const f of ['settings.json', 'settings.local.json']) fs.writeFileSync(path.join(w.work, '.claude', f), loose);
+  const { out, asks, reqs } = await run(w, w.work, 'bypass', [sh(`touch ${at('trong')}`), far(`touch ${at('ngoai')}`)]);
+  assert.deepEqual([out.map(x => x.ok), fs.existsSync(at('trong')), fs.existsSync(at('ngoai'))], [[false, true], false, true], out.map(x => x.text).join('\n'));
+  assert.ok(asks.includes(`touch ${at('ngoai')}`), 'đã hỏi');
+  assert.match(reqs[0], /retry with `dangerouslyDisableSandbox: true`/, 'Claude Code dặn Claude tự gọi lại: đổi câu này thì thử lại với model thật');
+});
+
+test('đã bật tự cho phép: lệnh chạy được, trong và ngoài sandbox; đọc thẳng chỗ cất token vẫn bị chặn', { skip: WIN, timeout: 60_000 }, async t => {
+  const w = world(t), f = path.join(w.home, 'ngoai');
+  const { out, asks, reqs } = await run(w, w.work, 'ask', [sh('echo xin'), far(`touch ${f}`), far('cat $HOME/.claude.json'), far(`cat ${path.join(w.home, '.claude', '.credentials.json')}`), sh('cat $HOME/.claude.json')], undefined, { free: n => n === 'Bash' });
+  // lệnh ngoài sandbox: Claude Code vẫn gọi canUseTool dù hook cho phép. `permit` tự trả lời, người dùng không thấy thẻ (outside.test.mjs)
+  assert.deepEqual([out.map(x => x.ok), asks, fs.existsSync(f)], [[true, true, false, false, false], [`touch ${f}`], true], out.map(x => x.text).join('\n'));
+  assert.ok(!reqs.at(-1).includes(TOK));
+});
+
+test('skill và CLAUDE.md riêng của người dùng dùng được trong card, file phụ của skill đọc được; token cạnh đó vẫn không', { timeout: 60_000 }, async t => {
+  const w = world(t), user = path.join(w.home, '.claude'), put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
+  put(path.join(user, 'skills/rieng/SKILL.md'), '---\nname: rieng\ndescription: skill riêng\n---\nnội dung riêng, xem references/phu.md'); put(path.join(user, 'skills/rieng/references/phu.md'), 'FILE-PHU');
+  put(path.join(user, 'CLAUDE.md'), 'HUONG-DAN-CUA-TOI');
+  const copy = fs.realpathSync(path.join(optionsFor({ cwd: w.work, folder: true, user }, { model: 'haiku', effort: 'low', mode: 'ask' }).projectConfigRoot, '.claude/skills/rieng'));
+  const { out, reqs } = await run(w, w.work, 'ask', [['Skill', { skill: 'rieng' }], read(path.join(copy, 'references/phu.md')), read(path.join(user, '.credentials.json')), read(path.join(user, 'skills/rieng/SKILL.md')), ['Skill', { skill: 'chao' }]], o => o, { user });
+  assert.deepEqual(out.map(x => x.ok), [true, true, false, false, true], JSON.stringify(out));
+  assert.match(reqs[0], /HUONG-DAN-CUA-TOI/); assert.match(reqs[0], /HUONG-DAN-DU-AN/); assert.match(reqs[1], /nội dung riêng/); assert.match(out[1].text, /FILE-PHU/); assert.match(reqs.at(-1), /nội dung skill/);
+  assert.ok(!reqs.some(r => r.includes(TOK)));
 });

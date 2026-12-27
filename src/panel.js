@@ -1,6 +1,6 @@
-// Settings drawer (gear icon): the account of the desk on show, look & feel, characters. Closes when you click or tab away from it.
+// Settings (gear icon): a <dialog> with a list of pages: the account of the desk on show, look, permissions, browser, notifications, characters.
 import { settings, set, onChange, themes, theme, styles, packs, PACKS, pack, roster, setRoster } from './look.js';
-import { settingsHtml } from './desks.js';
+import { settingsHtml, row } from './desks.js';
 import { CFG, RISK } from './controls.js';
 import { mount } from './sprite.js';
 import { characterProblems } from './validate.js';
@@ -10,29 +10,43 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
 const FIELD = { hairStyle: 'Đầu', outfit: 'Trang phục', accessory: 'Cầm tay', skin: 'Da', hair: 'Tóc/mũ', top: 'Áo', pants: 'Quần', shoes: 'Giày', accent: 'Điểm nhấn' };
 // why notifications cannot be switched on, by what the browser says
-const BLOCKED = { none: 'Trình duyệt này không hiện được thông báo.', default: 'Trình duyệt chưa cho phép hiện thông báo. Bấm Bật để được hỏi lại.',
+const BLOCKED = { none: 'Trình duyệt này không hiện được thông báo.', default: 'Trình duyệt chưa cho phép hiện thông báo. Bật lại công tắc để được hỏi lại.',
   denied: 'Trình duyệt đang chặn thông báo của DeskPocket. Bấm biểu tượng cạnh địa chỉ trang, cho phép Thông báo, rồi bật lại ở đây.' };
-let refused = false; // you pressed Bật and closed the browser's question
-let el, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
+// what the Trình duyệt card needs, by what probe (src/live.js) found
+const STEPS = 'Mở <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>), bật <b>Chế độ dành cho nhà phát triển</b>, bấm <b>Tải tiện ích đã giải nén</b> rồi chọn thư mục <code>extension</code> trong thư mục DeskPocket. Xong thì tải lại trang này.';
+const LIVE = { ok: 'Đã nối với tiện ích. Khi agent điều khiển một tab trong trình duyệt này, tab đó hiện trên card Trình duyệt; phóng to card để xem rõ và thao tác.',
+  none: 'Chưa thấy tiện ích DeskPocket. ' + STEPS, old: 'Tiện ích DeskPocket khác bản với app. Mở <code>chrome://extensions</code>, bấm nút tải lại ở tiện ích DeskPocket, rồi tải lại trang này.',
+  browser: 'Chỉ dùng được khi mở DeskPocket trong Chrome hoặc Edge.' };
+let liveIs = null; // what probe said, null while it is asking
+let refused = false; // you switched it on and closed the browser's question
+const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', chars: 'Nhân vật' };
+let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, asking = false, busy = false;
 
+const SWITCH = { // the switches, by data-sw
+  pin: on => set({ autoPin: on }), chars: on => set({ showChars: on }), notify: setNotify,
+  live: on => { set({ live: on }); askLive(); },
+  cmd: on => set({ auto: { ...settings.auto, cmd: on } }), mcp: on => set({ auto: { ...settings.auto, mcp: on } }),
+};
+
 export function initPanel(h) {
   hooks = h; el = document.getElementById('panel'); toggleBtn = h.button;
+  el.innerHTML = `<div class="fh"><h2 id="pn-title">Cài đặt</h2><button class="ico" data-close aria-label="Đóng">✕</button></div>
+    <nav class="pn-nav" aria-label="Mục cài đặt">${Object.entries(PAGES).map(([id, l]) => `<button class="pn-tab" data-tab="${id}">${l}</button>`).join('')}</nav>
+    <div class="pn-body" role="region" tabindex="-1"></div>`;
+  pane = el.querySelector('.pn-body');
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
-    if (d.tab) { tab = d.tab; render(); }
+    if (d.tab) show(d.tab);
     else if (d.color) saveAcct({ color: d.color });
     else if (d.do) act(d.do, b);
     else if ('close' in d) togglePanel(false);
-    else if (d.mode) { set({ mode: d.mode }); render(); }
-    else if (d.chars) { set({ showChars: d.chars === 'on' }); render(); }
-    else if (d.pin) { set({ autoPin: d.pin === 'on' }); render(); }
-    else if (d.notify) setNotify(d.notify === 'on');
-    else if ('try' in d) hooks.preview();
+    else if (d.mode) set({ mode: d.mode });
+    else if ('try' in d) { togglePanel(false); hooks.preview(); } // it plays on the desk
     else if (d.sel) { sel = +d.sel; render(); }
-    else if (d.pose) { pose = d.pose; big?.set(pose); el.querySelectorAll('[data-pose]').forEach(x => x.classList.toggle('on', x === b)); }
+    else if (d.pose) { pose = d.pose; big?.set(pose); el.querySelectorAll('[data-pose]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }
     else if ('reset' in d) { setRoster(undefined); render(); }
     else if ('copy' in d) navigator.clipboard?.writeText(JSON.stringify(roster()[sel], null, 2)).then(() => hooks.toast('Đã sao chép JSON nhân vật'));
     else if ('import' in d) importChar();
@@ -43,33 +57,38 @@ export function initPanel(h) {
     else if (t.dataset.c && t.tagName === 'INPUT') editChar(t.dataset.c, t.value); // live: colors, name
   });
   el.addEventListener('change', e => {
-    const t = e.target;
-    if (t.dataset.acct) return saveAcct({ name: t.value }); // Enter, or the field lost focus
-    if (t.dataset.cfg) return hooks.cfg({ [t.dataset.cfg]: t.value }); // redrawn by onChange below, like a pick on the top bar
-    if (t.dataset.kind) return set({ notify: { ...settings.notify, [t.dataset.kind]: t.checked } });
-    if (t.dataset.set && t.dataset.set !== 'volume') set({ [t.dataset.set]: t.value });
-    else if (t.dataset.c && t.tagName === 'SELECT') editChar(t.dataset.c, t.value);
-    else return;
-    render();
+    const t = e.target, d = t.dataset;
+    if (d.acct) saveAcct({ name: t.value }); // Enter, or the field lost focus
+    else if (d.cfg) hooks.cfg({ [d.cfg]: t.value });
+    else if (d.sw) SWITCH[d.sw](t.checked);
+    else if (d.kind) set({ notify: { ...settings.notify, [d.kind]: t.checked } });
+    else if (d.set && d.set !== 'volume') set({ [d.set]: t.value });
+    else if (d.c && t.tagName === 'SELECT') { editChar(d.c, t.value); render(); }
   });
-  // lose focus → close: a click anywhere else, or keyboard focus leaving the drawer
-  // the account tabs are not "elsewhere": the open tab toggles this drawer, another one changes whose account it shows
-  const mine = t => el.contains(t) || toggleBtn.contains(t) || t.closest?.('#tabs,#tabadd');
-  document.addEventListener('pointerdown', e => { if (open() && !mine(e.target)) togglePanel(false); }, true);
-  el.addEventListener('focusout', e => { if (open() && e.relatedTarget && !mine(e.relatedTarget)) togglePanel(false); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && open()) togglePanel(false); });
-  onChange(drawAccount); // model, mode, effort picked on the top bar
+  // a click on the backdrop closes; a selection dragged out of a field onto it does not
+  let down = false;
+  el.addEventListener('pointerdown', e => { down = e.target === el; });
+  el.addEventListener('click', e => { if (down && e.target === el) togglePanel(false); });
+  // the desk's shortcuts stay out, also when what had the focus is gone and keys land on the page. Esc closes here, not natively: the name being typed is saved first
+  window.addEventListener('keydown', e => {
+    if (!open()) return;
+    e.stopPropagation();
+    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); togglePanel(false); }
+  }, true);
+  el.addEventListener('close', () => { if (!open() && el.contains(document.getElementById('toast'))) closed(); }); // the browser closed it by itself
+  // redrawn when a setting changed, here or elsewhere; not while you drag the volume or type a character's name, nor for what a widget stores
+  onChange((_, patch) => { if (!('volume' in patch || 'characters' in patch || 'widgets' in patch)) render(); });
 }
 
-const open = () => !!el?.classList.contains('on');
+const open = () => !!el?.open;
 /** The accounts or the desk on show changed (src/app.js): the account page follows. */
-export const drawAccount = () => { if (open() && tab === 'acct') render(); };
+export const drawAccount = () => { if (tab === 'acct') render(); };
 
 // Name and color go together (desks.set takes both). The name is the one in the field: a color picked right after typing
 // must not send the old name. Refused (an empty name…): say why, and the field goes back.
 function saveAcct(patch) {
   const a = hooks.account().list?.find(x => x.id === shown), inp = el.querySelector('[data-acct=name]');
-  if (!a) return;
+  if (!a || !inp) return;
   const next = { name: inp.value.trim() || a.name, color: a.color, ...patch };
   if (next.name.trim() === a.name && next.color === a.color) { if (inp !== document.activeElement) inp.value = a.name; return; }
   hooks.desks.set(a.id, next).catch(e => { hooks.toast(e.message); if (shown === a.id && inp.isConnected) inp.value = a.name; render(); });
@@ -77,41 +96,38 @@ function saveAcct(patch) {
 // A button of the account page. While its command is on its way every one of them is locked: a double click sends once.
 const lock = () => el.querySelectorAll('[data-do]').forEach(b => b.disabled = busy);
 function act(name, b) {
-  if (name === 'ask' || name === 'keep') { asking = name === 'ask'; return render(); }
+  if (name === 'ask' || name === 'keep') { asking = name === 'ask'; render(); focusOn('do', asking ? 'keep' : 'ask'); pane.scrollTop = pane.scrollHeight; return; } // the question is at the bottom
   busy = true; lock();
-  hooks.desks[name](shown, b.dataset.kind).catch(e => hooks.toast(e.message)).finally(() => { busy = false; if (name === 'remove') asking = false; lock(); render(); });
+  hooks.desks[name](shown, b.dataset.kind).catch(e => hooks.toast(e.message)).finally(() => {
+    busy = false; if (name === 'remove') asking = false; lock(); render();
+    if (open() && document.activeElement === document.body) focusOn('do', name); // a locked button loses the focus
+  });
 }
-const head = () => `<div class="pn-head">
-      ${[['acct', 'Tài khoản'], ['look', 'Giao diện'], ['chars', 'Nhân vật']].map(([id, l]) => `<button class="pn-tab ${tab === id ? 'on' : ''}" data-tab="${id}">${l}</button>`).join('')}
-      <span class="sp"></span><button class="ico" data-close aria-label="Đóng">✕</button></div>`;
 // What did not change stays: the name field while you type in it, and a button under the pointer (a rebuilt one swallows the click).
 function renderAcct() {
   const { acct: a, list } = hooks.account();
-  let inp = el.querySelector('[data-acct=name]');
-  if (!a) { shown = undefined; el.innerHTML = head() + '<div class="pn-body"><p class="hint">Đang chờ danh sách tài khoản…</p></div>'; return; }
+  let inp = pane.querySelector('[data-acct=name]');
+  if (!a) { shown = undefined; pane.innerHTML = '<p class="hint">Đang chờ danh sách tài khoản…</p>'; return; }
   if (a.id !== shown || !inp) { // another account, or the page was not on show: all of it anew
     inp?.blur(); // a name being typed is saved for the account it was typed for
     if (a.id !== shown) asking = false;
-    shown = a.id; rest = inp = null; el.innerHTML = head() + '<div class="pn-body"></div>';
+    shown = a.id; rest = inp = null; pane.innerHTML = '';
   }
-  const t = document.createElement('template'), body = el.querySelector('.pn-body');
+  const t = document.createElement('template');
   t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode] });
-  const fld = t.content.firstElementChild; // the name field
-  if (!inp) body.append(fld); else { fld.remove(); if (inp !== document.activeElement) inp.value = a.name; }
-  if (t.innerHTML !== rest) { rest = t.innerHTML; while (body.children.length > 1) body.lastChild.remove(); body.append(t.content); }
+  const first = t.content.firstElementChild; // the row of the name
+  if (!inp) pane.append(first); else { first.remove(); if (inp !== document.activeElement) inp.value = a.name; }
+  if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); }
   lock();
 }
 // The switch is on only when the browser agrees; it is asked here, on your click, and nowhere else.
 async function setNotify(on) {
   if (on) on = await askPermission() === 'granted', refused = !on;
-  set({ notify: { ...settings.notify, on } }); render();
+  set({ notify: { ...settings.notify, on } });
 }
-function notifyHtml(seg) {
-  const p = permission(), { on, ...kinds } = settings.notify, ok = on && p === 'granted';
-  const why = p === 'none' || p === 'denied' || p === 'default' && (on || refused) ? BLOCKED[p] : ''; // on, but the permission was taken back since
-  return `<div class="fld"><span>Thông báo khi tôi ở chỗ khác</span>${seg('notify', [['on', 'Bật'], ['off', 'Tắt']], ok ? 'on' : 'off')}</div>
-    ${ok ? `<div class="kinds" role="group" aria-label="Báo khi">${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>` : ''}
-    <p class="hint" role="status">${why || 'Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác. Thông báo chỉ ghi trạng thái và tên việc.'}</p>`;
+function askLive() {
+  liveIs = null; render();
+  if (settings.live) hooks.live().then(v => { liveIs = v; if (tab === 'browser') render(); });
 }
 // text packs: all 6 colors; sheet packs: only the ramps the chosen sheet declares as swappable
 const colorFields = (P, c) => P.kind === 'sheet' ? Object.keys(P.SHEETS[c.sheet]?.swap || {}) : ['skin', 'hair', 'top', 'pants', 'shoes', 'accent'];
@@ -135,53 +151,78 @@ function editChar(k, v) {
   setRoster(r);
 }
 
-/** Open or close the drawer. With a page (`t`: 'acct', 'look', 'chars') and no `on`: closed if it is open on that page, else opened there. */
+/** Open or close the box. With a page (`t`: an id of PAGES) and no `on`: closed if it is open on that page, else opened there. */
 export function togglePanel(on, t) {
   on ??= !(open() && (!t || tab === t));
-  if (t && on) tab = t;
-  if (!on) { asking = false; if (el.contains(document.activeElement)) document.activeElement.blur(); } // a name being typed is saved
-  el.classList.toggle('on', on);
-  toggleBtn.classList.toggle('on', on);
-  if (on) render();
+  if (!on) { if (el.contains(document.activeElement)) document.activeElement.blur(); if (open()) { el.close(); closed(); } return; } // a name being typed is saved
+  if (!open()) { el.showModal(); el.append(document.getElementById('toast')); } // what is outside a modal dialog lies under it and takes no click
+  show(t ?? tab);
+  el.querySelector('[aria-current]').focus();
+}
+// at once: the `close` event may come a good while later
+function closed() { asking = false; document.body.append(document.getElementById('toast')); toggleBtn.focus({ preventScroll: true }); }
+function show(t) {
+  tab = t; pane.setAttribute('aria-label', PAGES[t]);
+  for (const b of el.querySelectorAll('[data-tab]')) b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  if (t === 'browser') askLive(); else render();
+  pane.scrollTop = 0; el.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+const focusOn = (k, v) => (pane.querySelector(`[data-${k}=${JSON.stringify(v)}]`) ?? pane).focus({ preventScroll: true });
+// A redrawn page hands the focus to the same control, or the keyboard would be sent back to the top.
 function render() {
   if (!open()) return;
-  if (tab === 'acct') return renderAcct();
-  const t = theme(), P = pack(), r = roster(), c = r[sel] || r[0];
-  const choices = (k, map) => opt('auto', `Theo theme · ${map[t.defaults[k]]?.label || map[t.defaults[k]]?.name || t.defaults[k]}`, settings[k])
-    + Object.entries(map).map(([id, x]) => opt(id, x.label || x.name, settings[k])).join('');
-  const seg = (attr, items, cur) => `<div class="seg">${items.map(([v, l]) => `<button data-${attr}="${v}" class="${v === cur ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-  const look = `
-    <label class="fld"><span>Theme</span><select data-set="theme">${Object.values(themes).map(x => opt(x.id, x.name, settings.theme)).join('')}</select></label>
-    <div class="fld"><span>Chế độ</span>${seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode)}</div>
-    <div class="fld"><span>Tự đưa ra bàn</span>${seg('pin', [['on', 'Bật'], ['off', 'Tắt']], settings.autoPin ? 'on' : 'off')}</div>
-    <p class="hint">Bật: tài liệu, trang HTML và Thành quả (các file đã đổi) tự ra bàn cạnh card đã làm ra nó, tối đa 3 tài liệu mỗi lượt. Đóng một cái thì nó không tự ra lại.</p>
-    ${notifyHtml(seg)}
-    <label class="fld"><span>Hiệu ứng</span><select data-set="fx">${choices('fx', styles)}</select></label>
-    <label class="fld"><span>Âm thanh</span><select data-set="sound">${choices('sound', packs)}</select></label>
-    <label class="fld"><span>Âm lượng</span><input type="range" min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume"></label>
-    <button class="btn pri wide" data-try>Xem thử hiệu ứng</button>
-    <p class="hint">Cách viết theme: <code>docs/THEMES.md</code>.</p>`;
-  const chars = `
-    <label class="fld"><span>Bộ nhân vật</span><select data-set="pack">${choices('pack', PACKS)}</select></label>
-    <div class="fld"><span>Trên card</span>${seg('chars', [['on', 'Hiện'], ['off', 'Ẩn']], settings.showChars ? 'on' : 'off')}</div>
-    <div class="roster">${r.map((x, i) => `<button class="rs ${i === sel ? 'on' : ''}" data-sel="${i}"><span data-mini="${i}"></span><small>${esc(x.name)}</small></button>`).join('')}</div>
-    <div class="stage"><span data-big></span>
-      ${seg('pose', Object.keys(P.STATES).map(s => [s, P.LABELS.state?.[s] || s]), pose)}</div>
-    <label class="fld"><span>Tên</span><input data-c="name" value="${esc(c.name)}" maxlength="16"></label>
-    ${P.kind === 'sheet'
-      ? `<label class="fld"><span>Mẫu</span><select data-c="sheet">${Object.entries(P.SHEETS).map(([v, s]) => opt(v, s.label, c.sheet)).join('')}</select></label>`
-      : ['hairStyle', 'outfit', 'accessory'].map(k => `<label class="fld"><span>${FIELD[k]}</span><select data-c="${k}">${Object.entries(P.LABELS[k]).map(([v, l]) => opt(v, l, c[k])).join('')}</select></label>`).join('')}
-    <div class="colors">${colorFields(P, c).map(k => `<label class="sw"><input type="color" data-c="${k}" value="${c[k]}"><span>${FIELD[k]}</span></label>`).join('')}</div>
-    ${P.kind === 'sheet' ? '<p class="hint">Bộ sprite sheet PNG: chỉ đổi được các màu mà họa sĩ khai báo trong sheet.</p>' : ''}
-    <div class="row2"><button class="btn" data-copy>Sao chép JSON</button><button class="btn" data-import>Nhập JSON</button></div>
-    <button class="btn wide" data-reset>Khôi phục bộ "${esc(P.name)}"</button>
-    <p class="hint">Chuẩn asset, cách vẽ bộ nhân vật mới: <code>docs/CHARACTERS.md</code>.</p>`;
-  el.innerHTML = `${head()}<div class="pn-body">${tab === 'look' ? look : chars}</div>`;
-  if (tab === 'chars') {
-    el.querySelectorAll('[data-mini]').forEach(s => s.append(mount(() => ({ pack: pack(), char: roster()[+s.dataset.mini] }), 'idle', 'mini').cv));
-    big = mount(() => ({ pack: pack(), char: roster()[sel] }), pose, 'big');
-    el.querySelector('[data-big]').append(big.cv);
-  }
+  const was = pane.contains(document.activeElement) && document.activeElement;
+  if (tab === 'acct') renderAcct(); else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); }
+  if (was && !was.isConnected) focusOn(...Object.entries(was.dataset)[0] ?? ['none', '']);
+}
+
+const choices = (k, map) => opt('auto', `Theo theme · ${map[theme().defaults[k]]?.label || map[theme().defaults[k]]?.name || theme().defaults[k]}`, settings[k])
+  + Object.entries(map).map(([id, x]) => opt(id, x.label || x.name, settings[k])).join('');
+const select = (id, name, desc, options, attr = 'set') => row(id, name, desc, at => `<select ${at} data-${attr}="${id}">${options}</select>`);
+const toggle = (id, name, desc, on, warn) => row(id, name, desc, at => `<input type="checkbox" role="switch" class="switch" ${at} data-sw="${id}"${on ? ' checked' : ''}>`, warn);
+const seg = (attr, items, cur, at = '') => `<div class="seg" role="group" ${at}>${items.map(([v, l]) => `<button data-${attr}="${v}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
+
+const PAGE = {
+  look: () => select('theme', 'Theme', '', Object.values(themes).map(x => opt(x.id, x.name, settings.theme)).join(''))
+    + row('mode', 'Chế độ', '', at => seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode, at))
+    + toggle('pin', 'Tự đưa ra bàn', 'Tài liệu, trang HTML và Thành quả (các file đã đổi) tự ra bàn cạnh card đã làm ra nó, tối đa 3 tài liệu mỗi lượt. Đóng một cái thì nó không tự ra lại.', settings.autoPin)
+    + select('fx', 'Hiệu ứng', 'Cách card xuất hiện, ăn mừng và rời bàn.', choices('fx', styles))
+    + select('sound', 'Âm thanh', '', choices('sound', packs))
+    + row('volume', 'Âm lượng', '', at => `<input type="range" ${at} min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume">`)
+    + row('try', 'Xem thử hiệu ứng', 'Một card mẫu diễn trên bàn từ lúc xuất hiện tới lúc biến mất.', at => `<button class="btn" ${at} data-try>Xem thử</button>`)
+    + '<p class="hint">Cách viết theme: <code>docs/THEMES.md</code>.</p>',
+  perm: () => { const { cmd, mcp } = settings.auto; return toggle('cmd', 'Tự cho phép lệnh', 'Claude chạy mọi lệnh ở mọi card mà không hỏi, kể cả lệnh chạy ngoài vùng an toàn, với toàn quyền của bạn trên máy.', cmd)
+    + (cmd ? '<p class="hint warn">Đang bật: một lệnh có thể sửa hoặc xóa file ở bất kỳ đâu trên máy mà bạn không được hỏi trước.</p>' : '')
+    + toggle('mcp', 'Tự cho phép công cụ ngoài (MCP)', 'Mọi công cụ của các máy chủ MCP chạy mà không hỏi, gồm cả công cụ ghi và xóa.', mcp)
+    + (mcp ? '<p class="hint warn">Đang bật: dữ liệu ở các dịch vụ đã nối có thể bị sửa hoặc xóa mà bạn không được hỏi trước.</p>' : '')
+    + '<p class="hint foot">Dù đã bật, Plan mode, máy chủ do dự án khai trong <code>.mcp.json</code>, câu hỏi và kế hoạch thì vẫn hỏi. Đổi là có tác dụng ngay.</p>'; },
+  browser: () => toggle('live', 'Xem trình duyệt khi agent test', 'Tab mà agent đang test hiện trực tiếp trên một card. Cần cài tiện ích DeskPocket cho Chrome hoặc Edge.', settings.live)
+    + (settings.live ? `<p class="hint" role="status">${LIVE[liveIs] ?? 'Đang tìm tiện ích…'}</p>` : '')
+    + '<p class="hint foot">Tiện ích chỉ để xem trực tiếp trên card. Agent dùng công cụ trình duyệt nào cũng được mà không cần nó.</p>',
+  notify: () => {
+    const p = permission(), { on, ...kinds } = settings.notify, ok = on && p === 'granted';
+    const why = p === 'none' || p === 'denied' || p === 'default' && (on || refused) ? BLOCKED[p] : ''; // on, but the permission was taken back since
+    return toggle('notify', 'Thông báo khi tôi ở chỗ khác', 'Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác. Thông báo chỉ ghi trạng thái và tên việc.', ok)
+      + (why ? `<p class="hint" role="status">${why}</p>` : '')
+      + (ok ? row('kinds', 'Báo khi', '', at => `<div class="kinds" role="group" ${at}>${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>`) : '');
+  },
+  chars: () => {
+    const P = pack(), r = roster(), c = r[sel] || r[0];
+    return select('pack', 'Bộ nhân vật', '', choices('pack', PACKS)) + toggle('chars', 'Hiện trên card', '', settings.showChars)
+      + `<div class="roster">${r.map((x, i) => `<button class="rs ${i === sel ? 'on' : ''}" data-sel="${i}" aria-pressed="${i === sel}"><span data-mini="${i}"></span><small>${esc(x.name)}</small></button>`).join('')}</div>
+      <div class="cedit"><div class="stage"><span data-big></span>${seg('pose', Object.keys(P.STATES).map(s => [s, P.LABELS.state?.[s] || s]), pose, 'aria-label="Tư thế"')}</div>
+      <div>${row('cname', 'Tên', '', at => `<input ${at} data-c="name" value="${esc(c.name)}" maxlength="16">`)}
+      ${P.kind === 'sheet' ? select('sheet', 'Mẫu', '', Object.entries(P.SHEETS).map(([v, s]) => opt(v, s.label, c.sheet)).join(''), 'c')
+        : ['hairStyle', 'outfit', 'accessory'].map(k => select(k, FIELD[k], '', Object.entries(P.LABELS[k]).map(([v, l]) => opt(v, l, c[k])).join(''), 'c')).join('')}
+      <div class="colors">${colorFields(P, c).map(k => `<label class="sw"><input type="color" data-c="${k}" value="${c[k]}"><span>${FIELD[k]}</span></label>`).join('')}</div>
+      ${P.kind === 'sheet' ? '<p class="hint">Bộ sprite sheet PNG: chỉ đổi được các màu mà họa sĩ khai báo trong sheet.</p>' : ''}</div></div>
+      <div class="btns wrap"><button class="btn" data-copy>Sao chép JSON</button><button class="btn" data-import>Nhập JSON</button><button class="btn" data-reset>Khôi phục bộ "${esc(P.name)}"</button></div>
+      <p class="hint foot">Chuẩn asset, cách vẽ bộ nhân vật mới: <code>docs/CHARACTERS.md</code>.</p>`;
+  },
+};
+function seatChars() {
+  pane.querySelectorAll('[data-mini]').forEach(s => s.append(mount(() => ({ pack: pack(), char: roster()[+s.dataset.mini] }), 'idle', 'mini').cv));
+  big = mount(() => ({ pack: pack(), char: roster()[sel] }), pose, 'big');
+  pane.querySelector('[data-big]').append(big.cv);
 }
