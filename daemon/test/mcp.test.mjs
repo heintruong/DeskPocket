@@ -108,13 +108,13 @@ test('card có thư mục và "Không thư mục" đều có máy chủ của ng
 
 test('tab claude-worker đọc cấu hình của chính nó, không thấy máy chủ của tab claude; card tách từ một dòng cũng có công cụ Jira', async () => {
   const w = await desk(undefined, { inst: 'claude-worker' });
-  w.conf({ a: NODE }); w.conf({ 't4c-jira': NODE }, 'claude-worker');
+  w.conf({ a: NODE }); w.conf({ jira: NODE }, 'claude-worker');
   const id = await w.ask(); await w.end(id);
-  assert.deepEqual(Object.keys(w.calls[0].mcpServers), ['t4c-jira', 'desk']);
+  assert.deepEqual(Object.keys(w.calls[0].mcpServers), ['jira', 'desk']);
   await w.s.split({ card: id, turn: w.turn(id), items: [{ title: 'Sửa đăng nhập', detail: 'lỗi callback', ref: 'DEV-142' }] });
   const kid = w.out.findLast(m => m.t === 'child').id;
   await w.say(kid, ''); await w.end(kid);
-  assert.deepEqual(Object.keys(w.calls[1].mcpServers), ['t4c-jira', 'desk']);
+  assert.deepEqual(Object.keys(w.calls[1].mcpServers), ['jira', 'desk']);
   await w.shut();
 });
 
@@ -152,7 +152,7 @@ test('bí mật không có trong gói tin, file lưu, log của daemon; kể c�
 });
 
 /* ---- quyền ---- */
-const J = 'mcp__t4c-jira__';
+const J = 'mcp__jira__';
 // một luật cho mọi máy chủ: Jira hay bsk không khác gì máy chủ lạ (docs/plans/2026-12-25-trung-lap.md, lát A)
 const ASK = [...['jira_search', 'jira_get_issue', 'jira_add_comment', 'jira_delete_issue'].map(x => [J + x, { issue_key: 'DEV-1' }]), [J + 'jira_get_issue', { issue_key: 'ABC-1/../x' }], [J + 'jira_get_issue', {}],
   ['mcp__cong-ty__jira_delete_issue', {}], ['mcp__other__search', { a: 1 }], ['mcp__bsk__bsk_interact', { action: 'click' }], ['mcp__trello__add_comment', { text: 'x'.repeat(200_000) }], ['mcp__desk2__document', {}]];

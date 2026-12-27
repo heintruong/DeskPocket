@@ -23,10 +23,10 @@ const FIX = fileURLToPath(new URL('./fixtures/mcp-server.mjs', import.meta.url))
 test('Claude Code thật, "Bỏ qua hỏi quyền": máy chủ nào cũng phải hỏi, từ chối thì không tới máy chủ, cho phép trong card thì chạy luôn, ảnh về tới bàn, máy chủ hỏng được báo tên và không làm hỏng lượt', { timeout: 60_000 }, async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-real-'))), home = path.join(root, 'home'), work = path.join(root, 'repo'), note = n => path.join(root, n + '.log'), out = [];
   fs.mkdirSync(home); fs.mkdirSync(work); fs.mkdirSync(path.join(root, 'tmp'));
-  const model = await api([['mcp__t4c-jira__jira_search', { jql: 'x' }], ['mcp__t4c-jira__jira_delete_issue', { issue_key: 'DEV-1' }], ['mcp__t4c-jira__jira_get_issue', { issue_key: 'DEV-1', image: PNG }], ['mcp__t4c-jira__jira_add_comment', { issue_key: 'DEV-1', comment: 'a' }],
+  const model = await api([['mcp__jira__jira_search', { jql: 'x' }], ['mcp__jira__jira_delete_issue', { issue_key: 'DEV-1' }], ['mcp__jira__jira_get_issue', { issue_key: 'DEV-1', image: PNG }], ['mcp__jira__jira_add_comment', { issue_key: 'DEV-1', comment: 'a' }],
     ['mcp__notes__add', { a: 1 }], ['mcp__notes__add', { a: 2 }], ['mcp__notes__del', {}], ['mcp__notes__add', { a: 3 }], ['mcp__notes__new', {}], ['mcp__notes__del', {}]]);
   const server = (name, tools) => ({ command: process.execPath, args: [FIX, note(name), tools], env: { FAKE_TOKEN: '${DP_REAL_TOK}' } });
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { 't4c-jira': server('jira', 'jira_search,jira_get_issue,jira_add_comment,jira_delete_issue'), notes: server('notes', 'add,del,new'), hong: { command: path.join(root, 'không có') }, xau: null } }));
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { jira: server('jira', 'jira_search,jira_get_issue,jira_add_comment,jira_delete_issue'), notes: server('notes', 'add,del,new'), hong: { command: path.join(root, 'không có') }, xau: null } }));
   const env = { ...envOf(home, path.join(root, 'tmp')), DP_REAL_TOK: 'tokenABC123', ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
   const a = createAccounts({ home, query: x => query({ ...x, options: { ...x.options, env } }), spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: true, emit: m => out.push(m) });
   t.after(async () => { a.disconnectAll(); await a.idle(); model.close(); await clean(root); });
@@ -37,21 +37,21 @@ test('Claude Code thật, "Bỏ qua hỏi quyền": máy chủ nào cũng phải
   assert.equal(out.findLast(m => m.patch?.status).patch.status, 'done', out.findLast(m => m.patch?.error)?.patch.error);
   const did = n => fs.readFileSync(note(n), 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.deepEqual(did('jira').filter(x => x.call).map(x => [x.call.name, x.call.arguments]), [['jira_search', { jql: 'x' }], ['jira_get_issue', { issue_key: 'DEV-1', image: PNG }], ['jira_add_comment', { issue_key: 'DEV-1', comment: 'a' }]]);
-  const shots = out.filter(m => m.t === 'shot'); assert.deepEqual(shots.map(m => [m.tool, m.code]), [['mcp__t4c-jira__jira_get_issue', undefined]]); assert.equal(a.shot(shots[0].id).mime, 'image/png');
+  const shots = out.filter(m => m.t === 'shot'); assert.deepEqual(shots.map(m => [m.tool, m.code]), [['mcp__jira__jira_get_issue', undefined]]); assert.equal(a.shot(shots[0].id).mime, 'image/png');
   assert.deepEqual(did('notes').filter(x => x.call).map(x => [x.call.name, x.call.arguments]), [['add', { a: 1 }], ['add', { a: 2 }], ['add', { a: 3 }], ['new', {}], ['del', {}]]);
   assert.equal(did('jira')[0].start.env, 'tokenABC123', '${VAR} do Claude Code khai triển');
   assert.ok(!did('jira')[0].start.cwd.startsWith(work), 'máy chủ không đứng trong repo: `npx` không nhặt được gói của một repo lạ');
-  assert.deepEqual(out.filter(m => m.t === 'ask').map(m => m.data.command), ['t4c-jira · jira_search', 't4c-jira · jira_delete_issue', 't4c-jira · jira_get_issue', 'notes · add', 'notes · del', 'notes · new']);
+  assert.deepEqual(out.filter(m => m.t === 'ask').map(m => m.data.command), ['jira · jira_search', 'jira · jira_delete_issue', 'jira · jira_get_issue', 'notes · add', 'notes · del', 'notes · new']);
   for (const n of ['ToolSearch', 'mcp__desk__list']) assert.ok(model.seen[0].includes(n), n + ' có ngay ở câu đầu');
-  assert.deepEqual(model.seen[0].filter(n => /^mcp__(t4c-jira|notes)__/.test(n)), [], 'công cụ MCP của người dùng không nạp sẵn: 67 công cụ Jira tốn khoảng 29.000 token mỗi card');
+  assert.deepEqual(model.seen[0].filter(n => /^mcp__(jira|notes)__/.test(n)), [], 'công cụ MCP của người dùng không nạp sẵn: 67 công cụ Jira tốn khoảng 29.000 token mỗi card');
   assert.ok(!JSON.stringify(out).includes('tokenABC123'));
   assert.deepEqual(out.filter(m => m.patch && 'noMcp' in m.patch).map(m => m.patch.noMcp), [['hong']], 'chỉ máy chủ không nối được');
 });
 
 test('daemon thật: ảnh gốc chỉ đọc được từ trang của DeskPocket, đúng kiểu, không chạy được gì; bản nhỏ được nhận', { timeout: 60_000 }, async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-shot-'))), home = path.join(root, 'home'); fs.mkdirSync(home); fs.mkdirSync(path.join(root, 'tmp'));
-  const model = await api([['ToolSearch', { query: 'select:Bash,PowerShell,Monitor,Read,Write,Edit,WebFetch,Agent', max_results: 20 }], ['mcp__t4c-jira__jira_get_issue_images', { issue_key: 'DEV-1', image: PNG }]]);
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { 't4c-jira': { command: process.execPath, args: [FIX, path.join(root, 'x.log'), 'jira_get_issue_images'] } } }));
+  const model = await api([['ToolSearch', { query: 'select:Bash,PowerShell,Monitor,Read,Write,Edit,WebFetch,Agent', max_results: 20 }], ['mcp__jira__jira_get_issue_images', { issue_key: 'DEV-1', image: PNG }]]);
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { jira: { command: process.execPath, args: [FIX, path.join(root, 'x.log'), 'jira_get_issue_images'] } } }));
   const port = await new Promise(r => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
   const child = spawn(process.execPath, [fileURLToPath(new URL('../server.js', import.meta.url)), '--port', String(port)], { env: { ...envOf(home, path.join(root, 'tmp')), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let err = '', got = ''; child.stderr.on('data', d => { err += d; });
