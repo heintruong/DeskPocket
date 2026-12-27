@@ -11,12 +11,13 @@ import { command } from './input.js';
 const VERSION = 2; // the same number is in src/live.js
 const HOME = ['http://localhost:5180', 'http://127.0.0.1:5180'];
 const LOOK = 400; // ms between two looks at which tabs are controlled; it also keeps this worker awake while a turn runs
-const LEVEL = { full: { quality: 70, maxWidth: 1280, maxHeight: 1280 }, small: { quality: 50, maxWidth: 480, maxHeight: 480, everyNthFrame: 12 }, pause: null };
+const LEVEL = { full: { quality: 70, maxWidth: 1280, maxHeight: 1280 }, small: { quality: 50, maxWidth: 480, maxHeight: 480 }, pause: null };
+const GAP = 200; // ms between two pictures of a small card. Not `everyNthFrame`: that counts drawings, and a page that stands still never gets there
 
 chrome.runtime.onConnectExternal.addListener(port => {
   if (!HOME.includes(port.sender.origin) || port.sender.frameId) return port.disconnect();
   const seen = new Map(); // tabs some other tool controls, the only ones that may be shown → their address when last looked at
-  const mine = new Map(); // tabs we are attached to → {level, box, frame, name}
+  const mine = new Map(); // tabs we are attached to → {level, box, frame, name, data, timer: small only, the newest picture and when it goes}
   const own = port.sender.tab?.id;
   let over = false, line = Promise.resolve();
   const say = m => { if (!over) port.postMessage(m); };
@@ -60,8 +61,11 @@ chrome.runtime.onConnectExternal.addListener(port => {
   const onEvent = ({ tabId }, method, p) => {
     const m = method === 'Page.screencastFrame' && mine.get(tabId);
     if (!m) return;
-    m.frame = p.sessionId; m.box = { w: p.metadata.deviceWidth, h: p.metadata.deviceHeight };
-    say({ t: 'frame', tab: tabId, data: p.data, ...m.box });
+    m.box = { w: p.metadata.deviceWidth, h: p.metadata.deviceHeight };
+    if (m.level === 'full') { m.frame = p.sessionId; return say({ t: 'frame', tab: tabId, data: p.data, ...m.box }); }
+    send(tabId, 'Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => {}); // take them all: one refused here may be the last the page draws
+    m.data = p.data;
+    m.timer ??= setTimeout(() => { m.timer = null; if (mine.get(tabId) === m && m.level === 'small') say({ t: 'frame', tab: tabId, data: m.data, ...m.box }); }, GAP);
   };
   const onDetach = ({ tabId }, why) => { if (mine.delete(tabId)) say({ t: 'gone', tab: tabId, why: why === 'canceled_by_user' ? 'cancel' : 'closed' }); };
 
