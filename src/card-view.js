@@ -117,15 +117,18 @@ export const watchPerm=root=>root.querySelectorAll('.perm:not([data-seen])').for
 const mcpBody=m=>`<div class="sum">${m.tool?`Claude muốn dùng công cụ <b class="ltr">${reveal(m.tool)}</b>${m.server?` của máy chủ <b class="ltr">${reveal(m.server)}</b>`:''}:`
  :`Dự án này muốn mở máy chủ MCP <b class="ltr">${reveal(m.server)}</b>, khai trong file .mcp.json của nó. ${m.args.every(a=>['type','url','headers'].includes(a.k))?'Những gì Claude gửi cho máy chủ sẽ tới địa chỉ dưới đây':'Máy chủ chạy với toàn quyền của bạn trên máy'}, nên chỉ cho phép khi bạn tin dự án. Cho phép rồi thì ở thư mục này không hỏi lại, tới khi nội dung dưới đây đổi.`}</div>${
  m.args.length?`<div class="cmd ask"><div>${m.args.map(a=>`<div class="arg"><b>${reveal(a.k)}</b>${reveal(a.v.text)}${cutNote(a.v)}</div>`).join('')}</div></div>`:'<div class="sum">Không có tham số</div>'}`;
-// forCard: the daemon says whether this tool, or all tools of its server, may be allowed for the whole card, and checks the answer again
+// forCard: the daemon says whether this tool, or all tools of its server (for a command: see cardWide), may be allowed for the whole card, and checks the answer again
+// what "the whole card" covers on a card that is not of an MCP tool: a command outside the sandbox → every command, another command → those inside it, any other tool → that tool
+const CMDS=['Bash','PowerShell','Monitor'];
+export const cardWide=d=>!CMDS.includes(d.tool)?'Cho phép công cụ này trong card':d.outside||d.tool==='PowerShell'?'Cho phép mọi lệnh trong card':'Cho phép lệnh trong vùng an toàn ở card này';
 export const permBtns=(d,id)=>{const on=id?` data-id="${id}"`:'';
- return `<div class="btns${d.forCard?' wrap':''}"><button class="btn pri" data-act="allow"${on}>Cho phép</button><button class="btn danger" data-act="deny"${on}>Từ chối</button>${d.forCard?`<button class="btn line" data-act="allowcard"${on}>Cho phép công cụ này trong card</button><button class="btn line" data-act="allowall"${on} title="${esc(d.mcp.server)}">Cho phép mọi công cụ của <span class="ltr">${reveal(d.mcp.server)}</span> trong card</button>`:''}</div>`};
+ return `<div class="btns${d.forCard?' wrap':''}"><button class="btn pri" data-act="allow"${on}>Cho phép</button><button class="btn danger" data-act="deny"${on}>Từ chối</button>${d.forCard&&!d.mcp?`<button class="btn line" data-act="allowcard"${on}>${cardWide(d)}</button>`:d.forCard?`<button class="btn line" data-act="allowcard"${on}>Cho phép công cụ này trong card</button><button class="btn line" data-act="allowall"${on} title="${esc(d.mcp.server)}">Cho phép mọi công cụ của <span class="ltr">${reveal(d.mcp.server)}</span> trong card</button>`:''}</div>`};
 export function permBody(d){
  const h=d.change,verb=h?.over?'ghi đè file':CELL[h?.mode]??VERB[d.tool]??'dùng công cụ';
- const top=`<div class="sum">Claude muốn ${verb}:</div><code class="cmd ask"><span>${reveal(d.command)}</span></code>`;
+ const top=`<div class="sum">Claude muốn ${verb}${d.outside?' <b>ngoài vùng an toàn</b>':''}:</div><code class="cmd ask"><span>${reveal(d.command)}</span></code>`;
  const all=b=>`<div class="perm">${b}${FOLD}</div>`;
  if(d.mcp)return d.mcp.args.length?all(mcpBody(d.mcp)):mcpBody(d.mcp); // no argument, no box: nothing below a fold
- if(!h)return all(top);
+ if(!h)return all(top+(d.outside?'<div class="cut">Lệnh cần chạm tới thứ mà vùng an toàn chặn, nên sẽ chạy với toàn quyền của bạn trên máy.</div>':''));
  const rows=(k,v)=>v?.text?v.text.split('\n').map(t=>({k,t})):[];
  const block=ls=>ls.length?`<div class="diff ask"><div>${diffRows(ls,reveal)}</div></div>`:'';
  // a cut side would make a false diff: then the old text and the new one are shown apart, each with its own note

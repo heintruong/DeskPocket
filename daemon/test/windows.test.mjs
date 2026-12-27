@@ -18,7 +18,7 @@ test('lệnh theo nền tảng: Windows có PowerShell không sandbox, chỉ ở
   const tools = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch'];
   const cwd = tmp(), of = (platform, folder = true) => { const o = optionsFor({ cwd, folder }, { mode: 'ask' }, platform); return [o.sandbox, o.tools, o.disallowedTools, o.hooks.PreToolUse[0].matcher]; };
   const CMD = ['Bash', 'PowerShell', 'Monitor'], M = 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit';
-  for (const os of ['darwin', 'linux']) assert.deepEqual(of(os), [{ enabled: true, allowUnsandboxedCommands: false, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } }, tools, undefined, M], os);
+  for (const os of ['darwin', 'linux']) assert.deepEqual(of(os), [{ enabled: true, allowUnsandboxedCommands: true, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } }, tools, undefined, M], os);
   assert.equal('disallowedTools' in optionsFor({ cwd, folder: true }, { mode: 'ask' }, 'darwin'), false);
   const win = tools.map(t => t === 'Bash' ? 'PowerShell' : t);
   assert.deepEqual(of('win32'), [{ enabled: false }, win, ['Bash', 'Monitor'], M + '|PowerShell|Monitor']);

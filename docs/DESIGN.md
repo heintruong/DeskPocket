@@ -35,7 +35,7 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Lớp nổi** (ô soạn, khung chi tiết, bảng Cài đặt, menu, thông báo nhanh) nằm trên canvas, bóng `shadow-hi`, không che thanh trên cùng.
+- **Lớp nổi** (ô soạn, khung chi tiết, menu, thông báo nhanh) nằm trên canvas, bóng `shadow-hi`, không che thanh trên cùng. **Hộp thoại** (Cài đặt, chọn thư mục, xem ảnh) thì che cả màn hình bằng nền mờ.
 - **Bàn trống:** nút `+` lớn giữa màn hình, một câu mời, hàng "Thử nhanh". Không để màn hình trắng.
 - **Chỉ báo kết nối:** chấm `●` ngay trước vòng ngữ cảnh, `mint` / `butter` / `rose`. Mất kết nối hoặc chưa đăng nhập thì thêm một viên thuốc giữa phía trên, ngay dưới dải "Việc của bạn": chấm `rose`, một câu, tối đa một nút.
 - **Viên thuốc nổi** (dải, báo mất kết nối, thanh công cụ, radio) cùng một kiểu: nền `card`, bo tròn, bóng `shadow-hi`.
@@ -122,7 +122,7 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Khung chat | `.thread`, `.turn` | Dùng chung cho card và khung chi tiết. Nút **Rẽ nhánh từ đây** hiện khi rê chuột, chỗ của nó luôn được chừa để chữ không nhảy |
 | Danh sách việc | `.wl`, `.wr`, `.wsel`, `.wgo` | Trong một lượt: mỗi dòng có ô chọn, mã, tên, chi tiết thu gọn hai dòng, nút **Tách ra**; đã tách thì thay bằng chip trạng thái của card đó |
 | Todo | `.todos` > `.td` (`.ok` xong, `.now` đang làm); `.prog` là khung của card Tiến độ | Cùng một dòng ở card việc và card Tiến độ. Ô vuông 15px: xong thì tick `mint-t` trên nền pha `mint` (như `.step.ok`), đang làm thì thành vòng tròn xoay viền `peri-t` (khác hẳn ô `.tick`), chữ đậm; giảm chuyển động thì đứng yên. Lượt đã dừng, lỗi hay xong thì không việc nào là đang làm: vẽ như chưa làm. Card việc có card Tiến độ trên bàn thì chỉ còn một dòng `.todos.one`: số việc chữ `--sub`, tên việc đang làm chữ đậm, cắt bằng "…". Chưa làm thì chữ `--sub` (`muted` pha 30% `text`, đủ 4,5:1), viền ô `muted`. `.prog` cao tối đa 300px rồi cuộn; việc đã xong của danh sách dài nằm trong `<details>` |
-| Ô tick | `.tick` | Bật tắt một thứ ngay trên hàng đầu card (Tiến độ), và chọn loại thông báo trong Cài đặt (`.kinds`, thẳng cột với ô điều khiển). `<input type="checkbox">` thật trong `<label>`, ô vuông cùng kiểu với ô chọn dòng `.wsel`, chữ 11.5px `muted`, không co: thư mục và mã co trước |
+| Ô tick | `.tick` | Bật tắt một thứ ngay trên hàng đầu card (Tiến độ), và chọn loại thông báo trong Cài đặt (`.kinds`). `<input type="checkbox">` thật trong `<label>`, ô vuông cùng kiểu với ô chọn dòng `.wsel`, chữ 11.5px `muted`, không co: thư mục và mã co trước |
 | Thanh bôi đen | `#qbar` | Nổi cạnh đoạn đang bôi: Hỏi về đoạn này · Tách thành việc riêng |
 | Chữ đang chạy | `.stream` | Đoạn Claude đang viết dở, chữ thô 13px (khung chi tiết 13.5px). Đoạn đã xong thành markdown ngay và không vẽ lại nữa |
 | Câu trả lời đã xong | `.md` (`src/md.js`) | Tiêu đề, danh sách lồng nhau, ô đánh dấu, bảng (rộng quá thì cuộn ngang), trích dẫn, đường kẻ, code, link. Link chỉ mở `http`, `https`, `mailto`, ở tab mới; nhãn ghi tên một trang khác thì tên trang thật hiện bên cạnh; đường dẫn file hiện thành chữ code. Địa chỉ `http`, `https` nằm trong code (một đoạn hay cả khối) cũng bấm được, chữ giữ nguyên. **Ảnh trên mạng không tự tải**, hiện thành link "Ảnh: …": tải về là báo cho máy chủ lạ biết bạn đang đọc gì, và địa chỉ ảnh có thể mang dữ liệu ra ngoài |
@@ -130,6 +130,9 @@ Trước khi tạo kiểu mới, dùng lại các thành phần đã có trong `
 | Radio | `.w-radio` trong `#dock` (`.r-disc` đĩa, cũng là nút mở menu kênh, `.r-ch` tên kênh, `.r-name` tên bài, `.r-by` link ghi công, `.r-say` trạng thái); CSS nằm trong `src/widgets/radio.js` | Ba dòng chữ nhỏ, bề ngang cố định để dải không co giãn khi đổi bài. Đĩa có vành `accent-soft` khi rê chuột hoặc khi menu mở. Menu kênh dùng `.menu` chung (`pickMenu` trong `src/controls.js`). Dòng dưới là link ghi công, tạm nhường chỗ cho trạng thái (chữ thường, `aria-live`); lỗi dùng `rose-t`. Không bỏ dòng ghi công: giấy phép CC BY yêu cầu |
 | Danh sách thả xuống | `.ag-list`, menu `/` `@` | Danh sách chọn |
 | Hộp chọn thư mục | `.fpick` | `<dialog>` giữa màn hình, cùng nền mờ với khung chi tiết. Một nút chính, ghi tên thứ sẽ được chọn |
+| Hộp Cài đặt | `#panel` (`.pn-nav` danh mục, `.pn-body` nội dung) | `<dialog>` giữa màn hình, `min(860px, 94vw)` × `min(620px, 86vh)`, cùng nền mờ với hộp chọn thư mục. Danh mục đứng yên bên trái, nội dung cuộn riêng, đổi mục thì khung không đổi cỡ. Từ 640px bề ngang trở xuống thì danh mục thành một hàng ở trên, cuộn ngang |
+| Một dòng cài đặt | `.set` (`row()` trong `src/desks.js`) | Tên 13px và mô tả `.hint` bên trái, điều khiển bên phải, các dòng ngăn bằng viền `hair`. Dòng cảnh báo khi đang bật thứ nguy hiểm: `.hint.warn` ngay dưới. Câu chung cho cả trang: `.hint.foot` ở cuối |
+| Công tắc | `.switch` | Bật tắt một cài đặt. `<input type="checkbox" role="switch">` thật, 38×22px, bật thì nền `accent`, tắt thì nền `edge`. Chọn một trong hai, ba giá trị thì dùng `.seg` |
 | Thông báo nhanh | `#toast` | Phản hồi 1,8 giây, câu dài thì lâu hơn (50 ms mỗi chữ cái) |
 | Tab tài khoản | `#tabs`, `.tab` (`.dot` chấm màu, `.tn` tên, `.tc` số việc, `.tr` chấm đang chạy) | Mỗi tài khoản một tab trên thanh trên cùng. Chấm là chữ cái đầu trên nền nhạt 32% của màu tài khoản, chữ dùng token `-t` của màu đó (như chip trạng thái), đọc rõ ở cả sáng và tối. Tab ẩn hiện **số việc Cần bạn** (màu nhóm Cần bạn), không có thì **một chấm nhấp nháy** khi có card đang chạy (màu nhóm Đang chạy; giảm chuyển động thì đứng yên). Tab đang mở hiện **bánh răng nhỏ**: bấm lần nữa là mở trang cài đặt tài khoản. Tên dài cắt bằng `…`; nhiều tab thì hàng tab cuộn ngang, không đẩy mất phần bên phải |
 
@@ -172,7 +175,7 @@ Các chỗ code đang lệch khỏi tài liệu. Sửa dần khi chạm tới, k
 |---|---|---|
 | Cỡ chữ lẻ | `index.html` dùng 12 cỡ chữ khác nhau (9, 13.5, 14.5px…) | Gom về thang ở mục 5. Nếu cần theme đổi được thì thêm token cỡ chữ |
 | Bo góc và khoảng cách chưa thành token | 8 giá trị bo góc (5–18px) và khoảng cách viết tay | Gom về mục 6; token hóa khi có theme thứ hai cần đổi |
-| Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
+| Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ và trong hộp Cài đặt | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
 | Còn màu cứng | Một dòng: `html,body{background:var(--bg,#F7F3EC)}`, để không nháy trắng trước khi nạp theme (màn chờ `#splash` lấy theo bằng `inherit`). Chế độ tối vẫn thấy nền kem trước khi theme nạp | Giữ; là ngoại lệ duy nhất trong `scripts/check.mjs`. Máy kiểm chỉ bắt các dạng màu cứng thường gặp, tên màu ngoài danh sách của nó vẫn lọt |
 | Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js`, `src/card-view.js` | Chuyển sang lớp CSS khi sửa tới card đó |
 | Chưa thiết kế cho màn hình cảm ứng và màn hình nhỏ | Canvas, kéo, rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |

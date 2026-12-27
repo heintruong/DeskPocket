@@ -20,7 +20,7 @@ async function until(f, what = 'điều kiện') {
   for (let i = 0; i < 500; i++) { if (f()) return; await tick(); }
   assert.fail('Chờ mãi không thấy ' + what);
 }
-const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
+const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: true, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
 const CFG = { model: 'haiku', mode: 'ask', effort: 'low', folder: null };
 const tmps = [];
 const tmp = () => { const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'dp-test-'))); tmps.push(d); return d; };
@@ -608,7 +608,7 @@ test('Review Focus 2: đóng card đang chờ xin quyền → deny, lượt bị
   await until(() => out.some(m => m.t === 'ask'), 'ask');
   const a = out.find(m => m.t === 'ask');
   assert.equal(a.kind, 'perm');
-  assert.deepEqual(a.data, { tool: 'Bash', command: 'touch a' });
+  assert.deepEqual(a.data, { tool: 'Bash', command: 'touch a', forCard: true });
   assert.ok(out.some(m => m.t === 'update' && m.card === a.card && m.patch.status === 'wait'));
   assert.deepEqual(await s.close({ card: a.card }), { ok: true });
   assert.deepEqual(await perm, { behavior: 'deny', message: 'Người dùng từ chối.' });
@@ -1674,4 +1674,28 @@ test('bộ hướng dẫn: mọi lượt đều có, kể cả Không thư mục
 
 test('`@đường-dẫn` không được tự đọc: chữ do Claude viết cũng thành câu hỏi (dòng danh sách, đoạn trích), mà `@` thì không đi qua hook', () => {
   for (const folder of [true, false]) assert.equal(optionsFor({ cwd: os.tmpdir(), folder }, { mode: 'ask' }).env.CLAUDE_CODE_DISABLE_FILE_MENTIONS, '1');
+});
+
+test('skill và CLAUDE.md riêng của người dùng: vào card như ở terminal, là bản chép ngoài thư mục cấu hình; skill dự án trùng tên thắng; cấu hình khác của người dùng không vào', async () => {
+  const dir = tmp(), user = path.join(tmp(), '.claude'), read = (o, f) => o.hooks.PreToolUse[0].hooks[0]({ tool_name: 'Read', tool_input: { file_path: f }, permission_mode: 'default' }, 'x', { signal: new AbortController().signal });
+  const act = async (o, f) => (await read(o, f)).hookSpecificOutput?.permissionDecision ?? null;
+  assert.equal(optionsFor({ cwd: dir, folder: true, user }, CFG).systemPrompt, GUIDE, 'chưa có gì: như cũ');
+  put(user, 'CLAUDE.md', 'Dùng công cụ quen của tôi.'); put(user, 'settings.json', '{"apiKeyHelper":"x"}'); put(user, '.credentials.json', 'bí mật');
+  put(user, 'skills/web/SKILL.md', 'bản của tôi'); put(user, 'skills/web/references/a.md', 'phụ'); put(user, 'skills/chung/SKILL.md', 'của tôi'); put(user, 'skills/khong-phai-skill/x.md');
+  put(dir, '.claude/skills/chung/SKILL.md', 'của dự án');
+  const o = optionsFor({ cwd: dir, folder: true, user }, CFG), skills = path.join(o.projectConfigRoot, '.claude/skills');
+  assert.ok(o.systemPrompt.startsWith(GUIDE) && o.systemPrompt.endsWith('Dùng công cụ quen của tôi.'));
+  assert.deepEqual([fs.readdirSync(path.join(o.projectConfigRoot, '.claude')), fs.readdirSync(skills).sort()], [['skills'], ['chung', 'web']]);
+  assert.equal(fs.readFileSync(path.join(skills, 'chung/SKILL.md'), 'utf8'), 'của dự án');
+  const web = fs.realpathSync(path.join(skills, 'web'));
+  assert.ok(!under(web, user), 'không trỏ vào thư mục cấu hình: ở đó công cụ đọc file bị cấm'); assert.equal(fs.readFileSync(path.join(web, 'references/a.md'), 'utf8'), 'phụ');
+  assert.deepEqual([await act(o, path.join(web, 'references/a.md')), await act(o, path.join(user, 'skills/web/SKILL.md')), await act(o, path.join(user, '.credentials.json')), await act(o, path.join(web, '../../x'))], ['allow', 'deny', 'deny', 'deny']);
+  assert.equal(await act(optionsFor({ cwd: dir, folder: true }, CFG), path.join(web, 'references/a.md')), 'deny', 'card không có `user` thì không có ngoại lệ');
+  const ino = fs.statSync(path.join(web, 'SKILL.md')).ino; optionsFor({ cwd: dir, folder: true, user }, CFG);
+  assert.equal(fs.statSync(path.join(web, 'SKILL.md')).ino, ino, 'skill không đổi thì không chép lại');
+  put(user, 'skills/web/SKILL.md', 'bản mới'); fs.utimesSync(path.join(user, 'skills/web/SKILL.md'), new Date(), new Date(Date.now() + 5000));
+  fs.rmSync(path.join(user, 'skills/chung'), { recursive: true }); fs.rmSync(path.join(dir, '.claude'), { recursive: true });
+  const again = optionsFor({ cwd: dir, folder: true, user }, CFG);
+  assert.deepEqual([fs.readdirSync(skills), fs.readFileSync(path.join(skills, 'web/SKILL.md'), 'utf8')], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
+  assert.notEqual(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, o.projectConfigRoot, 'tab khác, cùng thư mục: chỗ khác');
 });

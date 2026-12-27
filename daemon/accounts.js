@@ -71,6 +71,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
   /** @type {Map<string, Promise<void>>} */ const closing = new Map(); // tab vừa đóng còn đang ghi: mở lại thì chờ, để đọc đúng bản cuối
   let sent = '';
+  let auto = { cmd: false, mcp: false }; // công tắc tự cho phép, chung mọi tab: chỉ ở RAM, trang gửi lại mỗi lần nối vào
 
   /** @param {{id: string, name: string, color: string}} row @returns {Acct} */
   function open({ id, name, color }) {
@@ -78,7 +79,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd), trust }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
     accts.set(id, a);
     return a;
   }
@@ -172,6 +173,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   };
 
   const handle = {
+    /** Tự cho phép lệnh (`cmd`), công cụ MCP (`mcp`); chỉ đúng `true` mới là bật. */
+    auto: async (/** @type {any} */ { cmd, mcp }) => { auto = { cmd: cmd === true, mcp: mcp === true }; for (const a of accts.values()) a.sessions.recheck(); return OK; },
     /** Mở tab cho instance `inst`; chưa có trên đĩa thì tạo thư mục của nó. */
     'acct-add': async (/** @type {any} */ { inst: id }) => {
       if (!goodId(id)) return fail('Tên instance chỉ gồm chữ thường không dấu, số và dấu gạch nối, tối đa 40 ký tự.');
@@ -266,7 +269,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
     /** Một trang vừa nối: phát lại mọi bàn. Gọi trước khi trang gửi được câu nào. */
     play: () => Promise.all([...accts.values()].map(play)),
-    disconnectAll() { for (const a of accts.values()) a.sessions.disconnectAll(); },
+    disconnectAll() { auto = { cmd: false, mcp: false }; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
     idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },

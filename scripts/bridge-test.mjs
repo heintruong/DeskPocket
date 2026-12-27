@@ -31,10 +31,15 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 13, accounts: two });
+const welcome = () => got('welcome', { version: 14, accounts: two });
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
+
+// công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
+const autos = () => sent.filter(m => m.t === 'auto').map(m => [m.cmd, m.mcp]);
+assert.deepEqual(autos(), []); await backend.setAuto({ cmd: true, mcp: false }); assert.deepEqual(autos(), [[true, false]]);
+welcome(); assert.deepEqual(autos().length, 2); await backend.setAuto({ cmd: false }); assert.deepEqual(autos().at(-1), [false, false]); welcome(); assert.equal(autos().length, 3);
 
 await backend.ask('hỏi', desk, { folder: '/y' }, 'claude');
 assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, backend.folders('claude'), backend.folders(B)], ['ask', 'claude', ['/y', '/x'], []]);

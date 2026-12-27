@@ -287,51 +287,71 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 #toast button:hover{background:color-mix(in srgb,var(--bg) 30%,transparent)}
 #toast button:focus-visible{outline:2px solid var(--bg);outline-offset:1px}
 
-/* customize drawer */
-#panel{top:62px;right:14px;width:340px;max-height:calc(100vh - 80px);overflow:auto;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow-hi);z-index:25;
-  opacity:0;transform:translateX(16px);pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.34,1.56,.64,1)}
-#panel.on{opacity:1;transform:none;pointer-events:auto}
-.pn-head{display:flex;align-items:center;gap:4px;padding:10px 10px 0}
-.pn-tab{border:0;background:none;padding:7px 12px;border-radius:9px;font-weight:600;font-size:13px;color:var(--muted)}
-.pn-tab.on{background:var(--code);color:var(--text)}
-.pn-body{padding:12px 16px 16px;display:flex;flex-direction:column;gap:11px}
-.fld{display:flex;align-items:center;gap:10px;font-size:12.5px}
-.fld>span{width:96px;color:var(--muted);flex:none}
-.fld select,.fld input:not([type=range]){flex:1;min-width:0;height:32px;border:1px solid var(--line);border-radius:9px;background:var(--code);color:var(--text);padding:0 9px;outline:none}
-.fld select option{background:var(--card);color:var(--text)}
-.fld input[type=range]{flex:1;accent-color:var(--accent)}
-.seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--code);flex:1}
-.seg button{flex:1;border:0;background:none;border-radius:7px;padding:5px 6px;font-size:12px;color:var(--muted);font-weight:500}
+/* settings (src/panel.js): the list of pages stays, the page beside it scrolls, the box keeps its size */
+#panel{width:min(860px,94vw);height:min(620px,86vh)}
+#panel[open]{display:grid;grid-template:auto minmax(0,1fr)/184px minmax(0,1fr)}
+#panel .fh{grid-column:1/-1;border-bottom:1px solid var(--hair)}
+#panel h2{margin:0;font-size:15px;font-weight:600}
+.pn-nav{display:flex;flex-direction:column;gap:2px;padding:12px 10px;border-right:1px solid var(--hair);overflow:auto}
+.pn-tab{flex:none;border:0;background:none;padding:8px 12px;border-radius:9px;font-weight:500;font-size:13px;text-align:left;color:var(--sub)}
+.pn-tab:hover{color:var(--text)}
+.pn-tab[aria-current]{background:var(--code);color:var(--text);font-weight:600}
+.pn-body{overflow:auto;overscroll-behavior:contain;padding:6px 24px 22px;outline:none}
+#panel :is(button,a,select,input):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+#panel .hint:not(.warn){color:var(--sub)}
+/* one setting: its name and what it does on the left, the control on the right */
+.set{display:flex;align-items:center;justify-content:space-between;gap:8px 24px;padding:13px 0;font-size:12.5px}
+.set:not(:first-child),.foot{border-top:1px solid var(--hair)}.pn-sec+.set{border-top:0}
+.pn-body>.hint{margin-bottom:13px}.pn-body>.foot{margin:0;padding-top:13px}
+.set>div:first-child{flex:1;min-width:0}
+.set label{font-size:13px;font-weight:500}
+.set .hint{margin-top:2px;max-width:460px}
+.set>:last-child{flex:none}
+.set>select,.set>input:not([type]){width:210px;max-width:52%;height:32px;border:1px solid var(--line);border-radius:9px;background:var(--code);color:var(--text);padding:0 9px}
+.set option{background:var(--card);color:var(--text)}
+.set>input[type=range]{width:210px;max-width:52%;accent-color:var(--accent)}
+.switch{appearance:none;width:38px;height:22px;margin:0;border-radius:11px;background:var(--edge);cursor:pointer;transition:background .15s}
+.switch::before{content:"";display:block;width:16px;height:16px;margin:3px;border-radius:50%;background:var(--card);transition:transform .15s}
+.switch:checked{background:var(--accent)}.switch:checked::before{transform:translateX(16px)}
+@media (prefers-reduced-motion:reduce){.switch,.switch::before{transition:none}}
+.seg{display:flex;gap:3px;padding:3px;border-radius:10px;background:var(--code)}
+.seg button{flex:1;border:0;background:none;border-radius:7px;padding:5px 14px;font-size:12px;color:var(--muted);font-weight:500}
 .seg button.on{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
-.kinds{display:flex;gap:14px;margin:-4px 0 -2px 106px}
-.btn.wide{width:100%;height:34px}
-a.btn{display:flex;align-items:center;justify-content:center;color:var(--text);text-decoration:none}.menu a.btn{margin-top:6px}
+.kinds{display:flex;gap:14px}
+.pn-body>.btn,.pn-body>.btns{margin-top:12px}
+a.btn{display:flex;align-items:center;justify-content:center;color:var(--text);text-decoration:none}.menu a.btn{margin-top:6px;height:34px}
 .hint{margin:0;font-size:11.5px;color:var(--muted);line-height:1.5}
-.roster{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.roster{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
 .rs{border:1px solid var(--hair);background:var(--code);border-radius:12px;padding:6px 4px 4px;display:flex;flex-direction:column;align-items:center;gap:2px}
 .rs.on{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .rs small{font-size:11px;font-weight:600}
+.cedit{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;align-items:start}
 .stage{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 10px 10px;border-radius:12px;
   background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/12px 12px,linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/12px 12px,var(--bg)}
-.stage .seg{width:100%;background:var(--card)}
+.stage .seg{width:100%;display:grid;grid-template-columns:repeat(3,1fr);background:var(--card)}.stage .seg button{padding:5px 6px}
 .stage .seg button.on{background:var(--accent-soft);color:var(--peri-t);box-shadow:none}
-.colors{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.colors{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:13px 0;border-top:1px solid var(--hair)}
 .sw{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
 .sw input{width:28px;height:28px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--card);cursor:pointer}
-.row2{display:flex;gap:8px}.row2 .btn{flex:1}
 /* the account page (src/desks.js settingsHtml) */
-.pn-sec{margin:7px 0 -2px;font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.acols{display:flex;gap:8px;flex:1}
+.pn-sec{margin:18px 0 4px;font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.acols{display:flex;gap:8px}
+.conn{display:flex;flex-direction:column;gap:4px;padding:6px 0}.conn .btns{margin-top:6px}
 .acol{width:24px;height:24px;padding:0;border-radius:50%;border:2px solid var(--card);background:var(--c);box-shadow:0 0 0 1px var(--line)}
 .acol:hover{box-shadow:0 0 0 1px var(--muted)}
 .acol.on{box-shadow:0 0 0 2px var(--accent)}
 .astat{margin:0;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere}
 .astat::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--c)}
 .hint.warn{color:var(--rose-t)}
-.btn.quiet{margin-top:7px;border-color:transparent;background:none;color:var(--muted);font-weight:500}
+.btn.quiet{margin-left:-12px;border-color:transparent;background:none;color:var(--muted);font-weight:500}
 .btn.quiet:hover{color:var(--rose-t)}
 .adel{margin-top:7px;padding:11px 12px 12px;border-radius:12px;background:var(--code);font-size:12.5px;line-height:1.5}
-.adel p{margin:0 0 10px}
+.adel p{margin:0 0 10px}.adel .btns{margin:0}
+@media (max-width:640px){
+  #panel[open]{grid-template:auto auto minmax(0,1fr)/minmax(0,1fr)}
+  .pn-nav{flex-direction:row;scrollbar-width:none;padding:8px 10px;border-right:0;border-bottom:1px solid var(--hair)}
+  .pn-body{padding:4px 16px 18px}.cedit{grid-template-columns:minmax(0,1fr)}
+}
 
 /* modal */
 /* loading screen: the logo's cards rise out of the pocket, bob while loading, sink back when the desk is ready */
@@ -418,9 +438,11 @@ body.no-chars #modal{padding:0}
 .menu .mi[aria-checked=true]::after{content:'✓';margin-left:auto}
 .menu.sugg .mi b{font:500 12px var(--mono)}
 /* folder picker (src/folders.js) */
-.fpick{width:min(560px,92vw);height:min(520px,82vh);margin:auto;padding:0;border:0;border-radius:18px;background:var(--card);color:var(--text);box-shadow:var(--shadow-hi);overflow:hidden}
-.fpick[open]{display:flex;flex-direction:column;animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
-.fpick::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px)}
+.fpick{width:min(560px,92vw);height:min(520px,82vh)}
+.fpick,#panel{max-width:none;max-height:none;margin:auto;padding:0;border:0;border-radius:18px;background:var(--card);color:var(--text);box-shadow:var(--shadow-hi);overflow:hidden}
+.fpick[open]{display:flex;flex-direction:column}
+.fpick[open],#panel[open]{animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
+.fpick::backdrop,#panel::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px)}
 .fh{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px 18px;font-size:15px}
 .fpick input{margin:0 16px;height:38px;flex:none;border:1px solid var(--line);border-radius:10px;background:var(--code);padding:0 12px;font-size:13.5px;outline:none}
 .fpick input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -442,7 +464,7 @@ body.no-chars #modal{padding:0}
 .ff .khint{flex:1;min-width:0;overflow:hidden;padding:3px 0}.ff .btn{color:var(--text);flex:none}.ff .btn.pri{color:var(--on-accent)}
 .ff .btn span{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 @media (max-width:560px){.ff .khint{visibility:hidden}}
-@media (prefers-reduced-motion:reduce){.fpick[open]{animation:none}}
+@media (prefers-reduced-motion:reduce){.fpick[open],#panel[open]{animation:none}}
 .fchip{display:inline-flex;align-items:center;gap:4px}.fchip svg,.fold svg{width:12px;height:12px;flex:none}
 .fchip.need{border-color:var(--accent);color:var(--peri-t);background:var(--accent-soft)}
 .head .fold{margin:0;min-width:0}.ph .fold{margin:0;flex:none;max-width:min(200px,35%)}.fold span{overflow:hidden;text-overflow:ellipsis}
@@ -611,6 +633,20 @@ body.no-chars #modal{padding:0}
 .prog summary{width:fit-content;cursor:pointer;font-size:12px;color:var(--muted);user-select:none}.prog summary:hover{color:var(--text)}
 .prog .todos{margin-top:7px;gap:7px}
 .docbox.said{max-height:132px}
+.live{margin-top:8px;position:relative;border:1px solid var(--rim,var(--hair));border-radius:9px;overflow:hidden;background:var(--code);min-height:120px;transition:opacity .3s}
+.live img{display:block;width:100%;height:auto;-webkit-user-drag:none}
+.live img:not([src]){visibility:hidden}
+.live.off{opacity:.65}
+.card.doc .live+.sum{margin-top:6px}
+.sum.one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card.doc.breathe{--st:var(--state)} /* at work like a card of work: the same glow */
+.livebox{margin-top:0;cursor:default;display:grid;place-items:center}
+.livebox img{width:auto;max-width:100%;max-height:max(220px,calc(100vh - 306px))} /* the whole tab at once, no scrolling to find the button */
+.livebox:focus-within{border-color:var(--accent)}
+.livekeys{position:absolute;left:0;bottom:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none}
+.panel.wide{width:min(1800px,97vw);max-height:100%} /* a browser tab wants the room: nearly the whole window */
+.panel.wide .pb{padding:12px 16px 14px;gap:10px}
+#modal:has(.panel.wide){padding:10px 0}.panel.wide .chibi{display:none} /* the height is what runs out first: the character waits on the desk */
 .thumb{margin-top:8px;height:180px;border:1px solid var(--hair);border-radius:9px;overflow:hidden}
 .thumbf{width:300%;height:300%;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}
 #qbar{position:fixed;transform:translateX(-50%);z-index:35;display:flex;gap:6px;animation:fadein .15s}
@@ -672,7 +708,7 @@ body.no-chars #modal{padding:0}
   <div id="cfgbar"></div>
   <span id="conn" role="img" hidden></span>
   <span class="ring" id="ctx" title="Ngữ cảnh đã dùng (card cập nhật gần nhất)"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29.2" stroke-linecap="round" transform="rotate(-90 10 10)" class="v"/></svg><b>42%</b></span>
-  <button class="tbtn" id="customize" title="Cài đặt: tài khoản, theme, hiệu ứng, âm thanh, nhân vật" aria-label="Cài đặt"></button>
+  <button class="tbtn" id="customize" title="Cài đặt: tài khoản, giao diện, quyền, trình duyệt, thông báo, nhân vật" aria-label="Cài đặt" aria-haspopup="dialog"></button>
   <button class="tbtn" id="theme" title="Đổi theme"></button>
 </header>
 
@@ -710,7 +746,7 @@ body.no-chars #modal{padding:0}
 <div id="toast" class="ui" role="status"></div>
 <div id="modal" class="ui"></div>
 <div id="qbar" hidden><button class="btn"></button><button class="btn">Tách thành việc riêng</button></div>
-<aside id="panel" class="ui"></aside>
+<dialog id="panel" aria-labelledby="pn-title"></dialog>
 
 <script type="module" src="src/app.js"></script>
 </body>

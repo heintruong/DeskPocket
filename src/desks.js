@@ -34,7 +34,7 @@ const SAVED = { // vì sao bàn đã lưu không về được (SAVED_CODES, VIE
 /** Bản cài thiếu Claude Code đi kèm SDK (máy có cài CLI riêng cũng không thay được: DeskPocket chỉ chạy bản đi kèm). Daemon không gửi `agent` thì coi như có. */
 const noAgent = a => a?.agent === false;
 const NO_AGENT = 'DeskPocket thiếu bản Claude Code đi kèm.', GET_AGENT = 'Tắt DeskPocket, xóa thư mục <code>daemon/node_modules</code>, chạy <code>node scripts/setup.mjs</code> rồi mở lại.';
-const SAMPLE = '<a class="btn wide" href="?mock" target="_blank" rel="noopener">Xem bản mẫu</a>'; // chạy được mà không cần agent
+const SAMPLE = '<a class="btn" href="?mock" target="_blank" rel="noopener">Xem bản mẫu</a>'; // chạy được mà không cần agent
 /** Kết nối chung (backend.onStatus) gộp với tài khoản đang xem → chấm kết nối và viên thuốc báo. show: có hiện viên thuốc không. */
 export function notice(conn, acct) {
   if (conn.connected === false) return { color: 'rose', text: conn.note, show: true, action: null };
@@ -65,40 +65,43 @@ export function newInstance(typed) {
 }
 
 const COLOR_NAME = { peri: 'Tím xanh', mint: 'Xanh bạc hà', butter: 'Vàng bơ', peach: 'Cam đào', rose: 'Hồng' };
+/** Một dòng của hộp Cài đặt: tên và mô tả bên trái, điều khiển bên phải. ctl(attrs): HTML của điều khiển, nhận các thuộc tính nối nó với tên và mô tả.
+ *  name, desc là HTML đã escape · warn: mô tả là lời cảnh báo. */
+export const row = (id, name, desc, ctl, warn = false) => `<div class="set"><div><label for="s-${id}" id="s-${id}-n">${name}</label>${desc ? `<p class="hint${warn ? ' warn' : ''}" id="s-${id}-d">${desc}</p>` : ''}</div>${
+  ctl(`id="s-${id}" aria-labelledby="s-${id}-n"${desc ? ` aria-describedby="s-${id}-d"` : ''}`)}</div>`;
 const btn = (act, text, cls = '') => `<button class="btn${cls}" data-do="${act}">${text}</button>`;
 
-/** Trang "Tài khoản" của ngăn cài đặt, nói về tài khoản `a` của bàn đang xem. Ô tên luôn là phần tử đầu (src/panel.js giữ nó lại khi đang gõ).
+/** Trang "Tài khoản" của hộp Cài đặt, nói về tài khoản `a` của bàn đang xem. Dòng tên luôn là phần tử đầu (src/panel.js giữ nó lại khi đang gõ).
  *  list: mọi tài khoản · claude: mặc định cho card mới của bàn này · cfg: các lựa chọn {model, mode, effort} dạng [[id, nhãn]] (CFG của src/controls.js)
  *  asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
 export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' } = {}) {
   const twin = a.auth === true && a.email ? list.find(o => o.id !== a.id && o.auth === true && o.email === a.email) : null;
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
-  const [color, say, btns] = a.login ? ['butter', 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.', btn('cancel', 'Hủy', ' wide')]
-    : noAgent(a) ? ['rose', NO_AGENT, `<p class="hint">${GET_AGENT}</p>${btn('check', 'Kiểm tra lại', ' wide')}${SAMPLE}`]
+  const [color, say, btns, tip = ''] = a.login ? ['butter', 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.', btn('cancel', 'Hủy')]
+    : noAgent(a) ? ['rose', NO_AGENT, btn('check', 'Kiểm tra lại') + SAMPLE, GET_AGENT]
     : a.auth === true ? ['mint', [a.email, a.plan].filter(Boolean).map(esc).join(' · ') || 'Đã đăng nhập',
-      btn('check', 'Kiểm tra lại', ' wide')] // không có Đăng xuất: instance gắn với một tài khoản
+      btn('check', 'Kiểm tra lại')] // không có Đăng xuất: instance gắn với một tài khoản
     : a.auth === false ? ['rose', 'Chưa đăng nhập',
-      '<button class="btn pri wide" data-do="login" data-kind="claude">Đăng nhập bằng gói Claude</button>'
-      + '<button class="btn wide" data-do="login" data-kind="console">Dùng Console (trả theo lượt dùng)</button>'
-      + `<p class="hint">Chưa có tài khoản Claude? Bạn vẫn xem được bản mẫu.</p>${SAMPLE}`]
+      '<button class="btn pri" data-do="login" data-kind="claude">Đăng nhập bằng gói Claude</button>'
+      + '<button class="btn" data-do="login" data-kind="console">Dùng Console (trả theo lượt dùng)</button>'
+      + SAMPLE, 'Chưa có tài khoản Claude? Bạn vẫn xem được bản mẫu.']
     : ['butter', 'Đang hỏi Claude Code…', ''];
-  const pick = (k, head) => `<label class="fld"><span>${head}</span><select data-cfg="${k}">${cfg[k].map(([v, l]) =>
-    `<option value="${esc(v)}"${v === claude[k] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-  return `<label class="fld"><span>Tên</span><input data-acct="name" value="${esc(a.name)}" maxlength="24" autocomplete="off" spellcheck="false"></label>
-    <div class="fld"><span>Màu</span><div class="acols">${COLORS.map(c =>
-      `<button class="acol${c === a.color ? ' on' : ''}" data-color="${c}" style="${dotStyle({ color: c })}" aria-label="${COLOR_NAME[c]}" title="${COLOR_NAME[c]}" aria-pressed="${c === a.color}"></button>`).join('')}</div></div>
+  const pick = (k, head, desc = '', warn = false) => row(k, head, desc, at => `<select ${at} data-cfg="${k}">${cfg[k].map(([v, l]) =>
+    `<option value="${esc(v)}"${v === claude[k] ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`, warn);
+  return `${row('name', 'Tên', 'Hiện trên tab, tối đa 24 ký tự.', at => `<input ${at} data-acct="name" value="${esc(a.name)}" maxlength="24" autocomplete="off" spellcheck="false">`)}
+    ${row('color', 'Màu', '', at => `<div ${at} class="acols" role="group">${COLORS.map(c =>
+      `<button class="acol${c === a.color ? ' on' : ''}" data-color="${c}" style="${dotStyle({ color: c })}" aria-label="${COLOR_NAME[c]}" title="${COLOR_NAME[c]}" aria-pressed="${c === a.color}"></button>`).join('')}</div>`)}
     <h3 class="pn-sec">Kết nối</h3>
-    <p class="astat" style="--c:var(--${color})">${say}</p>
-    ${btns}
-    ${a.error ? `<p class="hint warn">${esc(a.error)}</p>` : ''}
+    <div class="conn"><p class="astat" style="--c:var(--${color})">${say}</p>
     <p class="hint">${a.main ? 'claude · đăng nhập mặc định của Claude Code trên máy' : `${esc(a.id)} · ~/.${esc(a.id)}`}</p>
+    ${a.error ? `<p class="hint warn">${esc(a.error)}</p>` : ''}
     ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}. Cần tài khoản khác thì mở một instance khác bằng nút +.</p>` : ''}
+    ${tip ? `<p class="hint">${tip}</p>` : ''}
+    ${btns ? `<div class="btns wrap">${btns}</div>` : ''}</div>
     <h3 class="pn-sec">Mặc định cho card mới</h3>
-    ${pick('model', 'Model')}${pick('mode', 'Chế độ quyền')}
-    ${risk ? `<p class="hint${claude.mode === 'bypass' ? ' warn' : ''}">${esc(risk)}.</p>` : ''}
-    ${pick('effort', 'Mức suy nghĩ')}
+    ${pick('model', 'Model')}${pick('mode', 'Chế độ quyền', risk && esc(risk) + '.', claude.mode === 'bypass')}${pick('effort', 'Mức suy nghĩ')}
     ${list.length < 2 ? '' : asking
-      ? `<div class="adel"><p>Đóng tab này? Card được giữ lại, mở lại tab thì xem lại được. Đăng nhập của instance giữ nguyên.</p><div class="row2">${btn('keep', 'Thôi')}${btn('remove', 'Đóng', ' danger')}</div></div>`
-      : btn('ask', 'Đóng tab này', ' wide quiet')}`;
+      ? `<div class="adel"><p>Đóng tab này? Card được giữ lại, mở lại tab thì xem lại được. Đăng nhập của instance giữ nguyên.</p><div class="btns">${btn('keep', 'Thôi')}${btn('remove', 'Đóng', ' danger')}</div></div>`
+      : btn('ask', 'Đóng tab này', ' quiet')}`;
 }

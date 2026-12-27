@@ -52,7 +52,7 @@ test('một lượt đủ thứ: file ghi ngay khi xong, quyền 0600, readCard 
   assert.deepEqual([modeOf(w.file()), modeOf(w.dir), fs.readdirSync(w.dir).sort()], [mode(0o600), mode(0o700), ['accounts.json', 'desk-claude.json', 'empty']]);
   const d = w.doc(), c = readCard(card(d)), [t] = c.turns;
   assert.deepEqual([d.version, d.n, c.title, c.status, c.cfg, t.state, t.body, t.logs, t.sid, t.lastUuid], [1, 1, 'Làm việc', 'done', CFG, 'done', 'Xong rồi.', ['› Read a.txt'], 's1', 'u3']);
-  assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'ls', at: 1 }]]);
+  assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'ls', forCard: true, at: 1 }]]);
 });
 
 test('ghi trễ: yên 2 giây thì ghi, đổi liên tục thì chậm nhất 5 giây; không có gì mới thì không ghi', async t => {

@@ -45,7 +45,7 @@ node scripts/start.mjs
 App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://localhost:5180/?mock để xem bản mẫu với dữ liệu giả.
 
 > [!WARNING]
-> Trên Windows, lệnh chạy bằng PowerShell với toàn quyền của bạn, không có sandbox. Lệnh nào không phải chỉ đọc DeskPocket đều hỏi trước, nên với dự án lạ hãy đọc kỹ từng yêu cầu.
+> Trên Windows, lệnh chạy bằng PowerShell với toàn quyền của bạn, không có sandbox. Trừ khi bạn bật tự cho phép trong Cài đặt, lệnh nào không phải chỉ đọc DeskPocket đều hỏi trước, nên với dự án lạ hãy đọc kỹ từng yêu cầu.
 
 ## Tính năng
 
@@ -58,7 +58,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
   <img src="docs/images/decisions-light.webp" alt="Hai card đang chờ bạn: một kế hoạch cần duyệt và một câu hỏi lựa chọn.">
 </picture>
 
-**Bạn luôn là người quyết.** Xin quyền, câu hỏi lựa chọn và kế hoạch nằm ngay trên card, cho thấy đúng điều sắp xảy ra.
+**Bạn luôn là người quyết.** Xin quyền, câu hỏi lựa chọn và kế hoạch nằm ngay trên card, cho thấy đúng điều sắp xảy ra. Trên macOS và Linux, lệnh chạy trong sandbox và phải xin mới được ra ngoài. Không muốn bị hỏi nữa thì cho phép mọi lệnh trong một card, hoặc bật tự cho phép trong Cài đặt.
 
 </td>
 <td width="50%" valign="top">
@@ -76,8 +76,9 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 
 - **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
 - **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được.
-- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill của dự án, dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ nào cũng xin quyền khi gọi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
+- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ nào cũng xin quyền khi gọi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
+- **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
 - **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
 
 ## Cách hoạt động
@@ -121,6 +122,7 @@ src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp,
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
 src/attach.js           file đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên
 src/att-view.js         thẻ của file đính kèm, ảnh công cụ trả về, xem ảnh lớn
+src/live.js             card Trình duyệt: tab nào thuộc card nào, nối với tiện ích, chuột và phím
 src/notify.js           thông báo hệ thống khi bạn ở chỗ khác, tiêu đề tab trình duyệt
 src/folders.js          hộp chọn thư mục làm việc
 src/path.js             tách, nối đường dẫn kiểu macOS và Windows
@@ -158,6 +160,7 @@ daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh s
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"`)
+extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khác đang điều khiển (bg.js), lệnh được phép (input.js)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
@@ -176,6 +179,7 @@ scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
 scripts/notify-test.mjs  kiểm tra thông báo và tiêu đề tab với Notification giả (src/notify.js)
+scripts/live-test.mjs   kiểm tra card Trình duyệt và tiện ích với `chrome` giả (src/live.js, extension/)
 scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js, src/path.js)
 scripts/radio-test.mjs  kiểm tra radio với thẻ audio giả (src/radio.js)
 scripts/serve.py        server dev (tắt cache)

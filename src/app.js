@@ -5,8 +5,9 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout } from './layout.js';
-import { workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
-import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, worked, docAsk, docFoot } from './beside.js';
+import { workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
+import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
+import { createLive, connect, probe, wireInput } from './live.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
@@ -117,11 +118,12 @@ function wire(root,c,onCommand){ // lit keeps the prompt box across renders: wir
 function render(c){
  // "done" is news to you (the "Mới xong" pile of the strip) until you open, type into or jump to the card
  // and, while you are not looking at the app, a system notification: every change of state, on any desk, comes through here
- if(c.status!==c.was){tellAway(c,c.was);c.fresh=stateOf(c.status).group==='done'&&c.type==='work';c.was=c.status;rows(c)}
+ if(c.status!==c.was){tellAway(c,c.was);c.fresh=stateOf(c.status).group==='done'&&c.type==='work';c.was=c.status;rows(c);queueMicrotask(()=>live.sync())}
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
- paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
+ paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.art==='browser'?html`${unsafeHTML(liveHtml(c))}`:c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
  syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'?cards.get(c.src):c));stick(c.inner);
+ if(c.art==='browser'&&alive(cards.get(c.src)))drawLive(cards.get(c.src));
  relayout();
  if(settings.autoPin&&(c.artifacts?.length||c.changes?.length||worked(c)))requestAnimationFrame(()=>autoPin(c));
 }
@@ -174,7 +176,7 @@ const desk={
   const v={cam:{...layer(on).cam},cards:{},notes:[]};
   for(const c of cards.values())if(c.desk===on){
    if(c.type==='note')v.notes.push({x:c.x,y:c.y,text:c.text||''});
-   else if(c.type==='work')v.cards[c.id]={...placeOf(c),pins:c.pins&&Object.fromEntries(Object.entries(c.pins).map(([a,id])=>[a,cards.has(id)?placeOf(cards.get(id)):null]))};
+   else if(c.type==='work')v.cards[c.id]={...placeOf(c),pins:c.pins&&Object.fromEntries(Object.entries(c.pins).filter(([a])=>a!=='browser').map(([a,id])=>[a,cards.has(id)?placeOf(cards.get(id)):null]))};
   }
   return v;
  },
@@ -234,13 +236,13 @@ const desk={
  },
  shot(c,s){if(!alive(c))return;record(c,{...s,t:'shot'});render(c)}, // a picture a tool gave back, in the turn that is running (docs/UI-SPEC.md §5)
  list(c,l){if(alive(c)){record(c,{...l,t:'list'});render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
- stream(c,text){if(alive(c)&&last(c)){record(c,{t:'stream',text});soon(c)}},
- log(c,line){if(alive(c)&&last(c)){record(c,{t:'log',line});soon(c)}},
+ stream(c,text){if(alive(c)&&last(c)){live.text(c);record(c,{t:'stream',text});soon(c)}},
+ log(c,line){if(alive(c)&&last(c)){live.tool(c,line);record(c,{t:'log',line});soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
  celebrate:c=>alive(c)&&c.desk===cur&&life.celebrate(c.el), // confetti draws over the screen: none for a desk that is not on show
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
  // told(words): what the history says about the answer, before the promise resolves; not called for a cancel
- permission:(c,{tool,command,change,mcp,forCard},told)=>openDecision(c,'perm',{tool,command,change,...(mcp&&{mcp,forCard:forCard===true})},false,told),
+ permission:(c,{tool,command,change,mcp,forCard,outside},told)=>openDecision(c,'perm',{tool,command,change,...(mcp&&{mcp}),...((mcp||forCard===true)&&{forCard:forCard===true}),...(outside===true&&{outside})},false,told),
  choose:(c,{question,options,multi=false,at},told)=>openDecision(c,'choice',{question,options,multi,at,sel:new Set()},null,told),
  approve:(c,{plan},told)=>{if(alive(c))attach(c,{id:'plan',kind:'md',title:UNNAMED('plan'),content:plan});return openDecision(c,'plan',{plan},{ok:false},told)}, // a plan is also an artifact: its versions stay
  attach:(c,a)=>alive(c)?attach(c,a):null,
@@ -255,6 +257,30 @@ const desk={
  focus:(...cs)=>ensureVisible(...cs),
  returned:c=>{if(alive(c)){clearOf(c);relayout();ensureVisible(c)}}, // the root of a branch reopened from "Đã đóng", once all of it is back
 };
+
+/* the tab an agent is testing, on the Trình duyệt card (src/live.js). One card per piece of work, the next tests use it again; it comes out by
+   itself once, like the others, and is not saved with the desk */
+const inView=c=>{const r=c.el.getBoundingClientRect(),b=board.getBoundingClientRect();return c.desk===cur&&r.right>b.left&&r.left<b.right&&r.bottom>b.top&&r.top<b.bottom};
+const live=createLive({
+ connect:()=>MOCK?backend.livePort():connect(),on:()=>MOCK||settings.live,cards:()=>[...cards.values()],now:()=>performance.now(),
+ level(c){
+  if(document.hidden)return 'pause';
+  if(mcard===c&&mArt?.id==='browser')return 'full'; // the panel covers the desk: one stream is enough
+  const p=cards.get(c.pins?.browser);return p&&inView(p)?'small':'pause';
+ },
+ changed(c){
+  if(!alive(c))return;
+  c.pins??={};if(settings.autoPin&&!('browser' in c.pins))c.pins.browser=spawnChild(c,{type:'doc',src:c.id,art:'browser',quiet:true}).id;
+  const p=cards.get(c.pins.browser);if(p){p.status=c.live.on?'working':'todo';soon(p)}
+  soon(c);
+ },
+ frame(c){ // drawn, then the next one may come: a slow page gets fewer pictures, never a queue of them
+  drawLive(c);const i=document.querySelector(`#modal.on img[data-live="${CSS.escape(c.id)}"]`)??cards.get(c.pins?.browser)?.el.querySelector('img[data-live]');
+  i?i.decode().catch(()=>{}).then(()=>live.ack(c)):live.ack(c);
+ },
+});
+setInterval(()=>(MOCK||settings.live)&&live.sync(),500); // you pan, resize, scroll: no single place sees all of it
+document.addEventListener('visibilitychange',()=>live.sync());onChange(()=>live.sync());
 
 // something the agent made, on the card that made it; the same id again is a new version of it
 let aseq=0;const odd=new Set(),UNNAMED=id=>id==='plan'?'Kế hoạch':'Không tên';
@@ -411,8 +437,8 @@ const ACT={
  expand:c=>openModal(c),
  shot:(c,b)=>{const s=c.turns.flatMap(t=>t.shots??[]).find(s=>s.id===b.dataset.id);if(s?.thumb)seeImage({name:shotName(s),thumb:s.thumb,src:backend.shot?.(s.id)})},
  allow:c=>c.decide?.settle(true,`Bạn đã cho phép: ${c.decide.command}`),
- allowcard:c=>c.decide?.forCard&&c.decide.settle('card',`Bạn đã cho phép trong card này: ${c.decide.command}`),
- allowall:c=>c.decide?.forCard&&c.decide.settle('server',`Bạn đã cho phép mọi công cụ của ${c.decide.mcp.server} trong card này`),
+ allowcard:c=>c.decide?.forCard&&c.decide.settle('card',c.decide.mcp?`Bạn đã cho phép trong card này: ${c.decide.command}`:`Bạn đã chọn: ${cardWide(c.decide)}`),
+ allowall:c=>c.decide?.forCard&&c.decide.mcp&&c.decide.settle('server',`Bạn đã cho phép mọi công cụ của ${c.decide.mcp.server} trong card này`),
  deny:c=>c.decide?.settle(false,`Bạn đã từ chối: ${c.decide.command}`),
  pick:(c,b)=>{const d=c.decide,i=+b.dataset.i;if(!d)return;d.other=typedIn(b); // drawing the box again must not lose it
   if(!d.multi)return d.settle(d.options[i].label,`Bạn chọn: ${d.options[i].label}`);
@@ -605,7 +631,7 @@ const syncMode=()=>{$('#theme').innerHTML=document.documentElement.dataset.mode=
 $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'?'light':'dark'});
 onChange(syncMode);syncMode();
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
-initPanel({button:$('#customize'),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
+initPanel({button:$('#customize'),live:()=>probe(connect),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
  cfg:p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}, // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
  const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);
@@ -640,6 +666,8 @@ function drawNotice(){
  const a=n.action==='login'||n.action==='agent'?{label:n.action==='login'?'Đăng nhập':'Xem cách cài',run:()=>togglePanel(true,'acct')}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
  b.hidden=!a;if(a){b.textContent=a.label;b.onclick=a.run}
 }
+const tellAuto=()=>backend.setAuto?.(settings.auto)?.catch(e=>toast(e.message)); // allowed without asking: the daemon only knows what this page tells it
+tellAuto();onChange((_,p)=>p?.auto&&tellAuto());
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
@@ -685,7 +713,8 @@ document.addEventListener('keydown',e=>{
 /* "Việc của bạn" strip: counts cards by the `group` their state declares (src/life.js), jumps to them */
 const agenda=$('#agenda'),TITLE=document.title,PILES=[['you','Cần bạn'],['run','Đang chạy'],['done','Mới xong']];
 let agOpen=null,agQ=0,agNext=-1,agHTML='';
-const pileOf=c=>{const g=stateOf(c.status).group;return g==='done'&&!c.fresh?null:g};
+const pileOf=c=>{if(c.type==='doc')return null; // what stands beside work is not work
+ const g=stateOf(c.status).group;return g==='done'&&!c.fresh?null:g};
 function piles(){const p={you:[],run:[],done:[]};for(const c of here()){const g=pileOf(c);if(g)p[g].push(c)}return p} // the desk on show
 const pileColor=g=>`var(--${Object.values(STATES).find(s=>s.group===g)?.color||'line'})`;
 const cardName=c=>(c.ref?c.ref+' · ':'')+nameOf(c);
@@ -716,7 +745,7 @@ const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away
 function tellAway(c,was){
  const k=!cutting&&notify.shouldNotify(was,c.status,notifyNow());
  // a dialog is open (picking a folder…): changing desk under it would send what you are writing to another desk
- if(k)notify.show(k,c.id,nameOf(c),()=>{if(!alive(c)||$('dialog[open]'))return;closeModal();showDesk(c.desk);goTo(c);select([c.id])});
+ if(k)notify.show(k,c.id,nameOf(c),()=>{if(!alive(c)||$('dialog[open]:not(#panel)'))return;togglePanel(false);closeModal();showDesk(c.desk);goTo(c);select([c.id])});
 }
 // back at the app: what still hangs there goes. A little later, because a click on a notification also brings the window back and must land first
 for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>notify.away()||notify.clear(),300));
@@ -757,7 +786,7 @@ function artView(a){
   ${a.kind==='md'&&vi>0?`<button class="btn${cmp?' on':''}" id="mcmp">So với v${vi}</button>`:''}
   ${a.kind==='html'?`<button class="btn" id="mfull">Toàn màn hình</button>`:''}
   <button class="btn" id="mpin">${cards.get(mcard.pins?.[a.id])?'Tới bản ghim':'Ghim ra bàn'}</button></div>`
-  +(a.kind==='diff'?diffView(a):a.kind==='html'?frame('frame',a,v):cmp?`<div class="diff cmp">${diffRows(lineDiff(a.versions[vi-1].content,v.content))}</div>`:`<div class="md">${md(v.content)}</div>`);
+  +(a.kind==='browser'?liveView(mcard):a.kind==='diff'?diffView(a):a.kind==='html'?frame('frame',a,v):cmp?`<div class="diff cmp">${diffRows(lineDiff(a.versions[vi-1].content,v.content))}</div>`:`<div class="md">${md(v.content)}</div>`);
 }
 // art: an artifact id to show it, null for the card itself, undefined to stay as you were
 function openModal(c,art){
@@ -767,7 +796,7 @@ function openModal(c,art){
  saveDraft();
  if(art!==undefined)mArt=art?{id:art,v:null,cmp:false}:null;else if(mcard!==c)mArt=null;
  const A=mArt&&artOf(c,mArt.id);if(!A)mArt=null;
- const same=was?.view===viewKey();
+ const same=was?.view===viewKey(),keyed=!!document.activeElement?.matches('.livekeys');
  mcard=c;c.fresh=false;drawAgenda();
  const chain=[];for(let x=cards.get(c.parent);x;x=cards.get(x.parent))chain.unshift(x);
  const ks=kids(c),noting=A?.id==='plan'&&c.decide?.kind==='plan'; // the plan waits on you: the box below takes notes on it
@@ -776,7 +805,7 @@ function openModal(c,art){
    <span class="sp"></span>${folderChip(c)}<button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
  const kidChips=ks.length?`<div class="kids"><span class="kl">Card nối sau</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}</button>`).join('')}</div>`:'';
  // lit keeps what did not change (the selection, the text you typed, the "ask about this" button, the scroll)
- paint(html`<div class="panel" style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
+ paint(html`<div class=${A?.kind==='browser'?'panel wide':'panel'} style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
   ${A?html`<div class="pb">${unsafeHTML(`<section class="mres view">${artView(A)}</section>${noting?forCard(c,`<div class="btns wrap">${planBtns}</div>`):''}`)}</div>`
    :html`<div class="pb chat" data-card=${c.id}>${unsafeHTML(c.meta||brief(c)?`<div class="pbrief">${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${isTask(c)?titleOf(c):''}${brief(c)}</div>`:'')}${threadTpl(c,true)}</div>`}
   <div class="pf" data-card=${c.id}>${noting?unsafeHTML(`<div class="promptbox"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`)
@@ -789,7 +818,10 @@ function openModal(c,art){
  if(A)modal.querySelector('.pb').scrollTop=same?was.top:0; // lit keeps .pb: a new view starts at the top
  else stick(modal,!same); // ...and a chat at its end
  if(!same)hideQuote();
+ if(A?.kind==='browser'){drawLive(c);if(!same||keyed)modal.querySelector('.livekeys').focus({preventScroll:true})}
+ live.sync();
 }
+wireInput(modal,()=>mArt?.id==='browser'?mcard:null,(c,m)=>live.input(c,m));
 const saveDraft=()=>{const v=modal.querySelector('.prompt')?.value,b=mcard?.el.querySelector('.prompt');if(b&&v!=null&&b.value!==v)b.value=v};
 // the card on show changed (a decision, a new state, a new child): draw the panel again, once per frame
 function refreshModal(c){
@@ -837,7 +869,7 @@ qbar.addEventListener('click',e=>{
  else splitOff(c,turn,[{title:one.length>80?one.slice(0,79)+'…':one,detail:one.length>80||t!==one?t:''}]);
  hideQuote();getSelection().removeAllRanges();
 });
-function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null;clearTimeout(pGone);pGone=setTimeout(()=>mcard||seatPanel(),200)} // the character goes once the panel has faded out
+function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null;live.sync();clearTimeout(pGone);pGone=setTimeout(()=>mcard||seatPanel(),200)} // the character goes once the panel has faded out
 
 applyCam();drawCtx();
 backend.open?.(desk); // from here on the backend may put cards on the desk by itself: the saved ones

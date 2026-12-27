@@ -63,7 +63,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 6. **Lỗi lặp lại:** trước hết đưa vào máy kiểm (`scripts/check.mjs` hoặc một bài test). Chỉ khi không kiểm tự động được mới viết thành quy tắc trong file này. Quy tắc chỉ bị xóa khi thứ nó bảo vệ không còn, hoặc đã có máy kiểm thay nó.
 
 7. **Hỏi ít, hỏi đúng chỗ.** Lựa chọn kỹ thuật hay quy trình mà agent đã có khuyến nghị rõ thì làm theo khuyến nghị và nói ngắn là đã chọn gì. Chỉ dừng lại hỏi khi: phá ranh giới mục 3, gặp điểm chưa quyết ở mục 6, commit, gộp, push, hoặc thực tế khác với plan.
-8. **Chia phiên.** Mỗi giai đoạn lớn của plan làm trong một session phụ (tên bắt đầu bằng `deskpocket:`), model Opus, effort medium cho việc rõ ràng, high cho việc khó hoặc đụng bảo mật. Phiên chính điều phối, review, chạy thử thật và báo cáo; việc nhỏ thì phiên chính tự làm.
+8. **Chia phiên.** Mỗi giai đoạn lớn của plan làm trong một session phụ (tên bắt đầu bằng `deskpocket:`), model Opus hoặc Sonnet tùy việc (Sonnet cho việc rõ ràng, lặp lại; Opus cho việc khó hoặc đụng bảo mật), effort medium hoặc high. Phiên chính chạy Fable (chốt 27/12), điều phối, review, chạy thử thật và báo cáo; việc nhỏ thì phiên chính tự làm.
 9. **Nhiều máy:** mỗi lúc chỉ sửa trên một máy, đồng bộ qua git.
 
 ### Về các bộ quy trình cho agent (superpowers, ponytail…)
@@ -97,7 +97,7 @@ Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ d�
 - Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết. Bản cài desktop chưa làm: trước khi viết plan phải đọc [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 11 (cách cập nhật của bản zip, và những điểm phải cân nhắc khi thay nó).
 - Lưu trữ: **đã chốt** bố cục bàn và lịch sử card lưu ở file của daemon ([plan](docs/plans/2026-12-24-lat-3-luu-tru.md)). Còn mở: nhiều dự án, lưu trên server.
 - Mức tương đương Claude Code ở bản đầu.
-- Các loại card còn thiếu: terminal, preview, trình duyệt của agent. (Câu hỏi lựa chọn, plan, lỗi đã có, là vùng trên card.)
+- Các loại card còn thiếu: terminal, preview. (Trình duyệt của agent đã có: [plan](docs/plans/2026-12-27-card-trinh-duyet.md). Câu hỏi lựa chọn, plan, lỗi đã có, là vùng trên card.)
 - Nguồn nhạc cho radio: tạm thời stream 7 tuyến trên jazzplaylist.com của Purrple Cat, CC BY 4.0; nguồn chính thức còn mở.
 - Nguồn nhân vật chất lượng cao: đặt họa sĩ, mua gói có giấy phép, hay tạo bằng AI (đang cân nhắc `gykim80/perfectpixel-studio`, chưa thử).
 

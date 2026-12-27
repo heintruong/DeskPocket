@@ -11,10 +11,10 @@ import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
 // what the agent made (desk.attach): one chip each, opens the viewer in the expanded card
-export const AICON={md:I.doc,html:I.web,diff:I.doc},AKIND={md:'Tài liệu',html:'HTML',diff:'Thành quả'};
-export const artChips=c=>c.artifacts?.length||c.changes?.length?`<div class="arts">${(c.artifacts||[]).map(a=>`<button class="art" data-act="art" data-a="${esc(a.id)}" title="${esc(a.path||a.title)}">${AICON[a.kind]}<span>${esc(a.title)}</span>${a.versions.length>1?`<small>v${a.versions.length}</small>`:''}</button>`).join('')}${c.changes?.length?`<button class="art" data-act="art" data-a="changes">${I.doc}<span>Thành quả</span><small>${c.changes.length} file</small></button>`:''}</div>`:'';
+export const AICON={md:I.doc,html:I.web,diff:I.doc},AKIND={md:'Tài liệu',html:'HTML',diff:'Thành quả',browser:'Trình duyệt'};
+export const artChips=c=>c.artifacts?.length||c.changes?.length||c.live?`<div class="arts">${(c.artifacts||[]).map(a=>`<button class="art" data-act="art" data-a="${esc(a.id)}" title="${esc(a.path||a.title)}">${AICON[a.kind]}<span>${esc(a.title)}</span>${a.versions.length>1?`<small>v${a.versions.length}</small>`:''}</button>`).join('')}${c.changes?.length?`<button class="art" data-act="art" data-a="changes">${I.doc}<span>Thành quả</span><small>${c.changes.length} file</small></button>`:''}${c.live?`<button class="art" data-act="art" data-a="browser">${I.web}<span>Trình duyệt</span></button>`:''}</div>`:'';
 // a card's artifact by id; 'changes' is the files a card changed, shown in the same viewer (no versions)
-export const artOf=(c,id)=>id==='progress'?worked(c)&&{id,kind:'progress',title:nameOf(c),versions:[{content:''}]}:id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
+export const artOf=(c,id)=>id==='browser'?c?.live&&{id,kind:'browser',title:c.live.title||'Trang đang test',path:c.live.url,versions:[{content:''}]}:id==='progress'?worked(c)&&{id,kind:'progress',title:nameOf(c),versions:[{content:''}]}:id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
 export const docArt=d=>artOf(cards.get(d.src),d.art);
 // changed files: [{path, from?, status, lines, add?, del?}] (docs/UI-SPEC.md §2)
 const FST={modified:['M','Sửa'],added:['A','Thêm'],deleted:['D','Xóa'],renamed:['R','Đổi tên']};
@@ -41,6 +41,19 @@ export function docHtml(c){ // a pinned artifact: always its latest version
   <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
   ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
 }
+/* ===== Trình duyệt: the tab the agent is testing (src/live.js) ===== */
+// The picture is put in by drawLive, not by the template: at 60 a second it must not draw a card again
+export const drawLive=c=>{if(c.live?.data)for(const i of document.querySelectorAll(`img[data-live="${CSS.escape(c.id)}"]`))i.src='data:image/jpeg;base64,'+c.live.data};
+const liveImg=c=>`<img data-live="${esc(c.id)}" alt="Trang mà agent đang test" draggable="false">`;
+const liveNote=c=>c.live.off?'Bạn đã dừng chiếu ở lượt này.':c.live.on?'':'Đã ngừng chiếu. Đây là hình cuối.';
+export function liveHtml(c){ // the pinned card; it is only for looking, the expanded one takes your mouse and keys
+ const s=cards.get(c.src),l=s?.live;
+ return l?`<div class="head" title="${esc(nameOf(s))}">${chip('id',AKIND.browser)}<span class="time">${l.on?'Đang chiếu':'Đã ngừng'}</span><span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng để xem rõ và thao tác">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
+  <div class="live${l.on?'':' off'}">${liveImg(s)}</div>${l.title||l.url?`<div class="sum one" title="${esc(l.url||'')}">${esc(l.title||l.url)}</div>`:''}`:'';
+}
+export const liveView=c=>`<div class="live livebox${c.live.on?'':' off'}">${liveImg(c)}<textarea class="livekeys" aria-label="Gõ vào trang đang test" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></div>
+ <div class="sum">${liveNote(c)||'Bấm vào hình để thao tác như trên trình duyệt. Esc để thoát.'}</div>`;
+
 /* ===== Tiến độ: Claude's list of steps, over, at work or to do (docs/UI-SPEC.md §2) ===== */
 export const worked=c=>!!listed(c)?.todos.length;
 // Does its Tiến độ card show the list right now? Before the first one comes out by itself (autoPin, a frame later) it counts as there already, so the list does not flash on the card
@@ -56,6 +69,6 @@ export function progTpl(c){
 }
 
 // A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
-// Thành quả and Tiến độ have no box: typing there would add nothing to typing on the card itself.
-export const docAsk=c=>c.type==='doc'&&!['changes','progress'].includes(c.art);
+// Thành quả, Tiến độ and Trình duyệt have no box: typing there would add nothing to typing on the card itself.
+export const docAsk=c=>c.type==='doc'&&!['changes','progress','browser'].includes(c.art);
 export const docFoot=c=>html`${attsTpl(c.atts,true)}<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea>${cards.get(c.src)?.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;

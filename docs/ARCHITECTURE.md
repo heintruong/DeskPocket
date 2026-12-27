@@ -40,6 +40,8 @@ Cập nhật: 2026-12-23 (nhiều tài khoản; tách `src/app.js`, tiện ích 
 
 Cả hai nửa đã chạy (lát 1). Mở với `?mock` thì backend là `src/mock.js`, chạy ngay trong trình duyệt, không cần daemon.
 
+Card Trình duyệt đi một đường riêng: trang nói chuyện thẳng với tiện ích DeskPocket (`extension/`) trong cùng trình duyệt, daemon không tham gia (mục 7, điểm 20).
+
 ## 2. Các quyết định
 
 | Chủ đề | Quyết định | Nhãn |
@@ -53,8 +55,8 @@ Cả hai nửa đã chạy (lát 1). Mở với `?mock` thì backend là `src/mo
 | Đăng nhập | Khi phát triển: dùng đăng nhập Claude Code sẵn có. **Trước khi phát hành cho người khác** phải chuyển sang API key hoặc được Anthropic duyệt (tài liệu Agent SDK không cho sản phẩm bên thứ ba cung cấp đăng nhập claude.ai) | [Chốt] |
 | Công nghệ giao diện | Giữ **JavaScript thuần**, thêm **lit-html** làm thư viện vẽ, chuyển dần từng phần (mục 3). Thư viện khác vẫn phải hỏi | [Chốt] 22/12 |
 | File khi nhiều nhánh chạy song song | Fork không tách file. **Xếp hàng theo thư mục:** mỗi thư mục chỉ một lượt sửa file chạy tại một thời điểm, lượt khác hiện "đang chờ"; hỏi đáp vẫn song song. Git worktree để sau | [Chốt] 22/12 |
-| Cấu hình Claude Code của người dùng | **Chỉ nạp của dự án:** `CLAUDE.md` và skill trong thư mục làm việc. Không nạp gì khác trong `.claude/` của dự án (`settings.json`, agents, commands, rules, output styles), cũng không nạp quyền, hook, plugin cá nhân trong `~/.claude` (riêng máy chủ MCP thì có, của người dùng và của dự án, từ 25/12: mục 7, điểm 18): mở một repo lạ không được phép tự chạy mã hay đổi quyền. Cách khóa: mục 7, điểm 10. Mục đích: để mọi thao tác có thể thay đổi, và mọi thao tác ra ngoài thư mục, đều qua vùng xin quyền trên card. Thao tác chỉ đọc trong thư mục được tự cho phép (hành vi của Claude Code) | [Chốt] 22/12 |
-| Chạy lệnh | **Không** bật "Bỏ qua quyền" từ giao diện, trừ khi daemon được chạy với cờ cho phép riêng. **Bật sandbox** cho lệnh Bash; xem lại sau spike nếu nó cản việc bình thường. Trên Windows DeskPocket chưa dùng sandbox nên không có Bash (24/12, mục 7 "Trên Windows") | [Chốt] 22/12 |
+| Cấu hình Claude Code của người dùng | **Nạp chữ, không nạp cấu hình:** `CLAUDE.md` và skill của dự án, cộng `CLAUDE.md` và skill **riêng của người dùng** trong thư mục cấu hình của tab (`~/.claude/CLAUDE.md`, `~/.claude/skills`; từ 27/12, để card biết người dùng quen dùng công cụ nào như Claude Code ở terminal; cách nạp ở mục 7, điểm 10). Không nạp gì khác trong `.claude/` của dự án (`settings.json`, agents, commands, rules, output styles), cũng không nạp quyền, hook, plugin cá nhân trong `~/.claude` (riêng máy chủ MCP thì có, của người dùng và của dự án, từ 25/12: mục 7, điểm 18): mở một repo lạ không được phép tự chạy mã hay đổi quyền. Cách khóa: mục 7, điểm 10. Mục đích: để mọi thao tác có thể thay đổi, và mọi thao tác ra ngoài thư mục, đều qua vùng xin quyền trên card. Thao tác chỉ đọc trong thư mục được tự cho phép (hành vi của Claude Code) | [Chốt] 22/12 |
+| Chạy lệnh | **Không** bật "Bỏ qua quyền" từ giao diện, trừ khi daemon được chạy với cờ cho phép riêng. **Bật sandbox** cho lệnh Bash; lệnh bị nó chặn thì card xin chạy ngoài, người dùng cho phép mới chạy (27/12, mục 7 điểm 5). Trên Windows DeskPocket chưa dùng sandbox nên không có Bash (24/12, mục 7 "Trên Windows") | [Chốt] 22/12 |
 | Nhiều tài khoản | **Mỗi tab là một tài khoản Claude với một bàn riêng.** **Mỗi tab là một instance Claude Code** đặt ở thư mục nhà, dùng chung được với terminal: `claude` là đăng nhập mặc định của máy (`~/.claude`), `claude-<tên>` có thư mục cấu hình `~/.claude-<tên>` (`CLAUDE_CONFIG_DIR`; ở terminal: `alias claude-worker='CLAUDE_CONFIG_DIR=~/.claude-worker claude'`). Instance gắn với một tài khoản: chưa đăng nhập hoặc mất đăng nhập thì đăng nhập bằng `claude auth login` (gói Claude hoặc Console) do Claude Code tự làm trên trình duyệt; **không có đăng xuất**, cần tài khoản khác thì tạo instance khác. Đóng tab không đăng xuất, không xóa gì trên đĩa; DeskPocket không bao giờ xóa instance. Mỗi tài khoản một bộ session trong daemon; khóa thư mục và giới hạn 3 lượt chạy dùng chung, vì đó là giới hạn của máy. Chi tiết: mục 6, 7, [plan tài khoản](plans/2026-12-23-tai-khoan.md) và [plan instance](plans/2026-12-23-instance-claude.md). **Trước khi phát hành cho người khác** phải bỏ cách đăng nhập gói Claude hoặc được Anthropic duyệt (dòng "Đăng nhập" ở trên) | [Chốt] 23/12 |
 | Nhạc radio | **Tạm thời** phát thẳng MP3 của Purrple Cat (CC BY 4.0, 7 kênh theo 7 tuyến trên jazzplaylist.com) từ `purrplecat-audio.pages.dev`, bằng thẻ `<audio>`, danh sách cố định trong `src/radio.js`. Nguồn chính thức khi phát hành còn mở. Đã bỏ YouTube vì bị đòi xác nhận robot ([plan](plans/2026-12-22-radio.md)) | [Tạm] 23/12 |
 | Phát hành và cập nhật | Bản zip trên GitHub Releases, **tự hỏi cập nhật khi mở** (`scripts/update.mjs`). Chỉ dành cho bản zip; làm bản desktop thì đọc mục 11 trước | [Chốt] 25/12 |
@@ -89,6 +91,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | `src/beside.js` | Nội dung card đi kèm: tài liệu, Thành quả, Tiến độ (`worked`, `progTpl`); khung chạy HTML của agent | Không tự ghim hay gỡ card |
 | `src/attach.js` | File đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên, lời cho mã lỗi (`SAY`) | Không biết card, không import lit-html (cầu nối và test Node cũng dùng) |
 | `src/att-view.js` | Thẻ của file đính kèm và hộp xem ảnh lớn | Chỉ vẽ |
+| `src/live.js` | Card Trình duyệt: tab nào thuộc card nào, mức hình, nối với tiện ích (`extension/`), đổi chuột và phím thành tin | Không import gì, không vẽ, không biết tên công cụ nào. `app.js` đưa hàm vào qua `createLive` |
 | `src/notify.js` | Khi nào báo (`shouldNotify`, `lostNews`), tiêu đề tab (`tabTitle`), lớp mỏng bọc `Notification` của trình duyệt | Không biết card hay cài đặt, không import gì. Trong `app.js`, thông báo của card chỉ bắn từ `render`, thông báo mất kết nối chỉ từ `desk.lost` |
 | `src/ui.js` | Icon, `$`, `esc`, `chip`, `toast` | |
 | `src/widgets.js`, `src/widgets/` | Tiện ích trên bàn (mục dưới) | Không đụng card |
@@ -102,6 +105,7 @@ app.js → card-view.js → beside.js → state.js → ui.js → life.js, desks.
          card-view.js, beside.js → att-view.js
 bridge.js, mock.js → attach.js → wire.js
 app.js → layout.js   → state.js
+app.js → live.js     ⇢ extension/ (tin nhắn, không import)
 app.js, daemon/saved.js → record.js → turns.js, artifact.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js
          widgets.js  → look.js
@@ -118,6 +122,7 @@ app.js → widgets.js  → widgets/*.js → ui.js, controls.js
 | Việc | File |
 |---|---|
 | Card Tiến độ, thêm loại card đi kèm | `beside.js`; lượt nào có danh sách và luật thu gọn ở `turns.js` (`listed`, `foldTodos`); CSS `.prog`, `.td` ở `index.html` |
+| Tin giữa trang và tiện ích | `src/live.js` và `extension/bg.js`, tăng `VERSION` ở **cả hai**; lệnh được phép ở `extension/input.js`; ca trong `scripts/live-test.mjs` |
 | Card có thêm một trường cần lưu | Bảng `CARD`, `TURN` trong `record.js` (tên và kiểu; trường không có tên ở đó thì không được ghi), kèm ca trong `scripts/record-test.mjs` |
 | Mở lại bàn (lát 1b) | Đọc từ `state.js`: card ở `cards`, camera và vòng ngữ cảnh qua `layer(id)`. Dựng lại qua `addCard` trong `app.js`, nhớ đẩy bộ đếm `seq` qua id lớn nhất đã lưu. Trên card còn có thứ chỉ của màn hình, không lưu: `el`, `inner`, `chibi`, `decide`, `confirm`, `sq`; trên lượt là `ans`, trên danh sách là `sel` (một `Set`). `changed` trỏ thẳng tới một lượt trong `turns`, nên lưu id của lượt đó |
 | Đổi cách card việc trông ra sao | `card-view.js`, CSS ở `index.html` |
@@ -223,7 +228,8 @@ Theo tài liệu SDK (code.claude.com/docs/en/agent-sdk: typescript, sessions, p
 - Thao tác chỉ đọc trong thư mục được tự cho phép, không gọi `canUseTool`.
 - `interrupt()` trả `result` lỗi, rồi SDK ném thêm lỗi; mọi `result` lỗi đều vậy.
 - `settingSources: ['project']` một mình thì `.claude/settings.json` của dự án chạy được mã. `managedSettings` chỉ khóa luật quyền, hook, plugin; phần còn lại (`apiKeyHelper`, `env`, `sandbox`…) phải chặn bằng `projectConfigRoot` (mục 7, điểm 10).
-- Sandbox chặn ghi ra ngoài thư mục; lệnh trong sandbox vẫn hỏi quyền.
+- Sandbox chặn ghi ra ngoài thư mục và chặn nối với chương trình khác trên máy; lệnh trong sandbox vẫn hỏi quyền.
+- Với `allowUnsandboxedCommands: true`, Claude Code dặn Claude: bị sandbox chặn thì gọi lại với `dangerouslyDisableSandbox: true` (Haiku làm đúng, 27/12). Lệnh gọi kiểu đó vẫn tới `canUseTool` dù hook PreToolUse đã trả `allow`.
 - Hook `PreToolUse` chạy trước `canUseTool`. Các lệnh Bash trong một tin chạy lần lượt.
 - Claude Code tự đọc mọi `@đường-dẫn` trong câu hỏi, không qua hook, không hỏi (mục 7, điểm 14).
 - `accountInfo()` hỏi được mà không tốn lượt. Chưa gặp `rate_limit_event` `rejected` thật.
@@ -272,6 +278,7 @@ Loại `other` không nằm trong câu: daemon ghi ra đĩa, câu mang khối ch
 | `split {acct, card, turn, items}` | Tách việc từ một lượt. `items` rỗng: rẽ nhánh; có `[{title, detail, ref, list?, row?}]`: mỗi việc một card con ở `todo`, chưa chạy. `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách |
 | `stop {acct, card}` · `retry {acct, card, cfg, atts}` | Dừng · Thử lại (`atts`: các file của lượt đó, vừa tải lên lại) |
 | `thumb {acct, card, shot, data}` | Bản nhỏ của ảnh `shot`, dạng `data:` URL, tối đa 64 KB. Sai dạng, sai card, hay ảnh đã có bản nhỏ thì `shot-bad` |
+| `auto {cmd, mcp}` | Hai công tắc tự cho phép trong Cài đặt → Quyền (mục 7, điểm 5). Gửi mỗi khi nối vào (nếu có cái đang bật) và mỗi khi đổi. Không thuộc tài khoản nào, áp cho mọi tab |
 | `answer {acct, ask, value, note?}` | Trả lời một quyết định. `note`: lời ghi do giao diện viết, chỉ để lưu (tối đa 4.000 ký tự) |
 | `view {acct, view}` | Bố cục của bàn (`desk.layout`), gửi khi có đổi, xem mỗi giây một lần, và lúc rời trang. Tối đa 256 KB (`view-too-big`), sai hình dạng thì `view-bad`; bị từ chối thì bản cũ còn nguyên. Trang chỉ coi là đã gửi khi daemon trả lời; không tới được thì nhịp sau gửi lại |
 | `close {acct, card}` | Người dùng đóng card (qua `backend.close(card, desk)`): dừng và cất cả nhánh. `ok` mang `id` của mục trong kho, không có khi nhánh trống. Từ chối, card ở lại bàn: `closed-shut`, `closed-big`, `closed-stuck` |
@@ -297,7 +304,7 @@ Loại `other` không nằm trong câu: daemon ghi ra đĩa, câu mang khối ch
 | `attach {card, id, kind, title, content, path}` · `list {card, id, title, items}` | Sản phẩm; cùng `id` là phiên bản mới · danh sách việc của lượt đang chạy, `items [{title, detail, ref}]` |
 | `shot {card, id, tool, code?}` | Một ảnh do công cụ MCP `tool` trả về, thuộc lượt đang chạy. Không hiện được thì `id: null` và `code`: `shot-big` (quá 5 MB hoặc 40 triệu điểm ảnh), `shot-bad` (không phải PNG, JPEG, GIF, WebP, hay không đọc được kích thước), `shot-many` (quá 12 ảnh một lượt) |
 | `stream {card, text}` | Chữ đang chạy ra. Kết thúc khi có `update` mang `body`: nội dung đó **thay** phần chữ đã chạy |
-| `ask {acct, ask, card, kind, data}` | Mở quyết định. Kế hoạch: `kind: 'plan'`, `data: {plan}`, trả `{ok, mode?, note?}`. Câu hỏi: `kind: 'choice'`, `data: {question, options, multi, at?}`, trả chuỗi, mảng chuỗi hoặc `null`. Xin quyền: `kind: 'perm'`, `data: {tool, command, change?, mcp?, forCard?}`, trả `true`, `false`, hoặc `'card'` (công cụ này) và `'server'` (mọi công cụ của máy chủ này) khi có `forCard`; `change` là nội dung sẽ ghi, `mcp` là công cụ MCP và mọi tham số (hình dạng ở [UI-SPEC.md](UI-SPEC.md) mục 5). Daemon **xếp hàng quyết định theo card**: card đang có một quyết định mở thì cái sau chờ; tới lượt mà câu trả lời trước đã cho phép nó trong card thì nó chạy luôn, không mở thẻ. Hiện `openDecision` tự hủy quyết định cũ, nên quyết định thứ hai lặng lẽ từ chối cái thứ nhất |
+| `ask {acct, ask, card, kind, data}` | Mở quyết định. Kế hoạch: `kind: 'plan'`, `data: {plan}`, trả `{ok, mode?, note?}`. Câu hỏi: `kind: 'choice'`, `data: {question, options, multi, at?}`, trả chuỗi, mảng chuỗi hoặc `null`. Xin quyền: `kind: 'perm'`, `data: {tool, command, change?, mcp?, forCard?}`, trả `true`, `false`, hoặc `'card'` (công cụ này) và `'server'` (mọi công cụ của máy chủ này) khi có `forCard`; thẻ của lệnh và của công cụ dựng sẵn khác cũng có `forCard`, chỉ nhận `'card'` (mục 7, điểm 10, "Khỏi hỏi"); `change` là nội dung sẽ ghi, `mcp` là công cụ MCP và mọi tham số (hình dạng ở [UI-SPEC.md](UI-SPEC.md) mục 5). Daemon **xếp hàng quyết định theo card**: card đang có một quyết định mở thì cái sau chờ; tới lượt mà câu trả lời trước đã cho phép nó trong card thì nó chạy luôn, không mở thẻ. Hiện `openDecision` tự hủy quyết định cũ, nên quyết định thứ hai lặng lẽ từ chối cái thứ nhất |
 | `usage {card, context}` | Ngữ cảnh và mức dùng của session của card |
 | `status {acct, auth, limits, queue}` | Tài khoản `acct` chạm giới hạn dùng (`limits`). `auth` và `queue` để dành, luôn `null`: đăng nhập nằm trong `accounts` (card đang chờ hiện bằng chữ bận) |
 | `welcome {version, accounts}` | Tin đầu tiên trên `/events`. `accounts`: mỗi phần tử `{id, name, color, main, agent, auth, email, plan, models, folders, login, error}`; `id` là tên instance, `main` là `true` với `claude` (chỉ để giao diện ghi chú); `agent` là `false` khi máy không có Claude Code để chạy (thiếu file đi kèm SDK), xem lại mỗi lần gửi; `auth` là `true`, `false`, hoặc `null` khi đang hỏi lần đầu; `folders` là thư mục gần đây, mới nhất trước, tối đa 8: đã dùng trong lần chạy này rồi tới của các card trong bản lưu và kho Đã đóng, bỏ thư mục mà card không chạy được ở đó; chỉ để gợi ý, chọn vẫn bị xét như mọi thư mục; `models [{id, name}]` lấy từ `supportedModels()` (bỏ `default` và model cũ `claude-…`); `login` khác `null` khi đang chờ đăng nhập |
@@ -344,13 +351,18 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
 2. **Kiểm tra header `Host`** của mọi yêu cầu (trang, `GET /events`, `GET /shot`, `POST /msg`, `POST /blob`): chỉ nhận đúng `127.0.0.1:<cổng>` và `localhost:<cổng>`. Thiếu bước này, kẻ tấn công dùng **DNS rebinding** trỏ tên miền của họ về máy bạn và đọc được trang chứa token.
 3. **Kiểm tra `Origin`** của `POST /msg` và `POST /blob`, so khớp chính xác với origin của app; POST thiếu `Origin` thì từ chối; `GET /events` và `GET /shot` có `Origin` sai hoặc `Sec-Fetch-Site` khác `same-origin` cũng bị từ chối (trang ở cổng khác trên localhost vẫn gửi được cookie).
 4. **Token ngẫu nhiên mỗi lần chạy**, chỉ đưa cho trang app do chính daemon phục vụ, dưới dạng cookie `dp` (xem mục 6), không đặt trong URL.
-5. **Thư mục làm việc (`cwd`) không phải ranh giới.** Lệnh Bash vẫn chạy được ra ngoài. Muốn giới hạn thật thì bật sandbox của SDK (`sandbox: {enabled: true, allowUnsandboxedCommands: false}`). Nếu không bật thì giao diện không được hứa là "chỉ trong thư mục". Trên Windows chưa dùng sandbox: xem "Trên Windows" ở cuối mục này.
+5. **Thư mục làm việc (`cwd`) không phải ranh giới.** Lệnh Bash vẫn chạy được ra ngoài. Lớp giới hạn là sandbox của SDK (`shell` trong `daemon/sessions.js`), và người dùng cho phép thì lệnh ra ngoài được, nên giao diện không được hứa là "chỉ trong thư mục". Trên Windows chưa dùng sandbox: xem "Trên Windows" ở cuối mục này.
+    - **Ra ngoài sandbox** (duyệt 27/12, [plan](plans/2026-12-27-khong-cai-tay.md)): Claude gọi lại lệnh với `dangerouslyDisableSandbox`, hook trả `ask` ở **mọi** chế độ quyền kể cả "Bỏ qua hỏi quyền", và thẻ mang `outside: true`. Được cho phép thì lệnh chạy với **toàn quyền của người dùng**: ghi được ngoài thư mục, và chương trình nó gọi đọc được cả chỗ cất đăng nhập. Luật cấm đọc (điểm 10) chỉ còn chặn lệnh đọc thẳng như `cat ~/.claude.json`.
+    - **Khỏi hỏi** (`may` trong `daemon/sessions.js`): điều đã cho phép cho cả card nằm trong `granted` (chỉ card đó, chỉ lần chạy daemon này, không theo nhánh). Có ba loại ngoài công cụ MCP (27/12, "đã cho phép một lần thì đừng hỏi nữa"): **mọi lệnh** (bấm trên thẻ của lệnh ngoài sandbox), **lệnh trong vùng an toàn** (bấm trên thẻ của lệnh thường; lệnh ra ngoài sandbox hay chạm đường dẫn ngoài thư mục vẫn hỏi), và **đúng một công cụ dựng sẵn** như WebSearch, WebFetch (tính cả ở Plan mode, vì là đọc); hai công tắc `auto` áp cho mọi card. Xét lại ở từng lần gọi nên tắt là có tác dụng ngay; bật thì thẻ đang chờ được cho phép luôn. Plan mode thì công tắc và hai loại về lệnh không tính. Không bao giờ phủ: sửa file (đã có chế độ "Tự nhận sửa file"), câu hỏi, kế hoạch, máy chủ của `.mcp.json`, công cụ MCP có tên không tách rõ máy chủ.
+    - Daemon chỉ giữ công tắc trong RAM, chỉ đúng `true` mới là bật, và trang mất kết nối thì về tắt.
+    - Repo tự khai `sandbox` lỏng trong `.claude/settings.json` không có tác dụng (`projectConfigRoot`, điểm 10).
+    - Kiểm: `daemon/test/outside.test.mjs` (từng dòng của bảng trong plan), `locks-real.test.mjs` (Claude Code thật, model giả).
 6. **"Không thư mục"** (Claude không đọc hay sửa file): SDK không có sẵn chế độ này. Daemon đặt `tools: ['AskUserQuestion']` (chỉ để hỏi lại bạn), thêm hai công cụ `document` và `list` của DeskPocket và máy chủ MCP của người dùng (cùng luật quyền với card có thư mục, điểm 18: một công cụ MCP vẫn chạm được vào máy sau khi bạn cho phép), và một `cwd` trống cố định: `~/.deskpocket/empty/` (`0700`, chỉ có `.git` trống để Claude Code không đi ngược lên thư mục nhà), để session của các card này nằm chung một chỗ qua các lần khởi động. Chỗ đó phải là thư mục thật của bạn và không có gì khác bên trong (`fixedEmpty`, xét lại ngay trước khi mở Claude Code), vì Claude Code đọc `CLAUDE.md` và cấu hình git ở `cwd`; không đạt thì để yên nó và dùng thư mục tạm của lần chạy. `CLAUDE.md`, `CLAUDE.local.md`, `.claude/` ở `~/.deskpocket` nằm trong `claudeMdExcludes`. Lần hỏi tài khoản vẫn dùng thư mục tạm.
 7. **Kiểm tra đường dẫn thư mục** bằng realpath: giá trị đến từ trình duyệt (lưu trong localStorage).
 8. **"Bỏ qua quyền":** daemon từ chối yêu cầu từ trình duyệt trừ khi chính daemon được bật cờ cho phép (mục 8). Không bao giờ bật `allowDangerouslySkipPermissions` chỉ vì trình duyệt xin.
 9. **Không bật `Access-Control-Allow-Origin: *`.**
 10. **Cấu hình khóa cho mọi `query()`** (`locked` trong `daemon/sessions.js`, kể cả lần hỏi tài khoản). Dự án là thứ không tin được: chỉ cần mở một repo lạ rồi gõ "hi", `.claude/settings.json` của nó đã có thể chạy mã ngoài sandbox, đổi địa chỉ API và lấy khóa, tự cho phép lệnh, hay mở rộng thư mục được ghi. Vì vậy:
-    - `projectConfigRoot` trỏ vào một thư mục tạm của daemon, trong đó **chỉ có** `.claude/skills`, mỗi skill của dự án một symlink. Skill nào có thư mục hoặc `SKILL.md` nằm ngoài thư mục làm việc (qua symlink) thì bỏ riêng skill đó. Claude Code đọc cấu hình dự án ở đó, không đọc trong thư mục làm việc. Daemon dựng lại nó trước mỗi lượt nếu khác đi. Thư mục làm việc chứa chỗ tạm này (ví dụ `/`) thì bị từ chối.
+    - `projectConfigRoot` trỏ vào một thư mục tạm của daemon, trong đó **chỉ có** `.claude/skills`, mỗi skill của dự án một symlink. Skill nào có thư mục hoặc `SKILL.md` nằm ngoài thư mục làm việc (qua symlink) thì bỏ riêng skill đó. Claude Code đọc cấu hình dự án ở đó, không đọc trong thư mục làm việc. Daemon dựng lại nó trước mỗi lượt nếu khác đi. Skill riêng của người dùng cũng vào đây, trùng tên thì skill của dự án thắng. Chúng được **chép** sang thư mục tạm chứ không symlink: trong `~/.claude` công cụ đọc file và sandbox đều bị cấm (xem "Cấm đọc chỗ Claude Code cất token" ngay dưới), mà skill cần đọc file phụ của nó; Read, Glob, Grep vào bản chép được tự cho phép. Chỉ chép lại khi `SKILL.md` đổi. `CLAUDE.md` của người dùng đi kèm lời hướng dẫn chung (`systemPrompt`), không theo `@file` trong đó, tối đa 40.000 ký tự; như lời hướng dẫn chung, nó có tác dụng từ card mới. `settings.json`, hook, plugin, rules của người dùng vẫn không nạp. Thư mục làm việc chứa chỗ tạm này (ví dụ `/`) thì bị từ chối.
     - `CLAUDE.md` vẫn đọc từ thư mục làm việc (kể cả `@AGENTS.md`), trừ khi nó là symlink trỏ ra ngoài. `.claude/rules` bị loại.
     - `managedSettings` giữ làm lớp thứ hai. `disableSkillShellExecution`: skill không tự chạy lệnh lúc nạp.
     - **Cấm đọc chỗ Claude Code cất token** (`NO_READ` trong `daemon/sessions.js`; đo 25/12 trên macOS bằng Claude Code thật, `daemon/test/locks-real.test.mjs`): `~/.claude.json*`, `~/.claude/`, `~/.claude-*/`, ở mọi chế độ quyền, kể cả khi thư mục làm việc là thư mục nhà. Hai lớp: luật `Read(~/…)` cho `Read`, `Grep`, `Glob`; `sandbox.filesystem.denyRead` cho lệnh. Luật đặt ở cả `managedSettings` lẫn `settings`: máy thường chỉ tính luật ở `managedSettings`, máy có cấu hình quản lý của công ty thì bỏ `managedSettings`.
@@ -407,6 +419,14 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
     - **Bản gốc** là thứ Claude Code đưa ra, không phải byte công cụ gửi: Claude Code đã thu nhỏ ảnh lớn và thay ảnh hỏng bằng chữ trước khi daemon thấy. Nó nằm trong RAM, tối đa 100 MB chung mọi tab, đầy thì bỏ ảnh cũ nhất; xóa hẳn một mục trong "Đã đóng", xóa tab hay tắt daemon là hết. Đóng card thường thì giữ, vì còn mở lại. `GET /shot/<id>` (id ngẫu nhiên) cần đúng `Host`, cookie `dp` và không được gọi từ trang khác hay nạp làm khung; trả đúng kiểu theo chữ ký, `nosniff`, `no-store`, CSP `default-src 'none'; sandbox`. CSP của app không đổi: ảnh cùng origin đã được phép.
     - **Bản nhỏ** (cạnh dài 240 px, tối đa 64 KB) do trang làm, từng ảnh một, daemon kiểm lại chữ ký và chỉ nhận một lần cho đúng ảnh của đúng card, rồi lưu trong file của bàn, dạng thường như phần còn lại của hội thoại. Mở lại bàn thì còn bản nhỏ; bấm vào mà bản gốc đã mất thì xem bản nhỏ. Card quá cỡ thì bản nhỏ của lượt cũ bị cắt trước tiên.
 
+20. **Tiện ích trình duyệt** (`extension/`, Manifest V3; [plan](plans/2026-12-27-card-trinh-duyet.md), kiểm bằng `scripts/live-test.mjs`). Quyền `debugger` với tới được mọi tab, nên tiện ích tự giới hạn, không trông vào trang:
+    - Chỉ nhận kết nối từ khung chính của `http://localhost:5180` và `http://127.0.0.1:5180`. Trang HTML của agent chạy trong khung sandbox nên không gọi được. Trang khác chiếm cổng 5180 lúc DeskPocket tắt thì gọi được, nhưng vẫn vướng các giới hạn dưới.
+    - Chỉ gắn vào tab **đang bị một công cụ khác điều khiển**, không bao giờ vào tab DeskPocket.
+    - Lệnh gửi tới tab là một danh sách cố định: chiếu hình, giả lập đang được nhìn, chuột, phím, chữ. Không chạy JavaScript, không đọc cookie. Trang gửi dữ liệu, không gửi tên lệnh; chuột và phím chỉ nhận khi card đang phóng to.
+    - Trang đóng hay mất kết nối thì gỡ khỏi mọi tab.
+    - Hình, tên tab, địa chỉ chỉ nằm trong RAM của trang: không ghi đĩa, không gửi daemon, không đưa cho Claude.
+    - Mã tiện ích cố định nhờ `key` (khóa công khai) trong manifest. Khóa riêng đã bỏ; đưa lên cửa hàng thì có mã khác, phải đổi `EXT` trong `src/live.js`.
+
 ### Trên Windows
 
 Các điểm trên vẫn áp dụng. Phần này chỉ ghi chỗ khác đi; macOS và Linux không đổi gì. Bảng ca đầy đủ: [plan MVP](plans/2026-12-24-mvp-dong-nghiep.md), "Lát 1", kiểm bằng `daemon/test/windows.test.mjs`.
@@ -431,7 +451,8 @@ Các điểm trên vẫn áp dụng. Phần này chỉ ghi chỗ khác đi; macO
 
 **Rủi ro đã biết, đã chấp nhận:**
 - Trên Windows, symlink nằm sẵn trong dự án mà trỏ tới `\\server\share` thì phép kiểm `realpath` vẫn chạm tới máy đó trước khi từ chối. Tạo symlink cần quyền quản trị hoặc Developer Mode, và junction không trỏ được ra ổ mạng.
-- Cấm đọc token (điểm 10) chỉ phủ cấu hình của Claude Code. Token ở chỗ khác (`~/.ssh`, `~/.aws`, `.env`…) thì theo luật chung: công cụ đọc file không ra ngoài thư mục làm việc, còn lệnh thì sandbox cho đọc, và ở "Bỏ qua hỏi quyền" thì không hỏi. Công cụ MCP chạy ngoài sandbox nên không bị luật này chặn.
+- Cấm đọc token (điểm 10) chỉ phủ cấu hình của Claude Code. Token ở chỗ khác (`~/.ssh`, `~/.aws`, `.env`…) thì theo luật chung: công cụ đọc file không ra ngoài thư mục làm việc, còn lệnh thì sandbox cho đọc, và ở "Bỏ qua hỏi quyền" thì không hỏi. Công cụ MCP, và lệnh đã được cho phép chạy ngoài sandbox, thì chương trình của chúng không bị luật này chặn.
+- Bật cả hai công tắc tự cho phép cùng "Tự nhận sửa file" thì gần như "Bỏ qua hỏi quyền", mà không cần cờ `--allow-bypass`. Chủ dự án yêu cầu 27/12; mặc định tắt và chỗ bật nói rõ hậu quả.
 - Trên máy có cấu hình quản lý của công ty, nếu công ty bật `allowManagedPermissionRulesOnly` thì luật `Read` của ta bị bỏ; lệnh vẫn bị `denyRead` của sandbox chặn, trừ khi cấu hình đó tắt sandbox. Chưa thử trên máy như vậy, mới giả lập bằng cách bỏ `managedSettings`.
 - Trên Linux chưa đo luật cấm đọc này.
 - Việc che bí mật chỉ áp cho câu báo lỗi. Máy chủ MCP in token của chính nó trong kết quả thì Claude đọc được và có thể chép lại vào câu trả lời.
@@ -455,8 +476,8 @@ Ngày 22/12 chủ dự án chọn theo khuyến nghị cả bốn điểm. Kết
 |---|---|---|
 | Q1 | Thêm thư viện vẽ giao diện? | Thêm **lit-html** |
 | Q2 | Hai nhánh cùng thư mục chạy song song? | Xếp hàng lượt sửa file theo thư mục |
-| Q3 | Nạp cấu hình `~/.claude`? | Chỉ nạp `CLAUDE.md` và skill của dự án |
-| Q4, Q5 | "Bỏ qua quyền" và sandbox? | Không cho bật từ giao diện; bật sandbox cho Bash |
+| Q3 | Nạp cấu hình `~/.claude`? | Chỉ nạp `CLAUDE.md` và skill: của dự án, và từ 27/12 của chính người dùng. Cấu hình khác thì không |
+| Q4, Q5 | "Bỏ qua quyền" và sandbox? | Không cho bật từ giao diện; bật sandbox cho Bash, ra ngoài thì phải xin (27/12) |
 
 ## 9. Kết quả rà kiến trúc
 

@@ -198,16 +198,19 @@ async function smallOne(c, id) {
   } catch {}
 }
 const ASK = {
-  perm: [(c, d, told) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change, mcp: d.mcp, forCard: d.forCard }, told), 'cần bạn duyệt!'],
+  perm: [(c, d, told) => desk.permission(c, { tool: d.tool, command: d.command, change: d.change, mcp: d.mcp, forCard: d.forCard, outside: d.outside }, told), 'cần bạn duyệt!'],
   plan: [(c, d, told) => desk.approve(c, { plan: d.plan }, told), 'duyệt giúp nha!'],
   choice: [(c, d, told) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }, told), 'hỏi bạn nè!'],
 };
+let auto = { cmd: false, mcp: false };
+const tellAuto = () => post({ t: 'auto', ...auto });
 const ON = {
   welcome(m) {
     if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về tab này
     status({ connected: true, action: null });
     setAccounts(m.accounts);
+    if (auto.cmd || auto.mcp) tellAuto(); // daemon không nhớ: mỗi lần nối là tắt, tới khi trang nói lại
     opened();
   },
   accounts: m => setAccounts(m.list),
@@ -279,6 +282,7 @@ const ON = {
 const ids = atts => atts.map(a => a.id);
 export const backend = {
   commands: [], samples: [],
+  setAuto({ cmd, mcp }) { auto = { cmd: !!cmd, mcp: !!mcp }; return st.connected ? tellAuto() : Promise.resolve(); }, // tự cho phép, theo Cài đặt
   open(d) { desk = d; }, // giao diện đã sẵn sàng: từ đây card đã lưu lên bàn được
   ready,
   onStatus(fn) { listener = fn; fn({ ...st }); }, // chỉ trạng thái kết nối: {connected, note, action}
