@@ -115,7 +115,7 @@ assert.equal(command(M, null), null); // no picture yet: no size to check agains
 const bus = () => { const l = new Set(); return { addListener: f => l.add(f), removeListener: f => l.delete(f), fire: (...a) => [...l].forEach(f => f(...a)), size: () => l.size }; };
 let targets = [], calls = []; const evs = { onEvent: bus(), onDetach: bus() }, join = bus(), wait = ms => new Promise(r => setTimeout(r, ms));
 globalThis.chrome = { runtime: { onConnectExternal: join }, debugger: { ...evs, getTargets: async () => targets.map(t => ({ type: 'page', title: 'T' + t.tabId, url: 'u', ...t })),
-  attach: async ({ tabId }) => { if (tabId === 13) throw new Error('no'); calls.push('attach ' + tabId); }, detach: async ({ tabId }) => { calls.push('detach ' + tabId); }, sendCommand: async ({ tabId }, m, p) => { calls.push(`${m} ${tabId}${p.maxWidth ? ' ' + p.maxWidth : ''}`); } } };
+  attach: async ({ tabId }) => { if (tabId === 13) throw new Error('no'); calls.push('attach ' + tabId); }, detach: async ({ tabId }) => { calls.push('detach ' + tabId); }, sendCommand: async ({ tabId }, m, p) => { calls.push(`${m} ${tabId}${p.maxWidth ? ' ' + p.maxWidth : ''}${p.everyNthFrame ? ' nth' : ''}`); } } };
 await import('../extension/bg.js');
 const visit = (sender = {}) => { const got = [], p = { sender: { origin: 'http://localhost:5180', frameId: 0, tab: { id: 99 }, ...sender }, onMessage: bus(), onDisconnect: bus(), postMessage: m => got.push(m), disconnect() { p.cut = true; }, got, say: m => p.onMessage.fire(m) }; join.fire(p); return p; };
 for (const s of [{ origin: 'http://localhost:3000' }, { origin: 'https://localhost:5180' }, { origin: 'null' }, { origin: undefined }, { frameId: 4 }]) assert.equal(visit(s).cut, true, JSON.stringify(s));
@@ -136,6 +136,12 @@ targets[0].url = 'u2'; targets[2].url = 'u2'; await wait(450); assert.deepEqual(
 targets[1].attached = true; await wait(450); assert.ok(p.got.some(m => m.t === 'tab' && m.tab === 2)); assert.ok(p.got.some(m => m.t === 'name' && m.title === 'T1'));
 targets.splice(1, 1); await wait(450); assert.ok(p.got.some(m => m.t === 'gone' && m.tab === 2 && m.why === 'closed'));
 evs.onDetach.fire({ tabId: 1 }, 'canceled_by_user'); assert.deepEqual(p.got.at(-1), { t: 'gone', tab: 1, why: 'cancel' });
-p.say({ t: 'show', tab: 1, level: 'small' }); await wait(20); calls = []; p.onDisconnect.fire(); await wait(20);
+// the small card: every picture is taken at once, the newest goes on after a while, also when the page then stands still (27/12: `everyNthFrame` left the card empty)
+const pic = data => evs.onEvent.fire({ tabId: 1 }, 'Page.screencastFrame', { data, sessionId: 6, metadata: { deviceWidth: 1200, deviceHeight: 600 } }), pics = () => p.got.filter(m => m.t === 'frame').map(m => m.data);
+p.got.length = 0; p.say({ t: 'show', tab: 1, level: 'small' }); await wait(20); assert.equal(calls.at(-1), 'Page.startScreencast 1 480'); calls = [];
+pic('a'); pic('b'); pic('c'); assert.deepEqual(calls, Array(3).fill('Page.screencastFrameAck 1')); assert.deepEqual(pics(), []);
+await wait(250); assert.deepEqual(pics(), ['c']); pic('d'); await wait(250); assert.deepEqual(pics(), ['c', 'd']);
+pic('e'); p.say({ t: 'show', tab: 1, level: 'full' }); await wait(20); pic('F'); await wait(250); assert.deepEqual(pics(), ['c', 'd', 'F']); // expanded meanwhile: an old small picture does not cover the sharp one
+p.say({ t: 'show', tab: 1, level: 'small' }); await wait(20); pic('g'); calls = []; p.onDisconnect.fire(); await wait(250); assert.deepEqual(pics(), ['c', 'd', 'F']);
 assert.deepEqual(calls, ['detach 1']); assert.equal(evs.onEvent.size() + evs.onDetach.size(), 0); // the page left: off every tab, nothing left behind
 console.log('live: ok');

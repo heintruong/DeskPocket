@@ -48,7 +48,7 @@ Trang DeskPocket nói chuyện **thẳng** với extension (`externally_connecta
 
 - **`extension/` (mới):** Manifest V3, một quyền duy nhất là `debugger`. Mã extension cố định nhờ `key` trong manifest nên trang biết gọi ai.
 - **`src/live.js` (mới):** nối tới extension khi có lượt đang chạy, đoán tab thuộc card nào, chọn mức hình.
-- **Hai mức:** nhỏ là 480 px, khoảng 5 hình/giây. Phóng to là tối đa 1280 px, tới 60 hình/giây. Card ra khỏi màn hình hoặc app bị ẩn thì ngừng chiếu. Trang vẽ xong một hình thì extension mới lấy hình kế tiếp.
+- **Hai mức:** nhỏ là 480 px, khoảng 5 hình/giây. Phóng to là tối đa 1280 px, tới 60 hình/giây. Card ra khỏi màn hình hoặc app bị ẩn thì ngừng chiếu. Phóng to: trang vẽ xong một hình thì extension mới lấy hình kế tiếp. Card nhỏ: extension nhận mọi hình, cứ 200 ms chuyển hình mới nhất (xem "Sửa sau khi thử trên Windows").
 - **Card:** thêm một loại đi kèm trong `src/beside.js`, cạnh Tiến độ và Thành quả. Không lưu vào file của bàn. `?mock` có một kịch bản với hình giả.
 
 ### Tab nào thuộc card nào
@@ -83,6 +83,24 @@ Trang DeskPocket nói chuyện **thẳng** với extension (`externally_connecta
 
 App ở `?mock` với extension thật, một extension khác đóng vai công cụ mở và điều khiển tab nằm nền: card tự ra và thở; card nhỏ 5 hình/giây, phóng to 58; bấm, gõ phím, gõ tiếng Việt qua bộ gõ, xóa và cuộn đều tới trang; trang chuyển địa chỉ thì vẫn gõ tiếp được; hết lượt thì gỡ khỏi tab và giữ hình; lần test sau dùng lại card. Console không có lỗi.
 
+### Sửa sau khi thử trên Windows (27/12, Windows 11, Edge 159)
+
+Card nhỏ để trống với trang đứng yên, và giữ hình cũ khi trang chỉ vẽ lại vài khung. Nguyên nhân: `everyNthFrame: 12` đếm số lần trang vẽ, trang không vẽ đủ 12 lần thì không có hình. Bản đo trên macOS dùng trang có chuyển động nên không thấy.
+
+| Cách | Hình cuối tới card (6 lần đổi rồi đứng yên) | CPU cả trình duyệt, trang chuyển động liên tục |
+|---|---|---|
+| `everyNthFrame: 12` | 1/6 | 26% một nhân |
+| Báo nhận chậm 200 ms | 2/6: hình tới lúc còn nợ thì Chrome bỏ luôn | 36% |
+| **Báo nhận ngay, extension giữ hình mới nhất (đang dùng)** | 6/6 | 37% |
+
+Không chiếu gì thì trang đó tốn 15%.
+
+| Đầu vào (mức nhỏ) | Kết quả mong đợi |
+|---|---|
+| Nhiều hình tới trong 200 ms | Báo nhận từng hình ngay, chỉ chuyển hình mới nhất |
+| Một hình rồi trang đứng yên | Hình đó vẫn tới card |
+| Đang chờ chuyển thì card phóng to, tab bị gỡ hoặc trang đóng | Bỏ hình đang chờ |
+
 ## Bảo mật
 
 Quyền `debugger` với tới được mọi tab, nên extension tự giới hạn, không trông vào trang:
@@ -99,4 +117,4 @@ Quyền `debugger` với tới được mọi tab, nên extension tự giới h�
 - [x] **2. Giao diện:** card nhỏ, phóng to, điều khiển, công tắc, kịch bản mock. Xem ở sáng và tối.
 - [x] **3. Chạy cả hai với nhau** trên Chrome tạm, có một extension khác đóng vai công cụ.
 - [x] **4. Tài liệu:** UI-SPEC, ARCHITECTURE, CAI-DAT và hai README.
-- [ ] **5. Thử thật**, cần chủ dự án: Chrome thật, `bsk` hoặc Claude in Chrome, rồi Windows.
+- [ ] **5. Thử thật.** Đã xong trên Windows với Edge thật và `bsk` (27/12), cả MCP lẫn dòng lệnh. Còn: Chrome thật, Claude in Chrome, macOS với bản sửa card nhỏ.
