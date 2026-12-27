@@ -30,7 +30,8 @@ test('lệnh theo nền tảng: Windows có PowerShell không sandbox, chỉ ở
   for (const t of CMD) assert.equal(await may('win32', t, { folder: false }), 'deny', t + ', không thư mục');
   for (const m of ['default', 'acceptEdits', 'plan']) assert.equal(await may('win32', 'PowerShell', { permission_mode: m }), undefined, m + ': Claude Code tự quyết');
   for (const m of ['bypassPermissions', 'dontAsk', 'auto', undefined]) assert.equal(await may('win32', 'PowerShell', { permission_mode: m ?? '' }), 'ask', String(m));
-  for (const command of ['git status', 'dir; GIT.exe diff', '& "git" log', 'g""it status', "gi't' status", 'gi`t status', 'gi“t” status', 'dir ."."', 'cat “C:\\x”']) assert.equal(await may('win32', 'PowerShell', { command }), 'ask', command);
+  // `C:\x` chỉ là đường dẫn tuyệt đối trên Windows; máy khác coi nó là tên file trong thư mục làm việc
+  for (const command of ['git status', 'dir; GIT.exe diff', '& "git" log', 'g""it status', "gi't' status", 'gi`t status', 'gi“t” status', 'dir ."."', 'cat “C:x”', ...(WIN ? ['cat “C:\\x”'] : [])]) assert.equal(await may('win32', 'PowerShell', { command }), 'ask', command);
   assert.equal(await may('win32', 'PowerShell', { bypassing: () => true }), 'ask', 'vừa đổi sang bỏ qua hỏi quyền');
   assert.equal(await may('darwin', 'Bash', { permission_mode: 'bypassPermissions' }), undefined);
   let probe; await probeAccount(a => { probe = a.options; return { accountInfo: async () => ({}), supportedModels: async () => [] }; });
