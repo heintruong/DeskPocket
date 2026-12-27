@@ -37,8 +37,8 @@ Một vòng làm việc hoàn chỉnh trên bàn:
 |---|---|
 | Bộ test chạy trên Windows | Giao diện qua 13/14 bài (hỏng `radio-test`). Daemon hỏng 19 ca và có một bài treo quá 100 giây nên chưa có số đủ; phần lớn vì quyền file kiểu Unix, và vì Windows lấy thư mục nhà từ `USERPROFILE` chứ không từ `HOME` |
 | Claude khởi động với `locked()` hiện tại | **Không**: "Sandbox required but unavailable". Phải có `failIfUnavailable: false` trên Windows |
-| `t4c-jira` thật, Haiku, chỉ tìm task | Nối được, 67 công cụ, tìm task thành công |
-| Công cụ có khai là chỉ đọc không | `t4c-jira`: 39/67 công cụ khai `readOnly`. `bsk mcp`: 11 công cụ, không cái nào khai |
+| Jira thật, Haiku, chỉ tìm task | Nối được, 67 công cụ, tìm task thành công |
+| Công cụ có khai là chỉ đọc không | `jira`: 39/67 công cụ khai `readOnly`. `bsk mcp`: 11 công cụ, không cái nào khai |
 | Chế độ "Bỏ qua hỏi quyền", chỉ có `canUseTool` | Lệnh ghi **chạy luôn, không hỏi** |
 | Như trên, thêm hook `PreToolUse` trả `ask` | Thẻ hiện, lệnh không chạy. Đúng trên cả macOS và Windows |
 
@@ -48,13 +48,13 @@ Chưa đo: Claude điều khiển web qua `bsk`, `jira_add_comment_with_images`,
 
 ### MCP: nạp máy chủ người dùng đã cài, như Claude Code
 
-Daemon đọc máy chủ khai ở mức người dùng trong cấu hình của instance (`~/.claude.json`, hay `.claude.json` trong thư mục instance) và đưa vào `mcpServers`. `t4c-jira`, `bsk` và máy chủ khác đều đi đường này. Chưa nạp ở bản đầu: connector của claude.ai, máy chủ do plugin mang theo.
+Daemon đọc máy chủ khai ở mức người dùng trong cấu hình của instance (`~/.claude.json`, hay `.claude.json` trong thư mục instance) và đưa vào `mcpServers`. `jira`, `bsk` và máy chủ khác đều đi đường này. Chưa nạp ở bản đầu: connector của claude.ai, máy chủ do plugin mang theo.
 
-### Jira: dùng lại máy chủ `t4c-jira` đang có
+### Jira: dùng lại máy chủ MCP đang có
 
-Chủ dự án (24/12): Jira nằm trên site riêng của công ty, và Claude Code hằng ngày đã thao tác qua máy chủ MCP `t4c-jira`. Vì vậy **không** tự viết công cụ Jira và **không** có ô dán token.
+Chủ dự án (24/12): Jira nằm trên site riêng của công ty, và Claude Code hằng ngày đã thao tác qua một máy chủ MCP. Vì vậy **không** tự viết công cụ Jira và **không** có ô dán token.
 
-Đã xem lịch sử Claude Code trên Mac này (chỉ đếm tên công cụ và tên trường): 309 lần gọi, tất cả từ các phiên SSH, thư mục `C:\workspace\…`. Tức là `t4c-jira` được cài trên một **máy Windows**, trên Mac này không có.
+Đã xem lịch sử Claude Code trên Mac này (chỉ đếm tên công cụ và tên trường): 309 lần gọi, tất cả từ các phiên SSH, thư mục `C:\workspace\…`. Tức là máy chủ Jira được cài trên một **máy Windows**, trên Mac này không có.
 
 - `strictMcpConfig` giữ nguyên: chỉ máy chủ do daemon đưa vào mới được nạp.
 - Cấu hình nằm trong `.mcp.json` của dự án thì là lệnh do repo quyết định, nên phải hiện lệnh cho người dùng đồng ý một lần. Lệnh đổi thì hỏi lại.
@@ -88,7 +88,7 @@ Nội dung task và trang web là dữ liệu chưa đáng tin: chữ trong đó
 | `jira_delete_issue` | Từ chối |
 | Công cụ Jira khác | Hỏi từng lần |
 | Công cụ của máy chủ MCP khác | Hỏi; người dùng có thể cho phép công cụ đó, hoặc mọi công cụ của máy chủ đó, trong cả card |
-| Máy không có `t4c-jira` | Card vẫn chạy, báo "Chưa nối Jira" |
+| Máy không có `jira` | Card vẫn chạy, báo "Chưa nối Jira" |
 | Mã task sai dạng (`ABC-1/../x`) | Từ chối, không gọi Jira |
 
 ## Các lát
@@ -215,14 +215,14 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
-| `t4c-jira`: `jira_search`, `jira_get_issue`, `jira_get_issue_images`, `jira_get_transitions` | Chạy luôn |
-| Công cụ `t4c-jira` khác (comment, đổi trạng thái, tải file, xóa, tên lạ) | Từ chối, kèm câu cho Claude |
+| `jira`: `jira_search`, `jira_get_issue`, `jira_get_issue_images`, `jira_get_transitions` | Chạy luôn |
+| Công cụ `jira` khác (comment, đổi trạng thái, tải file, xóa, tên lạ) | Từ chối, kèm câu cho Claude |
 | `issue_key` là `ABC-1/../x`, `ABC-1-2/../x`, `ABC-1-`, `ABC-1\n`, rỗng, số, mảng; hoặc thiếu ở ba công cụ `jira_get_…` | Từ chối, máy chủ không được gọi |
 | `issue_key` là `DEV-142`, `dev-142`, `A1_B-7`, `ABC-1-2`; `jira_search` không có `issue_key` | Cho qua |
 | Công cụ của `bsk`; công cụ tên `jira_…`, `bsk_…` (kể cả viết hoa) ở máy chủ khác | Hỏi từng lần; trang gửi "cả card" thì coi như từ chối |
 | Công cụ của máy chủ khác | Hỏi; "cả card" thì lần sau cùng công cụ đó không hỏi, công cụ khác vẫn hỏi |
 | Đã cho phép cả card, rồi hỏi ở nhánh, ở card khác, hay ở card mở lại từ file | Hỏi lại |
-| `mcp__t4c-jira-x__jira_search`, `mcp__other__jira_search`, `mcp__T4C-Jira__jira_search`, `mcp__t4c-jira__Jira_Search`, `mcp__t4c-jira___jira_search` | Không chạy luôn |
+| `mcp__jira-x__jira_search`, `mcp__other__jira_search`, `mcp__Jira__jira_search`, `mcp__jira__Jira_Search`, `mcp__jira___jira_search` | Không chạy luôn |
 | `mcp__x` (không có tên công cụ) | Hỏi, không có "cả card" |
 | `mcp__desk__document`, `mcp__desk__list` | Như cũ: không hỏi |
 
@@ -230,8 +230,8 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
-| Gọi `mcp__t4c-jira__jira_search` | `› t4c-jira · jira_search` |
-| Lời gọi bị hook chặn | Daemon gửi mã (`⊘ jira-write …`, `⊘ jira-key …`; từ lát 3 `jira-write` không còn), giao diện chọn lời: "✕ Đã chặn t4c-jira · jira_add_comment: DeskPocket chưa ghi vào Jira" |
+| Gọi `mcp__jira__jira_search` | `› jira · jira_search` |
+| Lời gọi bị hook chặn | Daemon gửi mã (`⊘ jira-write …`, `⊘ jira-key …`; từ lát 3 `jira-write` không còn), giao diện chọn lời: "✕ Đã chặn jira · jira_add_comment: DeskPocket chưa ghi vào Jira" |
 | Công cụ trả lỗi có chữ bắt đầu bằng `⊘` | Vẫn đứng sau `✕`, không giả được dòng chặn |
 | Tên có `<b>` hay ký tự đảo chiều | Hiện nguyên chữ, không chạy |
 
@@ -242,9 +242,9 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18. Co
 | Xin quyền một công cụ MCP | Dữ liệu có tên máy chủ, tên công cụ, mọi tham số; giá trị chữ giữ nguyên, còn lại là JSON |
 | Tham số quá 300 dòng hay 20.000 ký tự | Có số dòng không hiện (từ lát 3, ghi Jira thì hiện đủ) |
 | `forCard` | Chỉ có khi được chọn "cả card" |
-| `t4c-jira` có khai mà `init` báo không nối được | `update {jira: 'off'}` ở mọi lượt; nối lại được thì `null` |
-| Không khai `t4c-jira`, câu có chữ "Jira" | `update {jira: 'off'}` |
-| Không khai `t4c-jira`, câu không nhắc tới | Không báo gì |
+| `jira` có khai mà `init` báo không nối được | `update {jira: 'off'}` ở mọi lượt; nối lại được thì `null` |
+| Không khai `jira`, câu có chữ "Jira" | `update {jira: 'off'}` |
+| Không khai `jira`, câu không nhắc tới | Không báo gì |
 
 **Đã kiểm (25/12):** mọi dòng trong các bảng trên có ca ở `daemon/test/mcp.test.mjs`, `translate.test.mjs`, `locks-real.test.mjs` hoặc `scripts/md-test.mjs`; `mcp-real.test.mjs` và `locks-real.test.mjs` chạy Claude Code thật với model giả. Đã xem thẻ, dòng bị chặn và "Chưa nối Jira" trên trình duyệt, sáng và tối.
 
@@ -253,7 +253,7 @@ Phiên chính đã thử thật trên bản trước khi sửa theo review (`e59
 | Việc | Kết quả |
 |---|---|
 | Bộ test daemon, 302 ca | Qua hết ở macOS và Windows (Windows: 298 qua, 4 bỏ qua) |
-| Haiku với `t4c-jira` thật: "Việc của tôi hôm nay" | Gọi `jira_search` rồi `list`, `ref` đúng mã task |
+| Haiku với Jira thật: "Việc của tôi hôm nay" | Gọi `jira_search` rồi `list`, `ref` đúng mã task |
 | Card tách ra từ một dòng | Đọc được task |
 | Nhờ comment vào task | Bị chặn |
 | Tham số của ba công cụ `jira_get_…` thật | Nhận `issue_key` và vài tham số đọc, không có tham số ghi file. `jira_get_issue_images` trả ảnh trong câu trả lời |
@@ -268,7 +268,7 @@ Phiên chính thử lại trên bản đã sửa theo review (`d16b010`):
 | Haiku, mọi việc chưa xong kèm tóm tắt | 27 dòng, đủ |
 | Nhờ comment vào một mã không có thật | Bị chặn, card báo bằng tiếng Việt |
 
-**Hạn chế:** khai báo 67 công cụ của `t4c-jira` làm câu đầu của mỗi card tốn khoảng 29.000 token (các câu sau đọc từ cache). **Đã sửa 25/12** bằng `ToolSearch`: chỉ nạp công cụ khi cần ([ARCHITECTURE](../ARCHITECTURE.md), mục rủi ro đã biết). Đã đo với Haiku và Jira thật, chỉ đọc ([số đo](2026-12-25-trung-lap.md)).
+**Hạn chế:** khai báo 67 công cụ Jira làm câu đầu của mỗi card tốn khoảng 29.000 token (các câu sau đọc từ cache). **Đã sửa 25/12** bằng `ToolSearch`: chỉ nạp công cụ khi cần ([ARCHITECTURE](../ARCHITECTURE.md), mục rủi ro đã biết). Đã đo với Haiku và Jira thật, chỉ đọc ([số đo](2026-12-25-trung-lap.md)).
 
 **Chưa kiểm:**
 - `bsk` thật. Máy chủ HTTP cần đăng nhập OAuth. Máy có cấu hình quản lý của công ty.
@@ -281,11 +281,11 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18 và
 
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
-| `t4c-jira`, bốn công cụ đọc | Chạy luôn |
-| `t4c-jira`: comment, sửa comment, đổi trạng thái, tên lạ, viết hoa khác | Hỏi từng lần. Trang gửi "cả card" hay "cả máy chủ" thì coi như từ chối |
-| `t4c-jira`: `jira_delete_issue` | Từ chối, mã `jira-delete`, máy chủ không được gọi |
-| `issue_key` sai dạng ở bất kỳ công cụ `t4c-jira` nào; thiếu ở ba công cụ `jira_get_…` | Từ chối, mã `jira-key` |
-| Công cụ ghi của `t4c-jira` không có `issue_key` | Hỏi từng lần |
+| `jira`, bốn công cụ đọc | Chạy luôn |
+| `jira`: comment, sửa comment, đổi trạng thái, tên lạ, viết hoa khác | Hỏi từng lần. Trang gửi "cả card" hay "cả máy chủ" thì coi như từ chối |
+| `jira`: `jira_delete_issue` | Từ chối, mã `jira-delete`, máy chủ không được gọi |
+| `issue_key` sai dạng ở bất kỳ công cụ `jira` nào; thiếu ở ba công cụ `jira_get_…` | Từ chối, mã `jira-key` |
+| Công cụ ghi của `jira` không có `issue_key` | Hỏi từng lần |
 | Máy chủ khác, công cụ thường (`bsk`, `notes`…), kể cả tên trùng bốn công cụ đọc | Hỏi; có "công cụ này trong card" và "mọi công cụ của máy chủ trong card" |
 | Máy chủ khác, công cụ `jira_…` không thuộc nhóm đọc (không phân biệt hoa thường) | Hỏi từng lần, kể cả khi đã cho phép cả máy chủ |
 | Cho phép công cụ trong card | Lần sau cùng công cụ không hỏi; công cụ khác của máy chủ đó vẫn hỏi |
@@ -318,7 +318,7 @@ Luật và lý do: [ARCHITECTURE.md](../ARCHITECTURE.md) mục 7, điểm 18 và
 
 Một lệnh cài: `node scripts/setup.mjs` (cũng dùng để cập nhật). Một lệnh chạy: `node daemon/server.js`. Hướng dẫn: [CAI-DAT.md](../CAI-DAT.md). Lệnh cài chạy bằng `node` chứ không phải `npm run`, vì PowerShell có thể chặn `npm.ps1`.
 
-**Chủ dự án chốt 25/12:** việc cài đặt không dính với Claude. Agent được chọn khi thêm tab, nên chưa có agent thì báo ở đó; người chưa có agent vẫn xem được bản mẫu (`?mock`). Vì vậy lệnh cài thôi kiểm đăng nhập, `t4c-jira` và `bsk`.
+**Chủ dự án chốt 25/12:** việc cài đặt không dính với Claude. Agent được chọn khi thêm tab, nên chưa có agent thì báo ở đó; người chưa có agent vẫn xem được bản mẫu (`?mock`). Vì vậy lệnh cài thôi kiểm đăng nhập, Jira và `bsk`.
 
 | Đầu vào | Đầu ra mong đợi |
 |---|---|
@@ -335,5 +335,5 @@ Một lệnh cài: `node scripts/setup.mjs` (cũng dùng để cập nhật). M�
 
 1. **Đăng nhập khi đưa cho người khác.** [ARCHITECTURE.md](../ARCHITECTURE.md) mục 2 đã chốt: trước khi phát hành cho người khác phải chuyển sang API key hoặc được Anthropic duyệt. Đồng nghiệp dùng đăng nhập Claude Code của chính họ, trên máy của họ, có tính là "phát hành" không?
    - Hai điều kiện khác cũng ghi là phải xong trước khi có người dùng khác: lệnh `Bash` có `git` luôn hỏi quyền (mục 7, chưa làm; không ảnh hưởng Windows vì ở đó không có `Bash`, nên hướng dẫn chỉ nói về Windows), và nguồn nhạc của radio (README, đang phát thẳng từ máy chủ của Purrple Cat).
-2. Đồng nghiệp đã có tài khoản Claude, `t4c-jira`, `bsk` và quyền đọc repo chưa; ai thử đầu tiên.
+2. Đồng nghiệp đã có tài khoản Claude, máy chủ Jira, `bsk` và quyền đọc repo chưa; ai thử đầu tiên.
 3. ~~`Bash` trên Windows.~~ Đã quyết 25/12: lệnh chạy bằng PowerShell, có hỏi quyền ([plan](2026-12-25-trung-lap.md), lát C).
