@@ -1,6 +1,6 @@
 # Xem mọi file agent làm ra: ảnh, PDF, video, âm thanh
 
-**Trạng thái:** đã duyệt 28/12 (chủ dự án: "Duyệt, làm đi"). Ba giai đoạn xong cùng ngày, chưa commit. Kết quả thử ở cuối file.
+**Trạng thái:** đã duyệt 28/12 (chủ dự án: "Duyệt, làm đi"). Ba giai đoạn xong cùng ngày. Kết quả thử ở cuối file.
 
 ## Mục tiêu
 
