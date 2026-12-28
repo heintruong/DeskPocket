@@ -4,6 +4,7 @@ import http from 'node:http';
 import fs, { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { VERSION, FROM_UI, check } from '../src/wire.js';
@@ -11,13 +12,14 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { checkHost, checkOrigin, newToken, staticPath } from './security.js';
 import { createAccounts } from './accounts.js';
 import { sweep } from './rundir.js';
+import { byteRange } from './made.js';
 
 const args = process.argv.slice(2);
 const portAt = args.indexOf('--port');
 const PORT = portAt >= 0 ? Number(args[portAt + 1]) : 5180;
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) { console.error('--port phải là số nguyên từ 1 đến 65535.'); process.exit(1); }
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm' };
 const TOKEN = newToken();
 const MAX_BODY = 1024 * 1024;
 /**
@@ -27,7 +29,7 @@ const MAX_BODY = 1024 * 1024;
  */
 const APP = {
   'Content-Security-Policy': ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com',
-    "img-src 'self' data:", "connect-src 'self'", 'media-src https://purrplecat-audio.pages.dev', "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
+    "img-src 'self' data:", "connect-src 'self'", "media-src 'self' https://purrplecat-audio.pages.dev", "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
   'X-Frame-Options': 'DENY',
 };
 const FRAME = {
@@ -155,6 +157,30 @@ function shot(res, id) {
 /** Đang được nạp làm khung hay đối tượng nhúng trong trang khác. @param {import('node:http').IncomingMessage} req */
 const framed = (req) => ['iframe', 'frame', 'embed', 'object', 'fencedframe'].includes(String(req.headers['sec-fetch-dest']));
 
+/**
+ * File mà một card tạo hoặc sửa: `/made/<id card>/<đường dẫn>`. Được phép xem gì: `made` trong daemon/sessions.js. Nội dung do agent hay người ngoài làm ra: kiểu theo chữ ký, mở riêng ra
+ * không chạy được gì, không nạp được làm khung. Trừ PDF: trình xem của trình duyệt chỉ chạy trong khung không `sandbox`, nên nó chỉ được nằm trong trang của chính daemon.
+ * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {string} rest phần sau `/made/`
+ */
+function made(req, res, rest) {
+  const cut = rest.indexOf('/');
+  let file;
+  try { file = decodeURIComponent(rest.slice(cut + 1)); } catch { return json(res, 404); }
+  const f = cut > 0 ? accounts.made(rest.slice(0, cut), file) : null;
+  if (!f) return json(res, 404);
+  const pdf = f.kind === 'pdf', r = byteRange(req.headers.range, f.size);
+  if ((!pdf && framed(req)) || r === 'none') {
+    fs.closeSync(f.fd);
+    return json(r === 'none' ? res.setHeader('Content-Range', `bytes */${f.size}`) : res, r === 'none' ? 416 : 403);
+  }
+  const { start, end } = r ?? { start: 0, end: f.size - 1 }, size = end - start + 1;
+  res.writeHead(r ? 206 : 200, { 'Content-Type': f.mime, 'Content-Length': size, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    ...(r ? { 'Content-Range': `bytes ${start}-${end}/${f.size}` } : {}), ...(pdf ? { 'X-Frame-Options': 'SAMEORIGIN' } : { 'Content-Security-Policy': "default-src 'none'; sandbox" }) });
+  const from = fs.createReadStream('', { fd: f.fd, start, end });
+  from.on('end', () => { if (from.bytesRead < size) res.destroy(); }); // file vừa bị cắt ngắn: bên kia không chờ mãi phần còn lại
+  pipeline(from, res, () => {}); // bên kia bỏ đi giữa chừng (tua video) thì file được đóng
+}
+
 /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
 function handle(req, res) {
   if (!checkHost(req.headers.host, PORT)) return json(res, 403);
@@ -164,6 +190,7 @@ function handle(req, res) {
   if (req.method === 'POST' && url === '/blob') return hasCookie(req) ? blob(req, res) : json(res, 401);
   if (req.method !== 'GET') return json(res, 404);
   if (url.startsWith('/shot/')) return !hasCookie(req) ? json(res, 401) : fromOtherSite(req) || framed(req) ? json(res, 403) : shot(res, url.slice(6));
+  if (url.startsWith('/made/')) return !hasCookie(req) ? json(res, 401) : fromOtherSite(req) ? json(res, 403) : made(req, res, url.slice(6));
   const file = staticPath(ROOT, url);
   if (!file) return json(res, 404);
   const frame = file === path.join(ROOT, 'src', 'frame.html');

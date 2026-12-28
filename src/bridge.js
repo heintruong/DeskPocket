@@ -17,6 +17,9 @@ const CODES = {
   'closed-shut': 'Không ghi được file Đã đóng nên chưa cất card này. Card vẫn ở trên bàn.',
   'closed-big': 'Nhánh này quá lớn nên không cất một lần được. Hãy đóng từng card con trước.',
   'closed-stuck': 'Không lưu được một card của nhánh này nên chưa cất. Card vẫn ở trên bàn.',
+  'made-none': 'Card này không còn giữ file đó nữa.',
+  'made-gone': 'File không còn ở chỗ cũ.',
+  'made-open': 'Máy không mở được trình quản lý file.',
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
@@ -262,7 +265,7 @@ const ON = {
   turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text, atts: asked.get(m.id) }); asked.delete(m.id); },
   unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
-  attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path }); },
+  attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
   shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
@@ -328,6 +331,9 @@ export const backend = {
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
   shot: shotUrl, // địa chỉ ảnh gốc của một ảnh do công cụ trả về; có thể không còn
+  // địa chỉ một file card làm ra; `at` đổi là file đã đổi. `card.id` là id của daemon, có cả khi `desk.restore` đang dựng card, trước lúc trang này ghi nó vào `idOf`
+  made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,
+  reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy
   blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {
     const id = idOf.get(card);

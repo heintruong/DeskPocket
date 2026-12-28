@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 14;
+export const VERSION = 15;
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
@@ -15,6 +15,7 @@ export const FROM_UI = {
   'acct-cancel': ['acct'], 'acct-check': ['acct'], view: ['acct', 'view'],
   thumb: ['acct', 'card', 'shot', 'data'], // bản nhỏ của một ảnh, do trang làm từ bản gốc ở `GET /shot/<id>`; `data`: data URL, dạng ở `isThumb` (src/record.js)
   auto: ['cmd', 'mcp'], // công tắc tự cho phép lệnh, công cụ MCP: trang gửi mỗi khi nối vào và mỗi khi đổi; daemon không lưu
+  reveal: ['acct', 'card', 'path'], // chỉ ra một file của card trong trình quản lý file của máy, không mở nó; `path`: đúng như ở `changes` hoặc `artifacts` của card. Từ chối: MADE_CODES
   reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
 };
 
@@ -30,6 +31,8 @@ export const FROM_DAEMON = {
   root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],
   shot: ['card', 'id', 'tool'], // một ảnh do công cụ MCP `tool` trả về, tải ở `GET /shot/<id>`; `id` null kèm `code` (SHOT_CODES) là ảnh không hiện được
+  // `attach.kind` md, html: `content` là nội dung. image, pdf, video, audio (FILES của src/artifact.js): file card tạo ra, `content` rỗng, `id` là `path`, có thêm `size` (byte)
+  // và `at` (lúc sửa, ms); lấy ở `GET /made/<id card>/<path>`, mỗi đoạn của `path` qua encodeURIComponent. Cùng `id` là file đó vừa đổi
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
@@ -47,6 +50,10 @@ export const ATT_CODES = ['att-too-big', 'att-huge', 'att-empty', 'att-full', 'a
 
 // Ảnh công cụ trả về, cỡ mỗi ảnh như MAX_FILE: số ảnh mỗi lượt · ký tự của một bản nhỏ. Mã: quá 5 MB hoặc 40 triệu điểm ảnh · không phải PNG, JPEG, GIF, WebP · quá số ảnh.
 export const MAX_SHOTS = 12, MAX_THUMB = 64 * 1024, SHOT_CODES = ['shot-big', 'shot-bad', 'shot-many'];
+
+// File card tạo ra để xem trong app: số sản phẩm loại file mỗi card; quá thì chỉ nằm trong `changes`, nơi dòng không so được từng dòng (`hidden`) và file còn đó có thêm
+// `kind` (một loại của FILES, hoặc 'other'), `size`, `at`. Mã từ chối `reveal`: không phải file của card (hoặc đã trỏ ra ngoài thư mục, hoặc card không còn) · file hay thư mục không còn · máy không mở được trình quản lý file.
+export const MAX_MADE = 12, MADE_CODES = ['made-none', 'made-gone', 'made-open'];
 
 // `closed-…`: cùng chuyện đó với file kho "Đã đóng", nằm ở `closed.note` để không che mã của bàn.
 // Bản lưu của bàn: file hỏng · do bản DeskPocket mới hơn ghi (cả hai được để sang bên) · không đọc được nên không ghi đè. `view` bị từ chối: quá cỡ · sai hình dạng.

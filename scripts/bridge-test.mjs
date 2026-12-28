@@ -31,11 +31,11 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 14, accounts: two });
+const welcome = () => got('welcome', { version: 15, accounts: two });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
-got('welcome', { version: 14, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
+got('welcome', { version: 15, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 // công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
@@ -187,6 +187,11 @@ desk.attach = (c, d) => calls.push(['attach', c, d]);
 got('attach', { card: 'd2', id: 'docs/a.md', kind: 'md', title: 'a.md', content: '# A', path: 'docs/a.md', quiet: false });
 got('attach', { card: 'lạ', id: 'x', kind: 'md', title: 'x', content: 'x' });
 assert.deepEqual(calls.filter(c => c[0] === 'attach'), [['attach', r, { id: 'docs/a.md', kind: 'md', title: 'a.md', content: '# A', path: 'docs/a.md' }]]);
+// file card làm ra: cỡ và lúc sửa đi theo; địa chỉ mã hóa từng đoạn của đường dẫn, `at` đổi là địa chỉ đổi
+const pic = { id: 'out/a b#.png', kind: 'image', title: 'a b#.png', content: '', path: 'out/a b#.png', size: 7, at: 5 };
+got('attach', { card: 'd2', ...pic });
+assert.deepEqual(calls.filter(c => c[0] === 'attach').at(-1), ['attach', r, pic]);
+assert.equal(backend.made({ id: 'd2' }, 'biểu đồ/a b#?.png', 5), '/made/d2/bi%E1%BB%83u%20%C4%91%E1%BB%93/a%20b%23%3F.png?v=5');
 
 // danh sách: tới đúng card, từ đó không gửi gì đi cho tới khi người dùng bấm
 desk.list = (c, d) => calls.push(['list', c, d]); sent = [];

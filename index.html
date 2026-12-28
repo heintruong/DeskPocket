@@ -592,7 +592,24 @@ body.no-chars #modal{padding:0}
 .flist{display:flex;flex-direction:column;gap:4px;margin-top:8px}
 .flist small,.dvl small{flex:none;font-size:11px;color:var(--muted)}
 .flist .art{align-self:flex-start;color:var(--muted)}
-.flist div{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
+.flist div,.flist .frow{display:flex;align-items:center;gap:6px;font-size:12px;min-width:0}
+.flist .frow{width:100%;padding:0;border:0;border-radius:6px;background:none;text-align:left}
+.flist .frow:hover{background:var(--card)}.flist .frow:hover code{color:var(--peri-t)}
+/* a file the agent made (mediaHtml, fileThumb in src/beside.js): a picture fits its box, a click shows it at its own size */
+.picv{display:flex;overflow:auto;border:1px solid var(--hair);border-radius:10px;background:var(--code);container-type:size}
+.picv .zoom{margin:auto;flex:none;display:block;padding:0;border:0;background:none;cursor:zoom-in}
+.picv img{display:block;max-width:calc(100cqw - 2px);max-height:calc(100cqh - 2px)}
+.picv.actual .zoom{cursor:zoom-out}.picv.actual img{max-width:none;max-height:none}
+.picv:fullscreen{border:0;border-radius:0;background:var(--bg)}
+.vidv{display:block;width:100%;border-radius:10px;background:var(--code);object-fit:contain}
+.audv{display:block;width:100%}
+.panel.wide .view>:is(.picv,.vidv,.pdfv){flex:1;min-height:0;height:auto}
+.dvr .picv{height:50vh}.dvr .vidv{max-height:50vh}
+.dvh .sp~.btn{flex:none}
+.fbox{display:flex;flex-direction:column;align-items:center;gap:6px;padding:28px 20px;border:1px solid var(--hair);border-radius:12px;background:var(--code);text-align:center}
+.fbox>svg{width:34px;height:34px;color:var(--accent)}
+.fbox b{font-size:13px;overflow-wrap:anywhere}.fbox small{font-size:11.5px;color:var(--muted)}
+.fbox p{margin:0;font-size:12.5px;color:var(--muted)}.fbox .btn{margin-top:6px}
 .kids{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .kids .kl{font-size:11.5px;color:var(--muted);margin-right:2px}
 .kids button{display:flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:8px;border:1px solid var(--line);background:var(--card);font-size:12px;color:var(--text);max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -653,6 +670,12 @@ body.no-chars #modal{padding:0}
 #modal:has(.panel.wide){padding:10px 0}.panel.wide .chibi{display:none} /* the height is what runs out first: the character waits on the desk */
 .thumb{margin-top:8px;height:180px;border:1px solid var(--hair);border-radius:9px;overflow:hidden}
 .thumbf{width:300%;height:300%;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}
+.mthumb{background:var(--card);pointer-events:none}
+.mthumb>*{display:block;width:100%;height:100%;object-fit:contain}
+.fileth{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:8px;padding:18px 10px;border:1px solid var(--rim);border-radius:9px;background:var(--card);text-align:center}
+.fileth svg{width:28px;height:28px;color:var(--accent)}
+.fileth span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.fileth small{font-size:11px;color:var(--muted)}
 #qbar{position:fixed;transform:translateX(-50%);z-index:35;display:flex;gap:6px;animation:fadein .15s}
 #qbar[hidden],#qbar [hidden]{display:none}
 #qbar .btn{height:28px;box-shadow:var(--shadow-hi);white-space:nowrap}

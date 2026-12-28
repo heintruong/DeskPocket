@@ -79,7 +79,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
     accts.set(id, a);
     return a;
   }
@@ -265,6 +265,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     blobs: (id) => accts.get(id)?.store,
     /** Ảnh gốc do công cụ trả về, undefined khi không còn. @param {string} id */
     shot: (id) => shots.get(id),
+    /** File `path` mà card `card` đã tạo hay sửa, mở sẵn để đọc; null khi không được xem. Id card không trùng giữa các tab. @param {string} card @param {string} path */
+    made(card, path) { for (const a of accts.values()) { const f = a.sessions.made(card, path); if (f) return f; } return null; },
     /** Hỏi lại các tài khoản có lần hỏi gần nhất cũ hơn `maxAgeMs`, hoặc đang chưa đăng nhập (có thể vừa đăng nhập ở terminal). */
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
     /** Một trang vừa nối: phát lại mọi bàn. Gọi trước khi trang gửi được câu nào. */

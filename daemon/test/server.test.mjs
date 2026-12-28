@@ -7,8 +7,9 @@ import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { png, pad } from './fixtures/files.mjs';
 
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
 let home, tmp, port, child, cookie, err = '';
@@ -171,7 +172,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 14, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 15, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
   res.destroy();
   await new Promise(r => setTimeout(r, 50));
@@ -187,7 +188,7 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
   const csp = r.headers['content-security-policy'];
   assert.equal(r.headers['x-frame-options'], 'DENY');
   assert.equal(r.headers['x-content-type-options'], 'nosniff');
-  for (const d of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "connect-src 'self'", 'media-src https://purrplecat-audio.pages.dev', "frame-src 'self'", "form-action 'none'"]) assert.ok(csp.split('; ').includes(d), d);
+  for (const d of ["default-src 'none'", "script-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "connect-src 'self'", "media-src 'self' https://purrplecat-audio.pages.dev", "frame-src 'self'", "form-action 'none'"]) assert.ok(csp.split('; ').includes(d), d);
   for (const dest of ['iframe', 'frame', 'embed', 'object', 'fencedframe']) for (const p of ['/', '/index.html', '/?mock', '/src/app.js'])
     assert.equal((await req(p, { headers: { 'sec-fetch-dest': dest } })).code, 403, dest + p);
   assert.equal((await req('/', { headers: { 'sec-fetch-dest': 'document' } })).code, 200);
@@ -237,4 +238,64 @@ test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ
   for (let i = 0; i < 200 && had().length > 1; i++) await new Promise(r => setTimeout(r, 5));
   assert.deepEqual(had(), [link]);
   assert.ok(fs.existsSync(path.join(tmp, live)) && fs.existsSync(path.join(tmp, 'dp-test-abcdef')) && fs.existsSync(path.join(out, 'x')));
+});
+
+test('/made: chỉ file của card đang trên bàn, chỉ loại xem được, đúng các lớp của /shot; Range; PDF là thứ duy nhất nạp được trong khung', async () => {
+  const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); await gone;
+  const work = path.join(fs.realpathSync.native(home), 'dự án 1'), out = path.join(home, 'ngoai2'), body = Buffer.concat([pad('\0\0\0\x20ftypisom'), Buffer.from(Array.from({ length: 968 }, (_, i) => i % 251))]);
+  for (const d of [path.join(work, 'biểu đồ'), out]) fs.mkdirSync(d, { recursive: true });
+  const chart = `biểu đồ/doanh thu #1${process.platform === 'win32' ? '' : '?'} 50%.png`; // Windows không cho `?` trong tên file
+  const files = { [chart]: png(3, 2), 'phim.mp4': body, 'bao.pdf': pad('%PDF-1.7'), 'nhac.mp3': pad('ID3\x04'), 've.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>', 'a.txt': 'chữ', 'x.zip': pad('PK\x03\x04'), 'gia.png': '<!doctype html><script>1</script>', 'token.png': png(1, 1), 'lạ.png': png(1, 1) };
+  for (const [f, b] of Object.entries(files)) fs.writeFileSync(path.join(work, f), b);
+  fs.writeFileSync(path.join(out, 'ngoai.png'), png(1, 1)); fs.symlinkSync(out, path.join(work, 'ra'), 'junction');
+  if (!WIN) fs.symlinkSync(path.join(out, 'ngoai.png'), path.join(work, 'link.png'));
+  const listed = [...Object.keys(files).filter(f => !['lạ.png', 'nhac.mp3'].includes(f)), 'mất.png', 'ra/ngoai.png', 'link.png', '../ngoai2/ngoai.png', path.join(out, 'ngoai.png')];
+  const card = (id, folder) => ({ id, type: 'work', status: 'done', title: 'T', cfg: { model: 'opus', effort: 'low', mode: 'ask', folder }, turns: [], queue: [], changes: listed.map(path => ({ path, status: 'added', lines: [] })),
+    artifacts: [{ id: 'nhac.mp3', kind: 'audio', title: 'nhac.mp3', path: 'nhac.mp3', size: 32, at: 1, versions: [{ content: '' }] }] });
+  fs.writeFileSync(path.join(home, '.deskpocket', 'desk-claude.json'), JSON.stringify({ version: 1, n: 3, view: { cards: {}, notes: [] }, cards: [card('d1', work), card('d2', path.join(home, 'không còn')), card('d3', null)] }));
+  await start(); cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
+  const sse = await req('/events', { headers: { cookie }, keep: true }); let seen = ''; sse.res.on('error', () => {});
+  await new Promise(r => sse.res.on('data', c => { seen += c; if (seen.includes('"t":"closed"')) r(); }));
+  const url = (f, id = 'd1') => `/made/${id}/${f.split('/').map(encodeURIComponent).join('/')}`;
+  const get = (f, headers = {}, id) => new Promise((ok, no) => http.get({ host: '127.0.0.1', port, path: f.startsWith('/made') ? f : url(f, id), headers: { host: `localhost:${port}`, cookie, 'sec-fetch-site': 'same-origin', ...headers } }, r => { const l = []; r.on('data', c => l.push(c)).on('end', () => ok({ code: r.statusCode, headers: r.headers, body: Buffer.concat(l) })).on('error', no); }).on('error', no));
+  const SAFE = "default-src 'none'; sandbox";
+  // ai hỏi
+  assert.deepEqual([(await get(chart, { cookie: '' })).code, (await get(chart, { cookie: 'dp=sai' })).code], [401, 401]);
+  for (const h of [{ origin: 'http://evil.com' }, { origin: `http://localhost:${port + 1}` }, { 'sec-fetch-site': 'same-site' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': 'none' }, { host: 'evil.com' }]) assert.equal((await get(chart, h)).code, 403, JSON.stringify(h));
+  assert.equal((await req(url(chart), { method: 'POST', headers: { cookie, origin: origin() } })).code, 404, 'chỉ GET');
+  // hỏi gì
+  for (const id of ['d2', 'd3', 'd9', '__proto__', '']) assert.equal((await get(chart, {}, id)).code, 404, 'card ' + id);
+  for (const f of ['lạ.png', 'mất.png', 'ra/ngoai.png', 'link.png', path.join(out, 'ngoai.png'), 'a.txt', 'x.zip', 'gia.png', 'token.png', 'biểu đồ']) assert.equal((await get(f)).code, 404, f);
+  for (const p of ['/made/d1/..%2Fngoai2%2Fngoai.png', '/made/d1/../ngoai2/ngoai.png', '/made/d1/%2e%2e/ngoai2/ngoai.png', '/made/d1/%zz', '/made/d1/a%00.png', '/made/d1/', '/made/d1', '/made/']) assert.equal((await get(p)).code, 404, p);
+  // xem được: kiểu theo chữ ký, không chạy được gì, không nạp được làm khung
+  for (const [f, mime, dest] of [[chart, 'image/png', 'image'], ['ve.svg', 'image/svg+xml', 'image'], ['phim.mp4', 'video/mp4', 'video'], ['nhac.mp3', 'audio/mpeg', 'audio']]) {
+    const r = await get(f, { 'sec-fetch-dest': dest }), h = r.headers;
+    assert.deepEqual([r.code, h['content-type'], h['content-security-policy'], h['x-content-type-options'], h['cache-control'], h['accept-ranges'], h['content-length']], [200, mime, SAFE, 'nosniff', 'no-store', 'bytes', String(Buffer.from(files[f]).length)], f);
+    assert.ok(r.body.equals(Buffer.from(files[f])), f);
+    for (const d of ['iframe', 'frame', 'embed', 'object', 'fencedframe']) assert.equal((await get(f, { 'sec-fetch-dest': d })).code, 403, f + d);
+  }
+  assert.equal((await get('/made/d1/' + encodeURIComponent(chart) + '?v=1')).code, 200, 'mã hóa cả đường dẫn một lần cũng được; phần sau `?` bị bỏ');
+  if (WIN) assert.equal((await get('/made/d1/' + encodeURIComponent(chart.replace('/', '\\')))).code, 200, 'dấu `\\` của Windows');
+  const pdf = await get('bao.pdf', { 'sec-fetch-dest': 'iframe' });
+  assert.deepEqual([pdf.code, pdf.headers['content-type'], pdf.headers['content-security-policy'], pdf.headers['x-frame-options'], pdf.headers['x-content-type-options']], [200, 'application/pdf', undefined, 'SAMEORIGIN', 'nosniff']);
+  assert.equal((await get('bao.pdf', { 'sec-fetch-dest': 'iframe', 'sec-fetch-site': 'cross-site' })).code, 403, 'trang khác nhúng PDF');
+  // một phần file
+  for (const [range, code, from, to] of [['bytes=0-', 206, 0, 999], ['bytes=100-199', 206, 100, 199], ['bytes=-100', 206, 900, 999], ['bytes=900-5000', 206, 900, 999], ['bytes=5-2', 200, 0, 999]]) {
+    const r = await get('phim.mp4', { range });
+    assert.deepEqual([r.code, r.headers['content-range'], r.headers['content-length'], r.body.equals(body.subarray(from, to + 1))], [code, code === 206 ? `bytes ${from}-${to}/1000` : undefined, String(to - from + 1), true], range);
+  }
+  const no = await get('phim.mp4', { range: 'bytes=1000-' }); assert.deepEqual([no.code, no.headers['content-range'], no.body.length], [416, 'bytes */1000', 0]);
+  // bỏ dở giữa chừng nhiều lần (tua video): file được đóng, daemon vẫn sống
+  fs.writeFileSync(path.join(work, 'phim.mp4'), Buffer.concat([body, Buffer.alloc(30 * 1024 * 1024)]));
+  for (let i = 0; i < 20; i++) await new Promise(r => { const q = http.get({ host: '127.0.0.1', port, path: url('phim.mp4'), headers: { host: `localhost:${port}`, cookie } }, res => res.once('data', () => { q.destroy(); r(); })); q.on('error', () => {}); });
+  await new Promise(r => setTimeout(r, 100));
+  if (process.platform === 'linux') assert.equal(fs.readdirSync(`/proc/${child.pid}/fd`).filter(n => { try { return fs.readlinkSync(`/proc/${child.pid}/fd/${n}`).endsWith('phim.mp4'); } catch { return false; } }).length, 0);
+  if (process.platform === 'darwin') assert.doesNotMatch(spawnSync('/usr/sbin/lsof', ['-p', String(child.pid)], { encoding: 'utf8' }).stdout, /phim\.mp4/);
+  // tin `reveal`: ngoài danh sách thì mã lỗi, không lệnh nào
+  assert.deepEqual(JSON.parse((await post({ t: 'reveal', acct: 'claude', card: 'd1', path: 'lạ.png', req: 5 })).text), { t: 'err', req: 5, message: 'made-none', code: 'made-none' });
+  assert.equal((await post({ t: 'reveal', acct: 'claude', card: 'd1', req: 6 })).code, 400);
+  // đóng card là hết xem
+  assert.equal(JSON.parse((await post({ t: 'close', acct: 'claude', card: 'd1', req: 7 })).text).t, 'ok');
+  assert.equal((await get(chart)).code, 404);
+  sse.res.destroy(); await alive();
 });

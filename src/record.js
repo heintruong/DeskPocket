@@ -10,7 +10,7 @@
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
 import { last, begin, settle, finish, putList, unqueue } from './turns.js';
-import { KINDS } from './artifact.js';
+import { KINDS, FILES } from './artifact.js';
 import { MAX_THUMB, SHOT_CODES } from './wire.js';
 
 /* ===== messages: `t` and its fields are those of src/wire.js (FROM_DAEMON), plus `decide {note, turn}`: your answer to an `ask`, in words,
@@ -38,12 +38,17 @@ const APPLY = {
   },
   // something the agent made; the same id again is a new version of it → the artifact, null for a kind nobody can show
   // `as`: the id it gets when it comes without one; such a thing is always new
-  attach(c, { id, as, kind, title, content, path }) {
+  // One of FILES has a single, empty version; `size` and `at` (ms) are those of the file on the disk, and the same id again only brings them up to date
+  attach(c, { id, as, kind, title, content, path, size, at }) {
     if (!KINDS.includes(kind)) return null;
-    const list = c.artifacts ??= [], text = String(content ?? '');
+    const list = c.artifacts ??= [], file = FILES.includes(kind), text = file ? '' : String(content ?? '');
     let a = id != null && list.find(x => x.id === String(id));
     if (!a) list.push(a = { id: String(id ?? as), kind, title: title || '', path, versions: [] });
-    else Object.assign(a, { kind, title: title || a.title, path: path ?? a.path });
+    else {
+      if (FILES.includes(a.kind) !== file) { a.versions = []; delete a.size; delete a.at; } // a document became a picture, or the other way round
+      Object.assign(a, { kind, title: title || a.title, path: path ?? a.path });
+    }
+    if (file) Object.assign(a, { size, at });
     if (a.versions.at(-1)?.content !== text) a.versions.push({ content: text, at: Date.now() });
     return a;
   },
@@ -72,7 +77,7 @@ const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: one('+', '-', ' '
 const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str }), choice: shape({ question: str, options: arr(shape({ label: str }, { hint: str })) }),
   perm: shape({ command: str }, { tool: str, outside: bool, mcp: shape({ server: str, tool: str, args: arr(shape({ k: str, v: PART })) }), change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
 const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
-const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str });
+const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str, kind: one(...FILES, 'other'), size: num, at: num });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
 // The small copy of a picture. It goes into an <img> as it is
 export const isThumb = v => str(v) && v.length <= MAX_THUMB && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
@@ -92,7 +97,7 @@ const CARD = {
     status: str, turns: arr(shape(TURN.must, TURN.may)) },
   may: { parent: str, title: str, summary: str, meta: str, ref: str, file: str, assignee: shape({ name: v => str(v) && v !== '' }, { color: str }), error: str, next: shape({ actions: arr(shape({ label: str }, { prompt: str })) }, { ask: str }), context: num, retry: bool, changed: str, draft: str,
     changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
-    artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str })),
+    artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str, size: num, at: num })),
     lowered: bool, // its permission mode went back to asking when the app was opened again
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
     recount: one('old', 'new'), // `changes` after the app was opened again: the list from before · a new one, counted from then

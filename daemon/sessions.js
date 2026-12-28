@@ -15,7 +15,9 @@ import { GUIDE } from './guide.js';
 import { mcpRule, argText, hider, standIn, serverAsk, serverId } from './mcp.js';
 import { createBlobs, blocks, oneLine } from './blobs.js';
 import { createShots } from './shots.js';
-import { fileKind } from '../src/wire.js';
+import { fileKind, MAX_MADE } from '../src/wire.js';
+import { FILES } from '../src/artifact.js';
+import { openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
 import { runDir } from './rundir.js';
 
@@ -556,7 +558,7 @@ export async function probeAccount(query) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
@@ -564,7 +566,7 @@ export async function probeAccount(query) {
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
- * `changes`: file card này đã đổi, `sent` là bản đã gửi; `docs`: file card này tạo ra và đang là tài liệu trên bàn ·
+ * `changes`: file card này đã đổi, `sent` là bản đã gửi; `docs`: file card này tạo ra và đang là tài liệu trên bàn · `made`: file xem được (ảnh, PDF…) đã đưa ra bàn → lúc sửa và cỡ đã gửi ·
  * `title`: tên việc, cũng là tên session; trống tới câu đầu tiên của một nhánh ·
  * `waiting`: câu chờ tiến trình cũ thoát · `taken`: Claude Code đã nhận prompt · `answering`: câu đọc gần nhất đã bắt đầu được trả lời · `ended`: đã có result cuối
  */
@@ -574,10 +576,11 @@ export async function probeAccount(query) {
  * `empty`: chỗ làm việc cố định cho card "Không thư mục", null khi không dùng được (khi đó là thư mục tạm) ·
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
+ * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null}} o
  */
-export function createSessions({ query, emit: tell, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -599,7 +602,7 @@ export function createSessions({ query, emit: tell, saved = null, lock = new Fol
     if (!f.id) n = Math.max(n, saved?.top() ?? 0) + 1; // đếm tiếp từ bản lưu
     /** @type {Card} */
     const c = { id: prefix + 'd' + n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', title: '', ids: new Set(), pending: new Map(), flying: null,
-      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), serving: new Map(), refused: new Set(), noMcp: false, ...f };
+      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), made: new Map(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), serving: new Map(), refused: new Set(), noMcp: false, ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
     return c;
@@ -622,7 +625,8 @@ export function createSessions({ query, emit: tell, saved = null, lock = new Fol
     return add({ id: c.id, parent: c.parent ?? null, cwd: folder ? cfg.folder : nowhere(), folder, title: c.title ?? '', seed: c.turns.length || !goodItem(c.title, c.summary, c.ref) ? '' : seedOf(c.title, c.summary, c.ref),
       from, base: !from && c.base && goodId(c.base.sid) && goodId(c.base.lastUuid) ? c.base : null, ...(cfg ? { model: cfg.model, effort: cfg.effort, mode: cfg.mode } : {}),
       turns: c.turns.map((/** @type {any} */ t) => ({ id: t.id, text: t.text, sid: uuid(t.sid), lastUuid: uuid(t.lastUuid), files: t.atts.length, atts: t.atts, saved: [], tasks: t.tasks ?? new Map(), ...(t.cut ? { cut: true } : {}), ...(t.lost || [t.sid, t.lastUuid].some((v) => v != null && !uuid(v)) ? { lost: true } : {}) })),
-      ids: new Set(c.turns.map((/** @type {any} */ t) => t.id)), docs: new Set((c.artifacts ?? []).flatMap((/** @type {any} */ a) => a.path ? [a.path] : [])) });
+      ids: new Set(c.turns.map((/** @type {any} */ t) => t.id)), docs: new Set((c.artifacts ?? []).flatMap((/** @type {any} */ a) => a.path && !FILES.includes(a.kind) ? [a.path] : [])),
+      made: new Map((c.artifacts ?? []).flatMap((/** @type {any} */ a) => a.path && FILES.includes(a.kind) ? [[a.path, `${a.at}:${a.size}`]] : [])) });
   }
   saved?.ready.then(() => saved.wake(wake)); // trước mọi việc khác chờ `ready`
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
@@ -795,10 +799,39 @@ export function createSessions({ query, emit: tell, saved = null, lock = new Fol
   async function showChanges(e) {
     const gone = () => cards.get(e.id) !== e && !going.has(e.id); // vừa cất vào kho: phần nó đã làm vẫn được ghi
     if (!e.changes || gone()) return;
-    const list = await e.changes.list(), key = JSON.stringify(list);
+    const list = await e.changes.list();
+    for (const c of list) if (c.kind && secret(c.path)) c.kind = 'other'; // tên riêng tư: `/made` không trả, nên đừng mời xem
+    const key = JSON.stringify(list);
     if (key === e.sent || gone()) return;
     e.sent = key;
     emit({ t: 'update', card: e.id, patch: { changes: list } });
+    showMade(e, list);
+  }
+
+  /**
+   * File xem được mà card **tạo mới** thành một sản phẩm trên bàn; file đã đưa ra mà đổi tiếp thì báo lại cùng `id`. SVG là chữ nên dòng của nó có diff, không có `kind`.
+   * Đi theo Thành quả vì file tạo bằng lệnh chỉ lộ ra ở đó. @param {Card} e @param {import('./changes.js').Change[]} list
+   */
+  function showMade(e, list) {
+    for (const { path: p, status, kind } of list) {
+      if (status === 'deleted' || secret(p) || !(e.made.has(p) || (status === 'added' && e.made.size < MAX_MADE)) || !(kind || /\.svg$/i.test(p))) continue;
+      const f = e.changes?.info(p), key = `${f?.at}:${f?.size}`;
+      if (!f || !FILES.includes(f.kind) || e.made.get(p) === key) continue;
+      e.made.set(p, key);
+      emit({ t: 'attach', card: e.id, id: p, kind: f.kind, title: p.split('/').at(-1), content: '', path: p, size: f.size, at: f.at });
+    }
+  }
+
+  /**
+   * Chỗ trên đĩa của `file`, một file mà card này đã đổi hay đưa ra; `code` khi không được. Trang gửi gì cũng chưa đáng tin: phải khớp đúng một dòng trong bản lưu của
+   * card, mà bản lưu cũng chưa đáng tin, nên còn phải nằm trong thư mục và không qua symlink. @param {string} card @param {any} file @returns {{abs?: string, code?: string}}
+   */
+  function madeAt(card, file) {
+    const e = cards.get(card), p = typeof file === 'string' ? keyOf(file) : '';
+    if (!e?.folder || !p || !saved?.made(card, p)) return { code: 'made-none' };
+    if (stuck(e)) return { code: 'made-gone' };
+    const abs = placeOf(e.cwd, p);
+    return abs ? { abs } : { code: 'made-none' };
   }
 
   /** Nhả khóa thư mục. Từ đây file đổi là việc của card khác, nên ghi lại thay đổi trước đã. @param {Card} e */
@@ -1241,6 +1274,24 @@ export function createSessions({ query, emit: tell, saved = null, lock = new Fol
         blobs.remove(t.saved); // trình duyệt vừa tải lên bản mới
         run(e, [{ id: t.id, text: t.text, cfg, atts: list, uuid: crypto.randomUUID() }], true);
       });
+      return OK;
+    },
+
+    /** File `file` của card để trang xem, mở sẵn; null khi không được: ngoài danh sách, không còn, không phải loại xem được, tên riêng tư. Người gọi đóng `fd`. @param {string} card @param {string} file */
+    made(card, file) {
+      const { abs } = madeAt(card, file), f = abs && !secret(file) ? openMade(abs) : null;
+      if (f && !FILES.includes(f.kind)) { fs.closeSync(f.fd); return null; }
+      return f;
+    },
+
+    /** Chỉ ra một file của card trong trình quản lý file của máy. Loại nào cũng được, vì không mở nó. @param {{card: string, path: any}} m */
+    async reveal({ card, path: file }) {
+      const { abs, code } = madeAt(card, file);
+      if (!abs) return failCode(/** @type {string} */ (code));
+      if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile()) return failCode('made-gone');
+      try { // chỉ biết là đã chạy được: `explorer` thoát với mã 1 cả khi mọi thứ ổn
+        await new Promise((ok, no) => { const c = spawn(...revealCommand(abs)); c.once('spawn', ok); c.once('error', no); c.unref?.(); });
+      } catch { return failCode('made-open'); }
       return OK;
     },
 

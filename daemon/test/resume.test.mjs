@@ -12,6 +12,8 @@ import { withContext, lostContext } from '../sessions.js';
 import { fixedEmpty } from '../rundir.js';
 import { sameFolder } from '../security.js';
 import { readCard } from '../../src/record.js';
+import { revealCommand } from '../made.js';
+import { png, pad } from './fixtures/files.mjs';
 
 process.setMaxListeners(0);
 const CFG = { model: 'opus', mode: 'ask', effort: 'low', folder: null };
@@ -338,4 +340,64 @@ test('tên session: một dòng, không ký tự điều khiển, xuống dòng 
   const h = home(); let w = await h.open(); await w.ask('a\u0085b\u2028c\u202Ed\u0000e'); await w.status('d1', 'done'); assert.equal(h.calls[0].options.title, 'DeskPocket · A b c d e'); await w.shut();
   h.edit(cs => { cs[0].title = '--x\u202Ey\n\u2029z' + 'w'.repeat(500); cs[0].turns[0].sid = null; }); w = await h.open(); await w.prompt('d1', 'x'); await w.status('d1', 'done');
   const { title } = h.calls.at(-1).options; assert.ok(title.startsWith('DeskPocket · --x y zw') && title.length < 70, title); await w.shut();
+});
+
+/** Card d1 trên bàn, làm ở `work`, bản lưu nói nó đã đổi và tạo các file này. */
+async function withFiles(changes, artifacts = []) {
+  const h = home(), work = tmp(), ran = [], w0 = await h.open();
+  await w0.ask('một', { folder: work }); await w0.status('d1', 'done'); await w0.shut();
+  h.edit(cs => { cs[0].changes = changes.map(path => ({ path, status: 'added', lines: [] })); cs[0].artifacts = artifacts; });
+  let fail = null; const spawn = (...a) => { ran.push(a); const c = { once(e, f) { if (e === (fail ? 'error' : 'spawn')) setImmediate(f, fail); return c; }, unref() {} }; return c; };
+  const w = await h.open({ spawn });
+  return { h, w, work, ran, put: (f, b) => { fs.mkdirSync(path.dirname(path.join(work, f)), { recursive: true }); fs.writeFileSync(path.join(work, f), b); }, break: e => { fail = e; }, reveal: async (path, card = 'd1') => { const r = await w.s.reveal({ card, path }); return r.ok ? 'ok' : r.code; } };
+}
+const FILE = (id, more) => ({ id, kind: 'image', title: id, path: id, size: 1, at: 1, versions: [{ content: '' }], ...more });
+
+test('reveal: đúng một lệnh cho file trong danh sách, loại nào cũng được; ngoài danh sách, ra ngoài thư mục, không còn thì trả mã và không chạy gì', async () => {
+  const out = tmp(), away = path.join(out, 'x.zip'); fs.writeFileSync(away, 'PK');
+  const f = await withFiles(['dữ liệu, bản 1.zip', 'mất.zip', '../x.zip', away, 'ra/x.zip', 'thư mục', '.env', 'con/a.txt'], [FILE('chip.png')]);
+  for (const n of ['dữ liệu, bản 1.zip', 'chip.png', 'lạ.zip', '.env', 'con/a.txt']) f.put(n, 'x');
+  fs.symlinkSync(out, path.join(f.work, 'ra'), 'junction'); fs.mkdirSync(path.join(f.work, 'thư mục'));
+  for (const n of ['dữ liệu, bản 1.zip', 'chip.png', '.env', 'con/a.txt', ...(WIN ? ['con\\a.txt'] : [])]) {
+    f.ran.length = 0; assert.equal(await f.reveal(n), WIN && n.startsWith('con') ? 'made-none' : 'ok', n); // `con` là thiết bị trên Windows
+    if (f.ran.length) assert.deepEqual(f.ran, [revealCommand(path.join(f.work, n))], n);
+  }
+  f.ran.length = 0;
+  for (const [n, code] of [['lạ.zip', 'made-none'], ['../x.zip', 'made-none'], [away, 'made-none'], ['ra/x.zip', 'made-none'], ['./chip.png', 'made-none'], ['mất.zip', 'made-gone'], ['thư mục', 'made-gone'], ['', 'made-none'], [null, 'made-none'], [['chip.png'], 'made-none'], [{}, 'made-none']]) assert.equal(await f.reveal(n), code, String(n));
+  assert.equal(await f.reveal('chip.png', 'd9'), 'made-none', 'card không có trên bàn');
+  assert.deepEqual(f.ran, []);
+  f.break(Object.assign(new Error('x'), { code: 'ENOENT' })); assert.equal(await f.reveal('chip.png'), 'made-open'); f.break(null);
+  await f.w.s.close({ card: 'd1' }); f.ran.length = 0; assert.deepEqual([await f.reveal('chip.png'), f.w.a.made('d1', 'chip.png'), f.ran], ['made-none', null, []], 'card đã cất');
+  await f.w.shut();
+});
+
+test('thư mục của card bị xóa hay thành symlink: không xem, không chỉ ra được gì', async () => {
+  const f = await withFiles(['a.png']); f.put('a.png', png(1, 1));
+  const got = f.w.a.made('d1', 'a.png'); fs.closeSync(got.fd); assert.equal(got.kind, 'image');
+  const moved = f.work + '-moi'; dirs.push(moved); fs.renameSync(f.work, moved);
+  assert.deepEqual([f.w.a.made('d1', 'a.png'), await f.reveal('a.png')], [null, 'made-gone']);
+  fs.symlinkSync(moved, f.work, 'junction');
+  assert.deepEqual([f.w.a.made('d1', 'a.png'), await f.reveal('a.png'), f.ran], [null, 'made-gone', []]);
+  await f.w.shut();
+});
+
+test('mở lại DeskPocket: sản phẩm loại file còn đó và tới trang; file ấy đổi tiếp thì báo lại dù nay chỉ là "sửa"; chỗ trong 12 tính cả phần đã lưu', async () => {
+  const f = await withFiles([], [FILE('a.png'), ...Array.from({ length: 10 }, (_, i) => FILE(`cu${i}.png`))]); f.put('a.png', png(1, 1)); await f.w.shut();
+  const h = f.h, w = await h.open(), card = w.card('d1').data;
+  assert.deepEqual(card.artifacts[0], FILE('a.png')); assert.equal(card.artifacts.length, 11);
+  await w.shut();
+  const h2 = await (async () => { // lượt mới: một lệnh đổi `a.png`, tạo thêm hai file
+    const dir = h.dir, out = [];
+    const query = ({ prompt, options }) => !options.tools.length ? { accountInfo: async () => ({}), supportedModels: async () => [{ value: 'opus', displayName: 'Opus' }] } : Object.assign((async function* () {
+      await prompt[Symbol.asyncIterator]().next(); yield init(options.resume ?? randomUUID());
+      await options.hooks.PreToolUse[0].hooks[0]({ tool_name: WIN ? 'PowerShell' : 'Bash', tool_input: { command: 'python ve.py' } }, 't', { signal: new AbortController().signal });
+      f.put('a.png', png(1, 1, 7)); f.put('moi1.ogg', pad('OggS')); f.put('moi2.ogg', pad('OggS')); yield said(randomUUID(), 'ok'); yield ok;
+    })(), { interrupt: async () => {}, getContextUsage: async () => ({ percentage: 1 }) });
+    const a = createAccounts({ home: dir, query, spawn() {}, claude: '/claude', emit: m => out.push(m) }); await a.play();
+    await a.of('claude').prompt({ card: 'd1', text: 'x', cfg: CFG, msg: randomUUID() }); await until(() => out.some(m => m.patch?.status === 'done'), 'xong'); a.disconnectAll(); await a.idle();
+    return out;
+  })();
+  assert.deepEqual(h2.filter(m => m.t === 'attach').map(m => [m.id, m.kind, m.size]), [['a.png', 'image', png(1, 1, 7).length], ['moi1.ogg', 'audio', 32]]);
+  const kept = h.doc().cards[0]; assert.deepEqual([kept.artifacts.length, kept.artifacts[0].size, kept.artifacts[0].versions.length], [12, png(1, 1, 7).length, 1]);
+  assert.ok(readCard(kept), 'đọc lại được');
 });

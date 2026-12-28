@@ -12,6 +12,7 @@ import { createBlobs } from '../blobs.js';
 import { under } from '../paths.js';
 import { FolderLock, Limiter } from '../queue.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
+import { png } from './fixtures/files.mjs';
 
 const load = n => readFileSync(new URL(`./fixtures/${n}.jsonl`, import.meta.url), 'utf8').split('\n').filter(Boolean)
   .map(l => JSON.parse(l));
@@ -1572,6 +1573,30 @@ test('tạo .md, .html trong thư mục thành tài liệu; sửa tiếp là b�
   const ch = r.out.findLast(m => m.patch?.changes).patch.changes;
   assert.deepEqual(ch.map(c => c.path), ['README.md', 'docs/a.md', 'p.HTML', 'to.md', 'x.js']);
   assert.ok(r.out.findIndex(m => m.patch?.changes) < r.out.findIndex(m => m.patch?.status === 'done'), 'có Thành quả rồi mới báo xong');
+});
+
+test('tạo ảnh, PDF, video, âm thanh thành sản phẩm trên bàn: chỉ file mới, tối đa 12, đổi tiếp thì cùng `id`; tên riêng tư, loại khác thì không', async () => {
+  const dir = tmp(), put = (f, b) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), b); };
+  put('có sẵn.png', png(1, 1));
+  const step = f => async function* (call, o, sid) { yield init(sid); await hookOf(o)({ tool_name: WIN ? 'PowerShell' : 'Bash', tool_input: { command: 'python ve.py' } }, 't', sig()); f(); yield said(randomUUID(), text('ok')); yield ok; };
+  const c = chat({
+    một: step(() => { put('có sẵn.png', png(2, 2)); put('ảnh/biểu đồ 1.png', png(3, 3)); put('ve.svg', '<svg xmlns="x"/>'); put('bao.pdf', '%PDF-1.4\n%%EOF toàn chữ'); put('token.png', png(3, 3)); put('x.zip', 'PK\x03\x04' + '\0'.repeat(20)); put('gia.png', '<!doctype html><p>không phải ảnh</p>'); }),
+    hai: step(() => { put('ảnh/biểu đồ 1.png', png(3, 3, 50)); put('ve.svg', '<svg xmlns="x"><g/></svg>'); }),
+    ba: step(() => { for (let i = 0; i < 20; i++) put(`khung/${String(i).padStart(2, '0')}.png`, png(4, 4)); }),
+    bốn: step(() => { put('khung/00.png', png(4, 4, 9)); put('khung/19.png', png(4, 4, 9)); fs.rmSync(path.join(dir, 'bao.pdf')); }),
+  });
+  const cfg = { ...CFG, folder: dir }, atts = k => c.out.slice(k).filter(m => m.t === 'attach').map(m => m.id), facts = f => { const s = fs.statSync(path.join(dir, f)); return { size: s.size, at: Math.round(s.mtimeMs) }; };
+  await c.s.ask({ text: 'một', cfg }); const id = c.out[0].id; await until(() => doneOf(c.out, id)); await c.s.idle();
+  assert.deepEqual(c.out.filter(m => m.t === 'attach'), [['bao.pdf', 'pdf', 'bao.pdf'], ['ve.svg', 'image', 've.svg'], ['ảnh/biểu đồ 1.png', 'image', 'biểu đồ 1.png']].map(([p, kind, title]) => ({ t: 'attach', card: id, id: p, kind, title, content: '', path: p, ...facts(p) })));
+  const kinds = Object.fromEntries(c.out.findLast(m => m.patch?.changes).patch.changes.map(x => [x.path, x.kind]));
+  assert.deepEqual(kinds, { 'bao.pdf': 'pdf', 'có sẵn.png': 'image', 'gia.png': undefined, 'token.png': 'other', 've.svg': undefined, 'x.zip': 'other', 'ảnh/biểu đồ 1.png': 'image' });
+  assert.ok(c.out.findIndex(m => m.patch?.changes) < c.out.findIndex(m => m.t === 'attach') && c.out.findIndex(m => m.t === 'attach') < c.out.findIndex(m => m.patch?.status === 'done'), 'Thành quả, sản phẩm, rồi mới báo xong');
+  let k = c.out.length; await c.say(id, 'hỏi thôi'); await c.s.idle(); assert.deepEqual(atts(k), [], 'không đổi thì không gửi lại');
+  k = c.out.length; await c.say(id, 'hai'); await c.s.idle(); assert.deepEqual(atts(k), ['ve.svg', 'ảnh/biểu đồ 1.png']);
+  assert.equal(c.out.findLast(m => m.t === 'attach').size, png(3, 3, 50).length);
+  k = c.out.length; await c.say(id, 'ba'); await c.s.idle(); assert.deepEqual(atts(k), Array.from({ length: 9 }, (_, i) => `khung/0${i}.png`), 'đủ 12 thì thôi');
+  assert.equal(c.out.findLast(m => m.patch?.changes).patch.changes.filter(x => x.path.startsWith('khung/')).length, 20, 'phần còn lại vẫn ở Thành quả');
+  k = c.out.length; await c.say(id, 'bốn'); await c.s.idle(); assert.deepEqual(atts(k), ['khung/00.png']);
 });
 
 test('Thành quả: giữ qua nhiều lượt, không gửi lại khi không đổi; hết thay đổi thì danh sách rỗng', async () => {

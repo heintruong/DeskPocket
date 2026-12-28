@@ -10,9 +10,11 @@
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
+//   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
+//   backend.reveal(card, path)                 show that file in the machine's file manager
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
-// the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · plain Q&A.
+// the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · pictures and video · plain Q&A.
 
 import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
 import { SAY, thumbOf } from './attach.js';
@@ -75,6 +77,7 @@ const pick = (text, cfg) =>
   /dịch vụ khác/i.test(text) ? 'outside' : /trình duyệt/i.test(text) ? 'browser' : /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
   : /\bmcp\b/i.test(text) ? 'mcp'
+  : /biểu đồ|video|âm thanh/i.test(text) ? 'media'
   : /jira|devlog|ticket|việc của tôi|\btask/i.test(text) ? 'devlog'
   : cfg?.mode === 'plan' || /kế hoạch|\bplan\b/i.test(text) ? 'plan'
   : /mockup|html|trang web|landing/i.test(text) ? 'mockup'
@@ -160,6 +163,8 @@ const closed = {
 };
 
 export const backend = {
+  made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
+  reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
   shot: id => shots.get(id), livePort, extDir: () => null, // no daemon: nobody knows where the folder is
   setAuto: async a => { auto = a; },
   desks, closed,
@@ -178,6 +183,7 @@ export const backend = {
     { label: 'Việc nhiều bước', text: 'dọn lại dự án trước khi ra bản mới' },
     { label: 'Tài liệu', text: 'viết tài liệu hướng dẫn cho người mới' },
     { label: 'Mockup HTML', text: 'dựng mockup trang giới thiệu' },
+    { label: 'Ảnh và video', text: 'vẽ biểu đồ doanh thu và dựng video giới thiệu' },
     { label: 'Việc Jira', text: 'xem Jira, việc của tôi hôm nay' },
     { label: 'Công cụ MCP', text: 'dùng mcp: ghi chú và chụp trang đăng nhập' },
     { label: 'Công cụ của dự án', text: 'dùng mcp riêng của dự án' },
@@ -398,6 +404,25 @@ async function tidy(c, desk, go) {
   await finish(c, desk, go, 'Đã dọn xong. README không phải sửa nên tôi bỏ bước đó.', {}, 'sạch rồi ✨');
 }
 
+// Files a command made: a picture and a video the desk can show (drawn and encoded by us, assets/mock/README.md), and a spreadsheet it cannot.
+// `size`: that of the file in assets/mock
+const MADE = { 'out/doanh-thu.png': { kind: 'image', src: 'assets/mock/doanh-thu.png', size: 3207 }, 'out/gioi-thieu.webm': { kind: 'video', src: 'assets/mock/gioi-thieu.webm', size: 96532 } };
+async function media(c, desk, go) {
+  desk.mood(c, 'think', 'phác nè…');
+  await read(c, desk, go, '› Read data/doanh-thu.csv', '› Write bieu_do.py');
+  desk.update(c, { busy: 'đang vẽ…' }); desk.mood(c, 'type', 'vẽ nè!');
+  await read(c, desk, go, '› Bash python3 bieu_do.py', '› Bash ffmpeg -i out/khung-%03d.png out/gioi-thieu.webm');
+  const at = Date.now(), made = Object.entries(MADE).map(([path, f]) => ({ path, kind: f.kind, size: f.size, at }));
+  for (const f of made) desk.attach(c, { ...f, id: f.path, title: f.path.split('/').pop(), content: '' });
+  await finish(c, desk, go, 'Đã vẽ biểu đồ doanh thu, dựng video giới thiệu và xuất bảng số liệu ra `out/`.', { changes: [
+    ...made.map(f => ({ ...f, status: 'added', hidden: 'nhiphan' })),
+    { path: 'out/so-lieu.xlsx', status: 'added', hidden: 'nhiphan', kind: 'other', size: 18432, at },
+    { path: 'bieu_do.py', status: 'added', lines: D(`+ import matplotlib.pyplot as plt
++ plt.bar(quy, doanh_thu)
++ plt.savefig('out/doanh-thu.png')`) },
+  ] });
+}
+
 /* ---- devlog (shown as Jira, for the demo): one scenario among others ---- */
 async function devlog(c, desk, go) {
   desk.update(c, { busy: 'đọc Jira…' }); desk.mood(c, 'think', 'đọc Jira…');
@@ -539,4 +564,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, doc, mockup, plan, files, tidy, devlog, task, mcp, browser, outside };
+const SCENES = { chat, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };

@@ -282,6 +282,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
       later();
       return null;
     },
+    /** `path` có phải file mà card `id` trên bàn đã đổi hay đưa ra không: danh sách được phép của `/made` và `reveal`. @param {string} id @param {string} path */
+    made(id, path) { const c = cards.get(id)?.c; return [...c?.changes ?? [], ...c?.artifacts ?? []].some((/** @type {any} */ x) => x.path === path); },
     ready,
     /** Lượt `turn` của card `id` theo bản ghi: trạng thái, câu trả lời. @param {string} id @param {string} turn */
     turn: (id, turn) => cards.get(id)?.c.turns.find((/** @type {any} */ t) => t.id === turn),

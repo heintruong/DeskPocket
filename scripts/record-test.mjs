@@ -40,6 +40,14 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   assert.deepEqual(c.artifacts.map(a => [a.id, a.title, a.path, a.versions.map(v => v.content)]), [['x', 'Tên', 'x.md', ['một', 'hai']]]);
   assert.equal(at('z', { id: 'y', kind: 'exe' }), null); assert.equal(c.artifacts.length, 1);
 }
+{ // sản phẩm loại file: một phiên bản rỗng; cùng id thì chỉ cập nhật cỡ, lúc sửa; lưu rồi đọc lại y như cũ
+  const c = asked(), at = f => apply(c, { t: 'attach', id: 'a/x.png', kind: 'image', title: 'x.png', content: 'bỏ', path: 'a/x.png', size: 10, at: 5, ...f });
+  at(); at({ size: 20, at: 9 }); for (const kind of ['pdf', 'video', 'audio']) at({ id: kind, kind });
+  const [a] = c.artifacts; assert.deepEqual([a.kind, a.path, a.size, a.at, a.versions.map(v => v.content)], ['image', 'a/x.png', 20, 9, ['']]); assert.equal(c.artifacts.length, 4);
+  upd(c, { changes: [{ path: 'a/x.png', status: 'added', lines: [], hidden: 'nhiphan', kind: 'image', size: 20, at: 9 }, { path: 'b.zip', status: 'added', lines: [], hidden: 'nhiphan', kind: 'other', size: 1, at: 1 }] });
+  const r = readCard(json(pack(c))); assert.deepEqual([r.artifacts, r.changes], [json(c.artifacts), c.changes]);
+  at({ kind: 'md', content: '# A' }); assert.deepEqual([a.versions.map(v => v.content), 'size' in a, 'at' in a], [['# A'], false, false], 'thành tài liệu: không còn là file');
+}
 { // xin duyệt kế hoạch: sự kiện hỏi và sản phẩm; trả lời kèm lời ghi: sự kiện quyết định; hủy thì không ghi gì
   const c = asked(); apply(c, { t: 'log', line: '› Read x' }); apply(c, { t: 'ask', kind: 'plan', data: { plan: 'P' } });
   assert.deepEqual([c.status, last(c).events, c.artifacts[0].id, c.artifacts[0].versions[0].content], ['wait', [{ k: 'ask', kind: 'plan', plan: 'P', at: 1 }], 'plan', 'P']);
@@ -84,9 +92,9 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
     { ...ok, turns: [{ ...t, state: 'lạ' }] }, { ...ok, turns: [{ ...t, logs: [1] }] }, { ...ok, turns: [{ ...t, tasks: [['1']] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'exe', title: '', versions: [{ content: '' }] }] },
     { ...ok, changes: [{}] }, { ...ok, queue: 'x' }, { ...ok, from: {} },
     // thứ vẽ thẳng lên trang: id, trạng thái file, số dòng, dấu của dòng diff, sự kiện, nút gợi ý
-    { ...ok, id: 'd1" onclick="x' }, { ...ok, id: 'D1' }, { ...ok, id: 'c1' }, ...[{ status: '<b>' }, { add: '<b>' }, { del: 'x' }, { lines: [{ k: '<b>', t: '' }] }].map(f => ({ ...ok, changes: [{ path: 'a', status: 'added', ...f }] })),
+    { ...ok, id: 'd1" onclick="x' }, { ...ok, id: 'D1' }, { ...ok, id: 'c1' }, ...[{ status: '<b>' }, { add: '<b>' }, { del: 'x' }, { lines: [{ k: '<b>', t: '' }] }, { kind: '<b>' }, { kind: 'md' }, { size: '<b>' }, { at: '1' }].map(f => ({ ...ok, changes: [{ path: 'a', status: 'added', ...f }] })),
     ...[{ k: 'ask', kind: 'constructor', at: 0 }, { k: 'ask', kind: 'choice', question: 'q', at: 0 }, { k: 'ask', kind: 'plan', at: 0 }, { k: 'decide', at: 0 }, { k: 'lạ', at: 0 }, { k: 'ask', kind: 'perm', command: 'x', change: { new: { text: '', more: '<b>' } }, at: 0 }].map(e => ({ ...ok, turns: [{ ...t, events: [e] }] })),
-    { ...ok, next: { actions: 'x' } }, { ...ok, assignee: 'x' }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [{ content: {} }] }] }];
+    { ...ok, artifacts: [{ id: 'x', kind: 'image', title: '', size: '<b>', versions: [{ content: '' }] }] }, { ...ok, next: { actions: 'x' } }, { ...ok, assignee: 'x' }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [{ content: {} }] }] }];
   for (const id of ['d12', 'claude-a-d1']) assert.equal(readCard({ ...ok, id }).id, id);
   for (const b of bad) assert.equal(readCard(b), null, JSON.stringify(b));
   const l = readCards([...bad, ok, { ...ok, id: 'd2', parent: 'd1' }, { ...ok, id: 'd3', parent: 'd9' }, { ...ok, id: 'd4', parent: 'd4' }, ok]);
