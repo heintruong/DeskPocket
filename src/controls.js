@@ -20,9 +20,11 @@ export function setModels(list) {
 }
 setModels();
 if (![null, undefined].includes(settings.claude.folder) && typeof settings.claude.folder !== 'string') delete settings.claude.folder;
-// what a mode does without asking, said where it is picked and in the title of the chips that show it
-export const RISK = { edits: 'Claude tự sửa và xóa file trong thư mục, không hỏi', bypass: 'Claude chạy mọi lệnh, không hỏi' };
+// what a mode asks about, said where it is picked and in the title of the chips that show it
+export const RISK = { ask: 'Chỉ hỏi khi sửa file hoặc làm việc nguy hiểm', edits: 'Tự sửa file trong thư mục, việc nguy hiểm khác vẫn hỏi', bypass: 'Không hỏi gì, kể cả lệnh nguy hiểm' };
 export const modeTitle = (t, mode) => RISK[mode] ? `${t} · ${RISK[mode]}` : t;
+// the class of a button that shows the mode: "Bỏ qua quyền" is the one mode that looks dangerous
+export const risky = (k, v) => k === 'mode' && v === 'bypass' ? ' risk' : '';
 const HEAD = { model: 'Model', mode: 'Chế độ quyền', effort: 'Mức suy nghĩ' };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // model names come from outside: a label going into HTML is escaped there
@@ -46,11 +48,12 @@ function show(menu, anchor, below = true) {
   menu.style.left = x + 'px'; menu.style.top = y + 'px';
 }
 
-// the three settings in one menu; onPick gets a one-field patch; note: a line on top saying when a change counts
-export function cfgMenu(anchor, cfg, onPick, note = '') {
+// the settings in one menu, or just the one named by `only` (a button that stands for one setting shows that setting);
+// onPick gets a one-field patch; note: a line on top saying when a change counts
+export function cfgMenu(anchor, cfg, onPick, note = '', only = null) {
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui';
-  m.innerHTML = (note ? `<div class="mnote">${esc(note)}</div>` : '') + Object.entries(CFG).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
+  m.innerHTML = (note ? `<div class="mnote">${esc(note)}</div>` : '') + Object.entries(CFG).filter(([k]) => !only || k === only).map(([k, opts]) => `<div class="mh">${HEAD[k]}</div>` + opts.map(([v, l]) =>
     `<button class="mi${cfg[k] === v ? ' on' : ''}" data-k="${k}" data-v="${esc(v)}">${esc(l)}${RISK[v] ? `<small${v === 'bypass' ? ' class="warn"' : ''}>${RISK[v]}</small>` : ''}</button>`).join('')).join('');
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { onPick({ [b.dataset.k]: b.dataset.v }); closeMenu(); } };
   show(m, anchor); open = m;
@@ -165,8 +168,8 @@ export function addMenu(anchor, html, parse, onPick, onError) {
 
 // top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
 export function initTopBar(el) {
-  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${esc(label(k, c[k]))}<span class="car">▾</span></button>`).join(''); };
-  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }); };
+  const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}${risky(k, c[k])}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${esc(label(k, c[k]))}<span class="car">▾</span></button>`).join(''); };
+  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }, '', b.dataset.k); };
   draw();
   return draw;
 }

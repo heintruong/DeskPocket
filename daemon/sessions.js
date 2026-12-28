@@ -24,10 +24,9 @@ const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'Note
 const COMMANDS = ['Bash', 'PowerShell', 'Monitor']; // mọi công cụ chạy được lệnh
 /**
  * Công cụ và sandbox theo nền tảng, quyết ở **một chỗ** vì hai việc phải đi cùng nhau. Windows không có sandbox sẵn (`claude sandbox install` cần quyền
- * quản trị, chưa thử), nên lệnh chạy bằng PowerShell với toàn quyền của người dùng, như Claude Code ở đó. Lớp bảo vệ là việc hỏi: Claude Code hỏi mọi lệnh
- * không phải chỉ đọc, hook hỏi thêm lệnh chạm ra ngoài thư mục và mọi lệnh ở "Bỏ qua hỏi quyền". Sandbox tắt hẳn chứ không để "có thì dùng": có sandbox thì
- * Claude Code tự cho phép lệnh. macOS, Linux: lệnh chạy trong sandbox; bị chặn thì Claude gọi lại với `dangerouslyDisableSandbox`, và hook hỏi ở mọi chế độ quyền
- * (duyệt 27/12, docs/plans/2026-12-27-khong-cai-tay.md). Mặc định cấm mọi công cụ chạy lệnh; chỉ card có thư mục mới mở PowerShell (`optionsFor`). @param {string} os
+ * quản trị, chưa thử), nên lệnh chạy bằng PowerShell với toàn quyền của người dùng, như Claude Code ở đó. Sandbox tắt hẳn chứ không để "có thì dùng": có sandbox thì
+ * Claude Code tự cho phép lệnh. macOS, Linux: lệnh chạy trong sandbox; bị chặn thì Claude gọi lại với `dangerouslyDisableSandbox`. Trong hay ngoài sandbox, chỉ lệnh nguy hiểm mới hỏi
+ * (`risky`, docs/plans/2026-12-28-bot-hoi-quyen.md). Mặc định cấm mọi công cụ chạy lệnh; chỉ card có thư mục mới mở PowerShell (`optionsFor`). @param {string} os
  */
 const shell = (os) => os === 'win32'
   ? { tools: TOOLS.map((t) => t === 'Bash' ? 'PowerShell' : t), lock: { sandbox: { enabled: false }, disallowedTools: COMMANDS } }
@@ -39,10 +38,9 @@ const shell = (os) => os === 'win32'
  */
 const NO_READ = { deny: ['.claude.json*', ...['.claude', '.claude-*'].flatMap((d) => ['[a-oq-z0-9._-]*', 'p[a-km-z]*', 'plu*'].map((n) => `${d}/${n}`))].map((p) => `Read(~/${p})`) };
 /** Công tắc tự cho phép nào phủ công cụ này: lệnh, công cụ MCP, hay không cái nào (sửa file, câu hỏi, kế hoạch; tên MCP không tách rõ được máy chủ). @param {string} tool @returns {'cmd'|'mcp'|null} */
-/** Lệnh này chạy không có sandbox giữ. @param {string} tool @param {any} input */
-const unboxed = (tool, input) => tool === 'PowerShell' || !!input?.dangerouslyDisableSandbox;
 const kindOf = (tool) => COMMANDS.includes(tool) ? 'cmd' : mcpRule(tool)?.forCard ? 'mcp' : null;
-const ALL_CMD = 'cmd', IN_CMD = 'cmd-in'; // khóa trong `granted`: mọi lệnh của card · chỉ lệnh trong sandbox không chạm ra ngoài thư mục; không công cụ nào tên vậy
+const ALL_CMD = 'cmd', SECRET = 'secret'; // khóa trong `granted`: mọi lệnh của card · mọi lần đọc file có tên riêng tư; không công cụ nào tên vậy
+const READS = ['Read', 'Glob', 'Grep'], WEB = ['WebFetch', 'WebSearch'], TALK = ['AskUserQuestion', 'ExitPlanMode'];
 const EDITS = ['Edit', 'Write', 'NotebookEdit']; // không có "cả card": đã có chế độ "Tự nhận sửa file", và sửa ra ngoài thư mục thì lần nào cũng hỏi
 const LOCK_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'Bash', 'PowerShell'];
 const MODES = { ask: 'default', edits: 'acceptEdits', plan: 'plan', bypass: 'bypassPermissions' };
@@ -195,19 +193,12 @@ const unquote = (s) => String(s ?? '').replace(/[`'"\u2018-\u201e]/g, '');
 const psFar = (/** @type {string} */ t, /** @type {string} */ cwd) => /\.\.|::|\$(?!_(?!\w))|^~|^[\\/]{2}|^[\w.]{2,}:|^\w:(?![\\/])/.test(t) || !inside(t, cwd); // `inside` cho mọi mẩu: một cái tên trong thư mục có thể là junction trỏ ra ngoài
 
 /**
- * Thao tác chạm đường dẫn ngoài `cwd`: Read/Glob/Grep → 'deny', Bash, PowerShell → 'ask' (qua thẻ xin quyền), còn lại null.
+ * Lệnh chạm đường dẫn ngoài `cwd`. Chỉ Plan mode còn hỏi vì lý do này.
  * ponytail: tách token Bash theo khoảng trắng và ký tự shell, không bắt `$HOME/…`, đường dẫn ghép trong biến, `\/etc/x`, `.\./x` hay `{/etc/x,y}`;
- * ranh giới thật cho việc ghi là sandbox, việc này chỉ để đọc ra ngoài không lặng lẽ.
- * Mẫu Glob được tính từ `cwd`, không từ `path`: symlink nằm trong `path` mà mẫu đi qua thì không thấy.
- * @param {string} tool @param {any} input @param {string} cwd @returns {'deny'|'ask'|null}
+ * ranh giới thật cho việc ghi là sandbox, việc này chỉ để đọc ra ngoài không lặng lẽ. @param {string} tool @param {any} input @param {string} cwd @returns {'ask'|null}
  */
 export function outsideCwd(tool, input, cwd) {
   const i = input ?? {};
-  if (tool === 'Read' || tool === 'Glob' || tool === 'Grep') {
-    const glob = tool === 'Glob' ? i.pattern : null; // của Grep: `pattern` là regex; `glob` chỉ lọc file trong `path` (đã thử với rg: `/…`, `..`, `{…}` đều không ra khỏi đó)
-    const out = (/** @type {any} */ p, climb = false) => p != null && (readings(p)?.some((x) => !inside(x, cwd) || (climb && climbs(x))) ?? true);
-    return out(i.file_path) || out(i.path) || out(glob, true) ? 'deny' : null;
-  }
   if (tool === 'Bash') {
     const tokens = String(i.command ?? '').split(/[\s;|&<>()'"`=]+/);
     return tokens.some((t) => (t.startsWith('/') || t.startsWith('~') || t.includes('..')) && t !== '/dev/null' && !inside(t, cwd)) ? 'ask' : null;
@@ -219,8 +210,71 @@ export function outsideCwd(tool, input, cwd) {
   return null;
 }
 
+const PRIVATE = /^(\.env([.*?].*)?|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|\.git-credentials)$/i;
+const PRIVATE_FILE = /^id_(rsa|ed25519)|\.(pem|key|pfx|p12|keystore)$|credential|secret|token|password|passwd/i;
+/** Đường dẫn có tên riêng tư: bảng "Tên riêng tư" trong docs/plans/2026-12-28-bot-hoi-quyen.md. Dấu `\` và `/` như nhau trên mọi máy. @param {string} p */
+export function secret(p) {
+  const parts = p.split(/[\\/:]+/).filter(Boolean);
+  return PRIVATE_FILE.test(parts.at(-1) ?? '') || parts.some((n, i) => n.split(/[()|]/).some((x) => PRIVATE.test(x)) || /^\.docker config\.json$|^\.kube config$/i.test(`${n} ${parts[i + 1]}`));
+}
+
+const WIPES = ['rm', 'rmdir', 'unlink', 'shred', 'del', 'erase', 'rd', 'remove-item', 'ri', 'clear-content', 'clc', 'clear-recyclebin', 'rimraf', 'format-volume', 'mkfs', 'dd', 'diskpart', 'truncate', 'printenv', 'cmdkey'];
+/** `git` với các chữ đứng sau nó có bỏ việc đã làm không. Có tùy chọn đứng trước lệnh con (`-C "thư mục có cách"`) thì không biết chắc đâu là lệnh con: chữ nào cũng tính. @param {string[]} a */
+function gitWipes(a) {
+  const is = (/** @type {string} */ n) => a[0]?.startsWith('-') ? a.includes(n) : a[0] === n;
+  const force = (/** @type {string} */ x) => /^--force|^-[a-z]*f/.test(x);
+  return is('clean') || is('restore') || (is('reset') && a.includes('--hard')) || (is('checkout') && a.some((x) => x === '--' || x === '.' || force(x)))
+    || (is('switch') && a.some((x) => x === '--discard-changes' || force(x))) || (is('stash') && a.some((x) => x === 'drop' || x === 'clear'))
+    || (is('branch') && (a.some((x) => /^-[a-z]*D/.test(x)) || (a.includes('--delete') && a.includes('--force'))))
+    || (is('push') && a.some((x) => force(x) || /^--delete|^-[a-z]*d|^[+:]/.test(x))); // `+nhánh` là ép đẩy, `:nhánh` là xóa nhánh trên máy chủ
+}
 /**
- * Ngoại lệ duy nhất của luật trên: Read/Glob/Grep vào thư mục đính kèm `dir` của **chính card này**. Mọi đường dẫn ngoài `cwd` phải nằm trong
+ * Lệnh nguy hiểm: xóa dữ liệu hoặc đọc giá trị riêng tư (bảng "Lệnh nguy hiểm" cùng plan). Hỏi thừa thì tốn một lần bấm, có nút cho cả card.
+ * `format` chỉ tính khi có tên ổ đĩa (`npm run format` thì không); lời nhắn của `git commit` không tính.
+ * ponytail: xét chữ của lệnh. Script tự xóa file, tên ghép trong biến, mẫu như `.e*` đều lọt; muốn chắc hơn thì phải phân tích cú pháp từng shell. @param {unknown} command
+ */
+export function risky(command) {
+  const s = String(command ?? '').replace(/[\\`]\r?\n/g, ' ').replace(/\d?>&\d/g, ' '), bare = unquote(s); // nối dòng; `2>&1` không ngăn hai lệnh
+  // dấu ` là dấu thoát của PowerShell nhưng là chỗ bắt đầu một lệnh khác của Bash; bỏ \ vì `r\m` là `rm`
+  return [bare, bare.replaceAll('\\', ''), unquote(s.replaceAll('`', ';'))].some((text) => /\b(drop\s+(table|database)|truncate\s+table|delete\s+from)\b/i.test(text)
+    || text.split(/[;|&\r\n(){}<>]+/).some((part) => {
+      const w = part.split(/\s+/).filter(Boolean), names = w.map((x) => x.split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|com)$/, '') ?? '');
+      if (names[0] === 'git' && names[1] === 'commit') return false;
+      const git = names.indexOf('git'); // xét một lần mỗi mẩu: lệnh dài mấy cũng chỉ quét vài lượt
+      return names.some((n) => WIPES.includes(n) || n.startsWith('mkfs.')) || (git >= 0 && gitWipes(w.slice(git + 1)))
+        || (names.includes('format') && w.some((x) => /^[a-z]:$/i.test(x))) || (names.includes('find') && w.includes('-delete'))
+        || (w.length === 1 && names[0] === 'env') || w.some((x) => /^(rd|rmdir|del|erase)\//i.test(x) || /^(-\w+:)?env:[\\/]?\*?$/i.test(x) || x.split(/[=,@[\]]/).some(secret)); // `rd/s/q`: tùy chọn dính liền tên lệnh
+    }));
+}
+
+/**
+ * Lệnh nhắc tới chỗ cất đăng nhập của Claude Code: `.claude.json` và bản sao lưu của nó, `.credentials.json`, mục Keychain của macOS, hoặc thư mục cấu hình ở
+ * thư mục nhà (`~/.claude`, `~/.claude-<tên>`; trừ `skills/` và `plans/` trong đó). Từ chối ở mọi chế độ, kể cả "Bỏ qua quyền": lệnh thường nay không hỏi,
+ * lệnh ngoài sandbox và mọi lệnh trên Windows không có gì khác giữ. `.claude/` của dự án thì không tính.
+ * ponytail: xét chữ của lệnh sau khi bỏ nháy. Vẫn lọt: mẫu (`~/.cl*`), tên ghép trong biến, `cd ~` rồi đường dẫn tương đối, tìm cả thư mục nhà (`grep -r x ~`),
+ * chương trình tự mở file. Muốn chắc hơn thì cần sandbox trên Windows. @param {unknown} command @param {string} [home]
+ */
+export function store(command, home = HOME) {
+  const bare = unquote(command), at = home.replaceAll('\\', '/').replace(/[.*+?^${}()|[\]]/g, '\\$&');
+  const dir = new RegExp(`(?:~|\\$HOME|\\$\\{HOME\\}|\\$env:(?:USERPROFILE|HOME)|%USERPROFILE%|${at})/+\\.claude(?:-[a-z0-9]+)*(?![\\w.-])(?!/+(?:skills|plans)(?:[/\\s]|$))`, 'i');
+  return [bare.replaceAll('\\', '/'), bare.replaceAll('\\', '')].some((s) => /\.claude(-[a-z0-9]+)*\.json|\.credentials\.json|Claude Code-credentials/i.test(s) || dir.test(s));
+}
+
+/** Mọi đường dẫn mà Read, Glob, Grep nhắc tới, theo mọi cách hiểu (`readings`); null: có cái không xét được. `pattern` của Grep là regex nên không tính. @param {string} tool @param {any} input @returns {string[]|null} */
+function readPaths(tool, input) {
+  const i = input ?? {}, all = [i.file_path, i.path, tool === 'Glob' ? i.pattern : i.glob].filter((p) => p != null && p !== '').map(readings);
+  return all.some((r) => !r) ? null : /** @type {string[]} */ (all.flat());
+}
+/** Lần đọc này nhắm tới một tên riêng tư, kể cả qua symlink. Không biết trỏ đi đâu thì coi như có. Gọi sau khi đã loại đường dẫn ở máy khác. @param {string} tool @param {any} input @param {string} cwd */
+export const secretRead = (tool, input, cwd, home = HOME) => readPaths(tool, input)?.some((p) => {
+  const abs = target(p, cwd);
+  if (abs === cwd) return false; // tên của chính thư mục làm việc
+  // Grep trả về nội dung: tìm cả thư mục nhà (hay thư mục cha của nó) là đọc luôn `.ssh`, `.env` nằm trong đó
+  try { return secret(p) || secret(real(abs)) || (tool === 'Grep' && p === input?.path && !inside(abs, cwd) && inside(home, abs)); } catch { return true; }
+}) ?? true;
+
+/**
+ * Read/Glob/Grep vào thư mục đính kèm `dir` của **chính card này**: không hỏi dù tên file là gì, vì chính người dùng đã đưa. Mọi đường dẫn ngoài `cwd` phải nằm trong
  * `dir` (so trên đường dẫn thật, nên symlink không lọt), theo mọi cách hiểu (`readings`). Mẫu Glob có `..` thì không: `**` khớp cả rỗng nên `**` + `/../*` leo ra khỏi `dir`.
  * Trong `dir` có thứ gì không phải file thường do daemon ghi (symlink, hard link, thư mục) thì bỏ cả ngoại lệ: sandbox đang chặn ghi vào đó, đây là lớp thứ hai.
  * `strict` tắt (bản chép skill riêng của người dùng, có thư mục con): bỏ điều kiện cuối.
@@ -375,8 +429,8 @@ const locked = (cwd, fixed = false, os = process.platform, user = null) => ({
 
 /**
  * @param {{cwd: string, folder: boolean, fixed?: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
- *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, bypassing?: () => boolean, free?: (tool: string, input?: any) => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, servers?: Record<string, any>, rule?: typeof mcpRule, attached?: () => string|null|undefined, attRoot?: () => string, allowBypass?: boolean, user?: string|null}} t
- * `servers`: máy chủ MCP của người dùng và của dự án · `rule`: luật quyền cho công cụ của chúng, tính cả điều đã cho phép trong card ·
+ *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, free?: (tool: string, input?: any) => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, servers?: Record<string, any>, rule?: typeof mcpRule, attached?: () => string|null|undefined, attRoot?: () => string, user?: string|null}} t
+ * `free`: khỏi hỏi (`may`); không có thì gì cũng hỏi · `servers`: máy chủ MCP của người dùng và của dự án · `rule`: luật quyền cho công cụ của chúng, tính cả điều đã cho phép trong card ·
  * `attached`: thư mục đính kèm của card, có thể mới có ở câu gõ thêm · `attRoot`: thư mục chứa file đính kèm của mọi card ·
  * `user`: thư mục cấu hình Claude Code của tab (~/.claude…): lấy skill riêng và CLAUDE.md của người dùng ở đó
  * @param {{model?: string, effort?: string, mode?: string}} cfg @param {string} [os] nền tảng, để kiểm cấu hình của Windows từ máy khác
@@ -389,7 +443,7 @@ export function optionsFor(t, cfg, os = process.platform) {
     model: cfg.model,
     effort: cfg.effort,
     permissionMode: MODES[/** @type {keyof MODES} */ (cfg.mode)] ?? 'default',
-    ...(t.allowBypass ? { allowDangerouslySkipPermissions: true } : {}), // chỉ khi daemon chạy với --allow-bypass; chưa bật gì, chỉ cho phép đổi sang sau
+    allowDangerouslySkipPermissions: true, // chưa bật gì, chỉ để đổi sang "Bỏ qua quyền" được giữa chừng
     includePartialMessages: true,
     extraArgs: { 'replay-user-messages': null }, // Claude Code báo lại từng câu khi đọc tới nó: biết lúc nào câu gõ thêm thành một lượt
     tools: t.folder ? shell(os).tools : ['AskUserQuestion', 'ToolSearch'], // "Không thư mục": không công cụ dựng sẵn nào chạm máy (máy chủ MCP của người dùng thì vẫn có, theo luật ở hook bên dưới); kế hoạch thì viết thẳng vào câu trả lời
@@ -411,9 +465,11 @@ export function optionsFor(t, cfg, os = process.platform) {
             return decide('deny', 'Attached files are read-only. Copy the file into the working directory first.');
           if (WIN && ['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && (readings(file)?.some((p) => oddName(target(p, t.cwd))) ?? file != null)) // luồng phụ thì không hiện ở Thành quả
             return decide('deny', 'Windows does not allow this file name: no colon, no trailing dot or space, no device name such as CON or NUL.');
-          const read = t.folder && (inAttached(input.tool_name, input.tool_input, t.cwd, t.attached?.()) || inAttached(input.tool_name, input.tool_input, t.cwd, t.user && ownSkills(t.user), false)); // file phụ của skill riêng
-          const d = t.folder && !read ? outsideCwd(input.tool_name, input.tool_input, t.cwd) : null;
-          if (d === 'deny') return decide('deny', 'DeskPocket chỉ cho đọc file trong thư mục làm việc.');
+          const read = READS.includes(input.tool_name), paths = read ? readPaths(input.tool_name, input.tool_input) : [];
+          if (!paths) return decide('deny', 'DeskPocket cannot tell where this path points. Use a shorter, plain path.');
+          // chỉ hỏi đĩa về ổ mạng lạ thôi Windows đã gửi thông tin đăng nhập tới máy đó
+          if (WIN && paths.some((p) => /[(|]\s*[\\/]{2}/.test(p) || remote(target(p, t.cwd), t.cwd) || oddName(target(p, t.cwd))))
+            return decide('deny', 'DeskPocket does not read device paths, another network share, or names Windows treats specially.');
           await t.settled?.(); // đang đổi quyền thì chờ xong, để tool này không lọt qua bằng quyền cũ
           // plan mode không giữ khóa: kế hoạch chờ duyệt lâu, không được chặn nhánh khác. Tool sửa file được duyệt riêng thì permit() lấy khóa
           if (LOCK_TOOLS.includes(input.tool_name) && !t.planning?.()) {
@@ -421,15 +477,15 @@ export function optionsFor(t, cfg, os = process.platform) {
             await t.settled?.();
             await t.before?.(input.tool_name, id);
           }
-          if (read) return decide('allow', 'Files attached to this conversation, or files of one of the user\'s skills.');
-          if (COMMANDS.includes(input.tool_name)) {
-            if (t.free?.(input.tool_name, input.tool_input)) return decide('allow', ''); // luật cấm đọc chỗ cất token vẫn thắng (locks-real.test.mjs)
-            if (input.tool_input?.dangerouslyDisableSandbox) return decide('ask', 'Lệnh chạy ngoài sandbox.');
-          }
-          // git tự chạy chương trình ghi trong `.git/config` của repo (fsmonitor, filter…), mà Claude Code tự cho phép `git status`, `git diff`; ở đây không có sandbox giữ lại (đã đo 25/12)
-          if (input.tool_name === 'PowerShell' && /\bgit\b/i.test(unquote(input.tool_input?.command))) return decide('ask', 'Lệnh git có thể chạy chương trình do repo chỉ định.');
-          if (input.tool_name === 'PowerShell' && (t.bypassing?.() || !['default', 'acceptEdits', 'plan'].includes(input.permission_mode))) return decide('ask', 'Windows không có sandbox: lệnh nào cũng hỏi.');
-          return d === 'ask' ? decide('ask', 'Lệnh chạm tới đường dẫn ngoài thư mục làm việc.') : {};
+          if (read) return t.free?.(input.tool_name, input.tool_input) || inAttached(input.tool_name, input.tool_input, t.cwd, t.attached?.())
+            || inAttached(input.tool_name, input.tool_input, t.cwd, t.user && ownSkills(t.user), false) ? decide('allow', '') : decide('ask', 'This name usually holds private values.'); // luật cấm đọc chỗ cất token vẫn thắng (locks-real.test.mjs)
+          if (!COMMANDS.includes(input.tool_name)) return {};
+          if (store(input.tool_input?.command)) return decide('deny', 'Claude Code keeps sign-in data in that file. DeskPocket does not read it.');
+          if (t.free?.(input.tool_name, input.tool_input)) return decide('allow', '');
+          if (!t.planning?.()) return decide('ask', 'This command deletes data or reads private values.');
+          // Plan mode: Claude Code tự quyết, trừ lệnh ngoài sandbox, lệnh chạm ra ngoài thư mục, và git trên Windows (`.git/config` của một repo lạ chạy được chương trình ngay khi `git status`, đã đo 25/12)
+          return input.tool_input?.dangerouslyDisableSandbox || outsideCwd(input.tool_name, input.tool_input, t.cwd) || (input.tool_name === 'PowerShell' && /\bgit\b/i.test(unquote(input.tool_input?.command)))
+            ? decide('ask', 'Plan mode: this command reaches outside the working directory or can run other programs.') : {};
         }],
       }, {
         // quyết ở đây chứ không chỉ ở canUseTool: "Bỏ qua hỏi quyền" không gọi canUseTool, còn hook trả `ask` thì thẻ vẫn hiện (đã đo)
@@ -519,9 +575,9 @@ export async function probeAccount(query) {
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, allowBypass: boolean, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null}} o
+ * @param {{query: Function, emit: (msg: any) => void, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null}} o
  */
-export function createSessions({ query, emit: tell, allowBypass, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null }) {
+export function createSessions({ query, emit: tell, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -550,7 +606,7 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
   }
   /**
    * Card sống từ một bản ghi trong file lưu (`readCard` đã kiểm hình dạng). File chưa đáng tin, nên từ đó chỉ lấy thứ để **nối tiếp**, không
-   * lấy quyền: chế độ lỏng hơn "hỏi từng lần" luôn về `ask`, kể cả khi daemon bật --allow-bypass, và trang nói rõ (`lowered`); người dùng chọn lại
+   * lấy quyền: chế độ lỏng hơn "hỏi từng lần" luôn về `ask`, và trang nói rõ (`lowered`); người dùng chọn lại
    * trên card. Mọi lần chạy dùng `cfg` do trang gửi, qua `bad()` như câu mới. Lời giao việc (`seed`) dựng lại từ chữ người dùng thấy trên card.
    * File vẫn quyết định thư mục và loại card. Thư mục xét lại ngay trước mỗi lần chạy (`stuck`). Mã session đi thẳng vào lệnh của Claude Code (nó còn nhận cả đường dẫn file), nên phải là UUID.
    * `from` chỉ được trỏ tới card cha, vốn đứng trước: không thành vòng. @param {any} c
@@ -620,47 +676,50 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
   const bad = (cfg, text = '') => typeof text !== 'string' ? 'Câu hỏi phải là chữ.'
     : !cfg || typeof cfg !== 'object' ? 'Thiếu cấu hình.'
     : typeof cfg.mode !== 'string' || !Object.hasOwn(MODES, cfg.mode) ? 'Chế độ quyền không hợp lệ.'
-    : cfg.mode === 'bypass' && !allowBypass ? 'Bỏ qua quyền đang bị tắt. Chạy daemon với --allow-bypass để bật.'
     : !models().some((m) => m.id === cfg.model) ? 'Model không hợp lệ.'
     : !EFFORTS.includes(cfg.effort) ? 'Mức suy nghĩ không hợp lệ.'
     : cfg.folder !== null && typeof cfg.folder !== 'string' ? 'Thư mục không hợp lệ.' : null;
 
   /** Luật quyền của công cụ MCP trong card `e`: hook và `permit` cùng hỏi hàm này. @param {Card} e @returns {typeof mcpRule} */
-  const ruleOf = (e) => (tool) => { const r = mcpRule(tool); return r && may(e, tool) ? { ...r, act: 'allow' } : r; };
+  const ruleOf = (e) => (tool) => { const r = mcpRule(tool); return r && { ...r, act: may(e, tool) ? 'allow' : 'ask' }; };
   /**
-   * Khỏi hỏi: người dùng đã cho phép trong card, hoặc bật công tắc trong Cài đặt. Xét lại ở từng lần gọi nên tắt là có tác dụng ngay.
-   * Plan mode chỉ để đọc: công tắc và điều đã cho phép về lệnh không tính. "Lệnh trong vùng an toàn" (IN_CMD) không gồm lệnh ra ngoài sandbox
-   * hay chạm đường dẫn ngoài thư mục: hai loại đó vẫn hỏi. @param {Card} e @param {string} tool @param {any} [input]
+   * Khỏi hỏi: chỉ việc nguy hiểm mới hỏi (bảng trong docs/plans/2026-12-28-bot-hoi-quyen.md), trừ khi người dùng đã cho phép trong card hoặc bật công tắc trong Cài đặt.
+   * "Bỏ qua quyền" không hỏi gì. Xét lại ở từng lần gọi nên đổi là có tác dụng ngay. Plan mode chỉ để đọc: với lệnh thì công tắc và điều đã cho phép không tính.
+   * Sửa file do Claude Code quyết theo chế độ. @param {Card} e @param {string} tool @param {any} [input]
    */
   const may = (e, tool, input) => {
-    const k = kindOf(tool);
-    if (e.granted.has(tool) || (k === 'mcp' && e.granted.has(allOf(/** @type {any} */ (mcpRule(tool)).server)))) return true;
-    if (!k || e.mode === 'plan') return false;
-    if (auto()[k] || (k === 'cmd' && e.granted.has(ALL_CMD))) return true;
-    return k === 'cmd' && e.granted.has(IN_CMD) && !unboxed(tool, input) && outsideCwd(tool, input, e.cwd) !== 'ask';
+    if (TALK.includes(tool)) return false;
+    const k = kindOf(tool), m = mcpRule(tool);
+    if (e.mode === 'bypass' || e.granted.has(tool) || (m?.forCard && e.granted.has(allOf(m.server)))) return true;
+    if (READS.includes(tool)) return e.granted.has(SECRET) || !secretRead(tool, input, e.cwd);
+    if (e.mode === 'plan') return false;
+    if (k && auto()[k]) return true;
+    return m ? m.act === 'allow' : k === 'cmd' ? e.granted.has(ALL_CMD) || !risky(input?.command) : WEB.includes(tool);
   };
   /** Khóa trong `granted` cho mọi công cụ của một máy chủ; không trùng tên công cụ nào, vì tên công cụ còn `__` ở sau. */
   const allOf = (/** @type {string} */ server) => 'mcp__' + server;
 
   /**
-   * Máy chủ MCP cho lượt sắp chạy. Máy chủ do repo khai là lệnh của người lạ, chạy ngoài sandbox, mà SDK mở không hỏi: phải hỏi **trước** khi có tiến trình nào, ở mọi chế độ quyền.
+   * Máy chủ MCP cho lượt sắp chạy. Máy chủ do repo khai là lệnh của người lạ, chạy ngoài sandbox, mà SDK mở không hỏi: phải hỏi **trước** khi có tiến trình nào. "Bỏ qua quyền" thì mở luôn và không ghi nhớ, trừ máy chủ mà card này đã từ chối.
    * @param {Card} e @param {ReturnType<typeof mcp>} list @param {AbortSignal[]} signals @param {(patch: object) => void} update
    */
   async function serversOf(e, list, signals, update) {
     /** @type {Record<string, any>} */ const out = {};
     const cwd = e.folder ? e.cwd : null;
-    for (const { name, conf, from } of list) {
+    for (const { name, conf, from, dir } of list) {
       const id = serverId(cwd, name, conf);
       if (from === 'repo' && !(await trust.has(id))) {
         if (e.refused.has(id)) continue;
-        update({ status: 'wait' });
-        const ok = await decisions.open(e.id, 'perm', serverAsk(name, conf), signals[0]);
-        if (signals.some((s) => s.aborted)) throw aborted();
-        update({ status: 'working', busy: THINK });
-        if (ok !== true) { e.refused.add(id); continue; }
-        await trust.add(id);
+        if (e.mode !== 'bypass') {
+          update({ status: 'wait' });
+          const ok = await decisions.open(e.id, 'perm', serverAsk(name, conf), signals[0]);
+          if (signals.some((s) => s.aborted)) throw aborted();
+          update({ status: 'working', busy: THINK });
+          if (ok !== true) { e.refused.add(id); continue; }
+          await trust.add(id);
+        }
       }
-      out[name] = { id, conf: from === 'user' ? conf : standIn(conf, /** @type {string} */ (cwd)) };
+      out[name] = { id, conf: standIn(conf, dir) };
     }
     // cùng tên mà đã là máy chủ khác: điều cho phép trong card là cho máy chủ cũ
     for (const [name, { id }] of Object.entries(out)) {
@@ -712,12 +771,12 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: MODES[/** @type {keyof MODES} */ (e.mode)], destination: 'session' }] };
     }
     // "Đã cho phép một lần thì đừng hỏi nữa" (27/12): mọi thẻ đều có nút cho cả card, trừ sửa file (EDITS) và công cụ MCP phải hỏi từng lần.
-    // Lệnh: thẻ của lệnh ngoài sandbox cho mọi lệnh của card, thẻ của lệnh thường chỉ cho lệnh trong sandbox. Công cụ khác (tìm web, mở trang…): đúng công cụ đó
+    // Lệnh: mọi lệnh của card. Đọc file có tên riêng tư: mọi lần đọc như vậy. Công cụ khác (tìm web ở Plan mode…): đúng công cụ đó
     const one = !m && !kindOf(tool) && !EDITS.includes(tool);
     const wide = one || (kindOf(tool) === 'cmd' && e.mode !== 'plan');
     const all = (/** @type {any} */ v) => (m?.forCard && (v === 'card' || v === 'server')) || (wide && v === 'card'); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
     const ok = await decisions.open(e.id, 'perm', { ...askData(tool, input, e.cwd), ...(wide ? { forCard: true } : {}) }, opts?.signal, {
-      got: (v) => { if (all(v)) e.granted.add(m ? v === 'card' ? tool : allOf(m.server) : one ? tool : unboxed(tool, input) ? ALL_CMD : IN_CMD); },
+      got: (v) => { if (all(v)) e.granted.add(m ? v === 'card' ? tool : allOf(m.server) : !one ? ALL_CMD : READS.includes(tool) ? SECRET : tool); },
       free: () => may(e, tool, input), // vừa bật công tắc, hoặc Claude gọi nhiều công cụ cùng lúc: thẻ trước vừa cho phép cả công cụ này
     });
     back();
@@ -921,8 +980,8 @@ export function createSessions({ query, emit: tell, allowBypass, saved = null, l
       if (!e.folder) e.cwd = fixed ?? emptyDir();
       const q = (e.q = query({ prompt: input.gen, options: optionsFor({
         cwd: e.cwd, folder: e.folder, fixed: !!fixed, session: opening, abortController: ac, canUseTool: permit(e, ac, send, busy),
-        lock: (signal) => lockFolder(e, ac, signal, busy), allowBypass,
-        planning: () => e.mode === 'plan', bypassing: () => e.mode === 'bypass', free: (tool, input) => may(e, tool, input), before: (tool, id) => before(e, tool, id),
+        lock: (signal) => lockFolder(e, ac, signal, busy),
+        planning: () => e.mode === 'plan', free: (tool, input) => may(e, tool, input), before: (tool, id) => before(e, tool, id),
         document: (d) => send({ t: 'attach', card: e.id, ...d, path: null }),
         list: (l) => send({ t: 'list', card: e.id, ...l }),
         servers, rule: ruleOf(e),

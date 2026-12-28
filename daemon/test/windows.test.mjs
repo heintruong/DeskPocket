@@ -7,14 +7,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { oddName, remote, backdoor, inside, under, relative, listDrives } from '../paths.js';
-import { optionsFor, outsideCwd, inAttached, askData, createSessions, probeAccount } from '../sessions.js';
+import { optionsFor, outsideCwd, secretRead, inAttached, askData, createSessions, probeAccount } from '../sessions.js';
 import { resolveFolder, sameFolder, staticPath } from '../security.js';
 
 const only = { skip: !WIN && 'cần ổ đĩa của Windows' };
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-win-'))); dirs.push(d); return d; };
 
-test('lệnh theo nền tảng: Windows có PowerShell không sandbox, chỉ ở card có thư mục, và không tự cho phép khi bỏ qua hỏi quyền; macOS và Linux giữ nguyên', async () => {
+test('lệnh theo nền tảng: Windows có PowerShell không sandbox, chỉ ở card có thư mục; lệnh khỏi hỏi thì chạy, còn lại hỏi, Plan mode như cũ; macOS và Linux giữ nguyên', async () => {
   const tools = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch'];
   const cwd = tmp(), of = (platform, folder = true) => { const o = optionsFor({ cwd, folder }, { mode: 'ask' }, platform); return [o.sandbox, o.tools, o.disallowedTools, o.hooks.PreToolUse[0].matcher]; };
   const CMD = ['Bash', 'PowerShell', 'Monitor'], M = 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit';
@@ -28,17 +28,17 @@ test('lệnh theo nền tảng: Windows có PowerShell không sandbox, chỉ ở
   const may = async (os, tool_name, { folder = true, permission_mode = 'default', command = 'dir', ...t } = {}) => (await optionsFor({ cwd, folder, ...t }, { mode: 'ask' }, os).hooks.PreToolUse[0].hooks[0]({ tool_name, permission_mode, tool_input: { command } }, 't', { signal: new AbortController().signal })).hookSpecificOutput?.permissionDecision;
   for (const t of ['Bash', 'Monitor']) assert.equal(await may('win32', t), 'deny', t);
   for (const t of CMD) assert.equal(await may('win32', t, { folder: false }), 'deny', t + ', không thư mục');
-  for (const m of ['default', 'acceptEdits', 'plan']) assert.equal(await may('win32', 'PowerShell', { permission_mode: m }), undefined, m + ': Claude Code tự quyết');
-  for (const m of ['bypassPermissions', 'dontAsk', 'auto', undefined]) assert.equal(await may('win32', 'PowerShell', { permission_mode: m ?? '' }), 'ask', String(m));
+  const planning = () => true;
+  assert.equal(await may('win32', 'PowerShell', { free: () => true }), 'allow'); assert.equal(await may('win32', 'PowerShell'), 'ask', 'không khỏi hỏi thì hỏi');
+  assert.equal(await may('win32', 'PowerShell', { planning }), undefined, 'Plan mode: Claude Code tự quyết');
   // `C:\x` chỉ là đường dẫn tuyệt đối trên Windows; máy khác coi nó là tên file trong thư mục làm việc
-  for (const command of ['git status', 'dir; GIT.exe diff', '& "git" log', 'g""it status', "gi't' status", 'gi`t status', 'gi“t” status', 'dir ."."', 'cat “C:x”', ...(WIN ? ['cat “C:\\x”'] : [])]) assert.equal(await may('win32', 'PowerShell', { command }), 'ask', command);
-  assert.equal(await may('win32', 'PowerShell', { bypassing: () => true }), 'ask', 'vừa đổi sang bỏ qua hỏi quyền');
-  assert.equal(await may('darwin', 'Bash', { permission_mode: 'bypassPermissions' }), undefined);
+  for (const command of ['git status', 'dir; GIT.exe diff', '& "git" log', 'g""it status', "gi't' status", 'gi`t status', 'gi“t” status', 'dir ."."', 'cat “C:x”', ...(WIN ? ['cat “C:\\x”'] : [])]) assert.equal(await may('win32', 'PowerShell', { command, planning }), 'ask', command);
+  assert.equal(await may('darwin', 'Bash', { free: () => true }), 'allow');
   let probe; await probeAccount(a => { probe = a.options; return { accountInfo: async () => ({}), supportedModels: async () => [] }; });
   assert.deepEqual(probe.disallowedTools, WIN ? CMD : undefined, 'cả lần hỏi tài khoản');
 });
 
-test('Windows: lệnh PowerShell chạm ra ngoài thư mục thì hỏi, viết kiểu nào cũng vậy; không hỏi đĩa ở máy khác', only, () => {
+test('Windows, Plan mode: lệnh PowerShell chạm ra ngoài thư mục thì hỏi, viết kiểu nào cũng vậy; không hỏi đĩa ở máy khác', only, () => {
   const cwd = tmp(), out = tmp(), at = command => outsideCwd('PowerShell', { command }, cwd); fs.mkdirSync(path.join(cwd, 'src')); fs.symlinkSync(out, path.join(cwd, 'ra'), 'junction');
   for (const c of ['npm test', 'Get-ChildItem -Recurse src', 'Get-Content .\\src\\a.js', 'git status; git diff', `Get-Content "${cwd}\\src\\a.js"`, 'Get-Content -Path:src\\a.js', 'Get-ChildItem | Where-Object { $_.Length -gt 10 }', '', 'Get-ChildItem *.js']) assert.equal(at(c), null, c);
   for (const c of ['Get-Content ..\\x', 'gc ~/.ssh/id', 'gc $HOME\\x', 'gc $env:USERPROFILE\\x', 'gc ${env:TEMP}', 'gc C:\\Windows\\win.ini', 'gc C:x', "gc 'C:\\Program Files\\x'", 'gc -Path:C:\\x', 'gc /Windows/win.ini', 'gci HKCU:\\Software', 'gci env:', 'gc FileSystem::C:\\x', '[IO.File]::ReadAllText("a")',
@@ -78,18 +78,26 @@ test('Windows: trong hay ngoài thư mục, viết kiểu nào cũng ra cùng c�
   fs.symlinkSync(out, path.join(cwd, 'link'), 'junction');
   const f = path.join(cwd, 'src', 'a.txt'), drive = cwd.slice(0, 2);
   for (const p of [f, f.toUpperCase(), f.toLowerCase(), f.replaceAll('\\', '/'), 'src\\a.txt', 'src/a.txt', '.\\src\\..\\src\\a.txt', 'SRC\\mới.txt', 'mới\\b.txt', '', cwd + '\\', cwd.slice(2) + '\\src'])
-    assert.deepEqual([inside(p, cwd), outsideCwd('Read', { file_path: p }, cwd)], [true, null], p);
+    assert.equal(inside(p, cwd), true, p);
   for (const p of [out, out + '\\s.txt', '..\\Work2\\s.txt', '../Work2', 'src\\..\\..\\Work2\\s.txt', 'link\\s.txt', 'LINK\\s.txt', 'link\\mới.txt', 'link.\\s.txt', 'link \\s.txt', '~\\x', 'C:\\Windows\\win.ini', '\\Windows', 'Z:\\x', drive + '..\\Work2\\s.txt',
     '\\\\127.0.0.1\\không-có\\x', '//127.0.0.1/không-có/x', '\\\\.\\pipe\\x', '\\\\?\\' + f, 'NUL', 'src\\con.txt', 'src\\a.txt:x', 'src\\a.txt::$DATA', 'a.txt.', cwd + ':x', cwd + '::$INDEX_ALLOCATION\\src\\a.txt'])
-    assert.deepEqual([inside(p, cwd), outsideCwd('Read', { file_path: p }, cwd), outsideCwd('Grep', { path: p }, cwd)], [false, 'deny', 'deny'], p);
-  for (const p of ['**\\*.js', 'src\\*.txt', cwd + '\\src\\**\\*.{js,ts}', cwd.replaceAll('\\', '/') + '/src/*', 'src\\{a,b}\\*.js']) assert.equal(outsideCwd('Glob', { pattern: p }, cwd), null, p);
-  for (const p of ['**\\..\\..\\*', '..\\*', 'src\\*\\..\\..\\..\\*', '{..\\Work2,src}\\*', 'C:\\Windows\\*', '{C:\\Windows,src}\\*', '@(C:\\Windows|src)\\*', '(src|C:/Windows)/*', '\\\\srv\\share\\*', '@(..\\Work2|src)\\*', 'a\\'.repeat(500)])
-    assert.equal(outsideCwd('Glob', { pattern: p }, cwd), p.startsWith('a\\') ? null : 'deny', p.slice(0, 40));
+    assert.equal(inside(p, cwd), false, p);
   assert.deepEqual([under(out.toUpperCase() + '\\x', out), under(cwd, out)], [true, false]);
   fs.symlinkSync(path.join(cwd, 'v2'), path.join(cwd, 'v1'), 'junction'); fs.symlinkSync(path.join(cwd, 'v1'), path.join(cwd, 'v2'), 'junction');
   assert.throws(() => fs.realpathSync.native(path.join(cwd, 'v1')), e => !['ENOENT', 'ENOTDIR'].includes(e.code), 'junction vòng: lỗi khác "không có"');
-  assert.deepEqual([inside('v1\\x', cwd), outsideCwd('Read', { file_path: 'v1\\x' }, cwd), under(path.join(cwd, 'v1', 'x'), out), typeof askData('Write', { file_path: 'v1\\x', content: '' }, cwd).change.outside], [false, 'deny', true, 'string'], 'không biết trỏ đi đâu: ở ngoài, và lệnh cấm vẫn cấm');
+  assert.deepEqual([inside('v1\\x', cwd), secretRead('Read', { file_path: 'v1\\x' }, cwd), under(path.join(cwd, 'v1', 'x'), out), typeof askData('Write', { file_path: 'v1\\x', content: '' }, cwd).change.outside], [false, true, true, 'string'], 'không biết trỏ đi đâu: ở ngoài, coi như riêng tư, và lệnh cấm vẫn cấm');
   assert.equal(relative(cwd, f), 'src/a.txt');
+});
+
+test('Windows: đọc ra ngoài thư mục thì được; ổ mạng khác, đường dẫn thiết bị, tên lạ thì từ chối; tên riêng tư thì hỏi', only, async () => {
+  const base = tmp(), cwd = path.join(base, 'w'), out = path.join(base, 'out'), f = path.join(out, 'README.md'); for (const d of [cwd, out, path.join(base, '.ssh')]) fs.mkdirSync(d); fs.writeFileSync(f, 'x'); fs.symlinkSync(path.join(base, '.ssh'), path.join(cwd, 'noi'), 'junction');
+  const hook = optionsFor({ cwd, folder: true, free: (t, i) => !secretRead(t, i, cwd) }, { mode: 'ask' }).hooks.PreToolUse[0].hooks[0];
+  const act = async (tool_name, tool_input) => (await hook({ tool_name, tool_input }, 't', { signal: new AbortController().signal })).hookSpecificOutput?.permissionDecision;
+  for (const p of [f, f.replaceAll('\\', '/'), f.toUpperCase(), '..\\out\\README.md', 'C:\\Windows\\win.ini', '\\Windows', 'src\\mới.txt']) for (const [t, k] of [['Read', 'file_path'], ['Grep', 'path'], ['Glob', 'path'], ['Glob', 'pattern']]) assert.equal(await act(t, { [k]: p }), 'allow', t + ' ' + p);
+  for (const p of ['**\\*.js', 'C:\\Windows\\*']) assert.equal(await act('Glob', { pattern: p }), 'allow', p);
+  for (const p of ['\\\\srv\\share\\x', '//srv/share/x', '\\\\.\\pipe\\x', '\\\\?\\' + f, '\\\\localhost\\C$\\x', 'NUL', 'src\\con.txt', f + ':x', f + '::$DATA', f + '.', '{src,//srv/share}/x']) for (const [t, k] of [['Read', 'file_path'], ['Grep', 'path'], ['Glob', 'path'], ['Glob', 'pattern']]) assert.equal(await act(t, { [k]: p }), 'deny', t + ' ' + p);
+  for (const p of ['@(\\\\srv\\share|src)\\*', '(src|//srv/share)/*']) assert.equal(await act('Glob', { pattern: p }), 'deny', p);
+  for (const p of ['.env', path.join(base, '.ssh', 'known'), 'noi\\known', 'C:\\x\\.AWS\\a']) assert.equal(await act('Read', { file_path: p }), 'ask', p);
 });
 
 test('Windows: file đính kèm đọc được khi viết bằng `\\` hay `/`; chỗ khác, luồng phụ thì không', only, () => {
@@ -127,7 +135,7 @@ test('Windows: chọn thư mục làm việc và phục vụ file tĩnh', only, 
 });
 
 test('Windows: `/` trong hộp chọn thư mục là danh sách ổ đĩa', only, async () => {
-  const out = [], s = createSessions({ query() {}, emit: m => out.push(m), allowBypass: false });
+  const out = [], s = createSessions({ query() {}, emit: m => out.push(m) });
   assert.deepEqual(await s.dirs({ folder: '/' }), { ok: true });
   assert.ok(out[0].path === '/' && out[0].list.includes(os.homedir().slice(0, 2)) && out[0].list.every(d => /^[A-Z]:$/.test(d)), JSON.stringify(out[0]));
 });

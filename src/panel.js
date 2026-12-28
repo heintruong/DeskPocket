@@ -196,11 +196,12 @@ const PAGE = {
     + row('volume', 'Âm lượng', '', at => `<input type="range" ${at} min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume">`)
     + row('try', 'Xem thử hiệu ứng', 'Một card mẫu diễn trên bàn từ lúc xuất hiện tới lúc biến mất.', at => `<button class="btn" ${at} data-try>Xem thử</button>`)
     + '<p class="hint">Cách viết theme: <code>docs/THEMES.md</code>.</p>',
-  perm: () => { const { cmd, mcp } = settings.auto; return toggle('cmd', 'Tự cho phép lệnh', 'Claude chạy mọi lệnh ở mọi card mà không hỏi, kể cả lệnh chạy ngoài vùng an toàn, với toàn quyền của bạn trên máy.', cmd)
+  perm: () => { const { cmd, mcp } = settings.auto; return '<p class="hint">Claude dùng được mọi lệnh và công cụ đã cài trên máy mà không hỏi. Nó chỉ hỏi trước khi sửa file, đọc file có tên riêng tư (như <code>.env</code>, khóa SSH), chạy lệnh nguy hiểm (xóa dữ liệu, đọc mật khẩu hay khóa) hoặc gọi công cụ ngoài có tên xóa. Hai công tắc dưới đây bỏ phần hỏi về lệnh và về công cụ ngoài; sửa file và đọc file riêng tư thì vẫn theo chế độ quyền.</p>'
+    + toggle('cmd', 'Không hỏi cả lệnh nguy hiểm', 'Lệnh xóa dữ liệu và lệnh đọc giá trị riêng tư cũng chạy mà không hỏi, ở mọi card.', cmd)
     + (cmd ? '<p class="hint warn">Đang bật: một lệnh có thể sửa hoặc xóa file ở bất kỳ đâu trên máy mà bạn không được hỏi trước.</p>' : '')
-    + toggle('mcp', 'Tự cho phép công cụ ngoài (MCP)', 'Mọi công cụ của các máy chủ MCP chạy mà không hỏi, gồm cả công cụ ghi và xóa.', mcp)
+    + toggle('mcp', 'Không hỏi cả công cụ ngoài có tên xóa (MCP)', 'Công cụ xóa của các máy chủ MCP cũng chạy mà không hỏi.', mcp)
     + (mcp ? '<p class="hint warn">Đang bật: dữ liệu ở các dịch vụ đã nối có thể bị sửa hoặc xóa mà bạn không được hỏi trước.</p>' : '')
-    + '<p class="hint foot">Dù đã bật, Plan mode, máy chủ do dự án khai trong <code>.mcp.json</code>, câu hỏi và kế hoạch thì vẫn hỏi. Đổi là có tác dụng ngay.</p>'; },
+    + '<p class="hint foot">Dù đã bật, Plan mode, máy chủ do dự án khai trong <code>.mcp.json</code>, câu hỏi và kế hoạch thì vẫn hỏi. Muốn không hỏi gì thì chọn chế độ Bỏ qua quyền. Đổi là có tác dụng ngay.</p>'; },
   browser: () => toggle('live', 'Xem trình duyệt khi agent test', 'Tab mà agent đang test hiện trực tiếp trên một card. Cần cài tiện ích DeskPocket cho Chrome hoặc Edge.', settings.live)
     + (settings.live ? `<p class="hint" role="status">${LIVE[liveIs] ?? 'Đang tìm tiện ích…'}</p>` + (liveIs === 'none' || liveIs === 'old' ? clips() : '') : '')
     + '<p class="hint foot">Tiện ích chỉ để xem trực tiếp trên card. Agent dùng công cụ trình duyệt nào cũng được mà không cần nó.</p>',

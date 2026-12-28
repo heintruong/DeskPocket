@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createSessions, cleanEnv, outsideCwd, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { createSessions, cleanEnv, outsideCwd, secret, secretRead, risky, store as loginFile, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
 import { GUIDE } from '../guide.js';
 import { createBlobs } from '../blobs.js';
 import { under } from '../paths.js';
@@ -67,7 +67,7 @@ function fake(script) {
 function setup(script, extra = {}) {
   const out = [];
   const f = fake(script);
-  const s = createSessions({ query: f.query, emit: m => { assert.equal(check(FROM_DAEMON, { acct: 'main', ...m }), null, JSON.stringify(m)); out.push(m); }, allowBypass: false, ...extra });
+  const s = createSessions({ query: f.query, emit: m => { assert.equal(check(FROM_DAEMON, { acct: 'main', ...m }), null, JSON.stringify(m)); out.push(m); }, ...extra });
   // mỗi câu một UUID như trình duyệt, trừ khi test đặt riêng
   for (const k of ['ask', 'prompt']) { const run = s[k]; s[k] = m => run({ msg: randomUUID(), ...m }); }
   return { s, out, calls: f.calls };
@@ -557,7 +557,7 @@ test('hai xin quyền song song: trả lời cái đầu thì card vẫn wait; h
   let perms;
   const { s, out } = setup(async function* (call, o) {
     yield { type: 'system', subtype: 'init', session_id: 'S1' };
-    perms = ac.map((c, i) => o.canUseTool('Bash', { command: 'touch ' + i }, { signal: c.signal }));
+    perms = ac.map((c, i) => o.canUseTool('Bash', { command: 'rm ' + i }, { signal: c.signal }));
     await Promise.all(perms);
     yield* turnMsgs('S1', 'U1');
   });
@@ -571,19 +571,11 @@ test('hai xin quyền song song: trả lời cái đầu thì card vẫn wait; h
   await s.answer({ ask: asks()[0].ask, value: true });
   assert.equal((await perms[0]).behavior, 'allow');
   await tick();
-  assert.deepEqual([asks().length, asks()[1].data.command, state()], [2, 'touch 2', 'wait']);
+  assert.deepEqual([asks().length, asks()[1].data.command, state()], [2, 'rm 2', 'wait']);
   ac[2].abort(); // đang mở
   assert.equal((await perms[2]).behavior, 'deny');
   await tick();
   assert.equal(out.filter(m => m.t === 'update' && m.patch.status === 'working').length, 1);
-});
-
-test('bypass khi daemon không cho: err, không gọi query', async () => {
-  const { s, calls } = setup(async function* () {});
-  const r = await s.ask({ text: 'x', cfg: { ...CFG, mode: 'bypass' } });
-  assert.equal(r.ok, false);
-  assert.match(r.message, /--allow-bypass/);
-  assert.equal(calls.length, 0);
 });
 
 test('thư mục không có thật: err có chữ "thư mục", không gọi query', async () => {
@@ -599,8 +591,8 @@ test('Review Focus 2: đóng card đang chờ xin quyền → deny, lượt bị
   let perm;
   const { s, out, calls } = setup(async function* (call, o) {
     yield { type: 'system', subtype: 'init', session_id: 'S1' };
-    yield { type: 'assistant', parent_tool_use_id: null, uuid: 'U1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'touch a' } }] } };
-    perm = o.canUseTool('Bash', { command: 'touch a' }, { signal: new AbortController().signal });
+    yield { type: 'assistant', parent_tool_use_id: null, uuid: 'U1', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'rm a' } }] } };
+    perm = o.canUseTool('Bash', { command: 'rm a' }, { signal: new AbortController().signal });
     await perm;
     await hang(o.abortController.signal);
   });
@@ -608,7 +600,7 @@ test('Review Focus 2: đóng card đang chờ xin quyền → deny, lượt bị
   await until(() => out.some(m => m.t === 'ask'), 'ask');
   const a = out.find(m => m.t === 'ask');
   assert.equal(a.kind, 'perm');
-  assert.deepEqual(a.data, { tool: 'Bash', command: 'touch a', forCard: true });
+  assert.deepEqual(a.data, { tool: 'Bash', command: 'rm a', forCard: true });
   assert.ok(out.some(m => m.t === 'update' && m.card === a.card && m.patch.status === 'wait'));
   assert.deepEqual(await s.close({ card: a.card }), { ok: true });
   assert.deepEqual(await perm, { behavior: 'deny', message: 'Người dùng từ chối.' });
@@ -727,7 +719,7 @@ test('canUseTool sau khi card đã đóng: deny ngay, không mở thẻ', async 
   const { s, out } = setup(async function* (call, o) {
     yield { type: 'system', subtype: 'init', session_id: 'S1' };
     await new Promise(r => (gate = r));
-    perm = await o.canUseTool('Bash', { command: 'touch a' }, { signal: new AbortController().signal });
+    perm = await o.canUseTool('Bash', { command: 'rm a' }, { signal: new AbortController().signal });
   });
   await s.ask({ text: 'x', cfg: CFG });
   await until(() => gate);
@@ -761,7 +753,7 @@ test('stop: interrupt, quyết định của card trả deny', async () => {
   let perm;
   const { s, out, calls } = setup(async function* (call, o) {
     yield { type: 'system', subtype: 'init', session_id: 'S1' };
-    perm = o.canUseTool('Bash', { command: 'touch a' }, { signal: new AbortController().signal });
+    perm = o.canUseTool('Bash', { command: 'rm a' }, { signal: new AbortController().signal });
     await perm;
     yield { type: 'result', subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' };
     throw new Error('Claude Code returned an error result');
@@ -811,57 +803,65 @@ test('cleanEnv: bỏ biến của phiên Claude host, giữ phần còn lại', 
   assert.deepEqual(e, { CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CONFIG_DIR: '/c', ANTHROPIC_API_KEY: 'k', PATH: '/bin', HOME: '/h' });
 });
 
-test('outsideCwd: chặn đọc ngoài thư mục, Bash ra ngoài thì hỏi', () => {
-  const cwd = path.resolve('/w/proj');
-  assert.equal(outsideCwd('Read', { file_path: '~/.zshrc' }, cwd), 'deny');
-  assert.equal(outsideCwd('Read', { file_path: '/w/proj/a.txt' }, cwd), null);
-  assert.equal(outsideCwd('Read', { file_path: 'src/a.txt' }, cwd), null);
-  assert.equal(outsideCwd('Read', { file_path: '../x' }, cwd), 'deny');
-  assert.equal(outsideCwd('Read', { file_path: '/w/project2/a' }, cwd), 'deny');
-  assert.equal(outsideCwd('Grep', { path: '/etc' }, cwd), 'deny');
-  assert.equal(outsideCwd('Grep', { pattern: '/etc', path: 'src' }, cwd), null); // pattern của Grep là regex
-  assert.equal(outsideCwd('Glob', { pattern: '/Users/**' }, cwd), 'deny');
-  assert.equal(outsideCwd('Glob', { pattern: '**/*.js' }, cwd), null);
-  assert.equal(outsideCwd('Glob', { pattern: '/w/proj/**/*.js' }, cwd), null);
-  assert.equal(outsideCwd('Bash', { command: 'cat ~/.zshrc' }, cwd), 'ask');
-  assert.equal(outsideCwd('Bash', { command: 'cat ../x' }, cwd), 'ask');
-  assert.equal(outsideCwd('Bash', { command: 'cat x>/etc/y' }, cwd), 'ask');
-  assert.equal(outsideCwd('Bash', { command: 'ls src' }, cwd), null);
-  assert.equal(outsideCwd('Bash', { command: 'ls /w/proj/src 2>/dev/null' }, cwd), null);
+test('outsideCwd (chỉ Plan mode dùng): lệnh chạm ra ngoài thư mục', () => {
+  const cwd = path.resolve('/w/proj'), at = command => outsideCwd('Bash', { command }, cwd);
+  for (const c of ['cat ~/.zshrc', 'cat ../x', 'cat x>/etc/y']) assert.equal(at(c), 'ask', c);
+  for (const c of ['ls src', 'ls /w/proj/src 2>/dev/null']) assert.equal(at(c), null, c);
   assert.equal(outsideCwd('Write', { file_path: '/etc/x' }, cwd), null); // sandbox và canUseTool lo việc ghi
 });
 
-test('outsideCwd: đường dẫn ra ngoài viết kiểu khác vẫn bị chặn, mẫu bình thường vẫn chạy', () => {
-  const cwd = path.resolve('/w/proj'), read = f => ['Read', { file_path: f }], glob = (pattern, path) => ['Glob', { pattern, ...(path !== undefined && { path }) }], grep = path => ['Grep', { pattern: 'x', path }];
-  const deny = [
-    // hai đầu có khoảng trắng, ký tự điều khiển, ký tự không hiện
-    ...[' /etc/passwd', '/etc/passwd ', '\t/etc/passwd', '\n/etc/passwd', '\0/etc/passwd', '\x1b/etc/passwd', '\u00a0/etc/passwd', '\ufeff/etc/passwd', '\u200b/etc/passwd', '\u202e/etc/passwd', ' ~/.zshrc', ' ../x', ' \t\n /etc'].flatMap(p => [read(p), glob(p), glob('*', p), grep(p)]),
-    // ngoặc nhọn: tuyệt đối, lồng nhau, `..`, `~`, khoảng trắng, nhánh rỗng, thiếu ngoặc đóng
-    ...['{/a,/etc}/*', '{src,/etc}/*', '{src,{lib,/etc}}/*', '{a,{b,{c,/etc}}}/*', '{..,src}/*', 'src/{a,../..}/x', '{src,{a,..}/..}/*', '{.,src}./*', '{~,src}/.ssh/*', '{src,~/.ssh}/*', '{ /etc,src}/*', '{,src}/etc/*', '/{etc,w}/*', '{a,{/etc,b}/*', '{..}/*'].flatMap(p => [glob(p), glob('*', p), grep(p), read(p)]),
-    // chỉ có nghĩa trong mẫu Glob: dấu `\\`, `..` sau ký tự đại diện, `@(…)`
-    ...['\\/etc/*', '\\.\\./*', '{\\/etc,src}/*', '**/../*', 'src/*/../../../*', '{**,src}/../*', '/w/proj/**/../../*', '@(/etc|src)/*', '+(..)/*', '@((a)|/etc)/*', '@(src|(x)|/etc)/*', '@(|src)/etc/*', '(/etc|src)/*', '(src|~/.ssh)/*', '(src|..)/*', '(src|a/..)/../*', '?(src)/etc/*'].map(p => glob(p)),
-    // không xét hết được, hoặc không phải chuỗi
-    glob('{a,b}'.repeat(12)), glob('{' + Array.from({ length: 700 }, (_, i) => i).join() + '}{a,b}'), read('a'.repeat(5000)), ['Glob', { pattern: '*', path: ['/etc'] }], read({ a: 1 }),
-  ];
-  if (WIN) deny.push(...['a.txt ', '...'].map(read), glob('src/{../lib,x}/*')); // Windows bỏ dấu chấm và khoảng trắng ở cuối tên: chữ viết ra không phải file được mở
-  const pass = [
-    ...['src/**/*.{js,ts}', '{src,daemon}/**/*.{js,mjs}', '{src,daemon/{test,lib}}/*.js', '**/*', '*.{js,ts,jsx,tsx,json,md}', 'src/{a,b}{1..3}.js', 'app/[id]/page.tsx', 'app/(nhóm)/[[...slug]]/*.tsx', 'app/(..)photo/*', 'app/(group)/page.tsx', 'src/@(a|b)/*.js', '*.@(js|ts)', 'a@(|.min).js', '/w/proj/{src,daemon,scripts,docs}/{a,b,c}/**/*.{js,ts,jsx,tsx,mjs,cjs,json,md}', '!(node_modules)/*.js', 'a..b/*', '/w/proj/{src,lib}/**', ...(WIN ? [] : ['src/{../lib,x}/*'])].map(p => glob(p)),
-    glob('*.js', 'src'), glob('*.js', '/w/proj/src'), glob('*', ''),
-    ...['tên có dấu cách.txt', 'src/thư mục/b c.txt', '/w/proj/a b/c.txt', ' a.txt', ...(WIN ? [] : ['a.txt ', '...']), 'app/[id]/../page.tsx', 'src/{a}.txt', 'a~b'].map(read),
-    // Grep: `pattern` là regex, `glob` chỉ lọc trong `path`
-    ['Grep', { pattern: '{/etc,x}', path: 'src', glob: '/src/*.{ts,tsx}' }], ['Read', {}], ['Read', null], ['Read', { file_path: '' }],
-  ];
-  for (const [t, i] of deny) assert.equal(outsideCwd(t, i, cwd), 'deny', JSON.stringify([t, i]).slice(0, 200));
-  for (const [t, i] of pass) assert.equal(outsideCwd(t, i, cwd), null, JSON.stringify([t, i]));
+/* ---- việc nguy hiểm: bảng trong docs/plans/2026-12-28-bot-hoi-quyen.md ---- */
+test('secret: tên riêng tư, viết bằng `/` hay `\\`, chữ hoa hay thường', () => {
+  for (const p of ['.env', '.env.local', 'a/.ENV', '.env*', 'C:\\x\\.env', '~/.ssh/config', '~/.ssh', '.aws', 'C:\\Users\\x\\.aws\\credentials', '.gnupg/a', '.netrc', '.npmrc', '.pypirc', '.git-credentials', '~/.docker/config.json', '~/.kube/config',
+    'id_rsa', 'id_rsa.pub', 'id_ed25519_work', 'a.pem', 'a.key', 'a.pfx', 'a.p12', 'a.keystore', 'my-credentials.txt', 'client_secret.json', 'token.txt', 'Password.md', 'etc/passwd', '.env::$DATA', 'HEAD:.env', '@(.env|x)']) assert.equal(secret(p), true, p);
+  for (const p of ['', '/', 'a.txt', 'src/env.js', '.envrc', 'x.env.js', '.environment', 'secrets/a.txt', 'docker/config.json', '.docker/x.json', 'config.json', '.kube', 'keys.js', 'a.keys', 'pem', '.gitconfig', 'README.md']) assert.equal(secret(p), false, p);
 });
 
-test('outsideCwd, inAttached: mẫu dài mấy cũng xét xong nhanh', () => {
+test('secretRead: Read, Glob, Grep, viết kiểu nào cũng thấy, kể cả qua symlink; ngoài thư mục mà tên thường thì không', () => {
+  const base = tmp(), cwd = path.join(base, 'token-app'), out = path.join(base, 'out'); for (const d of [cwd, out, path.join(base, '.ssh')]) fs.mkdirSync(d);
+  fs.writeFileSync(path.join(base, '.ssh', 'known'), 'x'); fs.symlinkSync(path.join(base, '.ssh', 'known'), path.join(cwd, 'ghi-chu.txt')); fs.symlinkSync(path.join(base, '.ssh'), path.join(cwd, 'lib'));
+  const at = (tool, i) => secretRead(tool, i, cwd), read = f => ['Read', { file_path: f }], glob = pattern => ['Glob', { pattern }];
+  for (const [t, i] of [read('.env'), read(' .env '), read('{a,.env}'), read('~/.ssh/id_rsa'), read(path.join(cwd, 'a.pem')), read('ghi-chu.txt'), read('lib/known'), read('lib/chua-co'), glob('**/.env'), glob('{src,~/.ssh}/*'), glob('{a,{b,.aws}}/*'), ['Grep', { pattern: 'x', path: '~/.aws' }], ['Grep', { pattern: 'x', glob: '.env*' }],
+    ['Read', { file_path: { a: 1 } }], read('a'.repeat(5000))]) assert.equal(at(t, i), true, JSON.stringify([t, i]).slice(0, 80));
+  for (const [t, i] of [read('a.txt'), read(path.join(out, 'README.md')), read('/etc/hosts'), read('../out/x'), glob('**/*.js'), glob('/Users/**'), ['Grep', { pattern: 'token|\\.env', path: 'src', glob: '*.ts' }], ['Grep', { pattern: 'x', path: cwd }], ['Read', {}], ['Read', null]]) assert.equal(at(t, i), false, JSON.stringify([t, i]));
+  const home = path.join(base, 'nha'), work = path.join(home, 'du-an'); fs.mkdirSync(work, { recursive: true }); fs.mkdirSync(path.join(home, 'khac'));
+  const g = (p, c = work) => secretRead('Grep', { pattern: 'x', path: p }, c, home);
+  assert.deepEqual([g(home), g(base), g(path.join(home, 'khac')), g(work), g('src'), g(home, home), secretRead('Glob', { pattern: '*', path: home }, work, home)], [true, true, false, false, false, false, false],
+    'Grep trả về nội dung: tìm cả thư mục nhà hay thư mục cha của nó thì hỏi; thư mục khác, thư mục làm việc (kể cả khi chính nó là thư mục nhà) và Glob thì không');
+});
+
+test('risky: xóa dữ liệu hoặc đọc giá trị riêng tư, viết kiểu nào cũng thấy; lệnh thường thì không', () => {
+  const yes = ['rm -rf build', '/bin/rm x', '\\rm x', 'r\\m x', 'cd a && rm x', 'ls;rm x', 'echo $(rm x)', 'echo `rm x`', 'git commit -m "`rm x`"', 'git commit -m x; rm y', 'xargs rm', 'find . -exec rm {} +', "bash -c 'rm x'", 'sudo rm x', 'rm.exe x', 'rmdir a', 'unlink a', 'shred a', 'del a', 'DEL a', 'erase a', 'rd /s a', 'Remove-Item x', 'remove-item x', 'ri x',
+    'r""m x', 'Remove`-Item x', "re'move-it'em x", 'rem“”ove-item x', 'Clear-Content a', 'Clear-RecycleBin', 'Format-Volume D', 'format D:', 'format.com /q d:', 'mkfs.ext4 /dev/x', 'mkfs /dev/x', 'dd if=a of=b', 'diskpart', 'truncate -s 0 a', 'find . -name x -delete',
+    'git reset --hard', 'git reset \\\n --hard', 'git reset `\n --hard', 'git -C "a b" reset --hard HEAD', 'git clean -fd', 'git -C "C:\\My Projects\\x" clean -fd', 'git push --force', 'git push -f origin a', 'git push origin a --force-with-lease', 'git push 2>&1 --force', 'git branch -D a', 'git checkout -- a', 'git restore a', 'GIT.EXE clean',
+    'psql -c "DROP TABLE x"', 'drop database x', 'truncate table x', 'DELETE  FROM x', 'cat .env', 'cat .e\\nv', 'cat ".env"', 'cat <.env', 'curl -d @.env x', 'x --file=.env', 'git show HEAD:.env', 'type C:\\Users\\x\\.aws\\credentials', 'gc -Path:C:\\x\\.env', 'cat ~/.ssh/id_rsa', 'echo $GITHUB_TOKEN', '$env:API_TOKEN',
+    'printenv', 'env', 'env | grep X', 'ls; env', 'Get-ChildItem Env:', 'gci env:\\*', 'gci -Path:env:', 'security find-generic-password -s x', 'cmdkey /list',
+    'cmd /c rd/s/q build', 'cmd /c del/s/q x', 'clc a.txt', 'rimraf dist', 'git push origin +main', 'git push --delete origin x', 'git push origin :x', 'git branch --delete --force a', 'git checkout .', 'git checkout -f', 'git switch --discard-changes main', 'git stash drop', 'git stash clear'];
+  const no = ['', undefined, null, 'node --version', 'npm test', 'npm run format', 'prettier --format x', 'git log --format=%H', 'bsk open https://x.dev', 'git status', 'git diff', 'git commit -m "x"', 'git commit -m "bỏ rm, sửa token"', 'git push', 'git push -u origin fix', 'git branch -d a', 'git checkout main', 'git checkout -b x', 'git reset HEAD a', 'docker run --rm x', 'ls ../..', 'cat /etc/hosts', 'cat a.txt 2>&1',
+    'Get-Content C:\\other\\a.txt', 'Get-ChildItem $env:USERPROFILE', 'env A=1 node x.js', 'find . -name "*.js"', 'cp a.js b.js', 'mkdir -p a/b', 'touch a', 'SELECT 1', 'npm run dropdown', 'Set-Content a.txt x', 'dotenv x', 'git push --dry-run', 'git stash', 'git stash pop', 'git switch main', 'git branch --delete a', 'cd/tmp'];
+  for (const c of yes) assert.equal(risky(c), true, c);
+  for (const c of no) assert.equal(risky(c), false, String(c));
+  const t = performance.now(); for (const c of ['1', ' ', 'git ', 'drop ', 'a\\', '`', '(', '.env', 'git reset ', 'git push ', 'format ', '-', '>&1']) risky(c.repeat(100_000 / c.length)); assert.ok(performance.now() - t < 5000, `${Math.round(performance.now() - t)} ms`);
+});
+
+test('store: lệnh nhắc tới chỗ cất đăng nhập của Claude Code bị hook từ chối, kể cả khi mọi lệnh đã được cho phép', async () => {
+  const H = '/Users/x', W = 'C:\\Users\\x';
+  for (const c of ['cat ~/.claude.json', 'Get-Content $HOME\\.claude.json', 'gc "C:\\Users\\x\\.cl""aude.json"', 'type %USERPROFILE%\\.claude-worker.json', 'cat ~/.claude/.credentials.json', 'copy .claude.json.backup x',
+    'grep -rh BIMAT $HOME/.claude', 'cp -R $HOME/.claude ./sao', 'cat $HOME/.claude/.cred*', 'find ${HOME}/.claude -name a.json -exec cat {} +', "python3 -c \"open(expanduser('~/.claude/backups/a.json'))\"", 'ls ~/.claude/', 'ls /Users/x/.claude', 'cat ~/.cl\\aude/x',
+    'Get-ChildItem ~/.claude -Recurse -Force | Get-Content', 'Copy-Item ~\\.claude C:/t -Recurse', 'gc $env:USERPROFILE\\.claude\\backups\\a', 'type %USERPROFILE%\\.claude-worker\\x', 'security find-generic-password -s "Claude Code-credentials" -w']) assert.equal(loginFile(c, H), true, c);
+  assert.equal(loginFile('dir c:\\users\\X\\.claude', W), true, 'Windows: thư mục nhà viết đủ, hoa thường kiểu nào cũng vậy');
+  for (const c of ['ls ~/.claude/skills', 'cat ~/.claude/skills/a/SKILL.md', 'cat ~/.claude/plans/a.md', 'ls .claude/skills', 'cat claude.json', 'cat .claude/settings.json', 'ls ~/.claudex', 'ls /Users/x/.claude-code-notes.txt', 'node x.js', undefined]) assert.equal(loginFile(c, H), false, String(c));
+  const hook = (os, tool) => async command => (await optionsFor({ cwd: tmp(), folder: true, free: () => true }, CFG, os).hooks.PreToolUse[0].hooks[0]({ tool_name: tool, tool_input: { command }, permission_mode: 'bypassPermissions' }, 'x', { signal: new AbortController().signal })).hookSpecificOutput?.permissionDecision;
+  for (const run of [hook('win32', 'PowerShell'), hook('darwin', 'Bash')]) assert.deepEqual([await run('cat ~/.claude.json'), await run('grep -r x ~/.claude'), await run('node -v')], ['deny', 'deny', 'allow']);
+});
+
+test('secretRead, inAttached: mẫu dài mấy cũng xét xong nhanh', () => {
   const root = tmp(), cwd = path.join(root, 'w'), dir = path.join(root, 'att'); for (const d of [cwd, dir]) fs.mkdirSync(d);
   const long = ['{a,b}'.repeat(8) + '/a'.repeat(2000), '{a,b}'.repeat(5) + '/a'.repeat(400), '{a,b}'.repeat(9) + ' '.repeat(900) + 'x', ...['*', '[', '@(', '(|', ' ', '{', '{a,', '/', '*/..x'].flatMap(c => [4000, 1000].map(n => c.repeat(n / c.length)))];
   const t = performance.now(); // bình thường cả vòng dưới 1 giây; bản cũ mất hơn 30 giây ở mẫu đầu
-  for (const pattern of long) { outsideCwd('Glob', { pattern }, cwd); inAttached('Glob', { path: dir, pattern }, cwd, dir); }
+  for (const pattern of long) { secretRead('Glob', { pattern }, cwd); inAttached('Glob', { path: dir, pattern }, cwd, dir); }
   assert.ok(performance.now() - t < 10000, `${Math.round(performance.now() - t)} ms`);
-  assert.equal(outsideCwd('Glob', { pattern: long[0] }, cwd), 'deny');
+  assert.equal(secretRead('Glob', { pattern: long[0] }, cwd), true, 'không xét hết được thì coi như riêng tư');
 });
 
 test('ghi file: đường dẫn viết kiểu khác vẫn bị cấm vào chỗ file đính kèm, và thẻ xin quyền vẫn báo nằm ngoài; file trong thư mục thì không', async () => {
@@ -882,19 +882,6 @@ test('ghi file: đường dẫn viết kiểu khác vẫn bị cấm vào chỗ 
   }
   const over = f => !!askData('Write', { file_path: f, content: '' }, cwd).change.over;
   assert.deepEqual([out, ' ' + out, '~/' + path.relative(os.homedir(), out), 'a.txt', '{a,b}.txt', ' ' + root + '/mới', 'mới'].map(over), [true, !WIN, true, true, false, false, false]); // Windows: hook đã từ chối cách viết thứ hai
-});
-
-test('outsideCwd: symlink trong thư mục trỏ ra ngoài vẫn bị chặn', () => {
-  const base = tmp();
-  const cwd = path.join(base, 'w'), out = path.join(base, 'out');
-  fs.mkdirSync(cwd); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 's.txt'), 'x');
-  fs.symlinkSync(out, path.join(cwd, 'link'));
-  fs.symlinkSync(path.join(out, 's.txt'), path.join(cwd, 'f'));
-  assert.equal(outsideCwd('Read', { file_path: 'link/s.txt' }, cwd), 'deny');
-  assert.equal(outsideCwd('Read', { file_path: path.join(cwd, 'link/new.txt') }, cwd), 'deny'); // đích chưa tồn tại
-  assert.equal(outsideCwd('Read', { file_path: 'f' }, cwd), 'deny');
-  assert.equal(outsideCwd('Read', { file_path: 'nope/a.txt' }, cwd), null);
-  assert.equal(outsideCwd('Read', { file_path: 'a.txt' }, path.join(cwd, '.')), null);
 });
 
 /* ===== cấu hình khóa (C1, M2, M3, M6) ===== */
@@ -1167,7 +1154,7 @@ test('đóng card, mất kết nối khi còn câu chờ có file: file về l�
 test('ném lỗi sau khi đã giữ file (ask, prompt, retry): file về lại kho, câu sau vẫn chạy được', async () => {
   const k = store(), out = []; let boom = null, bad = false;
   const f = fake(async function* () { if (bad) throw new Error('hỏng'); yield* turnMsgs('S', 'U'); });
-  const s = createSessions({ query: f.query, allowBypass: false, blobs: k.blobs, emit: m => { if (boom?.(m)) { boom = null; throw new Error('bùm'); } out.push(m); } });
+  const s = createSessions({ query: f.query, blobs: k.blobs, emit: m => { if (boom?.(m)) { boom = null; throw new Error('bùm'); } out.push(m); } });
   const a = k.put('a.txt', 'A'), free = () => { const { list } = k.blobs.hold([a]); assert.ok(list, 'file không kẹt'); k.blobs.back(list); };
   const q = (card, o = {}) => ({ card, text: 'x', cfg: CFG, msg: randomUUID(), atts: [a], ...o });
   boom = m => m.t === 'root';
@@ -1238,23 +1225,21 @@ test('inAttached: chỉ Read, Glob, Grep vào đúng thư mục đính kèm củ
   for (const d of [null, undefined, '']) assert.equal(inAttached('Read', { file_path: dir + '/a' }, cwd, d), false);
 });
 
-test('card có thư mục: file loại khác nằm trên đĩa, câu có đường dẫn; đọc không hỏi, không ghi được, card khác không đọc được; đóng card thì xóa', async () => {
+test('card có thư mục: file loại khác nằm trên đĩa, câu có đường dẫn; đọc không hỏi, kể cả khi tên file là tên riêng tư, không ghi được; đóng card thì xóa', async () => {
   const k = disk(), dir = tmp(), cfg = { ...CFG, folder: dir };
   const { s, out, calls } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { blobs: k.blobs });
-  assert.deepEqual(await s.ask({ text: 'một', cfg, atts: [k.put('báo cáo.docx'), k.blobs.put('a.txt', Buffer.from('A')).id] }), { ok: true });
+  assert.deepEqual(await s.ask({ text: 'một', cfg, atts: [k.put('báo cáo.pem'), k.blobs.put('a.txt', Buffer.from('A')).id] }), { ok: true });
   await s.ask({ text: 'hai', cfg, atts: [k.put('b.zip')] });
   await until(() => doneOf(out, 'd1') && doneOf(out, 'd2')); await s.idle();
   const [[f1], [f2]] = [0, 1].map(i => saved(calls[i].got[0].message.content));
-  assert.match(calls[0].got[0].message.content[0].text, /^\[Attached file: báo cáo\.docx\]\n/);
+  assert.match(calls[0].got[0].message.content[0].text, /^\[Attached file: báo cáo\.pem\]\n/);
   assert.equal(calls[0].got[0].message.content[1].text, '[Attached file: a.txt]\n\nA');
-  assert.ok(f1.endsWith('.docx') && fs.existsSync(f1) && fs.existsSync(f2), 'còn đó sau khi Claude nhận câu');
+  assert.ok(f1.endsWith('.pem') && fs.existsSync(f1) && fs.existsSync(f2), 'còn đó sau khi Claude nhận câu');
   assert.ok(!f1.startsWith(dir));
   const hook = (i, tool_name, tool_input) => calls[i].options.hooks.PreToolUse[0].hooks[0]({ tool_name, tool_input }, 't', { signal: new AbortController().signal }).then(r => r.hookSpecificOutput?.permissionDecision);
   assert.equal(await hook(0, 'Read', { file_path: f1 }), 'allow');
-  assert.equal(await hook(0, 'Read', { file_path: f2 }), 'deny', 'của card khác');
-  assert.equal(await hook(1, 'Read', { file_path: f1 }), 'deny');
-  assert.equal(await hook(0, 'Glob', { path: k.root, pattern: '**' }), 'deny');
-  assert.equal(outsideCwd(WIN ? 'PowerShell' : 'Bash', { command: 'unzip -l ' + f1 }, dir), 'ask', 'lệnh thì vẫn hỏi');
+  assert.equal(await hook(0, 'Read', { file_path: f2 }), 'allow', 'của card khác: như mọi file ngoài thư mục');
+  assert.equal(await hook(1, 'Read', { file_path: f1 }), 'ask', 'của card khác, tên riêng tư');
   for (const f of [f1, f2, path.join(path.dirname(f1), 'mới')]) for (const t of ['Write', 'Edit']) assert.equal(await hook(0, t, { file_path: f }), 'deny', t);
   assert.equal(await hook(0, 'NotebookEdit', { notebook_path: f1 }), 'deny');
   if (process.platform === 'darwin' || WIN) for (const f of [f1.toUpperCase(), path.join(path.dirname(f1).toUpperCase(), 'mới'), ...(WIN ? [f1.replaceAll('\\', '/')] : ['/System/Volumes/Data' + f1])]) {
@@ -1265,7 +1250,7 @@ test('card có thư mục: file loại khác nằm trên đĩa, câu có đườ
   // nhánh rẽ ra là card khác
   await s.split({ card: 'd1', turn: turnsOf(out, 'd1')[0].id, items: [] });
   await s.prompt({ card: 'd3', text: 'ba', cfg }); await until(() => doneOf(out, 'd3')); await s.idle();
-  assert.equal(await hook(2, 'Read', { file_path: f1 }), 'deny');
+  assert.equal(await hook(2, 'Read', { file_path: f1 }), 'ask');
   // thêm file ở câu sau: cùng chỗ, đọc được
   await s.prompt({ card: 'd1', text: 'nữa', cfg, atts: [k.put('c.xlsx')] }); await until(() => calls.length === 4 && calls[3].text); await s.idle();
   const [f3] = saved(calls[3].got[0].message.content);
@@ -1278,7 +1263,7 @@ test('card có thư mục: file loại khác nằm trên đĩa, câu có đườ
 
 test('ask hỏng sau khi file đã vào thư mục của card: file về kho, thư mục không nằm lại', async () => {
   const k = disk(), a = k.put('a.zip'), dirs = () => fs.readdirSync(k.root).filter(n => n.startsWith('card-'));
-  let made; const s = createSessions({ query: () => {}, allowBypass: false, blobs: k.blobs, emit: () => { made = dirs(); throw new Error('bùm'); } });
+  let made; const s = createSessions({ query: () => {}, blobs: k.blobs, emit: () => { made = dirs(); throw new Error('bùm'); } });
   await assert.rejects(s.ask({ text: 'x', cfg: { ...CFG, folder: tmp() }, msg: randomUUID(), atts: [a] }), /bùm/);
   assert.deepEqual([made.length, dirs()], [1, []]);
   assert.equal(k.blobs.hold([a], k.blobs.box()).list.length, 1);
@@ -1412,12 +1397,10 @@ test('model và effort: đổi ngay trước khi đưa câu cho Claude, không s
   r.end(); await until(() => doneOf(r.out, r.card));
 });
 
-test('bypass: daemon không cho thì từ chối cả câu gõ thêm; daemon cho thì nới được giữa chừng', async () => {
-  const a = await midRun('ask');
-  assert.equal((await a.s.prompt({ card: a.card, text: 'x', cfg: { ...CFG, mode: 'bypass' } })).ok, false);
-  assert.equal(a.call.options.allowDangerouslySkipPermissions, undefined);
-  a.end(); await until(() => doneOf(a.out, a.card));
-  const b = await midRun('ask', { allowBypass: true });
+test('"Bỏ qua quyền" chọn được ở giao diện, không cần cờ nào: từ câu đầu, và nới giữa chừng khi Claude đọc tới', async () => {
+  const f = setup(async function* () { yield* turnMsgs('S', 'U'); }); assert.deepEqual(await f.s.ask({ text: 'x', cfg: { ...CFG, mode: 'bypass' } }), { ok: true });
+  await until(() => doneOf(f.out, 'd1')); assert.equal(f.calls[0].options.permissionMode, 'bypassPermissions');
+  const b = await midRun('ask');
   assert.equal(b.call.options.permissionMode, 'default');
   assert.equal(b.call.options.allowDangerouslySkipPermissions, true);
   await b.say('bypass'); assert.deepEqual(b.call.set, []);
@@ -1455,7 +1438,7 @@ test('kế hoạch: góp ý thì Claude nhận đúng góp ý; duyệt thì đ�
 
 test('kế hoạch: trình duyệt gửi chế độ lạ hay bypass thì thành hỏi từng lần; giá trị lạ là chưa duyệt', async () => {
   for (const mode of ['bypass', 'plan', undefined, 'constructor']) {
-    let got; const r = await asking(async can => { got = await can('ExitPlanMode', { plan: 'x' }); }, { mode: 'plan', allowBypass: true });
+    let got; const r = await asking(async can => { got = await can('ExitPlanMode', { plan: 'x' }); }, { mode: 'plan' });
     await r.reply({ ok: true, mode }); await until(() => doneOf(r.out, r.card));
     assert.equal(got.updatedPermissions[0].mode, 'default');
   }
@@ -1548,7 +1531,7 @@ test('plan mode không giữ khóa thư mục; duyệt xong thì giữ; tool s�
   await until(() => doneOf(r.out, r.card)); await r.s.idle();
   assert.deepEqual(seen, [false, true]);
   assert.equal(await held(), false);
-  const b = await asking(async (can, o) => { await hook(o); seen.push(await can('Bash', { command: 'touch a' }), await held()); }, { mode: 'plan', folder: dir, lock });
+  const b = await asking(async (can, o) => { await hook(o); seen.push(await can('Bash', { command: 'rm a' }), await held()); }, { mode: 'plan', folder: dir, lock });
   await b.reply(true); await until(() => doneOf(b.out, b.card));
   assert.deepEqual([seen[2].behavior, seen[3]], ['allow', true]);
 });
@@ -1615,15 +1598,15 @@ test('Bash đổi file: thấy cả khi lượt bị dừng giữa chừng', { s
 
 const later = async f => { const end = Date.now() + 3000; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy'); await new Promise(r => setTimeout(r, 2)); } };
 const result = (id, extra = {}, is_error = false) => ({ type: 'user', parent_tool_use_id: null, uuid: randomUUID(), message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'x', is_error }] }, tool_use_result: is_error ? 'Error' : { stdout: '', ...extra } });
-const bashHook = (o, id) => hookOf(o)({ tool_name: 'Bash', tool_input: { command: 'x' } }, id, sig());
+const bashHook = (o, id) => hookOf(o)({ tool_name: 'Bash', tool_input: { command: 'rm x' } }, id, sig());
 const lastChanges = r => (r.out.findLast(m => m.patch?.changes)?.patch.changes ?? []).map(c => c.path);
 
 for (const mode of ['ask', 'plan']) test(`Bash (${mode}): người dùng lưu file lúc chờ duyệt, lúc Claude nghĩ, sau lệnh bị từ chối: không tính cho card`, async () => {
   const dir = tmp(), put = f => fs.writeFileSync(path.join(dir, f), 'x'), got = [];
   const r = await asking(async function (can, o) {
     return (async function* () {
-      await bashHook(o, 't1'); got.push((await can('Bash', { command: 'a' }, 't1')).behavior); put('claude-1.txt'); yield result('t1', {}, true); // lệnh lỗi, đã kịp ghi file
-      await later(() => r?.nghi); await bashHook(o, 't2'); got.push((await can('Bash', { command: 'b' }, 't2')).behavior); yield result('t2', {}, true);
+      await bashHook(o, 't1'); got.push((await can('Bash', { command: 'rm a' }, 't1')).behavior); put('claude-1.txt'); yield result('t1', {}, true); // lệnh lỗi, đã kịp ghi file
+      await later(() => r?.nghi); await bashHook(o, 't2'); got.push((await can('Bash', { command: 'rm b' }, 't2')).behavior); yield result('t2', {}, true);
       put('nguoi-3.txt');
     })();
   }, { mode, folder: dir });
@@ -1657,11 +1640,11 @@ test('hai card cùng thư mục, cùng file: Thành quả của card nào chỉ 
   assert.deepEqual(marks, { A: ['-1', '+A'], B: ['-3', '+B'] });
 });
 
-test('công cụ của bàn: chỉ `document` và `list` được cho phép không hỏi, tên lạ cùng tiền tố (kể cả `mark` đã bỏ) vẫn hỏi; có cả khi Không thư mục', async () => {
-  const got = []; const r = await asking(async can => { got.push(await can('mcp__desk__document', { title: 'a' })); await can('mcp__desk__list', {}); got.push(await can('mcp__desk__mark', {})); });
+test('công cụ của bàn: chỉ `document` và `list` được cho phép không hỏi, tên lạ cùng tiền tố theo luật chung (tên xóa thì hỏi); có cả khi Không thư mục', async () => {
+  const got = []; const r = await asking(async can => { got.push(await can('mcp__desk__document', { title: 'a' })); await can('mcp__desk__list', {}); got.push(await can('mcp__desk__remove', {})); });
   const a = await r.reply(false);
   await until(() => doneOf(r.out, r.card));
-  assert.deepEqual([got[0], a.data.tool, got[1].behavior], [{ behavior: 'allow', updatedInput: { title: 'a' } }, 'mcp__desk__mark', 'deny']);
+  assert.deepEqual([got[0], a.data.tool, got[1].behavior], [{ behavior: 'allow', updatedInput: { title: 'a' } }, 'mcp__desk__remove', 'deny']);
   assert.deepEqual(Object.keys(r.calls[0].options.mcpServers), ['desk']);
   assert.equal(r.calls[0].options.strictMcpConfig, true);
 });
@@ -1683,14 +1666,14 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   put(user, 'CLAUDE.md', 'Dùng công cụ quen của tôi.'); put(user, 'settings.json', '{"apiKeyHelper":"x"}'); put(user, '.credentials.json', 'bí mật');
   put(user, 'skills/web/SKILL.md', 'bản của tôi'); put(user, 'skills/web/references/a.md', 'phụ'); put(user, 'skills/chung/SKILL.md', 'của tôi'); put(user, 'skills/khong-phai-skill/x.md');
   put(dir, '.claude/skills/chung/SKILL.md', 'của dự án');
-  const o = optionsFor({ cwd: dir, folder: true, user }, CFG), skills = path.join(o.projectConfigRoot, '.claude/skills');
+  const free = () => false, o = optionsFor({ cwd: dir, folder: true, user, free }, CFG), skills = path.join(o.projectConfigRoot, '.claude/skills');
   assert.ok(o.systemPrompt.startsWith(GUIDE) && o.systemPrompt.endsWith('Dùng công cụ quen của tôi.'));
   assert.deepEqual([fs.readdirSync(path.join(o.projectConfigRoot, '.claude')), fs.readdirSync(skills).sort()], [['skills'], ['chung', 'web']]);
   assert.equal(fs.readFileSync(path.join(skills, 'chung/SKILL.md'), 'utf8'), 'của dự án');
   const web = fs.realpathSync(path.join(skills, 'web'));
   assert.ok(!under(web, user), 'không trỏ vào thư mục cấu hình: ở đó công cụ đọc file bị cấm'); assert.equal(fs.readFileSync(path.join(web, 'references/a.md'), 'utf8'), 'phụ');
-  assert.deepEqual([await act(o, path.join(web, 'references/a.md')), await act(o, path.join(user, 'skills/web/SKILL.md')), await act(o, path.join(user, '.credentials.json')), await act(o, path.join(web, '../../x'))], ['allow', 'deny', 'deny', 'deny']);
-  assert.equal(await act(optionsFor({ cwd: dir, folder: true }, CFG), path.join(web, 'references/a.md')), 'deny', 'card không có `user` thì không có ngoại lệ');
+  assert.deepEqual([await act(o, path.join(web, 'references/a.md')), await act(o, path.join(user, 'skills/web/SKILL.md')), await act(o, path.join(user, '.credentials.json')), await act(o, path.join(web, '../../x'))], ['allow', 'ask', 'ask', 'ask'], 'file của skill không hỏi dù tên gì; thư mục cấu hình thật thì Claude Code cấm (locks-real.test.mjs)');
+  assert.equal(await act(optionsFor({ cwd: dir, folder: true }, CFG), path.join(web, 'references/a.md')), 'ask', 'card không có `user` thì không có ngoại lệ');
   const ino = fs.statSync(path.join(web, 'SKILL.md')).ino; optionsFor({ cwd: dir, folder: true, user }, CFG);
   assert.equal(fs.statSync(path.join(web, 'SKILL.md')).ino, ino, 'skill không đổi thì không chép lại');
   put(user, 'skills/web/SKILL.md', 'bản mới'); fs.utimesSync(path.join(user, 'skills/web/SKILL.md'), new Date(), new Date(Date.now() + 5000));

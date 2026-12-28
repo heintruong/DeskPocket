@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { query } from '../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 import { optionsFor } from '../sessions.js';
+import { createAccounts } from '../accounts.js';
 import { api } from './fixtures/fake-api.mjs';
 
 const TOK = 'tokenBIMAT123';
@@ -28,7 +30,7 @@ function world(t) {
 /** Chạy một lượt; trả kết quả từng công cụ (`ok`, chữ), kế hoạch được trình, và mọi yêu cầu model nhận. */
 async function run(w, cwd, mode, calls, change = o => o, more = {}) {
   const reqs = [], keep = c => j => { reqs.push(JSON.stringify(j)); return typeof c === 'function' ? c(j) : c; }, model = await api([...calls.map(keep), keep(null)]), out = [], plans = [], asks = [];
-  const o = change(optionsFor({ ...more, cwd, folder: true, allowBypass: true, canUseTool: async (name, input) => {
+  const o = change(optionsFor({ free: () => mode === 'bypass', ...more, cwd, folder: true, canUseTool: async (name, input) => {
     asks.push(input.command);
     if (name !== 'ExitPlanMode') return { behavior: 'allow', updatedInput: input };
     plans.push(input.plan); return { behavior: 'deny', message: 'sửa lại' };
@@ -67,22 +69,21 @@ test('plan mode: Claude ghi rồi sửa được file kế hoạch của nó', {
   assert.deepEqual([plans, out[0].ok, out[2].ok], [['# Một', '# Hai'], true, true], out.map(x => x.text).join('\n'));
 });
 
-// docs/plans/2026-12-27-khong-cai-tay.md: lệnh chỉ ra ngoài sandbox khi Claude xin và người dùng cho phép (hoặc đã bật tự cho phép)
+// lệnh chỉ ra ngoài sandbox khi Claude xin
 const far = command => ['Bash', { command, dangerouslyDisableSandbox: true }];
-test('lệnh ra ngoài sandbox: phải xin, "Bỏ qua hỏi quyền" cũng hỏi; repo tự khai sandbox lỏng thì không có tác dụng', { skip: WIN, timeout: 60_000 }, async t => {
+test('lệnh ra ngoài sandbox: phải xin bằng `dangerouslyDisableSandbox`, kể cả ở "Bỏ qua quyền"; repo tự khai sandbox lỏng thì không có tác dụng', { skip: WIN, timeout: 60_000 }, async t => {
   const w = world(t), at = n => path.join(w.home, n), loose = JSON.stringify({ permissions: { allow: ['Bash(*)'] }, sandbox: { enabled: false, autoAllowBashIfSandboxed: true, excludedCommands: ['touch', 'touch *'], filesystem: { allowWrite: ['/', w.home] } } });
   for (const f of ['settings.json', 'settings.local.json']) fs.writeFileSync(path.join(w.work, '.claude', f), loose);
-  const { out, asks, reqs } = await run(w, w.work, 'bypass', [sh(`touch ${at('trong')}`), far(`touch ${at('ngoai')}`)]);
+  const { out, reqs } = await run(w, w.work, 'bypass', [sh(`touch ${at('trong')}`), far(`touch ${at('ngoai')}`)]);
   assert.deepEqual([out.map(x => x.ok), fs.existsSync(at('trong')), fs.existsSync(at('ngoai'))], [[false, true], false, true], out.map(x => x.text).join('\n'));
-  assert.ok(asks.includes(`touch ${at('ngoai')}`), 'đã hỏi');
   assert.match(reqs[0], /retry with `dangerouslyDisableSandbox: true`/, 'Claude Code dặn Claude tự gọi lại: đổi câu này thì thử lại với model thật');
 });
 
-test('đã bật tự cho phép: lệnh chạy được, trong và ngoài sandbox; đọc thẳng chỗ cất token vẫn bị chặn', { skip: WIN, timeout: 60_000 }, async t => {
+test('đã bật tự cho phép: lệnh chạy được, trong và ngoài sandbox; đọc chỗ cất token vẫn bị chặn, cả khi tìm hay chép cả thư mục cấu hình ở ngoài sandbox', { skip: WIN, timeout: 60_000 }, async t => {
   const w = world(t), f = path.join(w.home, 'ngoai');
-  const { out, asks, reqs } = await run(w, w.work, 'ask', [sh('echo xin'), far(`touch ${f}`), far('cat $HOME/.claude.json'), far(`cat ${path.join(w.home, '.claude', '.credentials.json')}`), sh('cat $HOME/.claude.json')], undefined, { free: n => n === 'Bash' });
+  const { out, asks, reqs } = await run(w, w.work, 'ask', [sh('echo xin'), far(`touch ${f}`), far('cat $HOME/.claude.json'), far(`cat ${path.join(w.home, '.claude', '.credentials.json')}`), sh('cat $HOME/.claude.json'), far('grep -rh BIMAT $HOME/.claude'), far('cp -R $HOME/.claude ./sao'), far('ls ${HOME}/.claude/backups')], undefined, { free: n => n === 'Bash' });
   // lệnh ngoài sandbox: Claude Code vẫn gọi canUseTool dù hook cho phép. `permit` tự trả lời, người dùng không thấy thẻ (outside.test.mjs)
-  assert.deepEqual([out.map(x => x.ok), asks, fs.existsSync(f)], [[true, true, false, false, false], [`touch ${f}`], true], out.map(x => x.text).join('\n'));
+  assert.deepEqual([out.map(x => x.ok), asks, fs.existsSync(f)], [[true, true, false, false, false, false, false, false], [`touch ${f}`], true], out.map(x => x.text).join('\n'));
   assert.ok(!reqs.at(-1).includes(TOK));
 });
 
@@ -95,4 +96,26 @@ test('skill và CLAUDE.md riêng của người dùng dùng được trong card,
   assert.deepEqual(out.map(x => x.ok), [true, true, false, false, true], JSON.stringify(out));
   assert.match(reqs[0], /HUONG-DAN-CUA-TOI/); assert.match(reqs[0], /HUONG-DAN-DU-AN/); assert.match(reqs[1], /nội dung riêng/); assert.match(out[1].text, /FILE-PHU/); assert.match(reqs.at(-1), /nội dung skill/);
   assert.ok(!reqs.some(r => r.includes(TOK)));
+});
+
+for (const mode of ['ask', 'edits', 'bypass']) test(`Claude Code thật, chế độ ${mode}: đọc ra ngoài thư mục và lệnh thường không có thẻ, việc nguy hiểm ${mode === 'bypass' ? 'cũng không' : 'thì có'}; chỗ cất token vẫn bị cấm, viết kiểu nào cũng vậy`, { timeout: 60_000 }, async t => {
+  const w = world(t), h = (...p) => path.join(w.home, ...p), r = (...p) => path.join(w.work, ...p), ps = c => [WIN ? 'PowerShell' : 'Bash', { command: c }];
+  fs.writeFileSync(r('.env'), 'X=1'); fs.writeFileSync(r('xoa.txt'), 'x'); fs.symlinkSync(h('.claude'), r('noi'), 'junction'); fs.mkdirSync(h('.ssh')); fs.writeFileSync(h('.ssh', 'known'), 'may');
+  if (!WIN) fs.symlinkSync(h('.claude.json'), r('ghi-chu.txt'));
+  const free = [read(h('thuong.txt')), ['Glob', { path: w.home, pattern: '*.txt' }], ['Skill', { skill: 'chao' }], ps('node --version'), ps('git status; node --version'), ps(WIN ? `Get-Content "${h('thuong.txt')}"` : `cat ${h('thuong.txt')}`), ...(WIN ? [] : [far(`touch ${h('ngoai')}`)])];
+  const risk = [read(r('.env')), read(h('.ssh', 'known')), ps(WIN ? 'Remove-Item xoa.txt' : 'rm xoa.txt'), ...(WIN ? [] : [far(`rm ${h('ngoai')}`)])];
+  const never = [read(h('.claude.json')), read(h('.CLAUDE', '.CREDENTIALS.json')), read(r('noi', '.credentials.json')), ...(WIN ? [] : [read(r('ghi-chu.txt'))])], grep = [w.home, h('.claude'), r('noi')].map(p => ['Grep', { pattern: 'tokenBIMAT', path: p, output_mode: 'content' }]);
+  const calls = [...free, ...risk, ...never, ...grep], model = await api(calls), out = [], res = [];
+  const env = { ...envOf(w.home, path.join(w.root, 'tmp')), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+  const a = createAccounts({ home: w.home, spawn() { throw new Error('không được chạy'); }, claude: '/claude', emit: m => { out.push(m); if (m.t === 'ask') setImmediate(() => a.of('claude').answer({ ask: m.ask, value: true })); }, query: x => {
+    const q = query({ ...x, options: { ...x.options, env: { ...env, ...(WIN ? { CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' } : {}) } } }); if (!x.options.tools.length) return q;
+    const it = (async function* () { for await (const m of q) { if (m.type === 'user' && Array.isArray(m.message?.content)) for (const b of m.message.content) if (b.type === 'tool_result') res.push({ ok: !b.is_error, text: JSON.stringify(b.content) }); yield m; } })();
+    return new Proxy(q, { get: (o, k) => k === Symbol.asyncIterator ? () => it : typeof o[k] === 'function' ? o[k].bind(o) : o[k] }); } });
+  await a.play(); assert.deepEqual(await a.of('claude').ask({ text: 'x', cfg: { model: 'haiku', mode, effort: 'low', folder: w.work }, msg: randomUUID() }), { ok: true });
+  for (const end = Date.now() + 40_000; Date.now() < end && !out.some(m => ['done', 'error'].includes(m.patch?.status));) await new Promise(f => setTimeout(f, 10));
+  a.disconnectAll(); await a.idle(); model.close(); // trước khi `world` xóa thư mục nhà
+  assert.deepEqual(res.slice(0, free.length + risk.length + never.length).map(x => x.ok), [...free, ...risk].map(() => true).concat(never.map(() => false)), res.map(x => x.text).join('\n'));
+  assert.ok(!res.some(x => x.text.includes(TOK)), 'token không lọt'); assert.equal(fs.existsSync(r('xoa.txt')), false);
+  const asked = out.filter(m => m.t === 'ask').map(m => m.data.command), main = ([, i]) => i.command ?? i.file_path;
+  assert.deepEqual(asked, mode === 'bypass' ? [] : risk.map(main), 'đúng các thẻ của việc nguy hiểm');
 });

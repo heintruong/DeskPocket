@@ -29,7 +29,7 @@ function world({ who = () => ({ tokenSource: 'none' }), script = async function*
     spawns.push(c);
     return c;
   };
-  const make = (extra = {}) => createAccounts({ home, query, spawn, claude: '/claude', allowBypass: false, blobOpts, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, ...extra });
+  const make = (extra = {}) => createAccounts({ home, query, spawn, claude: '/claude', blobOpts, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); }, ...extra });
   const a = make();
   let n = 0;
   const add = async (inst = 'claude-t' + ++n) => (await a.handle['acct-add']({ inst })).id;

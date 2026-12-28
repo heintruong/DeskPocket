@@ -42,7 +42,7 @@ function home(script) {
   };
   /** Chạy daemon (lần nữa) và một trang nối vào. */
   const open = async (opts = {}) => {
-    const out = [], a = createAccounts({ home: dir, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: false, stopMs: 40, emit: m => out.push(m), ...opts }), s = a.of('claude');
+    const out = [], a = createAccounts({ home: dir, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 40, emit: m => out.push(m), ...opts }), s = a.of('claude');
     await a.play();
     const w = { a, s, out, card: id => out.findLast(m => m.t === 'restore' && m.id === id), patch: id => Object.assign({}, ...out.filter(m => m.t === 'update' && m.card === id).map(m => m.patch)),
       ask: (text, cfg) => s.ask({ text, cfg: { ...CFG, ...cfg }, msg: randomUUID() }), prompt: (card, text, cfg) => s.prompt({ card, text, cfg: { ...CFG, ...cfg }, msg: randomUUID() }),
@@ -84,17 +84,17 @@ test('Thử lại trên card dựng lại: gửi lại đúng câu; câu có fil
   assert.deepEqual([w.card('d2').data.retry, (await w.s.retry({ card: 'd2', cfg: CFG, atts: [] })).code], [false, 'att-gone']); await w.shut();
 });
 
-test('chế độ quyền trong file: `edits`, `bypass`, chế độ lạ luôn về `ask` kèm cờ `lowered`, kể cả khi bật --allow-bypass; `ask`, `plan` giữ nguyên', async () => {
+test('chế độ quyền trong file: `edits`, `bypass`, chế độ lạ luôn về `ask` kèm cờ `lowered`; `ask`, `plan` giữ nguyên; người dùng chọn lại "Bỏ qua quyền" thì được', async () => {
   const h = home(); let w = await h.open(); await w.ask('một'); await w.status('d1', 'done'); await w.shut();
-  for (const allowBypass of [false, true]) for (const [mode, effort, want] of [['bypass', 'low', ['ask', 'low', true]], ['edits', 'high', ['ask', 'high', true]], ['lạ', 'low', ['ask', 'low', true]], ['__proto__', 'lạ', ['ask', 'medium', true]], ['ask', 'max', ['ask', 'max', false]], ['plan', 'low', ['plan', 'low', false]]]) {
-    h.edit(cs => { Object.assign(cs[0].cfg, { mode, effort }); delete cs[0].lowered; }); w = await h.open({ allowBypass });
-    const d = w.card('d1').data; assert.deepEqual([d.cfg.mode, d.cfg.effort, !!d.lowered], want, mode + allowBypass);
+  for (const [mode, effort, want] of [['bypass', 'low', ['ask', 'low', true]], ['edits', 'high', ['ask', 'high', true]], ['lạ', 'low', ['ask', 'low', true]], ['__proto__', 'lạ', ['ask', 'medium', true]], ['ask', 'max', ['ask', 'max', false]], ['plan', 'low', ['plan', 'low', false]]]) {
+    h.edit(cs => { Object.assign(cs[0].cfg, { mode, effort }); delete cs[0].lowered; }); w = await h.open();
+    const d = w.card('d1').data; assert.deepEqual([d.cfg.mode, d.cfg.effort, !!d.lowered], want, mode);
     w.out.length = 0; await w.a.play(); assert.equal(!!w.card('d1').data.lowered, want[2], 'tải lại trang: lời báo còn'); await w.shut();
   }
-  h.edit(cs => { cs[0].cfg.mode = 'bypass'; }); w = await h.open(); const n = h.calls.length;
-  assert.equal((await w.prompt('d1', 'x', { mode: 'bypass' })).ok, false); assert.equal((await w.s.retry({ card: 'd1', cfg: { ...CFG, mode: 'bypass' }, atts: [] })).ok, false); assert.equal(h.calls.length, n);
+  h.edit(cs => { cs[0].cfg.mode = 'bypass'; }); w = await h.open();
   await w.prompt('d1', 'x', w.card('d1').data.cfg); await w.status('d1', 'done');
-  const o = h.calls.at(-1).options; assert.deepEqual([o.permissionMode, !!o.allowDangerouslySkipPermissions, o.sandbox.enabled], ['default', false, process.platform !== 'win32']);
+  const o = h.calls.at(-1).options; assert.deepEqual([o.permissionMode, o.sandbox.enabled], ['default', process.platform !== 'win32']);
+  w.out.length = 0; assert.deepEqual(await w.prompt('d1', 'y', { ...w.card('d1')?.data.cfg ?? CFG, mode: 'bypass' }), { ok: true }); await w.status('d1', 'done'); assert.equal(h.calls.at(-1).options.permissionMode, 'bypassPermissions');
   await w.a.idle(); assert.equal(h.doc().cards[0].lowered, undefined, 'lượt mới gỡ lời báo');
   // người dùng nâng lại; card còn sống qua một lần tải lại trang thì giữ
   await w.prompt('d1', 'y', { mode: 'edits' }); await w.status('d1', 'done'); await w.shut(); w.out.length = 0; await w.a.play();
@@ -155,7 +155,7 @@ test('không chịu dừng thì hủy hẳn sau hạn; hỏi ngay khi tiến tr�
 test('cờ "dừng lúc tắt": card đang chạy hay chờ quyền thì có; bạn tự dừng, đã xong, Todo thì không; câu xin quyền nhận từ chối', async () => {
   let perm; const h = home(async function* (c) {
     if (c.text === 'xong') return; yield init(c.sid); yield chars('…');
-    if (c.text === 'hỏi') perm = await c.options.canUseTool('Bash', { command: 'ls' }, { signal: c.options.abortController.signal });
+    if (c.text === 'hỏi') perm = await c.options.canUseTool('Bash', { command: 'rm a' }, { signal: c.options.abortController.signal });
     await c.interrupted; yield cut; return true; });
   const w = await h.open(); for (const t of ['xong', 'tự dừng', 'hỏi']) await w.ask(t);
   await w.status('d1', 'done'); await until(() => w.out.some(m => m.t === 'ask'), 'xin quyền');
@@ -171,7 +171,7 @@ test('Tiếp tục mọi việc đã dừng: chạy lần lượt theo hàng đ�
     most = Math.max(most, ++on); await new Promise(r => setTimeout(r, 5)); on--; });
   let w = await h.open(); for (let i = 0; i < 3; i++) await w.ask('dài ' + i);
   await until(() => w.out.filter(m => m.t === 'stream').length === 3, 'ba lượt'); await w.shut();
-  h.edit(cs => { for (const i of [4, 5]) cs.push({ ...structuredClone(cs[0]), id: 'd' + i }); }); for (const c of [0, 1]) h.edit(cs => { cs[c].cfg.mode = ['edits', 'bypass'][c]; }); w = await h.open({ allowBypass: true });
+  h.edit(cs => { for (const i of [4, 5]) cs.push({ ...structuredClone(cs[0]), id: 'd' + i }); }); for (const c of [0, 1]) h.edit(cs => { cs[c].cfg.mode = ['edits', 'bypass'][c]; }); w = await h.open();
   const ids = w.out.filter(m => m.t === 'restore' && m.data.halted).map(m => m.id); assert.equal(ids.length, 5);
   for (const id of ids) assert.deepEqual(await w.prompt(id, 'tiếp', w.card(id).data.cfg), { ok: true });
   for (const id of ids) await w.status(id, 'done'); assert.ok(most <= 3, String(most)); assert.deepEqual(h.calls.slice(3).map(c => c.options.permissionMode), Array(5).fill('default'), 'không chạy với chế độ cũ');

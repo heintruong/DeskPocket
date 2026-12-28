@@ -59,11 +59,11 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
  */
 
 /**
- * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, allowBypass: boolean, spawn: Function, claude: string, loginMs?: number, [k: string]: any}} o
+ * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, spawn: Function, claude: string, loginMs?: number, [k: string]: any}} o
  * `home`: thư mục nhà, nơi có các instance (test truyền thư mục giả) · `dir`: nơi cất danh sách tab, mặc định `<home>/.deskpocket` ·
  * `claude`: file chạy Claude Code đi kèm SDK · `blobOpts`, `saveOpts`: cho `createBlobs`, `createSaved` (test) · phần còn lại chuyển cho `createSessions` (test)
  */
-export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, allowBypass, spawn, claude, loginMs = 600000, blobOpts, saveOpts, ...rest }) {
+export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, blobOpts, saveOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
   const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   /** @type {Map<string, Acct>} */ const accts = new Map();
@@ -79,7 +79,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), allowBypass, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
     accts.set(id, a);
     return a;
   }
