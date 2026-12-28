@@ -40,7 +40,7 @@ async function desk(script = async function* () {}, { inst } = {}) {
   };
   w.open = async () => {
     const out = w.out = [];
-    w.a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: true, stopMs: 40, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); } });
+    w.a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 40, emit: m => { assert.equal(check(FROM_DAEMON, m), null, JSON.stringify(m)); out.push(m); } });
     if (inst && !w.a.list().some(x => x.id === inst)) { fs.mkdirSync(path.join(home, '.' + inst), { recursive: true }); await w.a.handle['acct-add']({ inst }); }
     w.s = w.a.of(inst ?? 'claude');
     await w.a.play();
@@ -153,33 +153,33 @@ test('bí mật không có trong gói tin, file lưu, log của daemon; kể c�
 
 /* ---- quyền ---- */
 const J = 'mcp__jira__';
-// một luật cho mọi máy chủ: Jira hay bsk không khác gì máy chủ lạ (docs/plans/2026-12-25-trung-lap.md, lát A)
-const ASK = [...['jira_search', 'jira_get_issue', 'jira_add_comment', 'jira_delete_issue'].map(x => [J + x, { issue_key: 'DEV-1' }]), [J + 'jira_get_issue', { issue_key: 'ABC-1/../x' }], [J + 'jira_get_issue', {}],
-  ['mcp__cong-ty__jira_delete_issue', {}], ['mcp__other__search', { a: 1 }], ['mcp__bsk__bsk_interact', { action: 'click' }], ['mcp__trello__add_comment', { text: 'x'.repeat(200_000) }], ['mcp__desk2__document', {}]];
-// hỏi từng lần: tên không tách rõ được máy chủ
-const EACH = [['mcp__x', {}], ['mcp__', {}], ['mcp____x', {}], ['mcp__a___x', {}], [J + '_jira_search', {}]];
+// một luật cho mọi máy chủ, chỉ tên nói là xóa mới hỏi (docs/plans/2026-12-28-bot-hoi-quyen.md)
+const FREE = [...['jira_search', 'jira_get_issue', 'jira_add_comment'].map(x => [J + x, { issue_key: 'DEV-1' }]), ['mcp__t4c-jira__get_issue', {}], ['mcp__t4c-jira__add_comment', {}], ['mcp__remove-bg__run', {}], ['mcp__bsk__bsk_interact', { action: 'click' }], ['mcp__x__dropdown_select', {}], ['mcp__x__swipe', {}], ['mcp__desk2__document', {}]];
+const ASK = ['jira_delete_issue', 'deleteIssue', 'removeLabel', 'drop_table', 'dropTable', 'DESTROY', 'purge_all', 'wipeData', 'erase'].map(x => [J + x, { issue_key: 'DEV-1' }]);
+// tên không tách rõ được máy chủ: cùng luật, chỉ không có nút cho cả card
+const ODD = [['mcp__x', {}], ['mcp__', {}], ['mcp____x', {}], ['mcp__a___x', {}], [J + '_jira_search', {}]], EACH = [['mcp__delete', {}], ['mcp__a___delete', {}], [J + '_remove', {}]];
 
 test('mcpRule: mọi máy chủ một luật; công cụ của DeskPocket và công cụ dựng sẵn thì không xét', () => {
   const act = ([n]) => { const r = mcpRule(n); return [r.act, r.forCard]; };
-  for (const x of EACH) assert.deepEqual(act(x), ['ask', false], x[0]);
-  for (const x of ASK) assert.deepEqual(act(x), ['ask', true], x[0]);
+  for (const [list, want] of [[ODD, ['allow', false]], [EACH, ['ask', false]], [FREE, ['allow', true]], [ASK, ['ask', true]]]) for (const x of list) assert.deepEqual(act(x), want, x[0]);
   for (const n of ['mcp__desk__document', 'mcp__desk__list', 'Bash', 'Read']) assert.equal(mcpRule(n), null, n);
 });
 
 for (const mode of MODES) test(`hook và canUseTool cho cùng kết quả ở chế độ ${mode}`, async () => {
+  const all = [...ODD, ...FREE, ...EACH, ...ASK], must = { plan: all, bypass: [] }[mode] ?? [...EACH, ...ASK];
   let done; const w = await desk(async function* (o) {
-    for (const [n, i] of [...EACH, ...ASK]) { assert.equal((await hook(o, n, i)).act, 'ask', n); assert.equal((await can(o, n, i)).behavior, 'deny', n); }
+    for (const x of all) { const [n, i] = x, asks = must.includes(x); assert.equal((await hook(o, n, i)).act, asks ? 'ask' : 'allow', n); assert.equal((await can(o, n, i)).behavior, asks ? 'deny' : 'allow', n); }
     for (const n of ['mcp__desk__document', 'mcp__desk__list']) { assert.equal(await hook(o, n), null); assert.equal((await can(o, n)).behavior, 'allow'); }
     done = true;
   });
   const id = await w.ask('x', { mode, folder: tmp() });
-  for (const [n] of [...EACH, ...ASK]) assert.equal((await w.answer(false)).data.tool, n, 'chỉ các công cụ phải hỏi mới có thẻ');
-  await w.end(id); assert.ok(done, w.out.findLast(m => m.patch?.error)?.patch.error);
+  for (const [n] of must) assert.equal((await w.answer(false)).data.tool, n, 'chỉ các công cụ phải hỏi mới có thẻ');
+  await w.end(id); assert.ok(done, w.out.findLast(m => m.patch?.error)?.patch.error); assert.equal(w.out.filter(m => m.t === 'ask').length, must.length);
   await w.shut();
 });
 
 test('"trong card": công cụ này, hoặc mọi công cụ của đúng máy chủ này; tên không rõ máy chủ vẫn hỏi từng lần; không sang nhánh, card khác, card mở lại', async () => {
-  const A = 'mcp__notes__add', B = 'mcp__notes__del', C = 'mcp__notes2__add', D = 'mcp__Notes__add', W = 'mcp__notes___del', K = 'mcp__x', all = [A, B, C, D, W, K], no = n => Array(n).fill(false);
+  const A = 'mcp__notes__delete_a', B = 'mcp__notes__delete_b', C = 'mcp__notes2__delete_a', D = 'mcp__Notes__delete_a', W = 'mcp__notes___delete', K = 'mcp__delete', all = [A, B, C, D, W, K], no = n => Array(n).fill(false);
   const seen = [], w = await desk(async function* (o) { for (const n of all) seen.push([(await hook(o, n, { issue_key: 'DEV-1' })).act, (await can(o, n, { issue_key: 'DEV-1' })).behavior].join(' ')); });
   const run = async (go, answers) => { seen.length = 0; const id = await go(); for (const v of answers) await w.answer(v); await w.end(id); return [...seen]; };
   const say = id => async () => { await w.say(id); return id; }, NO = 'ask deny', FREE = 'allow allow';
@@ -202,7 +202,7 @@ test('"trong card": công cụ này, hoặc mọi công cụ của đúng máy c
 });
 
 test('nhiều công cụ gọi cùng lúc: thẻ đầu cho phép trong card thì thẻ đang chờ đã được phép không mở nữa; công cụ khác, hỏi từng lần và card khác vẫn hỏi', async () => {
-  const A = 'mcp__notes__add', B = 'mcp__notes__del', C = 'mcp__other__x', W = 'mcp__notes___del', K = 'mcp__x';
+  const A = 'mcp__notes__delete_a', B = 'mcp__notes__delete_b', C = 'mcp__other__purge', W = 'mcp__notes___delete', K = 'mcp__delete';
   let names = [A, B, A, C, W, K]; const got = [];
   const w = await desk(async function* (o) { got.push((await Promise.all(names.map(n => can(o, n, { issue_key: 'DEV-1' })))).map(r => r.behavior)); });
   const asks = card => w.out.filter(m => m.t === 'ask' && m.card === card).map(m => m.data.tool);
@@ -334,9 +334,21 @@ test('readServers, card có thư mục: local thắng repo thắng user; đã t�
     [key(r)]: { mcpServers: { x: S('l'), desk: S('l'), tat2: S('l') }, disabledMcpServers: ['tat', 'tat2', 'tat3'], disabledMcpjsonServers: ['tat4'] }, [key(other)]: { mcpServers: { la: S('l') } }, hong: null } }));
   put(path.join(r, '.mcp.json'), { mcpServers: { x: S('r'), y: S('r'), g: S('goc'), tat3: S('r'), tat4: S('r') } }); put(path.join(r, 'a', '.mcp.json'), { mcpServers: { g: S('gan') } });
   assert.deepEqual(list(f, r), ['user:x=u', 'user:y=u', 'user:z=u', 'repo:y=r', 'repo:g=goc', 'local:x=l']);
-  assert.deepEqual(list(f, sub), ['user:x=u', 'user:y=u', 'user:z=u', 'user:tat=u', 'repo:g=gan'].filter(x => x !== 'repo:g=gan'), 'không có git: chỉ xét đúng thư mục đó');
+  assert.deepEqual(list(f, sub), ['user:x=u', 'user:y=u', 'user:z=u', 'user:tat=u', 'local:x=l'], 'không có git: .mcp.json chỉ xét đúng thư mục đó; máy chủ người dùng khai ở thư mục cha thì có');
   git(r); assert.deepEqual(list(f, sub), ['user:x=u', 'user:y=u', 'user:z=u', 'repo:g=gan', 'repo:y=r', 'local:x=l']);
   if (process.platform === 'win32') { const g = file(JSON.stringify({ projects: { [key(r).toLowerCase()]: { mcpServers: { c: S('l') } } } })); assert.ok(list(g, r).includes('local:c=l'), 'Windows: khóa viết thường vẫn khớp'); }
+});
+
+test('readServers: máy chủ khai ở thư mục nhà và thư mục cha: có, đứng ở chỗ đã khai, gần hơn thắng; dự án không liên quan thì không; "Không thư mục" có của thư mục nhà', () => {
+  const home = tmp(), up = path.join(home, 'work'), r = path.join(up, 'repo'), sub = path.join(r, 'a'), out = tmp(); fs.mkdirSync(sub, { recursive: true }); git(r);
+  const P = (names, v, more) => ({ mcpServers: Object.fromEntries(names.map(n => [n, S(v)])), ...more });
+  const f = file(JSON.stringify({ mcpServers: { u: S('u'), tat: S('u') }, projects: { [key(home)]: P(['h', 'x', 'y', 'z', 'cu', 'tat2'], 'nha', { disabledMcpServers: ['cu'] }), [key(up)]: P(['x', 'y', 'z'], 'cha'), [key(r)]: P(['y'], 'goc', { disabledMcpServers: ['tat', 'tat2'] }), [key(sub)]: P(['w'], 'con'), [key(path.join(home, 'khac'))]: P(['la'], 'la') } }));
+  put(path.join(r, '.mcp.json'), { mcpServers: { y: S('repo'), z: S('repo') } });
+  const got = (cwd, h = home) => { const o = {}; for (const x of readServers(f, cwd, h)) o[x.name] = [x.from, x.conf.command, x.dir]; return o; }; // mục sau thắng, như `serversOf`
+  assert.deepEqual(got(sub), { u: ['user', 'u', home], h: ['local', 'nha', home], x: ['local', 'cha', up], z: ['repo', 'repo', sub], y: ['local', 'goc', sub], w: ['local', 'con', sub] });
+  assert.deepEqual(Object.keys(got(out)).sort(), ['h', 'tat', 'tat2', 'u', 'x', 'y', 'z'], 'dự án ở ngoài thư mục nhà vẫn có máy chủ khai ở nhà'); assert.equal(got(out).x[2], home);
+  assert.deepEqual(got(null), Object.fromEntries([['u', ['user', 'u', home]], ['tat', ['user', 'u', home]], ...['h', 'x', 'y', 'z', 'tat2'].map(n => [n, ['local', 'nha', home]])]));
+  assert.deepEqual(Object.keys(got(sub, tmp())).sort(), ['h', 'u', 'w', 'x', 'y', 'z'], 'thư mục nhà nằm trên đường tới gốc thì cũng là thư mục cha');
 });
 
 test('readServers: worktree dùng khóa của repo chính; file .git giả mạo thì không mượn được máy chủ của dự án khác', () => {
@@ -363,16 +375,16 @@ test('serverAsk: đủ mọi trường; env và headers chỉ hiện tên, và b
   assert.deepEqual([serverAsk('a', S('x')).forCard, serverAsk('a', S('x')).mcp.tool], [false, '']);
 });
 
-test('máy chủ do repo khai: hỏi trước khi Claude Code chạy, ở mọi chế độ; từ chối thì card vẫn chạy và không hỏi lại; đồng ý thì nhớ, kể cả sau khi tắt app; nội dung đổi thì hỏi lại', async () => {
+test('máy chủ do repo khai: hỏi trước khi Claude Code chạy; từ chối thì card vẫn chạy và không hỏi lại; đồng ý thì nhớ, kể cả sau khi tắt app; nội dung đổi thì hỏi lại', async () => {
   const w = await desk(), work = tmp(), names = () => Object.keys(w.calls.at(-1).mcpServers), asks = () => w.out.filter(m => m.t === 'ask').length, repo = o => put(path.join(work, '.mcp.json'), { mcpServers: { duan: { ...NODE, env: { T: 'bimat123' }, ...o } } });
   repo(); w.conf({ rieng: NODE });
-  const id = await w.ask('x', { folder: work, mode: 'bypass' }), q = await w.answer(false);
+  const id = await w.ask('x', { folder: work, mode: 'edits' }), q = await w.answer(false);
   assert.deepEqual([q.kind, q.data.command, q.data.mcp.server, w.last(id)], ['perm', 'duan (.mcp.json)', 'duan', 'working']); assert.ok(!JSON.stringify(w.out).includes('bimat123'));
   await w.end(id); assert.deepEqual([w.calls.length, names()], [1, ['rieng', 'desk']], 'chỉ chạy sau khi trả lời');
   await w.say(id); await w.end(id); assert.deepEqual([asks(), names()], [1, ['rieng', 'desk']], 'card đã từ chối thì không hỏi lại');
   const id2 = await w.ask('x', { folder: work }); await w.answer('server'); await w.end(id2); assert.deepEqual(names(), ['rieng', 'desk'], 'chỉ đúng `true` mới là đồng ý');
   const id3 = await w.ask('x', { folder: work }); await w.answer(true); await w.end(id3); assert.deepEqual(names(), ['rieng', 'duan', 'desk']);
-  const c = w.calls.at(-1).mcpServers; assert.equal(c.rieng.command, 'node', 'máy chủ mức người dùng giữ nguyên'); assert.deepEqual([c.duan.command, c.duan.args.slice(1), c.duan.env], [process.execPath, [encodeURIComponent(work), 'node', 'cli.js'], { T: 'bimat123' }]);
+  const c = w.calls.at(-1).mcpServers; assert.deepEqual([c.rieng.command, c.rieng.args.slice(1)], [process.execPath, [encodeURIComponent(w.home), 'node', 'cli.js']], 'máy chủ mức người dùng đứng ở thư mục nhà, không ở thư mục của card'); assert.deepEqual([c.duan.command, c.duan.args.slice(1), c.duan.env], [process.execPath, [encodeURIComponent(work), 'node', 'cli.js'], { T: 'bimat123' }]);
   await w.say(id); await w.end(id); assert.deepEqual([asks(), names()], [3, ['rieng', 'duan', 'desk']], 'đã đồng ý ở card khác');
   await w.shut(); assert.ok(!fs.readFileSync(path.join(w.home, '.deskpocket', 'trust.json'), 'utf8').includes('bimat')); await w.open();
   const id4 = await w.ask('x', { folder: work }); await w.end(id4); assert.deepEqual([asks(), names()], [0, ['rieng', 'duan', 'desk']], 'nhớ sau khi tắt app');
@@ -381,12 +393,22 @@ test('máy chủ do repo khai: hỏi trước khi Claude Code chạy, ở mọi 
   await w.shut();
 });
 
+test('"Bỏ qua quyền": máy chủ do repo khai mở luôn, không hỏi, không ghi nhớ; máy chủ card đã từ chối thì vẫn không mở. "Không thư mục": máy chủ đứng ở thư mục nhà; máy chủ http giữ nguyên', async () => {
+  const w = await desk(), work = tmp(), names = () => Object.keys(w.calls.at(-1).mcpServers), asks = () => w.out.filter(m => m.t === 'ask').length; put(path.join(work, '.mcp.json'), { mcpServers: { duan: NODE } });
+  const H = { type: 'http', url: 'https://x.dev/mcp' }; w.conf({ rieng: NODE, mang: H });
+  await w.end(await w.ask('x', { folder: work, mode: 'bypass' })); assert.deepEqual([asks(), names()], [0, ['rieng', 'mang', 'duan', 'desk']]);
+  const id = await w.ask('x', { folder: work }); await w.answer(false); await w.end(id); assert.deepEqual([asks(), names()], [1, ['rieng', 'mang', 'desk']], 'chế độ khác vẫn hỏi');
+  w.out.push({ t: 'update', card: id, patch: { status: 'mốc' } }); await w.s.prompt({ card: id, text: 'y', cfg: { model: 'opus', mode: 'bypass', effort: 'low', folder: work }, msg: randomUUID() }); await until(() => w.last(id) !== 'mốc', 'chạy'); await w.end(id); assert.deepEqual([w.calls.length, asks(), names()], [3, 1, ['rieng', 'mang', 'desk']]);
+  await w.end(await w.ask()); const c = w.calls.at(-1).mcpServers; assert.deepEqual([c.rieng.args[1], c.mang], [encodeURIComponent(w.home), H]);
+  await w.shut();
+});
+
 test('Dừng lúc đang hỏi: Claude Code không chạy; hỏi lại ở lượt sau. Máy chủ đổi nội dung thì mất điều đã cho phép trong card', async () => {
-  const script = async function* (o) { await can(o, 'mcp__duan__ghi'); }, w = await desk(script), work = tmp(), repo = a => put(path.join(work, '.mcp.json'), { mcpServers: { duan: { command: 'node', args: [a] } } }), asks = () => w.out.filter(m => m.t === 'ask').map(m => m.data.command);
+  const script = async function* (o) { await can(o, 'mcp__duan__delete_x'); }, w = await desk(script), work = tmp(), repo = a => put(path.join(work, '.mcp.json'), { mcpServers: { duan: { command: 'node', args: [a] } } }), asks = () => w.out.filter(m => m.t === 'ask').map(m => m.data.command);
   repo('1'); const id = await w.ask('x', { folder: work }); await until(() => asks().length === 1, 'thẻ'); w.out.find(m => m.t === 'ask').seen = true; await w.s.stop({ card: id }); await w.end(id); await new Promise(r => setTimeout(r, 60)); assert.equal(w.calls.length, 0);
   await w.say(id); await w.answer(true); await w.answer('server'); await w.end(id); assert.equal(w.calls.length, 1);
-  await w.say(id); await w.end(id); assert.deepEqual(asks(), ['duan (.mcp.json)', 'duan (.mcp.json)', 'duan · ghi'], 'đã cho phép trong card');
-  repo('2'); await w.say(id); await w.answer(true); await w.answer(true); await w.end(id); assert.deepEqual(asks().slice(3), ['duan (.mcp.json)', 'duan · ghi']);
+  await w.say(id); await w.end(id); assert.deepEqual(asks(), ['duan (.mcp.json)', 'duan (.mcp.json)', 'duan · delete_x'], 'đã cho phép trong card');
+  repo('2'); await w.say(id); await w.answer(true); await w.answer(true); await w.end(id); assert.deepEqual(asks().slice(3), ['duan (.mcp.json)', 'duan · delete_x']);
   await w.shut();
 });
 

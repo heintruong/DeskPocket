@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESK_TOOLS } from './desk-tools.js';
-import { WIN, inside, remote } from './paths.js';
+import { HOME, WIN, inside, remote } from './paths.js';
 
 /** Một tham số như người dùng thấy trên thẻ xin quyền. @param {any} v */
 export const argText = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2)) ?? '';
@@ -50,28 +50,38 @@ function gitRoot(cwd) {
 const keyOf = (p) => { const s = path.resolve(p).replaceAll('\\', '/'); return WIN ? s.toLowerCase() : s; };
 
 /**
- * Các máy chủ cho một card, theo thứ tự nạp: mục sau thắng mục trước cùng tên. `user`: mức người dùng trong file cấu hình `file` của instance · `repo`: `.mcp.json`
- * từ gốc git xuống tới `cwd`, do repo viết nên phải hỏi trước khi mở · `local`: `projects[…]` trong `file`, chỗ `claude mcp add` mặc định ghi vào. Máy chủ
- * người dùng đã tắt cho dự án này (`/mcp`) thì bỏ. `cwd` null: card "Không thư mục", chỉ có `user`. @param {string} file @param {string|null} cwd
- * @returns {{name: string, conf: any, from: 'user'|'repo'|'local'}[]}
+ * Các máy chủ cho một card, theo thứ tự nạp: mục sau thắng mục trước cùng tên. `dir`: thư mục nó đứng khi chạy.
+ * `user`: mức người dùng trong file cấu hình `file` của instance · `local`: `projects[…]` trong `file`, chỗ `claude mcp add` mặc định ghi vào, tức là thư mục người dùng đứng lúc
+ * cài: của thư mục nhà và mọi thư mục cha của `cwd`, gần `cwd` hơn thắng · `repo`: `.mcp.json` từ gốc git xuống tới `cwd`, do repo viết nên phải hỏi trước khi mở, thắng mục khai ở
+ * ngoài dự án. Máy chủ người dùng đã tắt cho dự án này (`/mcp`) thì bỏ. `cwd` null: card "Không thư mục", chỉ có mức người dùng và của thư mục nhà.
+ * @param {string} file @param {string|null} cwd @param {string} [home] @returns {{name: string, conf: any, from: 'user'|'repo'|'local', dir: string}[]}
  */
-export function readServers(file, cwd) {
-  const all = readJson(file), user = pick(all?.mcpServers);
-  const as = (/** @type {[string, any][]} */ l, /** @type {'user'|'repo'|'local'} */ from) => l.map(([name, conf]) => ({ name, conf, from }));
-  if (cwd === null) return as(user, 'user');
-  const { top, main } = gitRoot(cwd), key = keyOf(main), mine = Object.entries(obj(all?.projects) ? all.projects : {}).filter(([k, v]) => obj(v) && keyOf(k) === key).map(([, v]) => v);
-  const off = (/** @type {string} */ k) => new Set(mine.flatMap((p) => Array.isArray(p[k]) ? p[k] : [])), no = off('disabledMcpServers'), noRepo = off('disabledMcpjsonServers');
-  const local = new Map(mine.flatMap((p) => pick(p.mcpServers))), /** @type {Map<string, any>} */ repo = new Map();
-  for (let d = cwd; ; d = path.dirname(d)) { // file gần `cwd` nhất thắng
-    const f = path.join(d, '.mcp.json'), s = inside(f, top) ? there(f) : null;
-    if (s?.isFile() && s.size <= MAX_REPO) for (const [n, v] of pick(readJson(f)?.mcpServers)) if (!repo.has(n)) repo.set(n, v);
-    if (d === top) break;
+export function readServers(file, cwd, home = HOME) {
+  const all = readJson(file), projects = Object.entries(obj(all?.projects) ? all.projects : {}).filter(([, v]) => obj(v)).map(([k, v]) => ({ key: keyOf(k), v }));
+  const at = (/** @type {string} */ d) => { const key = keyOf(d); return projects.filter((p) => p.key === key).map((p) => p.v); };
+  const off = (/** @type {any[]} */ ps, /** @type {string} */ k) => new Set(ps.flatMap((p) => Array.isArray(p[k]) ? p[k] : []));
+  const as = (/** @type {[string, any][]} */ l, /** @type {'user'|'repo'|'local'} */ from, /** @type {string} */ dir) => l.map(([name, conf]) => ({ name, conf, from, dir }));
+  const local = (/** @type {any[]} */ ps, /** @type {string} */ dir) => { const no = off(ps, 'disabledMcpServers'); return as(ps.flatMap((p) => pick(p.mcpServers)).filter(([n]) => !no.has(n)), 'local', dir); };
+  const user = as(pick(all?.mcpServers), 'user', home), ofHome = local(at(home), home); // mức người dùng đứng ở thư mục nhà: đứng trong thư mục của card thì `npx <gói>` chạy được gói nằm sẵn trong một repo lạ
+  if (cwd === null) return [...user, ...ofHome];
+  const { top, main } = gitRoot(cwd), mine = at(main), no = off(mine, 'disabledMcpServers'), noRepo = off(mine, 'disabledMcpjsonServers');
+  /** @type {ReturnType<typeof as>[]} */ const near = [], far = []; // từ gần tới xa
+  /** @type {Map<string, any>} */ const repo = new Map();
+  for (let d = cwd, out = false; ; d = path.dirname(d)) { // file gần `cwd` nhất thắng
+    (out ? far : near).push(d === top ? local(mine, cwd) : local(at(d), d));
+    if (!out) {
+      const f = path.join(d, '.mcp.json'), s = inside(f, top) ? there(f) : null;
+      if (s?.isFile() && s.size <= MAX_REPO) for (const [n, v] of pick(readJson(f)?.mcpServers)) if (!repo.has(n)) repo.set(n, v);
+    }
+    out ||= d === top;
+    if (path.dirname(d) === d) break;
   }
-  return [...as(user, 'user'), ...as([...repo].filter(([n]) => !noRepo.has(n) && !local.has(n)), 'repo'), ...as([...local], 'local')].filter((x) => !no.has(x.name));
+  const own = near.reverse().flat(), names = new Set(own.map((x) => x.name));
+  return [...user, ...ofHome, ...far.reverse().flat(), ...as([...repo].filter(([n]) => !noRepo.has(n) && !names.has(n)), 'repo', cwd), ...own].filter((x) => !no.has(x.name));
 }
 
 const RUN = fileURLToPath(new URL('./mcp-run.js', import.meta.url));
-/** Máy chủ của dự án đứng ở `cwd` như trong Claude Code, để `node ./may-chu.js` chạy được. Mã hóa `cwd` vì Claude Code khai triển `${…}` trong tham số. @param {any} conf @param {string} cwd */
+/** Mọi máy chủ stdio đứng ở một thư mục thật như trong Claude Code, để `node ./may-chu.js` chạy được, và mở được `npx`, `.cmd` trên Windows. Mã hóa `cwd` vì Claude Code khai triển `${…}` trong tham số. @param {any} conf @param {string} cwd */
 export const standIn = (conf, cwd) => conf.command ? { ...conf, command: process.execPath, args: [RUN, encodeURIComponent(cwd), conf.command, ...(conf.args ?? [])] } : conf;
 
 /** `Bearer ${TOKEN}` → `•••${TOKEN}`: không hiện giá trị, nhưng biến nào của máy người dùng sẽ gửi đi thì phải thấy. @param {string} s */
@@ -116,13 +126,15 @@ export function hider(servers, env = process.env) {
   return (/** @type {string} */ text) => hidden.reduce((t, s) => t.replaceAll(s, '•••'), text);
 }
 
+/** Tên công cụ nói là xóa. `drop`, `wipe` phải là một chữ riêng: `dropdown`, `swipe` thì không. @param {string} tool */
+const wipes = (tool) => /delete|remove|destroy|purge|erase|(?<![a-z])(drop|wipe)(?![a-z])/i.test(tool.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
 /**
- * Luật quyền cho công cụ MCP: một luật cho mọi máy chủ, luôn hỏi; không tin lời máy chủ tự khai (`readOnlyHint`). null: không phải công cụ MCP, hoặc của
- * chính DeskPocket. `forCard`: người dùng được chọn cho phép công cụ này, hoặc mọi công cụ `forCard` của máy chủ này, trong cả card. `act` chỉ thành 'allow' ở `ruleOf` (sessions.js), theo lựa chọn đó.
+ * Luật quyền cho công cụ MCP: một luật cho mọi máy chủ, chỉ hỏi khi tên công cụ nói là xóa; không tin lời máy chủ tự khai (`readOnlyHint`). null: không phải công cụ MCP, hoặc của
+ * chính DeskPocket. `forCard`: người dùng được chọn cho phép công cụ này, hoặc mọi công cụ `forCard` của máy chủ này, trong cả card. Chế độ quyền và lựa chọn đó tính ở `may` (sessions.js).
  * @param {string} name @returns {{act: 'allow'|'ask', server: string, tool: string, forCard: boolean}|null}
  */
 export function mcpRule(name) {
   if (!name.startsWith('mcp__') || DESK_TOOLS.includes(name)) return null;
   const [, server, tool] = /^mcp__(.+?)__(.+)$/s.exec(name) ?? [name, '', name];
-  return { act: 'ask', server, tool, forCard: !eachTime(server, tool) };
+  return { act: wipes(tool) ? 'ask' : 'allow', server, tool, forCard: !eachTime(server, tool) };
 }

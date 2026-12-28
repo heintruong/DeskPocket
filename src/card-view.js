@@ -8,7 +8,7 @@ import { md, blocks, reveal, logText } from './md.js';
 import { last, resumable } from './turns.js';
 import { lineDiff } from './artifact.js';
 import { artChips, worked, todoRows, progOut } from './beside.js';
-import { label, modeTitle, folderName } from './controls.js';
+import { label, modeTitle, risky, folderName } from './controls.js';
 import { attsTpl, shotsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -32,7 +32,7 @@ export function foot(c){
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
  return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${why?html`<div class="sum why">${why}</div>`:nothing}${attsTpl(c.atts,true)}
-  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${c.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+  <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}${risky('mode',c.cfg.mode)}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${c.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
 export const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
@@ -118,9 +118,9 @@ const mcpBody=m=>`<div class="sum">${m.tool?`Claude muốn dùng công cụ <b c
  :`Dự án này muốn mở máy chủ MCP <b class="ltr">${reveal(m.server)}</b>, khai trong file .mcp.json của nó. ${m.args.every(a=>['type','url','headers'].includes(a.k))?'Những gì Claude gửi cho máy chủ sẽ tới địa chỉ dưới đây':'Máy chủ chạy với toàn quyền của bạn trên máy'}, nên chỉ cho phép khi bạn tin dự án. Cho phép rồi thì ở thư mục này không hỏi lại, tới khi nội dung dưới đây đổi.`}</div>${
  m.args.length?`<div class="cmd ask"><div>${m.args.map(a=>`<div class="arg"><b>${reveal(a.k)}</b>${reveal(a.v.text)}${cutNote(a.v)}</div>`).join('')}</div></div>`:'<div class="sum">Không có tham số</div>'}`;
 // forCard: the daemon says whether this tool, or all tools of its server (for a command: see cardWide), may be allowed for the whole card, and checks the answer again
-// what "the whole card" covers on a card that is not of an MCP tool: a command outside the sandbox → every command, another command → those inside it, any other tool → that tool
-const CMDS=['Bash','PowerShell','Monitor'];
-export const cardWide=d=>!CMDS.includes(d.tool)?'Cho phép công cụ này trong card':d.outside||d.tool==='PowerShell'?'Cho phép mọi lệnh trong card':'Cho phép lệnh trong vùng an toàn ở card này';
+// what "the whole card" covers on a card that is not of an MCP tool: a command → every command, a read of a private name → every such read, any other tool → that tool
+const CMDS=['Bash','PowerShell','Monitor'],READS=['Read','Glob','Grep'];
+export const cardWide=d=>CMDS.includes(d.tool)?'Cho phép mọi lệnh trong card':READS.includes(d.tool)?'Cho phép đọc file riêng tư trong card':'Cho phép công cụ này trong card';
 export const permBtns=(d,id)=>{const on=id?` data-id="${id}"`:'';
  return `<div class="btns${d.forCard?' wrap':''}"><button class="btn pri" data-act="allow"${on}>Cho phép</button><button class="btn danger" data-act="deny"${on}>Từ chối</button>${d.forCard&&!d.mcp?`<button class="btn line" data-act="allowcard"${on}>${cardWide(d)}</button>`:d.forCard?`<button class="btn line" data-act="allowcard"${on}>Cho phép công cụ này trong card</button><button class="btn line" data-act="allowall"${on} title="${esc(d.mcp.server)}">Cho phép mọi công cụ của <span class="ltr">${reveal(d.mcp.server)}</span> trong card</button>`:''}</div>`};
 export function permBody(d){

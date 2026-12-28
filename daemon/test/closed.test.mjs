@@ -38,7 +38,7 @@ function home(script) {
   };
   /** Chạy daemon (lần nữa) và một trang nối vào. */
   const open = async (opts = {}) => {
-    const out = [], a = createAccounts({ home: dir, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: false, stopMs: 40, emit: m => out.push(m), ...opts }), s = a.of('claude');
+    const out = [], a = createAccounts({ home: dir, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 40, emit: m => out.push(m), ...opts }), s = a.of('claude');
     await a.play();
     const w = { a, s, out, card: id => out.findLast(m => m.t === 'restore' && m.id === id), patch: id => Object.assign({}, ...out.filter(m => m.t === 'update' && m.card === id).map(m => m.patch)),
       ask: (text, cfg) => s.ask({ text, cfg: { ...CFG, ...cfg }, msg: randomUUID() }), prompt: (card, text, cfg) => s.prompt({ card, text, cfg: { ...CFG, ...cfg }, msg: randomUUID() }),
@@ -127,7 +127,7 @@ test('mục trong file bị sửa: id lạ, card hỏng, gốc sai chỗ thì kh
   const odd = [null, 7, { id: 'd30' }, like('claude-b-d5'), like('d31"'), like('d32', (x, c) => { c.turns = 'x'; }), like('d33', x => { x.id = 'd34'; }), like('d35', x => { x.at = '9'; }), like('d36', x => { x.cards.push({ ...x.cards[0], id: 'd37' }); }), like('d1')];
   h.editBox((l, d) => { d.items = [...['bypass', 'edits', 'lạ'].map((m, i) => like('d1' + i, (_, c) => { c.cfg.mode = m; })), like('d14', (_, c) => { c.cfg.folder = path.join(own, 'empty'); }), like('d15', (_, c) => { c.cfg.folder = '/không/có'; }), like('d16', (_, c) => { c.turns[0].sid = '--x'; }),
     like('d17', (x, c) => { c.parent = 'd17'; c.from = { card: 'd17', turn: c.turns[0].id }; c.base = { sid: '--x', lastUuid: 'y', tasks: [] }; x.place = { d17: { x: 'a' } }; }), good, ...odd]; });
-  w = await h.open({ allowBypass: true }); assert.deepEqual(w.closed().map(x => x.id).sort(), ['d1', 'd10', 'd11', 'd12', 'd14', 'd15', 'd16', 'd17']);
+  w = await h.open(); assert.deepEqual(w.closed().map(x => x.id).sort(), ['d1', 'd10', 'd11', 'd12', 'd14', 'd15', 'd16', 'd17']);
   for (const { id } of w.closed()) assert.deepEqual(await w.reopen(id), { ok: true }, id);
   for (const id of ['d10', 'd11', 'd12']) assert.deepEqual([w.card(id).data.cfg.mode, w.card(id).data.lowered], ['ask', true]);
   assert.deepEqual(['d14', 'd15', 'd16'].map(id => w.card(id).code), ['folder-own', 'folder-gone', undefined]); assert.equal((await w.prompt('d14', 'x')).code, 'folder-own');

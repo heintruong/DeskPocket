@@ -47,7 +47,7 @@ node scripts/start.mjs
 The app opens at http://localhost:5180. **Just looking?** Go to http://localhost:5180/?mock for the demo with made-up data.
 
 > [!WARNING]
-> On Windows, commands run in PowerShell with your full user rights, without a sandbox. Unless you turn on auto-allow in Settings, DeskPocket asks before running anything that is not read-only, so read each request carefully in projects you do not know.
+> On Windows, commands run in PowerShell with your full user rights, without a sandbox. DeskPocket only asks before commands that look dangerous (deleting data, reading private values) and runs the rest, so be careful with projects you do not know.
 
 ## Features
 
@@ -60,7 +60,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
   <img src="docs/images/decisions-light.webp" alt="Two cards waiting for you: a plan to approve and a question with options.">
 </picture>
 
-**You stay in control.** Permission requests, questions and plans appear on the card, showing exactly what is about to happen. On macOS and Linux, commands run in a sandbox and ask before leaving it. Tired of being asked? Allow every command in one card, or turn on auto-allow in Settings.
+**You stay in control.** Permission requests, questions and plans appear on the card, showing exactly what is about to happen. DeskPocket only asks when something looks dangerous: deleting data, reading private values, writing outside the project, and editing files unless you chose to accept edits. On macOS and Linux, commands start in a sandbox. Want no questions at all? Pick "Bypass permissions" for that card.
 
 </td>
 <td width="50%" valign="top">
@@ -78,7 +78,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 
 - **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry.
 - **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be reopened.
-- **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them.
+- **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them. Installed tools just work: only tools whose name says they delete something ask first.
 - **Several accounts:** each tab is a separate Claude Code login with its own desk.
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
 - **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.

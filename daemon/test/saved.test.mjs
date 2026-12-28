@@ -29,7 +29,7 @@ function world(script, saveOpts) {
     const it = (async function* () { const { value } = await prompt[Symbol.asyncIterator]().next(); yield* script(options, value.message.content); })();
     return Object.assign(it, { interrupt: async () => {}, getContextUsage: async () => ({ percentage: 7 }) });
   };
-  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: false, stopMs: 20, saveOpts, emit: m => out.push(m) });
+  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, saveOpts, emit: m => out.push(m) });
   const dir = path.join(home, '.deskpocket'), file = (id = 'claude') => path.join(dir, `desk-${id}.json`);
   const s = a.of('claude'), doc = id => { try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch { return null; } };
   return { a, s, out, home, query, dir, file, doc, root,
@@ -43,7 +43,7 @@ test('một lượt đủ thứ: file ghi ngay khi xong, quyền 0600, readCard 
     yield init(); yield chars('đang…');
     yield said('u1', { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.txt' } }, { type: 'tool_use', id: 't2', name: 'TaskCreate', input: { subject: 'Bước một' } });
     yield { type: 'user', parent_tool_use_id: null, uuid: 'u2', message: { content: [{ type: 'tool_result', tool_use_id: 't2' }] }, tool_use_result: { task: { id: 1 } } };
-    await o.canUseTool('Bash', { command: 'ls' }, { signal: o.abortController.signal });
+    await o.canUseTool('Bash', { command: 'rm a' }, { signal: o.abortController.signal });
     yield said('u3', { type: 'text', text: 'Xong rồi.' }); yield result('Xong rồi.');
   });
   await w.ask('làm việc');
@@ -52,7 +52,7 @@ test('một lượt đủ thứ: file ghi ngay khi xong, quyền 0600, readCard 
   assert.deepEqual([modeOf(w.file()), modeOf(w.dir), fs.readdirSync(w.dir).sort()], [mode(0o600), mode(0o700), ['accounts.json', 'desk-claude.json', 'empty']]);
   const d = w.doc(), c = readCard(card(d)), [t] = c.turns;
   assert.deepEqual([d.version, d.n, c.title, c.status, c.cfg, t.state, t.body, t.logs, t.sid, t.lastUuid], [1, 1, 'Làm việc', 'done', CFG, 'done', 'Xong rồi.', ['› Read a.txt'], 's1', 'u3']);
-  assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'ls', forCard: true, at: 1 }]]);
+  assert.deepEqual([t.tasks, t.todos, t.events], [new Map([['1', { t: 'Bước một', done: false }]]), [{ t: 'Bước một', done: false }], [{ k: 'ask', kind: 'perm', tool: 'Bash', command: 'rm a', forCard: true, at: 1 }]]);
 });
 
 test('ghi trễ: yên 2 giây thì ghi, đổi liên tục thì chậm nhất 5 giây; không có gì mới thì không ghi', async t => {
@@ -202,7 +202,7 @@ test('hai dòng trùng chữ: đúng dòng bạn bấm thành card, danh sách �
 });
 
 /** Đóng daemon rồi mở lại trên cùng thư mục nhà. */
-const reopen = w => { const out = [], a = createAccounts({ home: w.home, query: w.query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', allowBypass: false, stopMs: 20, emit: m => out.push(m) }); return { a, out, s: a.of('claude') }; };
+const reopen = w => { const out = [], a = createAccounts({ home: w.home, query: w.query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, emit: m => out.push(m) }); return { a, out, s: a.of('claude') }; };
 const restored = out => out.filter(m => m.t === 'desk' || m.t === 'restore');
 
 test('cả vòng: tạo card → tắt → mở lại → `desk` và `restore` đúng, cha trước con; nối lại hai lần y hệt; card mới đứng sau với id mới', async () => {
@@ -210,7 +210,7 @@ test('cả vòng: tạo card → tắt → mở lại → `desk` và `restore` �
   const w = world(async function* (o, text) {
     yield init('s' + ++n);
     if (text === 'treo') { yield chars('dở dang'); await hang(o.abortController.signal); }
-    if (text === 'hỏi') await o.canUseTool('Bash', { command: 'ls' }, { signal: o.abortController.signal });
+    if (text === 'hỏi') await o.canUseTool('Bash', { command: 'rm a' }, { signal: o.abortController.signal });
     yield said('u' + n, { type: 'text', text: 'ok' }); yield result('ok');
   });
   await w.a.play(); assert.deepEqual(restored(w.out), [{ t: 'desk', acct: 'claude', view: { cards: {}, notes: [] }, note: null }], 'chưa có gì: bàn trống');

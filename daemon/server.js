@@ -16,7 +16,6 @@ const args = process.argv.slice(2);
 const portAt = args.indexOf('--port');
 const PORT = portAt >= 0 ? Number(args[portAt + 1]) : 5180;
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) { console.error('--port phải là số nguyên từ 1 đến 65535.'); process.exit(1); }
-const ALLOW_BYPASS = args.includes('--allow-bypass');
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png' };
 const TOKEN = newToken();
@@ -48,7 +47,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const accounts = createAccounts({
   home: os.homedir(), // các instance Claude Code nằm ở đây (~/.claude, ~/.claude-<tên>); danh sách tab ở ~/.deskpocket
   claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'claude.exe' : 'claude'), // đi kèm SDK
-  query, emit, allowBypass: ALLOW_BYPASS, spawn,
+  query, emit, spawn,
 });
 accounts.refresh();
 
@@ -204,4 +203,4 @@ server.on('error', (e) => {
   console.error(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e));
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => { sweep(); console.log(`DeskPocket: http://localhost:${PORT}${ALLOW_BYPASS ? ' (cho phép bỏ qua quyền)' : ''}`); });
+server.listen(PORT, '127.0.0.1', () => { sweep(); console.log(`DeskPocket: http://localhost:${PORT}`); });

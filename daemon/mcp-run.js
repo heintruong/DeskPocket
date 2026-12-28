@@ -1,5 +1,5 @@
 // @ts-check
-// Mở hộ một máy chủ MCP của dự án, đứng ở thư mục dự án: node mcp-run.js <thư mục, đã encodeURIComponent> <lệnh> [tham số…]
+// Mở hộ một máy chủ MCP, đứng ở một thư mục cho trước: node mcp-run.js <thư mục, đã encodeURIComponent> <lệnh> [tham số…]
 // Cần vì Claude Code mở mọi máy chủ ở `projectConfigRoot` (daemon/sessions.js) và SDK không có chỗ khai thư mục chạy. Đường ống stdin, stdout
 // trao thẳng cho máy chủ. shortcut: `env` của máy chủ áp cả vào file này, nên NODE_OPTIONS có đường dẫn tương đối thì hỏng; gặp thật thì tách ra.
 import { spawn } from 'node:child_process';
@@ -11,7 +11,7 @@ import path from 'node:path';
  * một repo có sẵn `npx.cmd` không được chạy thay. Không thấy thì để `spawn` báo lỗi. @param {string} command @param {NodeJS.ProcessEnv} env
  */
 export function find(command, env) {
-  const get = (/** @type {string} */ k) => env[Object.keys(env).find((x) => x.toUpperCase() === k) ?? ''] ?? '';
+  const get = (/** @type {string} */ k) => env[Object.keys(env).find((x) => x.toUpperCase() === k && env[x] != null) ?? ''] ?? '';
   const exts = (get('PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean), dirs = /[\\/]/.test(command) ? [''] : get('PATH').split(';').map((d) => d.replace(/^"|"$/g, '')).filter((d) => path.isAbsolute(d));
   for (const d of dirs) for (const x of path.extname(command) ? ['', ...exts] : exts) {
     const f = path.resolve(d, command + x);

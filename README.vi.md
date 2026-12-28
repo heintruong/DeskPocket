@@ -47,7 +47,7 @@ node scripts/start.mjs
 App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://localhost:5180/?mock để xem bản mẫu với dữ liệu giả.
 
 > [!WARNING]
-> Trên Windows, lệnh chạy bằng PowerShell với toàn quyền của bạn, không có sandbox. Trừ khi bạn bật tự cho phép trong Cài đặt, lệnh nào không phải chỉ đọc DeskPocket đều hỏi trước, nên với dự án lạ hãy đọc kỹ từng yêu cầu.
+> Trên Windows, lệnh chạy bằng PowerShell với toàn quyền của bạn, không có sandbox. DeskPocket chỉ hỏi trước những lệnh trông nguy hiểm (xóa dữ liệu, đọc giá trị riêng tư), còn lại chạy luôn, nên hãy cẩn thận với dự án lạ.
 
 ## Tính năng
 
@@ -60,7 +60,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
   <img src="docs/images/decisions-light.webp" alt="Hai card đang chờ bạn: một kế hoạch cần duyệt và một câu hỏi lựa chọn.">
 </picture>
 
-**Bạn luôn là người quyết.** Xin quyền, câu hỏi lựa chọn và kế hoạch nằm ngay trên card, cho thấy đúng điều sắp xảy ra. Trên macOS và Linux, lệnh chạy trong sandbox và phải xin mới được ra ngoài. Không muốn bị hỏi nữa thì cho phép mọi lệnh trong một card, hoặc bật tự cho phép trong Cài đặt.
+**Bạn luôn là người quyết.** Xin quyền, câu hỏi lựa chọn và kế hoạch nằm ngay trên card, cho thấy đúng điều sắp xảy ra. DeskPocket chỉ hỏi khi việc đó trông nguy hiểm: xóa dữ liệu, đọc giá trị riêng tư, ghi ra ngoài thư mục, và sửa file nếu bạn chưa chọn tự nhận sửa file. Trên macOS và Linux, lệnh chạy trong sandbox trước. Không muốn bị hỏi gì nữa thì chọn "Bỏ qua quyền" cho card đó.
 
 </td>
 <td width="50%" valign="top">
@@ -78,7 +78,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 
 - **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
 - **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được.
-- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ nào cũng xin quyền khi gọi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
+- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
 - **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
@@ -97,7 +97,7 @@ flowchart TB
 
 ```bash
 node scripts/setup.mjs              # một lần, và sau mỗi lần lấy bản mới: kiểm Node, cài thư viện
-node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --allow-bypass
+node daemon/server.js               # daemon + giao diện, tùy chọn --port N
 python3 scripts/serve.py            # chỉ giao diện với dữ liệu giả, mở ?mock
 ```
 
