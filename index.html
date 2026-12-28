@@ -318,7 +318,7 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 .seg button{flex:1;border:0;background:none;border-radius:7px;padding:5px 14px;font-size:12px;color:var(--muted);font-weight:500}
 .seg button.on{background:var(--card);color:var(--text);box-shadow:var(--shadow)}
 .kinds{display:flex;gap:14px}
-.pn-body>.btn,.pn-body>.btns{margin-top:12px}
+.pn-body>.btn,.pn-body>.btns{margin-top:12px}.pn-body>.hint+.btns{margin:-3px 0 13px}
 a.btn{display:flex;align-items:center;justify-content:center;color:var(--text);text-decoration:none}.menu a.btn{margin-top:6px;height:34px}
 .hint{margin:0;font-size:11.5px;color:var(--muted);line-height:1.5}
 .roster{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
@@ -640,12 +640,15 @@ body.no-chars #modal{padding:0}
 .card.doc .live+.sum{margin-top:6px}
 .sum.one{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card.doc.breathe{--st:var(--state)} /* at work like a card of work: the same glow */
-.livebox{margin-top:0;cursor:default;display:grid;place-items:center}
-.livebox img{width:auto;max-width:100%;max-height:max(220px,calc(100vh - 306px))} /* the whole tab at once, no scrolling to find the button */
+.livebox{margin-top:0;cursor:default;display:grid;place-items:center;flex:1;min-height:0;container-type:size}
+.livebox img{width:min(100cqw,calc(100cqh*var(--ar,1.6)))} /* the whole tab at once, no scrolling to find the button: as large as the box allows, also a small last picture. --ar: width over height of the tab (drawLive) */
 .livebox:focus-within{border-color:var(--accent)}
 .livekeys{position:absolute;left:0;bottom:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none}
-.panel.wide{width:min(1800px,97vw);max-height:100%} /* a browser tab wants the room: nearly the whole window */
-.panel.wide .pb{padding:12px 16px 14px;gap:10px}
+.panel.wide{width:min(1800px,97vw);height:100%;max-height:100%} /* a browser tab wants the room: nearly the whole window, and the picture gets all that the rest leaves */
+.panel.wide .ph{padding:9px 16px}.panel.wide .pf{padding:8px 16px}
+.panel.wide .pb{padding:8px 16px;gap:10px;overflow:hidden}.panel.wide .view{flex:1;min-height:0;display:flex;flex-direction:column}
+#modal:has(.panel.wide.max){padding:0}.panel.max{width:100%;border-radius:0;grid-template:1fr/minmax(0,1fr)}.panel.max>.ph,.panel.max>.pf,.panel.max .live+.sum{display:none} /* the whole window: only the tab and its bar */
+.panel.wide .vbar{margin-bottom:8px}.panel.wide .live+.sum{margin-top:4px}
 #modal:has(.panel.wide){padding:10px 0}.panel.wide .chibi{display:none} /* the height is what runs out first: the character waits on the desk */
 .thumb{margin-top:8px;height:180px;border:1px solid var(--hair);border-radius:9px;overflow:hidden}
 .thumbf{width:300%;height:300%;border:0;transform:scale(.3333);transform-origin:0 0;pointer-events:none}

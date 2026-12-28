@@ -5,6 +5,12 @@
   "minimum_chrome_version": "118",
   "description": "Chiếu tab mà agent đang test lên card Trình duyệt của DeskPocket.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAi7rmahF3k9UHgqQEakvKcn1qQMfbmUPiK5BGDeCDmRoB0+3OhvRKZQA+Io2tsagTZcu8lC1Rw2OIaUa/9mmLvtgkr4trp+t43C182y/1D3GrdpklwhMh93L8au3zQv4tHqo8bTiEowZkIqLu0iZ+t5qlGwafHuqgb6CS8NtR3qE5cOvrxVDsGpHMNOYgiSR6tbGW52GDxME8xZMjMfoZtn+L6+tEjxJZxZudMjiasg+YE8eK99ppt0mcAur16ngDlYHGsV4zme0MUKblCo+5yJJIKB2Y34KozIHZBp3RjJjcaNs/O0aFJPaOwSipYxfW/KYQAWbrCIQsPNbHeDiuzwIDAQAB",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
   "permissions": [
     "debugger"
   ],

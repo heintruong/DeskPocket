@@ -12,8 +12,8 @@ export const shouldNotify = (prev, next, { away, on, kinds }) => away && on && p
  *  It goes with the kind "Lỗi". silent: you know already (DeskPocket was opened in another tab). */
 export const lostNews = (stopped, { away, on, kinds, silent }) => away && on && kinds.error && !silent ? (stopped ? `${stopped} việc đang làm đã dừng` : '') : null;
 
-/** need: cards that need you; fresh: finished ones you have not looked at (not those you stopped). */
-export const tabTitle = (base, need, fresh) => (need ? `(${need}) ` : '') + (fresh ? `✓${fresh} ` : '') + base;
+/** need: cards that need you; fresh: finished ones you have not looked at (not those you stopped). One number for both, the way other sites count what waits for you. */
+export const tabTitle = (base, need, fresh) => (need + fresh ? `(${need + fresh}) ` : '') + base;
 
 const MAX = 80;
 const letters = new Intl.Segmenter('vi', { granularity: 'grapheme' }); // letters as you see them: a joined emoji, or a letter with its marks, is one

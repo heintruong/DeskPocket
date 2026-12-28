@@ -25,7 +25,7 @@ export const FROM_UI = {
 // `restore.at` (tùy chọn): chỗ của card, khi nó vừa được mở lại từ kho "Đã đóng" (lúc dựng cả bàn thì chỗ nằm trong `desk.view`).
 // `closed.list`: cả kho "Đã đóng" của tab, mới nhất trước: [{id, name, count, folder: string|null, at: ms}]; gửi sau loạt `restore` và mỗi khi kho đổi. `closed.note` chỉ có ở tin đi sau loạt `restore`: null hoặc mã `closed-…` của SAVED_CODES.
 export const FROM_DAEMON = {
-  welcome: ['version', 'accounts'], accounts: ['list'],
+  welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
   ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
   root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],

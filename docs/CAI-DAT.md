@@ -21,6 +21,8 @@ Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thậ
 2. Bấm chuột phải vào file zip, chọn **Extract All**. Đặt thư mục ở chỗ nào bạn muốn giữ lâu dài.
 3. Mở thư mục vừa giải nén, bấm đúp **DeskPocket.cmd**.
 
+**macOS, Linux:** giải nén rồi bấm đúp **DeskPocket.command** (Linux: mở terminal trong thư mục đó, chạy `./DeskPocket.command`). Lần đầu macOS chặn vì file tải từ mạng: bấm chuột phải vào file, chọn **Open**. Từ đây chỗ nào ghi DeskPocket.cmd thì bạn dùng DeskPocket.command.
+
 Windows có thể hỏi vì file tải từ mạng: chọn **Run**, hoặc **More info → Run anyway**. Lần đầu nó tải vài trăm MB thư viện, xong thì trình duyệt tự mở http://localhost:5180.
 
 ## 3. Dùng hằng ngày
@@ -52,6 +54,8 @@ Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì 
 
 1. Mở `chrome://extensions` (Edge: `edge://extensions`), bật **Chế độ dành cho nhà phát triển**.
 2. Bấm **Tải tiện ích đã giải nén**, chọn thư mục `extension` trong thư mục DeskPocket.
+
+   Khi chưa thấy tiện ích, ⚙ → **Trình duyệt** có hai nút sao chép: địa chỉ trang tiện ích (trang web không tự mở được trang đó) và đường dẫn thư mục `extension` trên máy bạn, để dán vào ô chọn thư mục.
 3. Tải lại trang DeskPocket. ⚙ → **Trình duyệt** cho biết đã nối với tiện ích chưa; công tắc **Xem trình duyệt khi agent test** ở đó bật sẵn.
 
 - Mở DeskPocket trong **cùng trình duyệt và cùng hồ sơ** với tab đang test, ở cổng 5180. Playwright tự mở một trình duyệt riêng nên không chiếu được.

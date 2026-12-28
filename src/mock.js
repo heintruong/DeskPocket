@@ -160,7 +160,7 @@ const closed = {
 };
 
 export const backend = {
-  shot: id => shots.get(id), livePort,
+  shot: id => shots.get(id), livePort, extDir: () => null, // no daemon: nobody knows where the folder is
   setAuto: async a => { auto = a; },
   desks, closed,
   async close(c, desk, all) {

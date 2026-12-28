@@ -101,6 +101,23 @@ Không chiếu gì thì trang đó tốn 15%.
 | Một hình rồi trang đứng yên | Hình đó vẫn tới card |
 | Đang chờ chuyển thì card phóng to, tab bị gỡ hoặc trang đóng | Bỏ hình đang chờ |
 
+### Cài cho dễ (28/12)
+
+- **Icon:** `extension/icons/` có 16, 32, 48, 128 px, xuất từ `assets/icon.svg` (logo tự làm của app), nền trong suốt.
+- **Nút sao chép** ở ⚙ → Trình duyệt, khi chưa thấy tiện ích hoặc tiện ích khác bản: địa chỉ trang tiện ích (`chrome://extensions`, Edge thì `edge://extensions`; trang web không mở được trang đó) và đường dẫn thư mục `extension`. Daemon cho biết đường dẫn trong `welcome.ext`; ở `?mock` không có daemon nên chỉ có nút đầu.
+- **Chưa làm nút tải hay cài một bấm:** ngoài store, Chrome và Edge chỉ nhận tiện ích đã giải nén, mà thư mục đó đã nằm sẵn trong bản zip. Để dành tới khi đưa lên store.
+
+| Đầu vào | Kết quả mong đợi |
+|---|---|
+| `welcome` có `ext` | `backend.extDir()` trả đúng đường dẫn đó |
+| Chưa nối, hoặc `welcome` không có `ext` | `null`: không có nút đường dẫn |
+
+### Hình lớn hết mức trong khung phóng to (28/12)
+
+Chủ dự án: "card dài nhưng browser ở trong bé tí". Hai nguyên nhân: hình cuối mức nhỏ (480 px) được vẽ đúng cỡ gốc, và chiều cao hình tính bằng một con số cố định trừ đi từ cửa sổ. Giờ khung Trình duyệt luôn cao hết cửa sổ, hình lấy hết phần còn lại sau đầu khung và ô gõ, theo đúng tỉ lệ của tab (`--ar`, đặt trong `drawLive`); lề của khung này gọn hơn. Hình mức nhỏ phóng lên thì mờ hơn hình đang chiếu.
+
+**Toàn màn hình (28/12):** nút trên thanh của khung Trình duyệt. Khung chiếm trọn cửa sổ, đầu khung, ô gõ và dòng gợi ý được cất đi, chỉ còn thanh địa chỉ và hình. Bấm **Thu lại** hoặc Esc để về khung thường; Esc lần nữa mới về card. Đây là bố cục của app, không phải chế độ toàn màn hình của trình duyệt: chế độ đó có thể bị từ chối, và giữ phím Esc.
+
 ## Bảo mật
 
 Quyền `debugger` với tới được mọi tab, nên extension tự giới hạn, không trông vào trang:

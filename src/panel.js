@@ -17,6 +17,9 @@ const STEPS = 'Mở <code>chrome://extensions</code> (Edge: <code>edge://extensi
 const LIVE = { ok: 'Đã nối với tiện ích. Khi agent điều khiển một tab trong trình duyệt này, tab đó hiện trên card Trình duyệt; phóng to card để xem rõ và thao tác.',
   none: 'Chưa thấy tiện ích DeskPocket. ' + STEPS, old: 'Tiện ích DeskPocket khác bản với app. Mở <code>chrome://extensions</code>, bấm nút tải lại ở tiện ích DeskPocket, rồi tải lại trang này.',
   browser: 'Chỉ dùng được khi mở DeskPocket trong Chrome hoặc Edge.' };
+// the two things to paste while installing it: the browser's page of extensions (a page may not open it), and the folder, when the daemon told where it is
+const clips = () => { const page = (/Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome') + '://extensions', dir = hooks.ext?.();
+  return `<div class="btns wrap"><button class="btn" data-clip="${page}">Sao chép ${page}</button>${dir ? `<button class="btn" data-clip="${esc(dir)}" title="${esc(dir)}">Sao chép đường dẫn thư mục extension</button>` : ''}</div>`; };
 let liveIs = null; // what probe said, null while it is asking
 let refused = false; // you switched it on and closed the browser's question
 const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', chars: 'Nhân vật' };
@@ -49,6 +52,7 @@ export function initPanel(h) {
     else if (d.pose) { pose = d.pose; big?.set(pose); el.querySelectorAll('[data-pose]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }
     else if ('reset' in d) { setRoster(undefined); render(); }
     else if ('copy' in d) navigator.clipboard?.writeText(JSON.stringify(roster()[sel], null, 2)).then(() => hooks.toast('Đã sao chép JSON nhân vật'));
+    else if (d.clip) navigator.clipboard?.writeText(d.clip).then(() => hooks.toast('Đã sao chép'));
     else if ('import' in d) importChar();
   });
   el.addEventListener('input', e => {
@@ -198,7 +202,7 @@ const PAGE = {
     + (mcp ? '<p class="hint warn">Đang bật: dữ liệu ở các dịch vụ đã nối có thể bị sửa hoặc xóa mà bạn không được hỏi trước.</p>' : '')
     + '<p class="hint foot">Dù đã bật, Plan mode, máy chủ do dự án khai trong <code>.mcp.json</code>, câu hỏi và kế hoạch thì vẫn hỏi. Đổi là có tác dụng ngay.</p>'; },
   browser: () => toggle('live', 'Xem trình duyệt khi agent test', 'Tab mà agent đang test hiện trực tiếp trên một card. Cần cài tiện ích DeskPocket cho Chrome hoặc Edge.', settings.live)
-    + (settings.live ? `<p class="hint" role="status">${LIVE[liveIs] ?? 'Đang tìm tiện ích…'}</p>` : '')
+    + (settings.live ? `<p class="hint" role="status">${LIVE[liveIs] ?? 'Đang tìm tiện ích…'}</p>` + (liveIs === 'none' || liveIs === 'old' ? clips() : '') : '')
     + '<p class="hint foot">Tiện ích chỉ để xem trực tiếp trên card. Agent dùng công cụ trình duyệt nào cũng được mà không cần nó.</p>',
   notify: () => {
     const p = permission(), { on, ...kinds } = settings.notify, ok = on && p === 'granted';

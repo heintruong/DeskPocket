@@ -32,8 +32,10 @@ const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền 
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
 const welcome = () => got('welcome', { version: 14, accounts: two });
+assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
+got('welcome', { version: 14, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 // công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
@@ -335,7 +337,9 @@ reply = ok; look.notes.pop(); await until(() => dl.find(a => a.id === 'claude').
 // đứt mạng rồi nối lại: bố cục ở trang này mới hơn; tab khác chiếm rồi lấy lại: bản của daemon mới hơn
 es.readyState = 0; es.onerror(); welcome(); bring();
 assert.deepEqual([cleared.at(-1)[1].cards, [...live].filter(c => c.desk === 'claude').length], [{ d1: { x: 5 } }, 2], 'nối lại không nhân đôi');
-got('bye', { reason: 'other-tab' }); st.action.run(); welcome(); bring(kept, 'corrupt');
+got('bye', { reason: 'other-tab' });
+{ const n = sent.length; await assert.rejects(backend.browse('/nha'), /đang mở ở tab khác/); assert.equal(sent.length, n, 'tab khác đã chiếm: không gửi gì, không chờ câu trả lời sẽ sang tab kia'); } // 28/12: hộp chọn thư mục đứng ở "Đang mở…"
+st.action.run(); welcome(); bring(kept, 'corrupt');
 assert.deepEqual([cleared.at(-1)[1], dl.find(a => a.id === 'claude').saved], [kept, 'corrupt']);
 backend.desks.seen('claude'); assert.equal(dl.find(a => a.id === 'claude').saved, null);
 // đã bấm "Đã hiểu" thì nối lại không nhắc nữa; lời chưa đọc thì ở lại

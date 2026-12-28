@@ -34,7 +34,9 @@ You need [Node.js](https://nodejs.org) 24 or later. For real work you also need 
 
 **Windows:** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.cmd`. It installs what it needs, starts the app and opens your browser. When a new version is released, it asks whether to update the next time you open it.
 
-**macOS, or from a terminal:**
+**macOS, Linux:** in the same extracted folder, double-click `DeskPocket.command` (macOS; the first time, right-click it and choose **Open**, because the file came from the internet) or run `./DeskPocket.command` in a terminal. It does the same as the Windows file.
+
+**From a terminal, with Git:**
 
 ```bash
 git clone https://github.com/heintruong/DeskPocket.git

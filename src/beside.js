@@ -43,7 +43,7 @@ export function docHtml(c){ // a pinned artifact: always its latest version
 }
 /* ===== Trình duyệt: the tab the agent is testing (src/live.js) ===== */
 // The picture is put in by drawLive, not by the template: at 60 a second it must not draw a card again
-export const drawLive=c=>{if(c.live?.data)for(const i of document.querySelectorAll(`img[data-live="${CSS.escape(c.id)}"]`))i.src='data:image/jpeg;base64,'+c.live.data};
+export const drawLive=c=>{if(c.live?.data)for(const i of document.querySelectorAll(`img[data-live="${CSS.escape(c.id)}"]`)){i.src='data:image/jpeg;base64,'+c.live.data;if(c.live.w&&c.live.h)i.style.setProperty('--ar',c.live.w/c.live.h)}};
 const liveImg=c=>`<img data-live="${esc(c.id)}" alt="Trang mà agent đang test" draggable="false">`;
 const liveNote=c=>c.live.off?'Bạn đã dừng chiếu ở lượt này.':c.live.on?'':'Đã ngừng chiếu. Đây là hình cuối.';
 export function liveHtml(c){ // the pinned card; it is only for looking, the expanded one takes your mouse and keys
