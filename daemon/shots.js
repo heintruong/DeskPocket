@@ -7,7 +7,7 @@ import { MAX_FILE, fileKind } from '../src/wire.js';
 /** Mọi ảnh trong kết quả của một công cụ, dạng base64. @param {any} content @returns {string[]} */
 export const picturesIn = (content) => (Array.isArray(content) ? content : []).filter((b) => b?.type === 'image').map((b) => String(b.source?.data ?? b.data ?? ''));
 
-const MAX_PIXELS = 40_000_000; // giải mã hết là khoảng 160 MB trong trình duyệt; vài chục byte cũng khai được hàng tỷ điểm ảnh
+export const MAX_PIXELS = 40_000_000; // giải mã hết là khoảng 160 MB trong trình duyệt; vài chục byte cũng khai được hàng tỷ điểm ảnh
 /**
  * Số điểm ảnh mà trình duyệt sẽ giải mã, đọc từ đầu file; 0 khi không đọc được. @param {Buffer} b @param {string} mime
  */
@@ -19,6 +19,11 @@ export function pixels(b, mime) {
       if (k === 'VP8X') return (b.readUIntLE(24, 3) + 1) * (b.readUIntLE(27, 3) + 1);
       if (k === 'VP8L' && b[20] === 0x2f) { const v = b.readUInt32LE(21); return ((v & 0x3fff) + 1) * ((v >>> 14 & 0x3fff) + 1); }
       return k === 'VP8 ' && b.readUIntBE(23, 3) === 0x9d012a ? (b.readUInt16LE(26) & 0x3fff) * (b.readUInt16LE(28) & 0x3fff) : 0;
+    }
+    if (mime === 'image/avif') { // mỗi hộp `ispe` là kích thước của một ảnh trong file (ảnh chính, bản nhỏ, mảnh ghép): lấy cái lớn nhất
+      let n = 0;
+      for (let i = 0; (i = b.indexOf('ispe', i)) >= 0; i += 4) n = Math.max(n, b.readUInt32BE(i + 8) * b.readUInt32BE(i + 12));
+      return n;
     }
     if (mime === 'image/gif') { // khung hình đầu lớn hơn khung chung thì trình duyệt nới khung chung ra
       let i = 13 + (b[10] & 0x80 ? 3 << (b[10] & 7) + 1 : 0);

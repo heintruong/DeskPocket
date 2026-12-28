@@ -1,6 +1,7 @@
 // Pure helpers for what an agent makes (docs/UI-SPEC.md §5 `desk.attach`). Checked by scripts/artifact-test.mjs.
 
-export const KINDS = ['md', 'html'];
+// `FILES` are shown from the file on the disk: the desk has no content of theirs, only kind, path, size and the time of the last change
+export const FILES = ['image', 'pdf', 'video', 'audio'], KINDS = ['md', 'html', ...FILES];
 
 // Line diff between two lists of lines (LCS): [{k:' '|'+'|'-', t}], old lines before new ones where they differ. The shared start and
 // end are cut off first; null when what is left is too much to compare (`max` table cells: memory grows with n·m).

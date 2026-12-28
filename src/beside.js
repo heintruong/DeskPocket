@@ -4,14 +4,14 @@ import { cards, nameOf } from './state.js';
 import { settings } from './look.js';
 import { I, esc, chip } from './ui.js';
 import { md, reveal } from './md.js';
-import { frameDoc } from './artifact.js';
+import { frameDoc, FILES } from './artifact.js';
 import { listed, foldTodos } from './turns.js';
 import { attsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 
 // what the agent made (desk.attach): one chip each, opens the viewer in the expanded card
-export const AICON={md:I.doc,html:I.web,diff:I.doc},AKIND={md:'Tài liệu',html:'HTML',diff:'Thành quả',browser:'Trình duyệt'};
+export const AICON={md:I.doc,html:I.web,diff:I.doc,image:I.image,pdf:I.pdf,video:I.video,audio:I.audio,other:I.file},AKIND={md:'Tài liệu',html:'HTML',diff:'Thành quả',browser:'Trình duyệt',image:'Ảnh',pdf:'PDF',video:'Video',audio:'Âm thanh',other:'File'};
 export const artChips=c=>c.artifacts?.length||c.changes?.length||c.live?`<div class="arts">${(c.artifacts||[]).map(a=>`<button class="art" data-act="art" data-a="${esc(a.id)}" title="${esc(a.path||a.title)}">${AICON[a.kind]}<span>${esc(a.title)}</span>${a.versions.length>1?`<small>v${a.versions.length}</small>`:''}</button>`).join('')}${c.changes?.length?`<button class="art" data-act="art" data-a="changes">${I.doc}<span>Thành quả</span><small>${c.changes.length} file</small></button>`:''}${c.live?`<button class="art" data-act="art" data-a="browser">${I.web}<span>Trình duyệt</span></button>`:''}</div>`:'';
 // a card's artifact by id; 'changes' is the files a card changed, shown in the same viewer (no versions)
 export const artOf=(c,id)=>id==='browser'?c?.live&&{id,kind:'browser',title:c.live.title||'Trang đang test',path:c.live.url,versions:[{content:''}]}:id==='progress'?worked(c)&&{id,kind:'progress',title:nameOf(c),versions:[{content:''}]}:id==='changes'?c?.changes?.length&&{id,kind:'diff',title:c.title||'Kết quả',path:`${c.changes.length} file`,changes:c.changes,versions:[{content:''}]}:c?.artifacts?.find(a=>a.id===id);
@@ -23,10 +23,41 @@ export const fStat=f=>{const [k,t]=FST[f.status]||FST.modified;return `<span cla
 export const fPath=f=>f.from?`${esc(f.from)} → ${esc(f.path)}`:esc(f.path);
 const NOLINES={lon:['file lớn','File quá lớn để so từng dòng.'],nhiphan:['nhị phân','File nhị phân, không so từng dòng được.'],bash:['qua lệnh','Đổi qua lệnh, không có bản cũ để so.']};
 export const noLines=f=>f.lines?.length?null:NOLINES[f.hidden||f.via]; // why a changed file has no diff to show
-export const fNums=f=>noLines(f)?`<small>${noLines(f)[0]}</small>`:f.status==='renamed'&&!f.lines?.length?'':`<span class="add">+${fAdd(f)}</span><span class="del">−${fDel(f)}</span>`; // a pure rename has no numbers to show
+export const fNums=f=>f.kind?`<small>${f.kind==='other'?noLines(f)?.[0]??'file':AKIND[f.kind]} · ${sizeText(f.size)}</small>`:noLines(f)?`<small>${noLines(f)[0]}</small>`:f.status==='renamed'&&!f.lines?.length?'':`<span class="add">+${fAdd(f)}</span><span class="del">−${fDel(f)}</span>`; // a pure rename has no numbers to show
 // An agent's HTML runs in src/frame.html (its own origin and CSP, never the desk's): the frame asks for its document once it is up.
 export const frame=(cls,a,v)=>`<iframe class="${cls}" sandbox="allow-scripts" title="${esc(a.title)}" src="src/frame.html" data-doc="${esc(frameDoc(v.content))}"${cls==='thumbf'?' tabindex="-1"':''}></iframe>`;
 addEventListener('message',e=>{if(e.data!=='dp-frame')return;const f=[...document.querySelectorAll('iframe[data-doc]')].find(f=>f.contentWindow===e.source);f?.contentWindow.postMessage(f.dataset.doc,'*')});
+
+
+/* ===== a file the agent made: an artifact of one of FILES, or a row of `changes` with a `kind`. It is shown from the disk (docs/UI-SPEC.md §2) ===== */
+export const isFile=a=>FILES.includes(a?.kind);
+export const files={url:()=>null,reveal:false}; // what the backend can do, set by src/app.js: where to load a file from, and pointing at it in its folder
+export const broken=new Map(); // address → why it shows nothing ('gone', 'bad'), '' while src/app.js is asking
+export const sizeText=n=>n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/1048576).toFixed(1).replace('.',',')} MB`;
+const fName=f=>f.title||f.path.split('/').pop();
+const facts=f=>`${f.kind==='other'?`File ${/\.([a-z0-9]{1,8})$/i.exec(f.path)?.[1].toUpperCase()??''}`.trim():AKIND[f.kind]} · ${sizeText(f.size)}`;
+const WHY={gone:'File không còn ở chỗ cũ.',bad:'Trình duyệt không hiện được file này.',other:'DeskPocket chưa xem được loại file này.',off:'Chưa xem được file này ở đây.'};
+// → {url, why}: `why` is a key of WHY when the file cannot be shown, '' when it can
+export function fileOf(card,f){
+ const url=f.kind==='other'?null:files.url(card,f.path,f.at);
+ const gone=card.changes?.some(x=>x.path===f.path&&x.status==='deleted'||x.from===f.path&&x.status==='renamed');
+ return{url,why:gone?'gone':f.kind==='other'?'other':!url?'off':broken.get(url)||''};
+}
+export const revealBtn=path=>files.reveal?`<button class="btn" data-reveal="${esc(path)}">Hiện trong thư mục</button>`:'';
+export function mediaHtml(card,f){
+ const {url,why}=fileOf(card,f),name=esc(fName(f)),u=esc(url??'');
+ if(why)return `<div class="fbox">${AICON[f.kind]}<b>${name}</b><small>${facts(f)}</small><p>${WHY[why]}</p>${why==='gone'?'':revealBtn(f.path)}</div>`;
+ if(f.kind==='image')return `<div class="picv"><button class="zoom" title="Bấm để xem đúng cỡ, bấm lại để vừa khung"><img src="${u}" data-made="${u}" alt="${name}"></button></div>`;
+ if(f.kind==='pdf')return `<iframe class="frame pdfv" title="${name}" src="${u}"></iframe>`; // no sandbox: the browser's PDF viewer would not run
+ return `<${f.kind} class="${f.kind==='video'?'vidv':'audv'}" controls preload="metadata" src="${u}" data-made="${u}"></${f.kind}>`;
+}
+// its face on a pinned card: the picture, the first frame of a video, else a sign with its name
+function fileThumb(card,a){
+ const {url,why}=fileOf(card,a),u=esc(url??'');
+ if(!why&&a.kind==='image')return `<div class="thumb mthumb"><img src="${u}" data-made="${u}" alt=""></div>`;
+ if(!why&&a.kind==='video')return `<div class="thumb mthumb"><video src="${u}#t=0.1" data-made="${u}" muted playsinline preload="metadata" tabindex="-1"></video></div>`;
+ return `<div class="fileth">${AICON[a.kind]}<span>${esc(fName(a))}</span><small>${why==='gone'||why==='bad'?WHY[why]:facts(a)}</small></div>`;
+}
 
 // what Thành quả counts from: the files as they were before the app was closed are not kept
 export const since=c=>c?.recount?`<div class="sum">${c.recount==='old'?'Danh sách này có từ trước. Thay đổi mới sẽ tính từ lúc mở lại.':'Tính từ lúc mở lại DeskPocket.'}</div>`:'';
@@ -36,10 +67,10 @@ export function docHtml(c){ // a pinned artifact: always its latest version
  const a=docArt(c),v=a?.versions.at(-1),s=cards.get(c.src),said=c.art==='changes'&&s?.changed?.body; // what Claude said in the turn that last changed the files
  return c.art==='changes'?`<div class="head" title="${esc(s?nameOf(s):'Việc đã đóng')}">${chip('id',AKIND.diff)}${a?`<span class="time">${a.changes.length} file</span>`:''}<span class="sp"></span>${a?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
   ${said?`<div class="planbox md docbox said">${md(said)}</div>`:''}
-  ${since(s)}${a?`<div class="flist">${a.changes.slice(0,SOME).map(f=>`<div>${fStat(f)}<code title="${fPath(f)}">${fPath(f)}</code><span class="sp"></span>${fNums(f)}</div>`).join('')}${a.changes.length>SOME?`<button class="art" data-act="expand">và ${a.changes.length-SOME} file nữa</button>`:''}</div>`:'<div class="sum">Không còn thay đổi nào: các file đã về như trước khi card này sửa.</div>'}`
+  ${since(s)}${a?`<div class="flist">${a.changes.slice(0,SOME).map((f,i)=>{const tag=f.kind?'button':'div';return `<${tag}${f.kind?` class="frow" data-act="row" data-i="${i}"`:''}>${fStat(f)}<code title="${fPath(f)}">${fPath(f)}</code><span class="sp"></span>${fNums(f)}</${tag}>`}).join('')}${a.changes.length>SOME?`<button class="art" data-act="expand">và ${a.changes.length-SOME} file nữa</button>`:''}</div>`:'<div class="sum">Không còn thay đổi nào: các file đã về như trước khi card này sửa.</div>'}`
   :a?`<div class="head">${chip('id',AKIND[a.kind])}${a.versions.length>1?`<span class="time">v${a.versions.length}</span>`:''}<span class="sp"></span><button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button><button class="ico" data-act="close" title="Bỏ ghim">${I.close}</button></div>
   <div class="title">${AICON[a.kind]}${esc(a.title)}</div>${a.path&&a.path!==a.title?`<div class="fold">${esc(a.path)}</div>`:''}
-  ${a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
+  ${isFile(a)?fileThumb(s,a):a.kind==='md'?`<div class="planbox md docbox">${md(v.content)}</div>`:`<div class="thumb">${frame('thumbf',a,v)}</div>`}`:'';
 }
 /* ===== Trình duyệt: the tab the agent is testing (src/live.js) ===== */
 // The picture is put in by drawLive, not by the template: at 60 a second it must not draw a card again
@@ -71,4 +102,4 @@ export function progTpl(c){
 // A pinned document takes what you type: it goes to the card that made it, saying which document you mean (onPrompt).
 // Thành quả, Tiến độ and Trình duyệt have no box: typing there would add nothing to typing on the card itself.
 export const docAsk=c=>c.type==='doc'&&!['changes','progress','browser'].includes(c.art);
-export const docFoot=c=>html`${attsTpl(c.atts,true)}<div class="promptbox"><textarea class="prompt" rows="1" aria-label="Nhắn cho Claude về tài liệu này" placeholder="Hỏi hoặc nhờ sửa tài liệu này…"></textarea>${cards.get(c.src)?.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
+export const docFoot=c=>{const what=isFile(docArt(c))?'file':'tài liệu';return html`${attsTpl(c.atts,true)}<div class="promptbox"><textarea class="prompt" rows="1" aria-label=${`Nhắn cho Claude về ${what} này`} placeholder=${`Hỏi hoặc nhờ sửa ${what} này…`}></textarea>${cards.get(c.src)?.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`};

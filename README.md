@@ -70,7 +70,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
   <img src="docs/images/results-light.webp" alt="A finished card with the HTML page it made shown as a card beside it.">
 </picture>
 
-**Results on the desk.** Documents and HTML pages with version history, and a diff of every file a card changed.
+**Results on the desk.** Documents and HTML pages with version history, and a diff of every file a card changed. Images, PDFs, video and audio a card makes open right in the app; anything else can be shown in its folder.
 
 </td>
 </tr>

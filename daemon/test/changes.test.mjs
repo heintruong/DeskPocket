@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createChanges } from '../changes.js';
+import { png } from './fixtures/files.mjs';
 
 const tmps = [];
 const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-ch-'))); tmps.push(d); return d; };
@@ -196,4 +197,24 @@ test('Edit trong lúc một lệnh chạy nền: mỗi bên một phần, không
   await d.ch.start('nen'); d.put('b.txt', 'b2 b2\n');
   await d.edit('a.txt', 'một', 'MỘT'); d.put('c.txt', 'c\n'); await d.ch.ended('nen');
   assert.deepEqual(show(await d.list()), ['a.txt modified 1 1', 'b.txt modified bash', 'c.txt added 1 0 bash']);
+});
+
+test('dòng không so được từng dòng có thêm loại, cỡ, lúc sửa của file trên đĩa; dòng có diff, dòng đã xóa thì không', async () => {
+  const d = desk({ 'cu.png': png(1, 1), 'xoa.png': png(1, 1), 'a.txt': 'một\n' });
+  await d.edit('a.txt', 'một', 'hai');
+  await d.bash(at => {
+    fs.writeFileSync(at('cu.png'), png(2, 2)); fs.rmSync(at('xoa.png'));
+    fs.writeFileSync(at('lớn.mp4'), Buffer.concat([Buffer.from('\0\0\0\x20ftypisom'), Buffer.alloc(300 * 1024)])); // quá cỡ để so, vẫn phải biết là video
+    fs.writeFileSync(at('chu.pdf'), '%PDF-1.4\n% toàn chữ, không byte 0\n'); // reportlab ghi như vậy
+    fs.writeFileSync(at('dai.txt'), 'x'.repeat(300 * 1024)); fs.writeFileSync(at('z.zip'), 'PK\x03\x04' + '\0'.repeat(20)); fs.writeFileSync(at('ve.svg'), '<svg xmlns="x"/>');
+  });
+  const by = Object.fromEntries((await d.list()).map(c => [c.path, c])), at = f => Math.round(fs.statSync(d.at(f)).mtimeMs), see = f => [by[f].status, by[f].hidden, by[f].kind, by[f].size, by[f].at];
+  assert.deepEqual(see('cu.png'), ['modified', 'nhiphan', 'image', png(2, 2).length, at('cu.png')]);
+  assert.deepEqual(see('lớn.mp4'), ['added', 'lon', 'video', 300 * 1024 + 12, at('lớn.mp4')]);
+  assert.deepEqual(see('chu.pdf').slice(0, 3), ['added', 'nhiphan', 'pdf']);
+  assert.deepEqual([see('dai.txt').slice(0, 3), see('z.zip').slice(0, 3)], [['added', 'lon', 'other'], ['added', 'nhiphan', 'other']]);
+  for (const f of ['a.txt', 've.svg', 'xoa.png']) assert.ok(!('kind' in by[f]) && !('size' in by[f]) && !('at' in by[f]), f);
+  assert.deepEqual([by['ve.svg'].add, by['xoa.png'].status], [1, 'deleted']);
+  fs.writeFileSync(d.at('cu.png'), 'chữ thường, không còn là ảnh'); assert.equal((await d.list()).find(c => c.path === 'cu.png').kind, 'other', 'file đổi thì xét lại');
+  fs.rmSync(d.at('cu.png')); assert.ok(!('kind' in (await d.list()).find(c => c.path === 'cu.png')), 'file người dùng đã xóa: không còn gì để nói');
 });

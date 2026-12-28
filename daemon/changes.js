@@ -8,7 +8,8 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { WIN, real, inside, relative, listFiles } from './paths.js';
+import { real, inside, relative, listFiles } from './paths.js';
+import { openFile, openMade } from './made.js';
 import { diffLines } from '../src/artifact.js';
 
 const BIG = 200 * 1024;
@@ -18,10 +19,11 @@ const SCAN = 20000;
 
 /** Nội dung file: chữ; `null` là không có file; không đọc được thì `why`: lon, nhiphan, mu (đổi qua lệnh, không có bản cũ).
  * @typedef {string|null|{why: 'lon'|'nhiphan'|'mu'}} State
- * @typedef {{path: string, status: 'modified'|'added'|'deleted', lines: {k: string, t: string}[], add?: number, del?: number, via?: 'bash', hidden?: 'lon'|'nhiphan'}} Change */
+ * @typedef {{path: string, status: 'modified'|'added'|'deleted', lines: {k: string, t: string}[], add?: number, del?: number, via?: 'bash', hidden?: 'lon'|'nhiphan', kind?: import('./made.js').Kind['kind'], size?: number, at?: number}} Change
+ * `kind`, `size`, `at` (lúc sửa, ms): của file đang có trên đĩa, chỉ khi có `hidden` và file còn đó */
 const LON = /** @type {State} */ ({ why: 'lon' }), MU = /** @type {State} */ ({ why: 'mu' });
-/** @param {Buffer|string} v @returns {State} */
-const text = (v) => v.length > BIG ? LON : v.includes('\0') ? { why: 'nhiphan' } : String(v).replace(/^\ufeff/, '').replace(/\r\n/g, '\n');
+/** PDF có thể toàn chữ ASCII (reportlab ghi như vậy) nhưng không phải thứ để so từng dòng. @param {Buffer|string} v @returns {State} */
+const text = (v) => v.length > BIG ? LON : v.includes('\0') || String(v.slice(0, 5)) === '%PDF-' ? { why: 'nhiphan' } : String(v).replace(/^\ufeff/, '').replace(/\r\n/g, '\n');
 /** @param {State} v */
 const why = (v) => v && typeof v === 'object' ? v.why : null;
 /** @param {State} x @param {State} y */
@@ -29,13 +31,9 @@ const same = (x, y) => x === y || (!!why(x) && !!why(y));
 
 /** Không đi theo symlink, không treo ở ống dẫn. @param {string} abs @returns {State} */
 function readFile(abs) {
-  let fd;
-  if (WIN) try { if (fs.lstatSync(abs).isSymbolicLink()) return null; } catch { return null; } // Windows không có O_NOFOLLOW
-  try { fd = fs.openSync(abs, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK); } catch { return null; }
-  try {
-    const st = fs.fstatSync(fd);
-    return !st.isFile() ? null : st.size > BIG ? LON : text(fs.readFileSync(fd));
-  } catch { return null; } finally { fs.closeSync(fd); }
+  const f = openFile(abs);
+  if (!f) return null;
+  try { return f.st.size > BIG ? LON : text(fs.readFileSync(f.fd)); } catch { return null; } finally { fs.closeSync(f.fd); }
 }
 
 /** @param {string} s */
@@ -69,6 +67,7 @@ export function createChanges(cwd) {
   let whole = true, since = 0; // lần quét đó có thấy hết file không, và lúc nào
   /** @type {Map<string, State>} */ const cur = new Map(); // nội dung đã biết của file từ lúc lệnh bắt đầu
   /** @type {Promise<any>} */ let turn = Promise.resolve(); // quét lần lượt
+  /** @type {Map<string, {key: string, v: {kind: import('./made.js').Kind['kind'], size: number, at: number}}>} */ const infos = new Map(); // loại đã nhận, tới khi file đổi
   const queue = (/** @type {() => Promise<any>} */ f) => (turn = turn.then(f, f));
 
   /** @param {string} p @param {State} b @param {State} a @param {'bash'} [via] */
@@ -77,6 +76,19 @@ export function createChanges(cwd) {
     if (l && same(l.a, b)) { l.a = a; if (via && b !== a) l.via = via; } else segs.push({ b, a, ...(via ? { via } : {}) });
     files.set(p, segs);
     cur.set(p, a);
+  }
+  /** Loại, cỡ, lúc sửa của file `p` đang có trên đĩa; null khi không còn. @param {string} p */
+  function info(p) {
+    const abs = path.join(root, p), had = infos.get(p);
+    let key;
+    try { const s = fs.lstatSync(abs); key = `${s.mtimeMs}:${s.size}`; } catch { return null; }
+    if (had?.key === key) return had.v;
+    const f = openMade(abs);
+    if (!f) return null;
+    fs.closeSync(f.fd);
+    const v = { kind: f.kind, size: f.size, at: f.at };
+    infos.set(p, { key, v });
+    return v;
   }
   const stat = async (/** @type {string} */ p) => {
     try { const s = await fsp.lstat(path.join(root, p)); return s.isFile() ? { key: `${s.mtimeMs}:${s.size}`, born: s.birthtimeMs } : null; } catch { return null; }
@@ -104,6 +116,7 @@ export function createChanges(cwd) {
   }
 
   return {
+    info,
     // Bốn hàm dưới không bao giờ làm hỏng lượt. `id`: id của lần gọi tool.
     /** Ngay trước khi lệnh chạy, khi card đã giữ khóa thư mục. @param {string} id */
     start: (id) => queue(async () => {
@@ -168,7 +181,7 @@ export function createChanges(cwd) {
         }
         const size = c.lines.reduce((n, l) => n + l.t.length + 1, 0);
         if (size > room) c.hidden = 'lon';
-        if (c.hidden) c.lines = []; else room -= size;
+        if (c.hidden) { c.lines = []; if (c.status !== 'deleted') Object.assign(c, info(p)); } else room -= size;
         if (c.lines.length) { c.add = c.lines.filter((l) => l.k === '+').length; c.del = c.lines.filter((l) => l.k === '-').length; }
         out.push(c);
       }

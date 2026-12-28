@@ -70,7 +70,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
   <img src="docs/images/results-light.webp" alt="Một card đã xong, trang HTML nó làm ra nằm thành card bên cạnh.">
 </picture>
 
-**Thành quả nằm trên bàn.** Tài liệu và trang HTML có lịch sử phiên bản, kèm diff của mọi file mà card đã đổi.
+**Thành quả nằm trên bàn.** Tài liệu và trang HTML có lịch sử phiên bản, kèm diff của mọi file mà card đã đổi. Ảnh, PDF, video và âm thanh mà card làm ra thì mở xem ngay trong app; loại khác thì chỉ ra trong thư mục.
 
 </td>
 </tr>
@@ -153,6 +153,7 @@ daemon/mcp.js           máy chủ MCP người dùng đã cài: đọc cấu h�
 daemon/shots.js         ảnh do công cụ MCP trả về: kiểm loại và cỡ, giữ bản gốc trong bộ nhớ
 daemon/guide.js         bộ hướng dẫn cho Claude: cách dùng bàn, đi kèm mọi lượt
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao
+daemon/made.js          file card làm ra để xem trong app: nhận loại theo chữ ký, Range, lệnh chỉ ra file trong thư mục
 daemon/paths.js         đường dẫn nằm trong hay ngoài thư mục làm việc
 daemon/sessions.js      card ↔ session Claude: gọi query(), cấu hình chốt, dừng, thử lại, đóng
 daemon/blobs.js         kho file đính kèm: ảnh, PDF, chữ trong bộ nhớ, loại khác trên đĩa; hạn, trần

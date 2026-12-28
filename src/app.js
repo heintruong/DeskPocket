@@ -6,7 +6,7 @@ import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
 import { place, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout } from './layout.js';
 import { workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
-import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
+import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, isFile, files, broken, fileOf, mediaHtml, revealBtn, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
 import { createLive, connect, probe, wireInput } from './live.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
@@ -26,6 +26,7 @@ import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 apply();
 const {backend}=await import(MOCK?'./mock.js':'./bridge.js');
+Object.assign(files,{url:(c,p,at)=>backend.made?.(c,p,at)??null,reveal:!!backend.reveal});
 let conn={connected:true}; // the backend's connection (backend.onStatus); a backend without one is always there
 
 const board=$('#board');
@@ -284,9 +285,9 @@ document.addEventListener('visibilitychange',()=>live.sync());onChange(()=>live.
 
 // something the agent made, on the card that made it; the same id again is a new version of it
 let aseq=0;const odd=new Set(),UNNAMED=id=>id==='plan'?'Kế hoạch':'Không tên';
-function attach(c,{id,kind,title,content,path}){
+function attach(c,{id,kind,title,content,path,size,at}){
  if(!KINDS.includes(kind)){if(!odd.has(kind)){odd.add(kind);console.warn(`[desk.attach] loại "${kind}" chưa có trình xem, bỏ qua`)}return null}
- const a=record(c,{t:'attach',id,as:id==null?'a'+(++aseq):null,kind,title,content,path});a.title||=UNNAMED(a.id);
+ const a=record(c,{t:'attach',id,as:id==null?'a'+(++aseq):null,kind,title,content,path,size,at});a.title||=UNNAMED(a.id);
  render(c);
  const p=cards.get(c.pins?.[a.id]);if(p){render(p);ping(p)}
  return a.id;
@@ -379,7 +380,7 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
  if(c.type==='doc'){ // a pinned document runs nothing: its card answers, and has to know which document you mean
   const s=cards.get(c.src),a=docArt(c);if(!s||!a||!docAsk(c)||blocked(s))return;
   draft(c,'');c.atts=[];render(c);toast(`Đã gửi vào card “${nameOf(s)}”`);
-  return onPrompt(s,`Về tài liệu "${a.path||a.title}": ${text}`,false,atts);
+  return onPrompt(s,`${isFile(a)?`Về file "${a.path}" (mở file đó ra xem)`:`Về tài liệu "${a.path||a.title}"`}: ${text}`,false,atts);
  }
  if(blocked(c))return;
  if(typed){draft(c,'');c.atts=[]}
@@ -433,6 +434,7 @@ const ACT={
  bottom:(c,b)=>stick(b.parentElement,true),
  close:c=>c.type==='doc'?closeCard(c):askClose(c), // user ✕ asks first (a pinned artifact runs nothing: it just goes); desk.close (backend) does not
  art:(c,b)=>openModal(c,b.dataset.a),
+ row:(c,b)=>{const s=cards.get(c.src);if(!s)return;openModal(s,'changes');if(mArt){mArt.f=+b.dataset.i;openModal(s)}}, // a file row of a pinned Thành quả
  prog:c=>{const p=cards.get(c.pins?.progress);p?closeCard(p):pin(c,'progress');render(c)}, // the Tiến độ box on the card's head
  expand:c=>openModal(c),
  shot:(c,b)=>{const s=c.turns.flatMap(t=>t.shots??[]).find(s=>s.id===b.dataset.id);if(s?.thumb)seeImage({name:shotName(s),thumb:s.thumb,src:backend.shot?.(s.id)})},
@@ -706,7 +708,7 @@ document.addEventListener('keydown',e=>{
   if(mArt&&mcard)return openModal(mcard,null); // then from the artifact back to its card
   closeComposer();closeModal();select([])}
  if(e.target.closest?.('input,textarea,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey)return;
- if(mArt?.id==='changes'&&mcard&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const n=mcard.changes.length;mArt.f=((mArt.f||0)+(e.key==='ArrowDown'?1:n-1))%n;return openModal(mcard)}
+ if(mArt?.id==='changes'&&mcard&&!e.target.closest?.('video,audio')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const n=mcard.changes.length;mArt.f=((mArt.f||0)+(e.key==='ArrowDown'?1:n-1))%n;return openModal(mcard)}
  if(e.key.toLowerCase()==='n'){e.preventDefault();openComposer()}
  if(e.key.toLowerCase()==='g'){e.preventDefault();nextNeedingYou()}
 });
@@ -775,20 +777,39 @@ const viewKey=()=>mArt?`${mArt.id}:${mArt.v}:${mArt.cmp}`:'';
 const crumbName=c=>c.type==='doc'?docArt(c)?.title||'Bản ghim':c.ref||nameOf(c);
 const forCard=(c,h)=>h?`<div data-card="${c.id}">${h}</div>`:''; // actions in the panel run on this card through ACT
 // an artifact in the panel: versions, compare with the one before, pin to the desk
-function diffView(a){ // file list on the left, the chosen file's diff on the right; ↑ ↓ moves between files
- const fs=a.changes,i=Math.min(mArt.f||0,fs.length-1),f=fs[i];
- return `${since(mcard)}<div class="dv"><div class="dvl">${fs.map((x,j)=>`<button data-f="${j}"${j===i?' class="on"':''} title="${fPath(x)}">${fStat(x)}<span>${esc(x.path.split('/').pop())}</span>${fNums(x)}</button>`).join('')}</div>
-  <div class="dvr" data-path="${esc(f.path)}"><div class="dvh">${fStat(f)}<code>${fPath(f)}</code></div>${f.lines?.length?`<div class="diff">${diffRows(f.lines)}</div>`:`<div class="sum">${noLines(f)?.[1]??(f.status==='renamed'?'Chỉ đổi tên, nội dung giữ nguyên.':'Không có dòng nào để hiện.')}</div>`}</div></div>`;
+function diffView(a){ // file list on the left, the chosen file's diff, or the file itself, on the right; ↑ ↓ moves between files
+ const fs=a.changes,i=Math.min(mArt.f||0,fs.length-1),f=fs[i],why=f.kind&&fileOf(mcard,f).why;
+ if(f.kind==='pdf')checkPdf(f);
+ const list=fs.map((x,j)=>`<button data-f="${j}"${j===i?' class="on"':''} title="${fPath(x)}">${fStat(x)}<span>${esc(x.path.split('/').pop())}</span>${fNums(x)}</button>`).join('');
+ const head=`<div class="dvh">${fStat(f)}<code>${fPath(f)}</code>${why===''?`<span class="sp"></span>${f.kind==='audio'?'':FULL}${revealBtn(f.path)}`:''}</div>`;
+ const body=f.kind?mediaHtml(mcard,f):f.lines?.length?`<div class="diff">${diffRows(f.lines)}</div>`:`<div class="sum">${noLines(f)?.[1]??(f.status==='renamed'?'Chỉ đổi tên, nội dung giữ nguyên.':'Không có dòng nào để hiện.')}</div>`;
+ // parts of their own: a video goes on playing while the list beside it changes
+ return html`${unsafeHTML(since(mcard))}<div class="dv"><div class="dvl">${unsafeHTML(list)}</div><div class="dvr" data-path=${f.path}>${unsafeHTML(head)}${unsafeHTML(body)}</div></div>`;
 }
+const FULL='<button class="btn" id="mfull">Toàn màn hình</button>';
 function artView(a){
- const n=a.versions.length,vi=mArt.v??n-1,v=a.versions[vi],cmp=mArt.cmp&&vi>0;
- return `<div class="vbar"><button class="ico" id="mback" title="Về card (Esc)">${I.back}</button>${a.path?`<code>${esc(a.path)}</code>`:''}<span class="sp"></span>
+ const n=a.versions.length,vi=mArt.v??n-1,v=a.versions[vi],cmp=mArt.cmp&&vi>0,file=isFile(a),why=file&&fileOf(mcard,a).why;
+ if(a.kind==='pdf')checkPdf(a);
+ const bar=`<div class="vbar"><button class="ico" id="mback" title="Về card (Esc)">${I.back}</button>${a.path?`<code>${esc(a.path)}</code>`:''}<span class="sp"></span>
   ${n>1?`<div class="vers">${a.versions.map((_,i)=>`<button data-v="${i}"${i===vi?' class="on"':''}>v${i+1}</button>`).join('')}</div>`:''}
   ${a.kind==='md'&&vi>0?`<button class="btn${cmp?' on':''}" id="mcmp">So với v${vi}</button>`:''}
-  ${a.kind==='html'||a.kind==='browser'?`<button class="btn" id="mfull">${a.kind==='browser'&&mArt.full?'Thu lại':'Toàn màn hình'}</button>`:''}
-  <button class="btn" id="mpin">${cards.get(mcard.pins?.[a.id])?'Tới bản ghim':'Ghim ra bàn'}</button></div>`
-  +(a.kind==='browser'?liveView(mcard):a.kind==='diff'?diffView(a):a.kind==='html'?frame('frame',a,v):cmp?`<div class="diff cmp">${diffRows(lineDiff(a.versions[vi-1].content,v.content))}</div>`:`<div class="md">${md(v.content)}</div>`);
+  ${a.kind==='html'||why===''&&a.kind!=='audio'?FULL:a.kind==='browser'?`<button class="btn" id="mfull">${mArt.full?'Thu lại':'Toàn màn hình'}</button>`:''}
+  ${a.path&&a.kind!=='diff'&&a.kind!=='browser'?revealBtn(a.path):''}<button class="btn" id="mpin">${cards.get(mcard.pins?.[a.id])?'Tới bản ghim':'Ghim ra bàn'}</button></div>`;
+ // the bar and what is under it are parts of their own: a new word on the bar does not load the file again
+ return html`${unsafeHTML(bar)}${a.kind==='diff'?diffView(a):unsafeHTML(a.kind==='browser'?liveView(mcard):file?mediaHtml(mcard,a):a.kind==='html'?frame('frame',a,v):cmp?`<div class="diff cmp">${diffRows(lineDiff(a.versions[vi-1].content,v.content))}</div>`:`<div class="md">${md(v.content)}</div>`)}`;
 }
+// A file that will not show: ask for its first byte to know why. 404: it is not there any more; anything else: `other`.
+// A picture or a video says so itself; a frame with a PDF does not, so that one is asked about when it is shown
+function askFile(url,other){
+ if(broken.has(url))return;broken.set(url,'');
+ fetch(url,{headers:{Range:'bytes=0-0'}}).then(r=>r.status===404?'gone':other,()=>other).then(why=>{
+  if(!why)return;broken.set(url,why);
+  for(const c of cards.values())if(c.type==='doc')render(c);
+  if(mcard)openModal(mcard);
+ });
+}
+const checkPdf=f=>{const {url,why}=fileOf(mcard,f);if(!why)askFile(url,'')};
+document.addEventListener('error',e=>{const url=e.target.dataset?.made;if(url)askFile(url,'bad')},true); // errors of <img>, <video> do not bubble
 // art: an artifact id to show it, null for the card itself, undefined to stay as you were
 function openModal(c,art){
  if(!alive(c))return closeModal();
@@ -799,6 +820,7 @@ function openModal(c,art){
  const A=mArt&&artOf(c,mArt.id);if(!A)mArt=null;
  const same=was?.view===viewKey(),keyed=!!document.activeElement?.matches('.livekeys');
  mcard=c;c.fresh=false;drawAgenda();
+ if(!same)broken.clear(); // another view: a file that would not show gets a new try
  const chain=[];for(let x=cards.get(c.parent);x;x=cards.get(x.parent))chain.unshift(x);
  const ks=kids(c),noting=A?.id==='plan'&&c.decide?.kind==='plan'; // the plan waits on you: the box below takes notes on it
  const head=`<div class="ph"><div class="phm">${chain.length||A?`<div class="crumbs">${(A?[...chain,c]:chain).map(x=>`<button data-go="${x.id}">${esc(crumbName(x))}</button><span>›</span>`).join('')}</div>`:''}
@@ -806,8 +828,8 @@ function openModal(c,art){
    <span class="sp"></span>${folderChip(c)}<button class="ico" id="mclose" aria-label="Đóng">${I.close}</button></div>`;
  const kidChips=ks.length?`<div class="kids"><span class="kl">Card nối sau</span>${ks.map(k=>`<button data-go="${k.id}"><i style="--c:var(--${stateOf(k.status).color})"></i>${esc(crumbName(k))}</button>`).join('')}</div>`:'';
  // lit keeps what did not change (the selection, the text you typed, the "ask about this" button, the scroll)
- paint(html`<div class=${A?.kind==='browser'?mArt.full?'panel wide max':'panel wide':'panel'} style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
-  ${A?html`<div class="pb">${unsafeHTML(`<section class="mres view">${artView(A)}</section>${noting?forCard(c,`<div class="btns wrap">${planBtns}</div>`):''}`)}</div>`
+ paint(html`<div class=${A?.kind==='browser'&&mArt.full?'panel wide max':['browser','image','pdf','video'].includes(A?.kind)?'panel wide':'panel'} style="--st:var(--${stateOf(c.status).color})">${unsafeHTML(head)}
+  ${A?html`<div class="pb"><section class="mres view">${artView(A)}</section>${unsafeHTML(noting?forCard(c,`<div class="btns wrap">${planBtns}</div>`):'')}</div>`
    :html`<div class="pb chat" data-card=${c.id}>${unsafeHTML(c.meta||brief(c)?`<div class="pbrief">${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${isTask(c)?titleOf(c):''}${brief(c)}</div>`:'')}${threadTpl(c,true)}</div>`}
   <div class="pf" data-card=${c.id}>${noting?unsafeHTML(`<div class="promptbox"><input class="pnote" placeholder="Góp ý để Claude sửa kế hoạch… (Enter)"></div>`)
    :html`${unsafeHTML(A?'':todos(last(c)))}${unsafeHTML(A?'':artChips(c))}${unsafeHTML(A?'':zones(c))}${unsafeHTML(A?'':errBox(c))}${unsafeHTML(A?'':kidChips)}${foot(c)}`}</div></div>`,modal);
@@ -836,7 +858,9 @@ modal.addEventListener('click',e=>{
  const fb=e.target.closest('[data-f]');if(fb&&mArt){mArt.f=+fb.dataset.f;return openModal(mcard)}
  const vb=e.target.closest('[data-v]');if(vb&&mArt){const i=+vb.dataset.v,n=artOf(mcard,mArt.id).versions.length;mArt.v=i===n-1?null:i;mArt.cmp=false;return openModal(mcard)} // the latest keeps following new versions
  if(e.target.closest('#mcmp')&&mArt){mArt.cmp=!mArt.cmp;return openModal(mcard)}
- if(e.target.closest('#mfull')){if(mArt?.id!=='browser')return modal.querySelector('iframe.frame')?.requestFullscreen?.();mArt.full=!mArt.full;openModal(mcard);return modal.querySelector('.livekeys')?.focus({preventScroll:true})} // the browser: the panel takes the window, its head and its box are put away (CSS). Not the browser's own full screen: that one may be refused, and Esc is ours here
+ if(e.target.closest('.zoom'))return e.target.closest('.picv').classList.toggle('actual');
+ const rv=e.target.closest('[data-reveal]');if(rv)return backend.reveal(mcard,rv.dataset.reveal).catch(e=>toast(e.message));
+ if(e.target.closest('#mfull')){if(mArt?.id!=='browser')return modal.querySelector('iframe.frame,.view .picv,.view video')?.requestFullscreen?.();mArt.full=!mArt.full;openModal(mcard);return modal.querySelector('.livekeys')?.focus({preventScroll:true})} // the browser: the panel takes the window, its head and its box are put away (CSS). Not the browser's own full screen: that one may be refused, and Esc is ours here
  if(e.target.closest('#mpin')&&mArt)return pin(mcard,mArt.id);
  const go=e.target.closest('[data-go]');if(go){const k=cards.get(go.dataset.go);if(k)openModal(k,null);return}
  const b=e.target.closest('[data-act]'),c=b&&cards.get(b.closest('[data-card]')?.dataset.card);if(!c)return;
@@ -870,7 +894,7 @@ qbar.addEventListener('click',e=>{
  else splitOff(c,turn,[{title:one.length>80?one.slice(0,79)+'…':one,detail:one.length>80||t!==one?t:''}]);
  hideQuote();getSelection().removeAllRanges();
 });
-function closeModal(){saveDraft();hideQuote();modal.classList.remove('on');mcard=null;mArt=null;live.sync();clearTimeout(pGone);pGone=setTimeout(()=>mcard||seatPanel(),200)} // the character goes once the panel has faded out
+function closeModal(){saveDraft();hideQuote();modal.querySelectorAll('video,audio').forEach(m=>m.pause());modal.classList.remove('on');mcard=null;mArt=null;live.sync();clearTimeout(pGone);pGone=setTimeout(()=>mcard||seatPanel(),200)} // the character goes once the panel has faded out
 
 applyCam();drawCtx();
 backend.open?.(desk); // from here on the backend may put cards on the desk by itself: the saved ones

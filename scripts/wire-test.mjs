@@ -8,7 +8,7 @@ assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', te
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 14);
+assert.equal(VERSION, 15);
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);
 assert.equal(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't', items: [] }), null);
 assert.match(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't' }), /items/);
@@ -25,6 +25,8 @@ assert.match(check(FROM_UI, { t: 'view', req: 1, acct: 'claude' }), /view/);
 assert.equal(check(FROM_UI, { t: 'reopen', req: 1, acct: 'claude', item: 'd1' }), null);
 assert.equal(check(FROM_UI, { t: 'forget', req: 1, acct: 'claude', item: null }), null, 'null là dọn hết, khác với thiếu');
 for (const t of ['reopen', 'forget']) { assert.match(check(FROM_UI, { t, req: 1, acct: 'claude' }), /item/); assert.match(check(FROM_UI, { t, req: 1, item: 'd1' }), /acct/); }
+assert.equal(check(FROM_UI, { t: 'reveal', req: 1, acct: 'claude', card: 'd1', path: 'a.zip' }), null);
+for (const f of ['acct', 'card', 'path']) assert.match(check(FROM_UI, { t: 'reveal', req: 1, acct: 'claude', card: 'd1', path: 'a.zip', [f]: undefined }), new RegExp(f));
 assert.equal(check(FROM_DAEMON, { t: 'closed', acct: 'claude', list: [] }), null);
 assert.match(check(FROM_DAEMON, { t: 'closed', acct: 'claude' }), /list/);
 assert.equal(check(FROM_UI, { t: 'answer', req: 1, acct: 'claude', ask: 'a1', value: true }), null, '`note` là tùy chọn');
