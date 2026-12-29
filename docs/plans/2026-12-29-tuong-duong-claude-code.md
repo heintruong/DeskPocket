@@ -1,17 +1,17 @@
 # Lấp khoảng trống so với Claude Code
 
-**Trạng thái:** mục L4 trong [CAI-THIEN.md](../CAI-THIEN.md). Giai đoạn 1 được duyệt ngày 29/12: phiên điều phối duyệt theo quyền chủ dự án giao ("plan bạn thấy ổn thì triển khai"); đã code trên nhánh `worktree-l4-tuong-duong-claude-code`, chờ gộp, xem [Kết quả giai đoạn 1](#kết-quả-giai-đoạn-1-2912). Giai đoạn 2 và 3 chờ chủ dự án trả lời câu 2 đến 6, chưa có dòng code nào.
+**Trạng thái:** mục L4 trong [CAI-THIEN.md](../CAI-THIEN.md). Giai đoạn 1 được duyệt ngày 29/12: phiên điều phối duyệt theo quyền chủ dự án giao ("plan bạn thấy ổn thì triển khai"); đã code trên nhánh `worktree-l4-tuong-duong-claude-code`, chờ gộp, xem [Kết quả giai đoạn 1](#kết-quả-giai-đoạn-1-2912). Câu 2 đến 6 được chủ dự án duyệt cùng ngày, lời do phiên điều phối chuyển: "Duyệt theo khuyến nghị. L2 và L4 theo khuyến nghị". Giai đoạn 2 làm sau khi giai đoạn 1 được review. Giai đoạn 3a phải đo thêm và viết bảng ca, phiên điều phối đọc rồi mới code. Giai đoạn 3b không làm.
 
 ## Câu hỏi cho chủ dự án
 
-| # | Câu hỏi | Khuyến nghị | Chờ câu này |
+| # | Câu hỏi | Khuyến nghị | Trả lời |
 |---|---|---|---|
 | 1 | Duyệt giai đoạn 1 (`/compact` thật) như mô tả dưới đây? | Duyệt | Đã duyệt 29/12 |
-| 2 | `/clear` trong một card làm gì? | **A:** mở ô "Hỏi Claude" với đúng thư mục, model, chế độ của card; card cũ ở nguyên trên bàn | Giai đoạn 2 |
-| 3 | `/rewind` trong một card làm gì? | **A:** chọn một câu đã hỏi, mở card nhánh từ ngay trước câu đó; card cũ và file trên đĩa không đổi | Giai đoạn 2 |
-| 4 | Có nạp **phần chữ** của plugin cá nhân (skill, lệnh) không? Không hook, không máy chủ MCP, không chương trình | Có. Không phải gỡ khóa nào | Giai đoạn 3a |
-| 5 | Có chạy **hook cá nhân** trong card không? Đây là nới một lớp bảo mật | Chưa. Chờ có người thật sự cần một hook cụ thể | Giai đoạn 3b |
-| 6 | `settings.json` của dự án: giữ nguyên là không nạp? | Giữ. Chỉ nên nhận luật **cấm** (`permissions.deny`), vì nó chỉ siết thêm | Giai đoạn 3a |
+| 2 | `/clear` trong một card làm gì? | **A:** mở ô "Hỏi Claude" với đúng thư mục, model, chế độ của card; card cũ ở nguyên trên bàn | A, duyệt 29/12 (giai đoạn 2) |
+| 3 | `/rewind` trong một card làm gì? | **A:** chọn một câu đã hỏi, mở card nhánh từ ngay trước câu đó; card cũ và file trên đĩa không đổi | A, duyệt 29/12 (giai đoạn 2). Không dùng `rewindFiles` |
+| 4 | Có nạp **phần chữ** của plugin cá nhân (skill, lệnh) không? Không hook, không máy chủ MCP, không chương trình | Có. Không phải gỡ khóa nào | Có, duyệt 29/12 (giai đoạn 3a). Đo ra phải gỡ khóa thì dừng và hỏi lại |
+| 5 | Có chạy **hook cá nhân** trong card không? Đây là nới một lớp bảo mật | Chưa. Chờ có người thật sự cần một hook cụ thể | Chưa chạy, chốt 29/12: không làm 3b |
+| 6 | `settings.json` của dự án: giữ nguyên là không nạp? | Giữ. Chỉ nên nhận luật **cấm** (`permissions.deny`), vì nó chỉ siết thêm | Giữ, chỉ nhận luật cấm, duyệt 29/12 (giai đoạn 3a) |
 
 ## Mục tiêu
 
@@ -149,7 +149,17 @@ Làm đúng plan, thêm bốn điều chỉ thấy khi code và chạy thử:
 1. **Nén bị dừng thì không có nút Tiếp tục.** Nút đó bảo Claude "tiếp tục việc đang làm dở", mà lượt `/compact` không có việc nào dở.
 2. **Không ăn mừng khi nén xong**, vì không có câu trả lời nào.
 3. **Nhánh mà câu đầu là `/compact` không mang tên "/compact"**: câu hỏi thật kế tiếp mới đặt tên.
-4. **Nén hỏng vì chưa đăng nhập hoặc chạm giới hạn vẫn là lỗi của card**, như câu thường, vì người dùng cần biết giờ thử lại. Các kiểu hỏng khác thì card vẫn là đã xong.
+4. **Nén hỏng thì card chỉ ghi "Chưa nén được, cuộc trò chuyện còn nguyên", không nói lý do.** Đo với API giả trả 401, 429 và 500: Claude Code luôn trả `failed` kèm một câu tiếng Anh, không có mã lỗi. Chưa đăng nhập hay chạm giới hạn thì câu hỏi kế tiếp báo rõ như thường lệ.
+
+Review độc lập tìm ra sáu điểm. Năm điểm đã sửa, mỗi điểm có ca test:
+
+- Tiến trình chết lúc đang nén: card bỏ nhầm session còn nguyên và quên chuyện cũ (nặng nhất). Lý do là `init` chỉ tới sau khi nén xong.
+- Bấm Dừng khi có `/compact` và câu khác cùng chờ: hai câu về ô gõ thành một lệnh nén, câu hỏi thật không ai trả lời.
+- Dừng lúc `/compact` xếp hàng đang nén: "Đã dừng" ghi nhầm vào lượt đã trả lời xong.
+- Nhánh mở bằng `/compact` không được đặt tên nếu câu thật gõ lúc đang nén.
+- Câu thường gõ ngay sau một `/compact` bị từ chối thì bị từ chối lây.
+
+Điểm thứ sáu là câu số 4 ở trên: plan từng ghi sai, đo lại rồi sửa lời.
 
 **Đã thử với Haiku thật:**
 
@@ -212,15 +222,15 @@ Luật hiện nay ([ARCHITECTURE.md](../ARCHITECTURE.md) mục 2 và mục 7 đi
 | **`settings.json` cá nhân, trừ hook** | Biến môi trường, luật cho phép quen dùng | Luật cho phép làm mất thẻ hỏi; `env` có thể đổi địa chỉ API hoặc đưa bí mật vào mọi lệnh | Không nạp; chỉ nhận luật cấm |
 | **`settings.json` của dự án** | Luật chung của nhóm, hook của repo | Người lạ viết. Đã biết từ trước: chỉ cần gõ "hi" là nó chạy được mã, đổi địa chỉ API, tự cho phép lệnh | Không nạp; chỉ nhận luật cấm |
 
-### 3a. Nếu chủ dự án đồng ý câu 4 và câu 6
+### 3a. Chữ của plugin và luật cấm (duyệt 29/12, chưa code)
 
 - **Không gỡ khóa nào.** Daemon đọc plugin đang bật ở **mức người dùng**, rồi đưa vào `plugins` kèm `skipMcpDiscovery: true`. Plugin do dự án bật thì không bao giờ tính.
 - Skill trong `~/.claude` hiện bị cấm đọc để giữ token, nên plugin phải được **chép** sang thư mục tạm như skill cá nhân đang làm. Chỉ chép `skills/` và `commands/`: hook, `bin/`, khai báo MCP không nằm trong bản chép, thành lớp chặn thứ hai.
 - Luật cấm trong `settings.json` được **cộng thêm** vào `managedSettings.permissions.deny`, và không bao giờ thay luật `NO_READ`. Dòng `allow`, `ask` và mọi khóa khác bị bỏ.
 - **Phải đo trước khi code:** máy có cấu hình quản lý của công ty (nơi `managedSettings` bị bỏ), và Windows.
-- Bảng đầu vào → đầu ra viết sau khi có quyết định, gồm ít nhất: plugin tắt, plugin do dự án bật, đường dẫn trỏ ra ngoài kho plugin, file hỏng, `settings.json` của repo cố nới quyền.
+- Đo xong thì viết bảng đầu vào → đầu ra vào đây, kèm lớp bảo mật nào bị đụng, rồi phiên điều phối đọc trước khi code. Bảng gồm ít nhất: plugin tắt, plugin do dự án bật, đường dẫn trỏ ra ngoài kho plugin, file hỏng, `settings.json` của repo cố nới quyền.
 
-### 3b. Nếu chủ dự án muốn hook cá nhân
+### 3b. Hook cá nhân (không làm, chốt 29/12)
 
 Cách ít nới nhất tìm được: một công tắc trong Cài đặt, **mặc định tắt**; daemon gói khối `hooks` của người dùng thành plugin tạm và đặt `strictPluginOnlyCustomization: ['hooks']`. Việc này gỡ `disableAllHooks` và `allowManagedHooksOnly`, tức là nới một lớp bảo mật, nên cần ba điều kiện:
 
@@ -265,9 +275,9 @@ Nếu chọn một việc làm tiếp sau L4, mình nghiêng về **skill trong 
 ## Thứ tự làm
 
 1. Giai đoạn 1: một phiên, Opus, effort medium. Đụng `daemon/` nên cần review độc lập và chạy test trên Windows.
-2. Giai đoạn 2: sau khi có câu 2 và 3. Nếu chọn A và A thì nhỏ, làm chung lần review với giai đoạn 1 được.
-3. Giai đoạn 3a: một phiên riêng, vì đụng cấu hình khóa; review bảo mật riêng.
-4. Giai đoạn 3b: chỉ khi chủ dự án chọn có, và sau khi ba điều kiện đều có lời giải.
+2. Giai đoạn 2: cùng nhánh, sau khi giai đoạn 1 được review; commit riêng.
+3. Giai đoạn 3a: đo và bổ sung plan, phiên điều phối đọc, rồi mới code; đụng cấu hình khóa nên review bảo mật riêng.
+4. Giai đoạn 3b: không làm. Mở lại khi có người cần một hook cụ thể và ba điều kiện đều có lời giải.
 
 ## Chưa biết
 

@@ -1002,10 +1002,10 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: x.atts.map(({ name, kind }) => ({ name, kind })), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
       send({ t: 'turn', card: e.id, id: x.id, text: x.text });
+      if (!e.title && !COMPACT.test(x.text)) update({ title: e.title = short(x.text) }); // nhánh mở bằng `/compact`: câu thật đầu tiên đặt tên
       if (tr.todos().some((d) => !d.done)) update({ todos: tr.todos() }); // còn việc dở thì lượt mới mang theo; xong hết thì chờ Claude đụng tới
     };
     begin(first);
-    if (!e.title && !COMPACT.test(first.text)) update({ title: e.title = short(first.text) });
     /** @type {any} */ const opening = session.resume ? session : { title: nameFor(e.title) }; // nối lại hay rẽ nhánh thì Claude Code giữ tên cũ
     input.push(first.uuid ?? first.id, text, first.atts);
     let waited = false;
@@ -1033,10 +1033,12 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         },
       }, { ...cfg, mode: e.mode }) }));
       let begun = false; // Claude Code đã mở được session
+      let rested = false; // lượt `t` đã có result, còn câu chờ
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
-          if (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init')) begun = true;
+          const squeezing = m.type === 'system' && m.subtype === 'status' && m.status === 'compacting';
+          if (m.type === 'assistant' || squeezing || (m.type === 'system' && m.subtype === 'init')) begun = true; // lượt `/compact`: `init` tới sau khi nén xong
           if (m.type === 'system' && m.subtype === 'init') {
             e.taken = true;
             blobs.free(first.atts);
@@ -1046,16 +1048,18 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
             e.noMcp = off.length > 0;
           }
           if (['stream_event', 'assistant', 'result'].includes(m.type) && !e.answering) { e.answering = true; feedNext(e); }
-          if (m.type === 'user' && m.isReplay && m.uuid === e.flying) {
-            if (e.pending.get(m.uuid)?.cfg.mode === 'plan') await unlock(e); // người dùng có thể bấm Dừng trong lúc chờ: xem `pending` sau đó
-            const x = e.pending.get(m.uuid);
+          // Claude đọc câu chờ. Câu `/compact` thì tin phát lại tới sau khi nén xong, nên tính từ lúc bắt đầu nén: dòng "đang nén", và nút Dừng, là của nó
+          const flying = e.flying && e.pending.get(e.flying);
+          if (e.flying && (m.type === 'user' && m.isReplay && m.uuid === e.flying || squeezing && rested && flying && COMPACT.test(flying.text))) {
+            if (flying?.cfg.mode === 'plan') await unlock(e); // người dùng có thể bấm Dừng trong lúc chờ: xem `pending` sau đó
+            const x = e.pending.get(e.flying);
             e.flying = null;
             if (!x) late = true;
             else {
               e.pending.delete(x.id);
               blobs.free(x.atts);
               setMode(e, allowed(e, x.cfg.mode)); // nới quyền thì tới lúc này mới nới
-              e.answering = false;
+              e.answering = rested = false;
               tr.next();
               begin(x);
             }
@@ -1073,6 +1077,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
           if (!late && !lost) Object.assign(t, { sid: tr.sessionId(), lastUuid: tr.lastUuid() });
           if (m.type !== 'result') continue;
           if (tr.failed() && !stopper.signal.aborted) giveBack(e);
+          rested = true;
           if (e.pending.size) continue; // còn câu chờ: Claude Code chạy tiếp trong tiến trình này
           e.ended = true;
           if (t.cut) ac.abort(); // Claude Code sắp tự chạy câu người dùng đã lấy lại
@@ -1139,9 +1144,12 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     if (cards.get(e.id) !== e) return fail(GONE);
     if (!items.length) return OK; // bấm Dừng trong lúc chờ: đã trả lại câu
     if (live(e)) { for (const x of items) queue(e, x); return OK; } // Thử lại đã mở lần chạy mới
-    const no = stuck(e) ?? (!e.running && nothing(e, items[0].text) ? 'compact-none' : null); // chờ tiến trình cũ tới cả chục giây: thư mục có thể vừa đổi, session có thể vừa mất
+    const refuse = (/** @type {Item} */ x) => { e.ids.delete(x.id); blobs.back(x.atts); };
+    let no = stuck(e); // chờ tiến trình cũ tới cả chục giây: thư mục có thể vừa đổi, session có thể vừa mất
+    while (!no && !e.running && items.length && nothing(e, items[0].text)) refuse(/** @type {Item} */ (items.shift())); // chỉ câu `/compact`; câu gõ sau nó vẫn chạy (`prompt` báo riêng từng câu)
+    if (!items.length) no = 'compact-none';
     if (e.running || no) {
-      for (const x of items) { e.ids.delete(x.id); blobs.back(x.atts); }
+      items.forEach(refuse);
       emit({ t: 'update', card: e.id, patch: { status: 'done', busy: null } });
       return no ? failCode(no) : fail(RUNNING);
     }
@@ -1224,7 +1232,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const x = { id: msg, text, cfg, atts: h.list };
       if (live(e)) { queue(e, x); return OK; }
       e.waiting.push(x);
-      return e.waiting.length > 1 ? e.starting : (e.starting = start(e));
+      if (e.waiting.length === 1) e.starting = start(e);
+      const r = await e.starting;
+      return r?.ok && !e.ids.has(msg) ? failCode('compact-none') : r; // các câu khác chạy, riêng câu này bị bỏ (`start`)
     },
 
     /**

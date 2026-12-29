@@ -9,6 +9,9 @@ import { COMPACT } from './wire.js';
 const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null });
 
 export const last = c => c.turns?.at(-1);
+// Texts going back to the prompt box, in the order you said them. A `/compact` goes last: in front, sending the box again would squeeze
+// the context with your real question as a note to it, and nobody would answer that question.
+export const rejoin = texts => texts.filter(Boolean).sort((a, b) => COMPACT.test(a) - COMPACT.test(b)).join('\n');
 export function enqueue(c, { id, text, atts = [], auto }) { (c.queue ??= []).push({ id, text, atts, ...(auto && { auto }) }); }
 
 // Claude starts on this text: a new turn, or the same turn all over again when the id is the last one's (Thử lại)

@@ -9,7 +9,7 @@
 //   worth(card)             is there anything in it to come back to? An empty branch is not kept when you close it
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
-import { last, begin, settle, finish, putList, unqueue } from './turns.js';
+import { last, begin, settle, finish, putList, unqueue, rejoin } from './turns.js';
 import { KINDS, FILES } from './artifact.js';
 import { MAX_THUMB, SHOT_CODES } from './wire.js';
 
@@ -161,7 +161,7 @@ export function revive(c) {
   }
   if (c.status === 'error' && l?.atts.length) c.retry = false; // its files are gone
   const back = unqueue(c).map(q => q.text);
-  if (back.length) c.draft = [...back, c.draft].filter(Boolean).join('\n');
+  if (back.length) c.draft = rejoin([...back, c.draft]);
   return c;
 }
 
@@ -195,7 +195,7 @@ export function readView(j) {
 // Text Claude never read goes in front of what you typed since: there it stays until you send it or change it
 export function hold(view, id, text) {
   const p = view.cards[id] ??= {};
-  p.draft = [text, p.draft].filter(Boolean).join('\n');
+  p.draft = rejoin([text, p.draft]);
 }
 
 /* ===== a card that got too big ===== */

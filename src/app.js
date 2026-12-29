@@ -13,7 +13,7 @@ import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount } from './panel.js';
 import { md } from './md.js';
-import { last, enqueue, claim, resumable } from './turns.js';
+import { last, enqueue, claim, resumable, rejoin } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
@@ -228,7 +228,7 @@ const desk={
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
   const qs=record(c,{t:'unsent',id});
-  if(qs.length){draft(c,[...qs.map(q=>q.text),draftOf(c)].filter(Boolean).join('\n'));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
+  if(qs.length){draft(c,rejoin([...qs.map(q=>q.text),draftOf(c)]));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
   render(c);
  },
  update(c,patch){

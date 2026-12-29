@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Checks the list of turns on a card (src/turns.js): node scripts/turns-test.mjs
 import assert from 'node:assert/strict';
-import { enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
+import { rejoin, enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
+
+// câu trả về ô gõ: `/compact` xuống cuối, không thì gửi lại cả khối là một lệnh nén và câu hỏi thật thành lời dặn
+assert.equal(rejoin(['/compact giữ mã', 'sửa lỗi', '', undefined, 'đang gõ']), 'sửa lỗi\nđang gõ\n/compact giữ mã');
+assert.equal(rejoin(['/compact giữ mã', '']), '/compact giữ mã');
+assert.equal(rejoin(['b', 'a']), 'b\na', 'câu thường giữ thứ tự');
 
 const card = () => ({ turns: [], queue: [] });
 const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null };
