@@ -157,6 +157,29 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     return data && { t: 'restore', id, parent: cards.has(c.parent) ? c.parent : null, data: forPage(data), ...(code && { code }) };
   }
 
+  /** Các bản ghi `list` (cha trước con) lên bàn thành card sống → các tin `restore`. Hỏng giữa chừng thì ném, bàn như cũ. @param {any[]} list @param {Record<string, any>} place @param {(c: any) => Card} make @param {(id: string) => string|null} codeOf @returns {any[]} */
+  function seat(list, place, make, codeOf) {
+    try {
+      for (const c of list) {
+        cards.set(c.id, { c, e: null, out: null });
+        if (place[c.id]) view.cards[c.id] = place[c.id];
+      }
+      wake(make);
+      return list.map((c) => {
+        const v = { cards: { [c.id]: structuredClone(view.cards[c.id] ?? {}) } }, m = shown(c.id, cards.get(c.id), v, codeOf);
+        if (!m) throw new Error(`Không gói được card ${c.id}.`);
+        return { ...m, at: v.cards[c.id] };
+      });
+    } catch (err) {
+      for (const c of list) { cards.delete(c.id); delete view.cards[c.id]; }
+      throw err;
+    }
+  }
+  /** Dựng card sống cho mọi bản ghi chưa có. @param {(c: any) => Card} make */
+  function wake(make) {
+    for (const x of cards.values()) if (!x.e) { revive(x.c); x.e = make(x.c); x.out = null; }
+  }
+
   /** Id của cả nhánh `id`, cha trước con; rỗng khi không có card đó. @param {string} id */
   function tree(id) {
     const out = new Set(cards.has(id) ? [id] : []);
@@ -230,25 +253,22 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
       if (!x || x.cards.some((c) => cards.has(c.id))) return null;
       const list = readCards(x.cards), up = x.cards[0].parent;
       if (cards.has(up)) list[0].parent = up;
-      /** @type {any[]} */ let out;
-      try {
-        for (const c of list) {
-          cards.set(c.id, { c, e: null, out: null });
-          if (x.place[c.id]) view.cards[c.id] = x.place[c.id];
-        }
-        this.wake(make);
-        out = list.map((c) => {
-          const v = { cards: { [c.id]: structuredClone(view.cards[c.id] ?? {}) } }, m = shown(c.id, cards.get(c.id), v, codeOf);
-          if (!m) throw new Error(`Không gói được card ${c.id}.`);
-          return { ...m, at: v.cards[c.id] };
-        });
-      } catch (err) {
-        for (const c of list) { cards.delete(c.id); delete view.cards[c.id]; }
-        throw err;
-      }
+      const out = seat(list, x.place, make, codeOf);
       shut.lift(x);
       later(true);
       return out;
+    },
+    /**
+     * Một card dựng từ ngoài bàn (phiên ở terminal, daemon/terminal.js), id đã đặt: qua `readCard` như card đọc từ file → tin `restore`. Hỏng thì ném, bàn như cũ.
+     * @param {any} doc @param {(c: any) => Card} make @param {(id: string) => string|null} codeOf
+     */
+    adopt(doc, make, codeOf) {
+      const c = readCard(doc);
+      if (!c || cards.has(c.id)) throw new Error('Bản ghi card không hợp lệ.');
+      const [m] = seat([c], {}, make, codeOf);
+      n = Math.max(n, num(c.id));
+      later(true);
+      return m;
     },
     /** Id ảnh trong mục `item` của kho "Đã đóng" (null: mọi mục); không nói mục nào thì của cả tab, kể cả trên bàn. @param {any} [item] @returns {string[]} */
     shots: (item) => [...shut.cards(item ?? null), ...(item === undefined ? [...cards.values()].map((x) => x.c) : [])].flatMap((c) => c.turns.flatMap((/** @type {any} */ t) => (t.shots ?? []).map((/** @type {any} */ s) => s.id))).filter(Boolean),
@@ -310,9 +330,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
      * Dựng card sống cho mỗi card đọc từ file, cha trước con, đúng một lần sau `ready`. `make` nhận bản ghi (việc còn dở đã thành "Đã dừng")
      * và trả card của daemon. @param {(c: any) => Card} make
      */
-    wake(make) {
-      for (const x of cards.values()) if (!x.e) { revive(x.c); x.e = make(x.c); x.out = null; }
-    },
+    wake,
     /**
      * Card `id` vừa bị dừng vì mất kết nối. `texts`: câu Claude chưa đọc, không có trang nào nhận nên vào nháp ở đây · `on`: lượt đang chạy,
      * chưa trả lời xong thì card mang cờ "dừng lúc tắt". @param {string} id @param {string[]} texts @param {boolean} on

@@ -32,11 +32,11 @@ const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền 
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], limits: null, login: null, error: null, ...o });
 const USED = { at: 1, windows: [{ kind: 'five_hour', name: null, used: 42, resets: 2, hit: false }] };
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 17, accounts: two });
+const welcome = () => got('welcome', { version: 18, accounts: two });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
-got('welcome', { version: 17, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
+got('welcome', { version: 18, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 // công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
@@ -360,6 +360,13 @@ got('restore', { acct: 'claude', id: 'd9', parent: null, data: { id: 'd9', type:
   assert.match(c9.error, /cuộc trò chuyện mới/); assert.deepEqual([c9.turns[0].error, c9.turns[1].error, backend.blocked(c9)], [c9.error, 'constructor', null]);
   got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'session-gone' } }); assert.match(c9.error, /cuộc trò chuyện mới/);
   for (const c of [c8, c9]) live.delete(c); }
+// phiên ở terminal: danh sách như daemon gửi; card về trước hay sau câu trả lời đều được đưa vào tầm nhìn đúng một lần; bị từ chối thì có lời
+{ const it = { id: 'p1', name: 'n', folder: '/x', at: 1, status: null }, land = id => got('restore', { acct: 'claude', id, parent: null, data: { id, type: 'work', status: 'done' } });
+  reply = m => ({ t: 'ok', req: m.req, list: [it] }); assert.deepEqual([await backend.terminal.list('claude'), sent.at(-1).t, sent.at(-1).acct], [[it], 'term-list', 'claude']);
+  reply = m => { land('d10'); return { t: 'ok', req: m.req, id: 'd10' }; }; await backend.terminal.open('claude', 'p1', { model: 'opus' }); assert.deepEqual([gone, sent.at(-1).session, sent.at(-1).cfg], [['d10'], 'p1', { model: 'opus' }]);
+  reply = m => ({ t: 'ok', req: m.req, id: 'd11' }); await backend.terminal.open('claude', 'p1', {}); assert.deepEqual(gone, ['d10']); land('d11'); assert.deepEqual(gone, ['d10', 'd11']);
+  reply = m => ({ t: 'err', req: m.req, message: 'term-gone', code: 'term-gone' }); await assert.rejects(backend.terminal.open('claude', 'p1', {}), /không còn ở terminal/);
+  reply = ok; gone.length = 0; sent = []; for (const [c] of back.splice(2)) live.delete(c); }
 look = { cards: { d1: { x: 5 } }, notes: [] };
 await until(() => sent.some(m => m.t === 'view'), 'bố cục'); assert.deepEqual([sent.at(-1).acct, sent.at(-1).view], ['claude', look]);
 await new Promise(r => setTimeout(r, 1100)); assert.equal(sent.filter(m => m.t === 'view').length, 1, 'không đổi thì không gửi lại');

@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12. Đã gộp vào `main`: N1, N2, L3, và L4 giai đoạn 1 và 2 (test qua hết trên macOS; chưa chạy lại trên Windows sau khi gộp). L2 giai đoạn 1 chờ gộp sau khi nhánh gộp `main` mới. L1 giai đoạn 1 đang sửa lượt ba về bảo mật.
+**Cập nhật lần cuối:** 30/12. Đã gộp vào `main`: N1, N2, L3, L4 giai đoạn 1 và 2, L2 giai đoạn 1 (`VERSION` 18; test qua hết trên macOS, nhánh L2 đã chứa đủ các phần này qua trên Windows trước khi gộp). L1 giai đoạn 1 đang sửa lượt ba về bảo mật. Các việc lặt vặt V1 tới V8 đang sửa ở một phiên riêng.
 
 ## Cách dùng file này
 
@@ -38,7 +38,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
 | L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1: đang sửa lượt ba về bảo mật (30/12) |
-| L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1: đã review, sửa và thử với Claude thật; chờ gộp (30/12) |
+| L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Giai đoạn 1 và 2 xong 30/12; 3a đang bổ sung plan |
 | L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết |
@@ -102,7 +102,7 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 ### L2. Đưa phiên đang chạy ở terminal lên bàn
 
 - **Vì sao:** người dùng bắt đầu ở terminal rồi muốn theo dõi tiếp ở chỗ dễ nhìn hơn.
-- **Trạng thái:** giai đoạn 1 code xong; review độc lập xác nhận không nới lớp bảo mật nào, đã sửa cả năm điểm, test qua trên macOS và Windows, chờ gộp (30/12). Đã thử với Haiku trên phiên thật trong `~/.claude` (30/12): đưa lên card, hỏi tiếp nhớ đúng mạch, phiên gốc không đổi byte nào. Nhánh xung đột với `main` mới ở 10 file; phiên L2 đang gộp `main` vào nhánh rồi mới gộp về. Chủ dự án duyệt 29/12, nhánh `worktree-l2-phien-terminal`, plan `plans/2026-12-29-phien-terminal-len-ban.md`. Chốt: card là bản tách ra, terminal dùng tiếp được; card chưa tự cập nhật theo terminal (giai đoạn 2, để sau); chọn phiên từ ô "Hỏi Claude"; hiện 50 lượt gần nhất. Khảo sát trên macOS kết luận làm được, và an toàn nếu card là một bản tách ra từ phiên terminal; Windows chưa đo. Tab DeskPocket dùng chung thư mục cấu hình với terminal nên về nguyên tắc đọc được phiên, nhưng chưa ai thử.
+- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-phien-terminal-len-ban.md)). Ô "Hỏi Claude" có dòng "Tiếp một phiên ở terminal…"; card là bản tách ra, terminal dùng tiếp được; hiện 50 lượt gần nhất. Đã qua review độc lập (không nới lớp bảo mật nào) và thử với Haiku trên phiên thật: phiên gốc không đổi byte nào. Giai đoạn 2 (card tự cập nhật theo terminal) để sau. Chưa kiểm: Claude thật sau khi gộp và trên Windows, phiên `claude --bg`, phiên có việc hẹn giờ.
 
 ### L3. Hiện mức dùng của từng tài khoản trên tab
 
@@ -143,11 +143,11 @@ Không thuộc mục nào ở trên. Mỗi dòng là một việc nhỏ chờ x�
 
 | Mã | Việc | Tìm ra khi | Trạng thái |
 |---|---|---|---|
-| V1 | Danh sách "Đã đóng" đang mở mà bấm chuột vào nút "Đã đóng" thì không đóng (`focusout` đóng trước, cú bấm mở lại). `Esc` vẫn đóng được. Có sẵn ở `main` | Làm N1, 29/12 | Chưa sửa |
-| V2 | `scripts/ui-check.mjs` chập chờn: thỉnh thoảng một cú bấm đầu kịch bản không ăn, trên cả Mac và Windows. Nghi `clickOn` không chờ phần tử đứng yên; chưa chứng minh | Làm N1, 29/12 | Chưa rõ nguyên nhân |
-| V3 | Cài đặt lưu ở `localStorage` theo kiểu tab ghi sau cùng thắng: hai tab DeskPocket cùng mở thì theme, âm lượng… có thể ghi đè nhau. Riêng phần thông báo đã được N2 sửa | Review N2, 29/12 | Chưa sửa |
+| V1 | Danh sách "Đã đóng" đang mở mà bấm chuột vào nút "Đã đóng" thì không đóng (`focusout` đóng trước, cú bấm mở lại). `Esc` vẫn đóng được. Có sẵn ở `main` | Làm N1, 29/12 | Đang sửa (30/12) |
+| V2 | `scripts/ui-check.mjs` chập chờn: thỉnh thoảng một cú bấm đầu kịch bản không ăn, trên cả Mac và Windows. Nghi `clickOn` không chờ phần tử đứng yên; chưa chứng minh | Làm N1, 29/12 | Đang sửa (30/12) |
+| V3 | Cài đặt lưu ở `localStorage` theo kiểu tab ghi sau cùng thắng: hai tab DeskPocket cùng mở thì theme, âm lượng… có thể ghi đè nhau. Riêng phần thông báo đã được N2 sửa | Review N2, 29/12 | Đang sửa (30/12) |
 | V4 | Sau khi một card đã nén (`/compact`, L4), quay về bản 16 làm card đó bị ẩn và "Dọn hết" của bản cũ có thể xóa nó. Cần ghi vào ghi chú phát hành | Review L4, 29/12 | Chờ ghi khi phát hành |
-| V5 | `daemon/test/changes.test.mjs:202` lúc đỏ lúc xanh trên Windows: `changes.js` nhận ra file đổi bằng giờ sửa và cỡ, mà hai ảnh trong bài cùng 29 byte. Cho hai ảnh khác cỡ là ổn định | Làm L4, 29/12 | Chưa sửa |
-| V6 | Đổi chip chế độ quyền của một card mà chưa gửi câu nào, rồi tải lại trang: card về mức của lần chạy trước (có thể rộng hơn mức vừa chọn). Sửa thì cần một tin từ trang sang daemon mỗi lần đổi chip. Phần card tách ra đã sửa trong L4 | Review L4, 30/12 | Chưa sửa |
+| V5 | `daemon/test/changes.test.mjs:202` lúc đỏ lúc xanh trên Windows: `changes.js` nhận ra file đổi bằng giờ sửa và cỡ, mà hai ảnh trong bài cùng 29 byte. Cho hai ảnh khác cỡ là ổn định | Làm L4, 29/12 | Đang sửa (30/12) |
+| V6 | Đổi chip chế độ quyền của một card mà chưa gửi câu nào, rồi tải lại trang: card về mức của lần chạy trước (có thể rộng hơn mức vừa chọn). Sửa thì cần một tin từ trang sang daemon mỗi lần đổi chip. Phần card tách ra đã sửa trong L4 | Review L4, 30/12 | Đang sửa (30/12) |
 | V7 | Danh sách "Tiếp một phiên ở terminal…" có cả phiên của app Claude desktop và khoảng chục phiên có thư mục `C:\…` không có trên máy (đưa lên chỉ để xem). Có lọc hay đổi tên mục không: chủ dự án quyết | Thử L2, 30/12 | Chờ quyết |
-| V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Chưa sửa |
+| V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Đang sửa (30/12) |

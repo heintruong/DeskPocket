@@ -591,11 +591,12 @@ export async function probeAccount(query, measure = null) {
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
+ * `terminal`: đọc các phiên ở terminal của tab (daemon/terminal.js) ·
  * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `rated`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void, terminal?: ReturnType<typeof import('./terminal.js').createTerminal>|null}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {} }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -1043,11 +1044,16 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         },
       }, { ...cfg, mode: e.mode }) }));
       let begun = false; // Claude Code đã mở được session
+      let read = false; // Claude Code đã đọc câu đầu
       let rested = false; // lượt `t` đã có result, còn câu chờ
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
           if (m.type === 'rate_limit_event') rated(m.rate_limit_info);
+          if (m.type === 'user' && m.isReplay) read = true;
+          // Phiên nối tiếp còn việc nền chưa xong: Claude Code báo việc đó dừng rồi phát một `result` rỗng trước khi đọc câu đầu. Coi nó là kết quả của
+          // câu thì card báo xong khi Claude còn chưa làm, và Dừng hay đóng trang không dừng được gì (đo 29/12)
+          if (m.type === 'result' && !read && m.origin?.kind === 'task-notification') continue;
           const squeezing = m.type === 'system' && m.subtype === 'status' && m.status === 'compacting';
           if (m.type === 'assistant' || squeezing || (m.type === 'system' && m.subtype === 'init')) begun = true; // lượt `/compact`: `init` tới sau khi nén xong
           if (m.type === 'system' && m.subtype === 'init') {
@@ -1190,6 +1196,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     e.over?.finally(() => clearTimeout(t));
   }
 
+  /** Không đọc được phiên ở terminal. Chỉ ghi loại lỗi: lời báo của tiến trình con có thể mang nội dung phiên. @param {any} err */
+  const badTerm = (err) => { console.error(`Không đọc được phiên ở terminal: ${err?.killed ? 'quá lâu' : err?.code ?? err?.name}`); return failCode('term-fail'); };
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -1385,6 +1393,27 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       for (const m of back) emit(m);
       emit({ t: 'closed', list: saved?.closed() });
       return OK;
+    },
+
+    /** Các phiên Claude Code gần đây ở terminal của tab này, để chọn đưa lên bàn. */
+    async 'term-list'() {
+      try { return { ok: true, list: await terminal?.list() ?? [] }; } catch (err) { return badTerm(err); }
+    },
+    /** Đưa một phiên ở terminal lên bàn: một card tách ra từ nó, không gì tự chạy. Phiên gốc không bị ghi vào. @param {{session: any, cfg: any}} m */
+    async 'term-open'({ session, cfg }) {
+      const no = bad(cfg), g = gen;
+      if (no) return fail(no);
+      if (!terminal || !goodId(session)) return failCode('term-gone');
+      await saved?.ready;
+      let r;
+      try { r = await terminal.read(session, cfg); } catch (err) { return badTerm(err); }
+      if (g !== gen) return fail(LEFT);
+      if (r.code || !saved) return failCode(r.code ?? 'term-fail');
+      // Windows: Claude Code ghi thư mục đúng chữ hoa thường người dùng gõ (`cd c:\repo`, đo 29/12), mà `sameFolder` cần đường dẫn thật. Khác hơn thế (junction, symlink) thì không đổi
+      if (WIN) try { const c = r.card.cfg, to = realpath(c.folder); if (to.toLowerCase() === c.folder.toLowerCase()) c.folder = to; } catch {}
+      const id = prefix + 'd' + (n = Math.max(n, saved.top()) + 1);
+      try { emit(saved.adopt({ ...r.card, id }, wake, codeOf)); } catch (err) { cards.delete(id); return badTerm(err); }
+      return { ok: true, id };
     },
 
     /** Chữ để tìm trong kho "Đã đóng"; trang tự khớp, daemon không quét. */

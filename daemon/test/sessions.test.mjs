@@ -109,6 +109,13 @@ function chat(script = {}, extra = {}) {
   };
 }
 
+test('result của báo việc nền: trước khi Claude đọc câu đầu thì bỏ qua, đã đọc rồi thì card xong', { timeout: 5000 }, async () => {
+  const note = { ...ok, origin: { kind: 'task-notification' } };
+  const { s, out } = setup(async function* (call) { yield init('S1'); yield note; yield replay(call.got[0]); yield said('U1', text('chào')); yield note; });
+  await s.ask({ text: 'a', cfg: CFG }); const { id } = out[0];
+  await until(() => doneOf(out, id), 'card xong'); assert.equal(statuses(out, id).filter(x => x === 'done').length, 1); assert.ok(out.some(m => m.patch?.body === 'chào' || (m.t === 'stream' && m.text === 'chào')), JSON.stringify(out));
+});
+
 test('ask: một card, một lượt, không có card con; done, usage; options theo cấu hình chốt', async (t) => {
   const saved = process.env.CLAUDECODE;
   t.after(() => { if (saved === undefined) delete process.env.CLAUDECODE; else process.env.CLAUDECODE = saved; });

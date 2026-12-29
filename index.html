@@ -137,6 +137,7 @@ code,.mono{font-family:var(--mono)}
 .title{font-weight:600;font-size:14.5px;letter-spacing:-.005em;margin-bottom:4px}
 .sum{color:var(--muted);font-size:12.5px;line-height:1.5}
 .sum.why{margin-top:8px}
+.split{margin:10px 0;padding:8px 10px;border-radius:10px;background:var(--code);color:var(--muted);font-size:12px;line-height:1.5}
 /* a card's chat (threadTpl in src/card-view.js): the turns scroll, everything you act on stays below it */
 .tw{position:relative;margin:8px -14px 0;border-block:1px solid var(--hair)}
 .thread{max-height:420px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;overscroll-behavior:contain;padding:12px 14px 6px;outline:none;user-select:text;cursor:text}
@@ -284,6 +285,8 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 #composer{left:50%;top:42%;transform:translate(-50%,-50%) scale(.96);width:min(560px,90vw);background:var(--card);border-radius:18px;box-shadow:var(--shadow-hi);padding:14px;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.34,1.56,.64,1)}
 #composer.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
 #composer textarea{width:100%;border:0;outline:none;background:none;resize:none;font-size:15px;min-height:64px}
+#cterm{display:flex;align-items:center;gap:6px;margin:10px -8px -4px;padding:5px 8px;border:0;border-radius:8px;background:none;color:var(--muted);font-size:12px}#cterm[hidden],#composer.typed #cterm{display:none}
+#cterm svg{width:14px;height:14px}#cterm:hover:enabled{background:var(--code);color:var(--text)}#cterm:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #composer .row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted)}
 
 #toolbar{left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:4px;padding:5px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi)}
@@ -487,6 +490,12 @@ body.no-chars #modal{padding:0}
 .menu.shut .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .menu.shut .mfoot[hidden]{display:none}
 .menu.shut .mfoot{position:sticky;bottom:0;display:flex;justify-content:flex-end;margin-top:4px;padding:8px;background:var(--card);border-top:1px solid var(--hair)}
+/* the sessions of the terminal */
+.menu.term{width:min(400px,calc(100vw - 16px));padding-top:0;outline:none}.menu.term p{margin:0;padding:4px 8px 10px;font-size:12.5px;color:var(--muted)}
+.menu.term .mtop{position:sticky;top:0;z-index:1;margin:0 -6px;padding:6px 6px 6px;background:var(--card)}
+.menu.term input{width:100%;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:9px;background:var(--code);color:var(--text);font-size:12.5px;outline:none}.menu.term input:focus{border-color:var(--accent)}
+.menu.term .mi>*{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.menu.term .mi b{color:var(--peri-t);font-weight:600}
+.menu.term .mi:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--code)}
 .menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
 .menu .mi[role]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .menu .mi[aria-checked=true]::after{content:'✓';margin-left:auto}
@@ -830,6 +839,7 @@ body.no-chars #modal{padding:0}
   <div class="row"><span class="dot av" id="cdot"></span><button class="mchip fchip" id="cfold"></button><button class="mchip" id="ccfg" title="Model và chế độ cho câu hỏi này"></button><button class="ico" id="cclip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file"></button><input type="file" id="cfile" multiple hidden>
     <span class="sp"></span><span class="khint"><kbd>/</kbd> lệnh · <kbd>@</kbd> file</span>
     <button class="send" id="csend" aria-label="Gửi"></button></div>
+  <button id="cterm" aria-haspopup="dialog" aria-expanded="false" hidden></button>
 </div>
 
 <nav id="toolbar" class="ui">
