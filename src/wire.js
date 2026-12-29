@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 22; // 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
+export const VERSION = 23; // 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `split.cfg` (tùy chọn): cấu hình đang hiện trên card nguồn, để card con lưu đúng nó; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
@@ -106,9 +106,10 @@ export function check(table, msg) {
 }
 
 // Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
-// `noSkills`: tên các skill, lệnh của plugin bị bỏ vì không đọc chắc được phần tác giả tự giới hạn, nói một lần cho mỗi bản của plugin, lượt sau là null; không lưu.
+// `noSkills`: tên các skill, lệnh bị bỏ vì không đọc chắc được phần tác giả tự giới hạn. `lessSkills`: `[{name, keys}]`, skill, lệnh vẫn dùng được nhưng mất các khai báo `keys` ở phần đầu
+// (`*`: có phần viết theo cách daemon không đọc ra tên). Cả hai: của dự án, riêng của người dùng và của plugin; nói một lần cho mỗi bản của skill hay plugin, lượt sau là null; không lưu.
 // `skipped`: phần cấu hình không nạp được ở lượt này, mỗi thứ một mã trong SKIP_CODES, null khi đã nạp đủ; không lưu.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'apart'];
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'lessSkills', 'apart'];
 // `deny-unread`: `.claude/settings.json` của dự án không đọc được nên lượt chạy không có luật cấm của nó · `plugins-off`: Claude Code chỉ khởi động được khi không có plugin cá nhân.
 export const SKIP_CODES = ['deny-unread', 'plugins-off'];
 

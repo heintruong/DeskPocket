@@ -111,12 +111,13 @@ test('card nạp đúng plugin người dùng tự bật; repo không bật thê
   d = await desk(w, model); assert.deepEqual(await d.ask('x'), { ok: true }); const end = await d.over(1); assert.equal(end.status, 'done', end.error);
   assert.deepEqual(d.starts.map(s => s.plugins.map(p => path.basename(p))), [['bat']]); const { init } = d.starts[0];
   assert.deepEqual(init.skills.filter(s => s.includes(':')), ['bat:s']); assert.ok(!init.mcp_servers.some(s => s.name.includes('x'))); assert.ok(!fs.existsSync(J(w.root, 'da-chay')), 'không hook, không máy chủ MCP nào chạy');
-  assert.deepEqual(d.res.map(x => x.ok), [true, false, true, true, false, false, false, false], d.res.map(x => x.text).join('\n')); assert.match(d.res[2].text, /FILE-PHU/); for (const i of [4, 5]) assert.match(d.res[i].text, /copy of a plugin and is read-only/);
+  assert.deepEqual(d.res.map(x => x.ok), [true, false, true, true, false, false, false, false], d.res.map(x => x.text).join('\n')); assert.match(d.res[2].text, /FILE-PHU/); for (const i of [4, 5]) assert.match(d.res[i].text, /read-only copy that DeskPocket built from a skill or plugin.*where it is installed/);
   assert.deepEqual(d.out.filter(m => m.t === 'ask').map(m => m.data.tool), ['Write'], 'chỉ một thẻ: ghi file trong thư mục. Sửa bản chép thì bị từ chối thẳng'); assert.ok(!fs.existsSync(J(w.work, 'a')));
   assert.equal(fs.readFileSync(sk(), 'utf8'), '---\nname: "s"\ndescription: "skill của bat"\n---\nTHAN-bat'); assert.ok(!d.out.some(m => m.patch?.skipped));
   // tắt ở terminal: câu kế không còn plugin
   put(J(u, 'settings.json'), { enabledPlugins: { 'bat@cho': false } }); assert.deepEqual(await d.prompt('nữa'), { ok: true }); await d.over(2); assert.deepEqual(d.starts[1].plugins, []);
   assert.deepEqual(d.out.filter(m => m.patch && 'noSkills' in m.patch).map(m => m.patch.noSkills), [['bat:han'], null]);
+  assert.deepEqual(d.out.filter(m => m.patch && 'lessSkills' in m.patch).map(m => m.patch.lessSkills), [[{ name: 'bat:s', keys: ['allowed-tools'] }], null]);
 });
 
 test('công ty cấm đưa plugin (`disableSideloadFlags`): Claude Code thoát ngay, card chạy lại không có plugin, nói một lần rồi thôi', { timeout: 60_000 }, async t => {
