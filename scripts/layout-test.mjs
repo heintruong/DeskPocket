@@ -10,8 +10,8 @@ const node = () => {
   return n;
 };
 const svgEl = () => {
-  const path = node(), ports = [node(), node()], kids = [];
-  return { ...node(), path, ports, kids, gone: false, querySelector: () => path, querySelectorAll: () => ports, appendChild(k) { kids.push(k); }, remove() { this.gone = true; } };
+  const path = node(), dot = node(), ports = [node(), node()], kids = [];
+  return { ...node(), path, dot, ports, kids, gone: false, querySelector: s => s === '.flow' ? dot : path, querySelectorAll: () => ports, appendChild(k) { kids.push(k); }, remove() { this.gone = true; } };
 };
 const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false }, append() {}, setAttribute() {}, querySelector: el });
 globalThis.document = { documentElement: el(), createElement: el, createElementNS: svgEl, querySelector: el, querySelectorAll: () => [], addEventListener() {} };
@@ -68,6 +68,11 @@ desk(() => { // cổng ra ở mép PHẢI cha (bề ngang), đường vòng né 
   cards.get('k').x = 500; drawEdges();
   assert.equal(edgeEls.get('e-k'), g, 'vẽ lại thì dùng đường cũ');
   assert.equal(g.path.at.d, orth(300, 436, 500, 36, 0, 120), 'card dời thì đường theo');
+});
+desk(() => { // chấm chạy chỉ có trong lúc đường nối hoạt động: để nó chạy ẩn thì trang vẽ mãi, bàn không bao giờ nghỉ
+  put('p', 0, 0, 90); const k = put('k', 400, 0, 90, { parent: 'p' }), runs = s => { k.status = s; drawEdges(); return (edgeEls.get('e-k').dot.innerHTML ?? '').includes('animateMotion'); };
+  assert.deepEqual(['todo', 'working', 'wait', 'done', 'working', 'error'].map(runs), [false, true, true, false, true, false]);
+  runs('working'); const { dot } = edgeEls.get('e-k'); dot.innerHTML = 'giữ nguyên'; drawEdges(); assert.equal(dot.innerHTML, 'giữ nguyên', 'vẽ lại lúc đang chạy thì không gắn lại');
 });
 desk(() => { // card đã đóng thì đường mất ngay, trừ đường đang tan hoặc đang cháy: việc đóng nhánh tự gỡ chúng
   put('p', 0, 0, 90); for (const id of ['xong', 'fading', 'burning']) put(id, 400, 0, 90, { parent: 'p' });
