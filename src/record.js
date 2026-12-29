@@ -100,6 +100,7 @@ const CARD = {
     artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str, size: num, at: num })),
     lowered: bool, // its permission mode went back to asking when the app was opened again
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
+    origin: shape({ from: one('terminal', 'terminal-open', 'terminal-busy'), turn: str }), // split off from a session in a terminal · one that was open there · and was at work on a text that did not come along
     recount: one('old', 'new'), // `changes` after the app was opened again: the list from before · a new one, counted from then
     base: v => obj(v) && str(v.sid) && str(v.lastUuid) && TASKS(v.tasks), // where a branch goes on from when the card it came from is not on the desk
     cfg: shape({ model: str, effort: str, mode: str }, { folder: str }), from: shape({ card: str, turn: str }, { list: str, row: num }) }, // the daemon's own (the page gets cfg)

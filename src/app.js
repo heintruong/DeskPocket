@@ -16,7 +16,7 @@ import { md } from './md.js';
 import { last, enqueue, claim, resumable } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
@@ -674,6 +674,11 @@ ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isCompo
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,settings.claude,p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()});
 $('#cfold').onclick=()=>pickFolder();
+// a session of the terminal: a card split off from it lands on the desk, nothing runs by itself
+$('#cterm').hidden=!backend.terminal;$('#cterm').innerHTML=I.term+'Tiếp một phiên ở terminal…';
+$('#cterm').onclick=e=>{const b=e.currentTarget,on=cur;if(offline())return;
+ termMenu(b,()=>backend.terminal.list(on),async id=>{if(offline())return;b.disabled=true;
+  try{await backend.terminal.open(on,id,{...settings.claude,folder:null},desk);if(!ctext.value.trim()&&!cbox.atts.length)closeComposer()}catch(e){if(conn.connected!==false)toast(e.message)}finally{b.disabled=false}})};
 $('#cclip').innerHTML=I.clip;$('#cclip').onclick=()=>pickFiles(null);
 $('#cfile').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(!clipTo||alive(clipTo))addFiles(clipTo,fs)};
 $('#catt').onclick=e=>{const b=e.target.closest('[data-act=unatt]');if(b){cbox.atts=cbox.atts.filter((_,i)=>i!==+b.dataset.i);syncComposer()}};

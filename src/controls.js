@@ -3,6 +3,7 @@
 import { settings, set, DEFAULTS } from './look.js';
 import { pasted } from './attach.js';
 import { baseName } from './path.js';
+import { find } from './find.js';
 
 export const CFG = {
   model:  [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['fable', 'Fable'], ['haiku', 'Haiku']], // until the account's own list arrives: setModels
@@ -107,7 +108,7 @@ export function tidyMenu(anchor, by, onGo) {
 // What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Deleting takes two presses; a double click is not two (AGAIN).
 // ↑ ↓ Home End move between rows, Tab between buttons and out. → update(list): the list changed; does nothing once the menu is gone
 const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
-export const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'vừa cất' : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
+export const ago = (at, now = Date.now(), fresh = 'vừa cất') => { const m = Math.floor((now - at) / 60000); return m < 1 ? fresh : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
 const AGAIN = 300; // ms the confirm words must have been there before a press counts as the second one
 export function closedMenu(anchor, list, { reopen, forget }) {
   if (opener === anchor) { closeMenu(); return () => {}; }
@@ -150,6 +151,42 @@ export function closedMenu(anchor, list, { reopen, forget }) {
     draw(l); show(m, anchor); m.scrollTop = top;
     if (i >= 0) rows()[Math.min(i, l.length - 1)].querySelector(`[data-do="${act}"]`).focus({ preventScroll: true }); else if (act) m.querySelector('[data-do="all"]').focus();
   };
+}
+
+// The Claude Code sessions of this tab's terminal (docs/UI-SPEC.md §4): load() → [{id, name, folder, at, status}], newest first. Typing filters by name and
+// folder; ↑ ↓ Home End move, Enter in the field takes the first row. The menu is there at once, the rows come when the daemon has read them
+export function termMenu(anchor, load, onPick) {
+  if (opener === anchor) return closeMenu();
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu ui term'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Phiên ở terminal'); m.tabIndex = -1;
+  const say = t => { m.innerHTML = `<div class="mh" aria-hidden="true">Phiên ở terminal</div><p role="status">${esc(t)}</p>`; show(m, anchor); };
+  const rows = () => [...m.querySelectorAll('.mi')];
+  m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
+  m.onkeydown = e => {
+    e.stopPropagation(); // the desk's own shortcuts wait
+    if (e.key === 'Tab') return closeMenu();
+    const l = rows(), i = l.indexOf(document.activeElement), inp = m.querySelector('input');
+    if (e.isComposing || !l.length) return;
+    if (e.target === inp && e.key === 'Enter') { e.preventDefault(); if (!e.repeat) l[0].click(); return; }
+    if (e.target === inp && ['Home', 'End'].includes(e.key)) return; // the caret's own keys
+    const to = { ArrowDown: Math.min(i + 1, l.length - 1), ArrowUp: i - 1, Home: 0, End: l.length - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); (l[to] ?? inp).focus(); }
+  };
+  say('Đang tìm…'); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true'); m.focus();
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+  load().then(l => {
+    if (open !== m) return;
+    if (!l.length) return say('Tab này chưa có phiên nào ở terminal.');
+    m.innerHTML = '<div class="mtop"><div class="mh" aria-hidden="true">Phiên ở terminal</div><input type="text" placeholder="Tìm theo tên hoặc thư mục" aria-label="Tìm phiên theo tên hoặc thư mục" autocomplete="off" spellcheck="false"></div><div class="mrows"></div>';
+    const inp = m.querySelector('input'), box = m.querySelector('.mrows'), by = new Map(l.map(x => [x.id, x]));
+    const draw = () => {
+      box.innerHTML = find(inp.value, l.map(x => ({ id: x.id, name: x.name, texts: [x.folder ?? ''] }))).map(({ id }) => { const x = by.get(id), n = x.name || 'Phiên chưa có tên';
+        return `<button class="mi" data-id="${esc(id)}" title="${esc(n)}"><span>${esc(n)}</span><small title="${esc(x.folder ?? '')}">${x.status ? '<b>Đang mở ở terminal</b> · ' : ''}${x.folder ? `${esc(folderName(x.folder))} · ` : ''}${ago(x.at, undefined, 'vừa xong')}</small></button>`; }).join('') || '<p role="status">Không có phiên nào khớp.</p>';
+      m.scrollTop = 0;
+    };
+    inp.oninput = draw; draw(); show(m, anchor); box.style.minHeight = box.offsetHeight + 'px'; // fewer rows: the menu keeps its size, so the field stays under your eyes
+    inp.focus();
+  }, e => { if (open === m) say(e.message); });
 }
 
 // Work folder of a root card: one folder per root, its whole branch works there (cfg.folder).

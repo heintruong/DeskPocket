@@ -10,6 +10,7 @@
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
+//   backend.terminal.list(on) / open(on, session, cfg, desk)   sessions of the terminal, and one of them split off into a card
 //   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
 //   backend.reveal(card, path)                 show that file in the machine's file manager
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
@@ -162,6 +163,23 @@ const closed = {
   async forget(on, item) { shut.set(on, item === null ? [] : boxOf(on).filter(x => x.id !== item)); tellShut(on); },
 };
 
+// sessions of the terminal, for the first tab only (the other one shows the empty list)
+const MIN = 60000, TERM = [
+  ['Sửa lỗi đăng nhập bị lặp trên Safari', '~/Projects/website', 4, 'idle', [['Trang đăng nhập cứ quay lại chính nó trên Safari, tìm giúp nguyên nhân', 'Cookie `session` thiếu `SameSite=None`, nên Safari bỏ nó khi quay về từ trang OAuth.\n\n- Chỗ đặt cookie: `auth/callback.ts`\n- Chrome vẫn chạy vì còn cookie cũ'], ['Sửa đi, nhớ thêm test', 'Đã sửa và thêm một ca test cho đường quay về. Cả bộ test **qua hết**.']]],
+  ['Viết lại README cho người mới', '~/Projects/deskpocket', 12, 'busy', [['Đọc README rồi nói chỗ nào người mới dễ vướng', 'Có ba chỗ: thiếu bước cài Node, lệnh chạy nằm quá xa phía dưới, và chưa nói cổng mặc định.']]],
+  ['Tối ưu truy vấn danh sách đơn hàng', '~/Projects/website', 95, null, Array.from({ length: 14 }, (_, i) => [`Thử cách ${i + 1}`, `Cách ${i + 1}: còn ${900 - i * 60} ms. ${i % 3 ? 'Chỉ mục hiện có đã đủ.' : 'Nên thêm chỉ mục cho cột `created_at`.'}`])],
+  ...['Dọn các biến môi trường không dùng', 'So sánh hai thư viện biểu đồ', 'Chuyển test sang chạy song song', 'Tìm chỗ rò bộ nhớ khi mở nhiều tab', 'Giải thích luồng thanh toán để viết tài liệu cho cả nhóm, gồm cả hoàn tiền và đối soát cuối ngày', 'Nâng phiên bản Node lên 24', 'Đặt lại tên các cột trong bảng khách hàng', 'Viết script nhập dữ liệu mẫu', 'Rà quyền truy cập của API nội bộ']
+    .map((t, i) => [t, ['~/Projects/website', '~/Documents/ghi-chu', '~/Projects/deskpocket'][i % 3], 300 + i * 1500, null, [[t, 'Xong rồi. Phần tóm tắt nằm ở cuối phiên.']]]),
+].map(([name, folder, ago, status, turns], i) => ({ id: `phien-${i}`, name, folder, at: Date.now() - ago * MIN, status, turns }));
+const terminal = {
+  async list(on) { await sleep(250); return on === 'claude' ? TERM.map(({ turns, ...x }) => x) : []; },
+  async open(on, session, cfg, desk) {
+    await sleep(300); const x = TERM.find(x => x.id === session); if (!x) throw new Error('Phiên này không còn ở terminal nữa.');
+    desk.returned(desk.restore({ id: 'd' + ++seq, type: 'work', status: 'done', title: x.name, origin: { from: x.status === 'busy' ? 'terminal-busy' : x.status ? 'terminal-open' : 'terminal', turn: `${x.id}-${x.turns.length - 1}` }, cfg: { ...cfg, mode: 'ask', folder: x.folder },
+      turns: x.turns.map(([text, body], i) => ({ id: `${x.id}-${i}`, text, body, state: 'done', atts: [], logs: [], events: [], lists: [] })) }, { on }));
+  },
+};
+
 // "Bàn có khung": the desk comes back the way a saved one does (clear, every card restored, then the "Đã đóng" list), with two frames on it, one of
 // them folded. What is on the desk goes. The cards are the guide to frames and to finding cards: what they say is what you can try right there
 const GUIDE = {
@@ -221,7 +239,7 @@ export const backend = {
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
   shot: id => shots.get(id), livePort, extDir: () => null, // no daemon: nobody knows where the folder is
   setAuto: async a => { auto = a; },
-  desks, closed,
+  desks, closed, terminal,
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
     const ids = new Map(work.map(x => [x.id, 'd' + ++seq])), id = ids.get(c.id); table = desk; // the ids a saved card has
