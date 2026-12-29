@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, bản riêng (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -178,6 +178,25 @@ try {
   await until(`!${find}.hidden`, 'ô tìm sau nút kính lúp');
   await type('jira'); await sleep(700);
   await shot('9-tim-toi');
+  await key('Escape', 'Escape', 27); await sleep(300);
+
+  /* bản riêng: đang ở chế độ tối, xong thì chụp lại ở chế độ sáng */
+  const n = await ev(`document.querySelectorAll('.card.work').length`), chip = `document.querySelector('.card.work .fold span~span')`;
+  await clickOn(`document.querySelector('#tb-new')`);
+  await clickOn(`document.querySelector('#capart')`); await sleep(200);
+  check('Nút Bản riêng bật được', await ev(`document.querySelector('#capart').getAttribute('aria-pressed')`) === 'true');
+  await type('sửa lỗi đăng nhập'); await sleep(200);
+  await shot('10-o-soan-ban-rieng-toi');
+  await key('Enter', 'Enter', 13);
+  await until(`document.querySelector('#toast').innerText.includes('Đang tạo bản riêng')`, 'lời báo đang tạo', 3000);
+  check('Đang tạo thì chưa có card mới', await ev(`document.querySelectorAll('.card.work').length`) === n);
+  await until(`!!${chip}`, 'card ở bản riêng');
+  check('Card ghi tên nhánh và số file không có', await ev(`${chip}.textContent==='sua-loi-dang-nhap'&&${chip}.closest('.card').innerText.includes('không có 2 file chưa commit')`), await ev(`${chip}.parentElement.innerText.replace(/\\s+/g,' ')`));
+  await sleep(1500); await shot('11-ban-rieng-toi');
+  await clickOn(`document.querySelector('#theme')`); await sleep(700);
+  await shot('12-ban-rieng-sang');
+  await clickOn(`document.querySelector('#tb-new')`); await sleep(300);
+  check('Mở ô soạn lại thì Bản riêng tắt', await ev(`document.querySelector('#capart').getAttribute('aria-pressed')`) === 'false');
   await key('Escape', 'Escape', 27);
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);

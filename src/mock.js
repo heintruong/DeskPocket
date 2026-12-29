@@ -225,7 +225,7 @@ export const backend = {
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
     const ids = new Map(work.map(x => [x.id, 'd' + ++seq])), id = ids.get(c.id); table = desk; // the ids a saved card has
-    boxOf(c.desk).unshift({ id, at: Date.now(), count: work.length, name: [c.ref, c.title || c.meta].filter(Boolean).join(' · '), folder: c.cfg.folder ?? null,
+    boxOf(c.desk).unshift({ id, at: Date.now(), count: work.length, name: [c.ref, c.title || c.meta].filter(Boolean).join(' · '), folder: c.apart?.from ?? c.cfg.folder ?? null,
       cards: work.map(x => ({ parent: ids.get(x.parent), at: { x: x.x, y: x.y, moved: true, slot: x.charSlot }, data: pack(revive(readCard({ ...pack(x), id: ids.get(x.id) }))) })) });
     tellShut(c.desk); return id;
   },
@@ -243,6 +243,7 @@ export const backend = {
     { label: 'Công cụ của dự án', text: 'dùng mcp riêng của dự án' },
     { label: 'Lệnh ra ngoài', text: 'chạy lệnh cần dịch vụ khác trên máy' },
     { label: 'Test trên trình duyệt', text: 'test trang đăng nhập trên trình duyệt' },
+    { label: 'Bản riêng', text: 'bản riêng: sửa lỗi đăng nhập trong lúc việc khác đang chạy' },
     { label: 'Dừng lúc tắt', text: 'mở lại app khi hai việc còn đang làm dở' },
     { label: 'Bàn có khung', text: 'bàn có khung: hướng dẫn gom việc và tìm card' },
   ],
@@ -265,7 +266,9 @@ export const backend = {
       for (const c of cut) if (running.has(c)) { this.stop(c, desk); desk.update(c, { halted: true }); }
       return;
     }
-    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
+    const own = cfg.folder && (cfg.apart || /^bản riêng/i.test(text)); // a copy of the repo: takes a moment, then the card comes
+    if (own) await sleep(900);
+    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…', ...(own && { folder: '~/.deskpocket-wt/ban-rieng-3f9a1c', apart: { from: cfg.folder, branch: 'deskpocket/sua-loi-dang-nhap', dirty: 2 } }) }, on);
     say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
   },
   async prompt(card, text, desk, cfg, id, atts) {

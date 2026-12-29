@@ -154,6 +154,8 @@ export function closedMenu(anchor, list, { reopen, forget }) {
 
 // Work folder of a root card: one folder per root, its whole branch works there (cfg.folder).
 // null = no folder (Claude reads and edits no files; the user's MCP servers still work); undefined = not chosen yet.
+// A card may work in a copy of the repo of its own (`apart`, a git worktree): what you know it by is still the folder you picked.
+export const homeOf = c => c.apart ? c.apart.from : c.cfg.folder;
 export const folderName = f => f === null ? 'Không thư mục' : f ? baseName(f) : 'Chọn thư mục';
 export function folderMenu(anchor, current, folders, onPick, onBrowse) {
   closeMenu();
