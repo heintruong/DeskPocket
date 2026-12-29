@@ -158,6 +158,7 @@ daemon/translate.js     đổi message của Agent SDK thành tin cho trình duy
 daemon/desk-tools.js    công cụ `document`, `list` để Claude đưa tài liệu, danh sách việc lên bàn
 daemon/mcp.js           máy chủ MCP người dùng đã cài: đọc cấu hình, luật quyền từng công cụ, che bí mật
 daemon/plugins.js       plugin cá nhân: hỏi danh sách đang bật, chép phần chữ có lọc
+daemon/skills.js        skill của dự án và skill riêng: dựng bản đã lọc cho card; phép lọc và hàm chép chung
 daemon/deny.js          luật cấm `permissions.deny` của dự án
 daemon/shots.js         ảnh do công cụ MCP trả về: kiểm loại và cỡ, giữ bản gốc trong bộ nhớ
 daemon/guide.js         bộ hướng dẫn cho Claude: cách dùng bàn, đi kèm mọi lượt
