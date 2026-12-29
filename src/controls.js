@@ -82,6 +82,26 @@ export function pickMenu(anchor, title, items, current, onPick, place = anchor) 
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
 
+// Sắp xếp lại bàn (docs/UI-SPEC.md §4): chọn một tiêu chuẩn rồi xác nhận. by: tiêu chuẩn đang chọn; onGo(by) khi bấm Sắp xếp
+export function tidyMenu(anchor, by, onGo) {
+  if (opener === anchor) return closeMenu();
+  closeMenu();
+  const m = document.createElement('div'); m.className = 'menu ui tidy'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Sắp xếp lại bàn');
+  m.innerHTML = `<div class="mh" aria-hidden="true">Sắp xếp lại bàn</div>
+   <div class="seg" role="group" aria-label="Xếp theo">${[['name', 'Theo tên'], ['made', 'Theo thời gian tạo']].map(([k, l]) => `<button data-by="${k}" class="${k === by ? 'on' : ''}" aria-pressed="${k === by}">${l}</button>`).join('')}</div>
+   <p>Việc, khung và ghi chú trên bàn này sẽ xếp thành lưới. Chỗ bạn tự đặt sẽ đổi.</p>
+   <div class="cb"><button class="btn" data-do="no">Thôi</button><button class="btn pri" data-do="go">Sắp xếp</button></div>`;
+  m.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (!b.dataset.by) { closeMenu(); if (b.dataset.do === 'go') onGo(by); return; }
+    by = b.dataset.by; for (const x of m.querySelectorAll('[data-by]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }
+  };
+  m.onkeydown = e => e.stopPropagation(); // the desk's own shortcuts wait
+  show(m, anchor, false); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
+  m.querySelector('.pri').focus();
+  setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
+}
+
 // What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Deleting takes two presses; a double click is not two (AGAIN).
 // ↑ ↓ Home End move between rows, Tab between buttons and out. → update(list): the list changed; does nothing once the menu is gone
 const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });

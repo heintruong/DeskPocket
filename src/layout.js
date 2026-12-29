@@ -39,10 +39,12 @@ export function boxOf(rects,pad,head){
 // the id of the frame that takes a card dropped at this point, null for none; frames [{id,x,y,w,h}] in the order they are drawn: the last one is on top
 export const dropFrame=(p,frames)=>frames.findLast(f=>p.x>=f.x&&p.x<=f.x+f.w&&p.y>=f.y&&p.y<=f.y+f.h)?.id??null;
 
-// blocks [{id,name,w,h}] in a grid by name (Vietnamese order, "Việc 2" before "Việc 10") → [{id,x,y}] from the top left corner
-const byName=new Intl.Collator('vi',{numeric:true});
-export function tidy(blocks,gap){
- const l=[...blocks].sort((a,b)=>byName.compare(a.name,b.name)),n=Math.ceil(Math.sqrt(l.length)),out=[];
+// blocks [{id,name,n,last,w,h}] in a grid → [{id,x,y}] from the top left corner. by 'made': in the order they were made (`n`, none goes after
+// the others); anything else: by name (Vietnamese order, "Việc 2" before "Việc 10"). `last` (a note) stands after all the rest, as it came
+const byName=new Intl.Collator('vi',{numeric:true}),byMade=(a,b)=>((a.n??Infinity)-(b.n??Infinity))||0;
+export function tidy(blocks,gap,by){
+ const key=by==='made'?byMade:(a,b)=>byName.compare(a.name,b.name);
+ const l=[...blocks].sort((a,b)=>(!!a.last-!!b.last)||(a.last?0:key(a,b))),n=Math.ceil(Math.sqrt(l.length)),out=[];
  const wide=l.slice(0,n).map((_,i)=>Math.max(...l.filter((_,j)=>j%n===i).map(b=>b.w))); // every column as wide as its widest block, every row as tall as its tallest
  for(let i=0,y=0;i<l.length;i+=n){
   const row=l.slice(i,i+n);let x=0;
@@ -51,6 +53,10 @@ export function tidy(blocks,gap){
  }
  return out;
 }
+
+// where a card stands in the order they were made, from its id: the daemon counts up (`d12`, `<tab>-d7`; the mock: `c5`) and a card that comes
+// back from "Đã đóng" keeps its number. An id that is not a card's: Infinity
+export const madeOf=id=>{const m=/(?:^|-)[a-z](\d+)$/.exec(id??'');return m?+m[1]:Infinity};
 
 // settle cards, redraw frames and edges once per frame, however many cards rendered (R9)
 let layQ=0,frames=()=>{};

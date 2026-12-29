@@ -4,7 +4,7 @@ import { settings, set, apply, onChange, sound, roster, pack, charAt, DEFAULTS }
 import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, onShow, kids, branchOf, alive, nameOf, cardOf } from './state.js';
-import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy } from './layout.js';
+import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf } from './layout.js';
 import { drawGroups, loadGroups, saveGroups, dropGroups, gather, join, aim, groupAt, groupOf, groupTops, groupCards, groupBoxes, around, tuck, setFold, onGroup, LIFT, rename, kept, heardClosed } from './groups.js';
 import { PILES, pileOf, pileColor, workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, isFile, files, broken, fileOf, mediaHtml, revealBtn, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
@@ -16,7 +16,7 @@ import { md } from './md.js';
 import { last, enqueue, claim, resumable } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
@@ -577,7 +577,33 @@ function tidyUp(g){
  giveRoom(g);
 }
 onGroup((g,what)=>what==='tidy'?tidyUp(g):fold(g,what==='fold'));
+/* the whole desk in a grid, by name or in the order things were made (docs/UI-SPEC.md §4). A piece of work is one block, a frame is one block with
+   what is in it left as it is, notes come last. What you had is kept for as long as the notice offers to undo */
+const topsOf=on=>[...cards.values()].filter(c=>c.desk===on&&!cards.has(c.parent)&&(c.type==='work'||c.type==='note'));
+function tidyDesk(by){
+ const on=cur,blocks=new Map();
+ for(const c of topsOf(on)){
+  const g=c.type==='work'?groupOf(c):null;
+  if(!g){const l=c.type==='note'?[c]:branchOf(c);blocks.set(c.id,{id:c.id,name:nameOf(c),n:madeOf(c.id),last:c.type==='note',l,tops:[c],...around(l)})}
+  else if(g.box&&!blocks.has(g.id))blocks.set(g.id,{id:g.id,name:g.name,n:Math.min(...groupTops(g).map(t=>madeOf(t.id))),l:groupCards(g),tops:groupTops(g),...g.box});
+ }
+ if(blocks.size<2)return;
+ const all=[...blocks.values()],was=[...cards.values()].filter(c=>c.desk===on).map(c=>({c,x:c.x,y:c.y,moved:c.moved})),view={...layer(on).cam};
+ const x0=Math.min(...all.map(b=>b.x)),y0=Math.min(...all.map(b=>b.y));
+ for(const {id,x,y} of tidy(all,GAP,by)){
+  const b=blocks.get(id),dx=x0+x-b.x,dy=y0+y-b.y;
+  for(const c of b.l){c.x+=dx;c.y+=dy;place(c)}
+  for(const c of b.tops)c.moved=true;
+ }
+ redraw();fitView();
+ toast('Đã sắp xếp lại bàn',{label:'Hoàn tác',run(){
+  for(const {c,x,y,moved} of was)if(alive(c)){c.x=x;c.y=y;c.moved=moved;place(c)}
+  Object.assign(layer(on).cam,view);redraw();if(on===cur)applyCam(true)}});
+}
+$('#tb-tidy').innerHTML=I.grid;$('#tb-tidy').onclick=e=>tidyMenu(e.currentTarget,settings.tidy,by=>{set({tidy:by});tidyDesk(by)});
+const syncTidy=()=>{$('#tb-tidy').disabled=topsOf(cur).length<2}; // one thing on the desk: nothing to put in order
 onRelayout(()=>{
+ syncTidy();
  const l=[...selected].filter(id=>!cards.get(id)?.tucked);if(l.length<selected.size)select(l); // what went into a pile is not selected any more
  if(!drag?.far||drag.frame)drawGroups(); // frames stand still under a card you drag
 });
@@ -754,7 +780,7 @@ function drawTabs(counts){
  if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view
 }
 // everything outside the canvas that speaks about the desk on show
-function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed()}
+function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed();syncTidy()}
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
  closeModal();closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);board.classList.remove('panning'); // a pan in progress must not move the other desk

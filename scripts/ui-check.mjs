@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card và khung (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -150,17 +150,32 @@ try {
   await clickOn(`document.querySelector('.menu .mi[data-id=tidy]')`); await sleep(800);
   check('Xếp theo tên chạy, khung còn nguyên', await ev(`!!${grp}&&!${grp}.hidden`));
 
+  /* sắp xếp lại bàn: cần từ hai thứ, nên thêm một ghi chú */
+  await clickOn(`document.querySelector('#tb-note')`); await sleep(500);
+  await ev(`document.activeElement.blur()`);
+  const spots = `JSON.stringify([...document.querySelectorAll('.grp,.card.note')].map(e=>[e.style.left,e.style.top]))`;
+  await until(`!document.querySelector('#tb-tidy').disabled`, 'nút Sắp xếp lại bàn sáng lên');
+  const was = await ev(spots);
+  await clickOn(`document.querySelector('#tb-tidy')`);
+  await until(`!!document.querySelector('.menu.tidy')`, 'ô Sắp xếp lại bàn');
+  await clickOn(`document.querySelector('.menu.tidy [data-by=made]')`);
+  await clickOn(`document.querySelector('.menu.tidy .pri')`); await sleep(900);
+  check('Sắp xếp lại bàn theo thời gian tạo', (await ev(spots)) !== was && await ev(`document.querySelector('#toast').classList.contains('on')`), await ev(`document.querySelector('#toast').innerText.replace(/\\s+/g,' ')`));
+  await shot('6-sap-xep-sang');
+  await clickOn(`document.querySelector('#toast button')`); await sleep(700);
+  check('Hoàn tác đưa mọi thứ về chỗ cũ', (await ev(spots)) === was);
+
   /* chế độ tối */
   await clickOn(`document.querySelector('#theme')`); await sleep(700);
-  await shot('6-khung-toi');
+  await shot('7-khung-toi');
   await clickOn(`${grp}.querySelector('.fold-g')`); await sleep(800);
-  await shot('7-xap-toi');
+  await shot('8-xap-toi');
   await clickOn(`${grp}.querySelector('.pl')`); await sleep(800);
   check('Bấm xấp thì khung mở', await ev(`!${grp}.classList.contains('folded')`));
   await clickOn(`document.querySelector('#findbtn')`);
   await until(`!${find}.hidden`, 'ô tìm sau nút kính lúp');
   await type('jira'); await sleep(700);
-  await shot('8-tim-toi');
+  await shot('9-tim-toi');
   await key('Escape', 'Escape', 27);
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);

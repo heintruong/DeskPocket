@@ -18,7 +18,7 @@ globalThis.document = { documentElement: el(), createElement: el, createElementN
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.location = { search: '?mock' };
 const { cards, layer } = await import('../src/state.js');
-const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy } = await import('../src/layout.js');
+const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy, madeOf } = await import('../src/layout.js');
 
 const put = (id, x, y, h, more = {}) => {
   const c = { id, type: 'work', status: 'todo', desk: 'claude', x, y, ...more, el: { offsetWidth: 300, offsetHeight: h, style: {} } };
@@ -145,6 +145,16 @@ desk(() => { // card con cao lên: đẩy card dưới cùng cả nhánh của n
   assert.deepEqual(names('Ăn', 'An', 'Âm'), ['An', 'Ăn', 'Âm'], '6. bảng chữ cái tiếng Việt');
   assert.deepEqual(tidy([block('a', 1, 1, 'x'), block('a', 1, 1, 'y')], 10).map(b => b.id), ['x', 'y'], '7. cùng tên: giữ thứ tự vào');
   assert.deepEqual(tidy(['a', 'b', 'c', 'd', 'e'].map(n => block(n)), 10).map(b => [b.x, b.y]), [[0, 0], [110, 0], [220, 0], [0, 60], [110, 60]], '8. năm khối: 3 cột');
+  // sắp xếp lại bàn (docs/plans/2026-12-29-sap-xep-ban.md): theo thứ tự tạo, ghi chú sau cùng
+  const made = (id, n, more) => ({ ...block(id), n, ...more }), ids = (l, by) => tidy(l, 10, by).map(b => b.id);
+  assert.deepEqual(ids([made('x', 3), made('y', 1), made('z', 2)], 'made'), ['y', 'z', 'x'], '9. theo thứ tự tạo');
+  assert.deepEqual(ids([made('x', 1), made('y', 1)], 'made'), ['x', 'y'], '10. cùng số: giữ thứ tự vào');
+  assert.deepEqual(ids([block('x'), made('y', 5)], 'made'), ['y', 'x'], '11. không có số thì đứng sau');
+  assert.deepEqual(ids([made('b', 1), made('a', 2)], 'made'), ['b', 'a'], '12. theo thứ tự tạo thì không xét tên');
+  assert.deepEqual(ids([made('a', 1, { last: true }), made('z', 2)], 'name'), ['z', 'a'], '13. ghi chú đứng sau cùng');
+  assert.deepEqual(ids([made('q', 2, { last: true }), made('p', 1, { last: true }), made('z', 9)], 'made'), ['z', 'q', 'p'], '14. các ghi chú giữ thứ tự vào');
+  assert.deepEqual(ids([made('b', 1), made('a', 2)], 'x'), ['a', 'b'], '15. tiêu chuẩn lạ: như theo tên');
+  assert.deepEqual(['d12', 'claude-work-d7', 'c5', 'guide-0', '', undefined].map(madeOf), [12, 7, 5, Infinity, Infinity, Infinity], 'madeOf: số thứ tự tạo từ id card');
 }
 
 console.log('✓ layout: đường nối, xếp chỗ, card đã kéo, cả nhánh, card ẩn, vẽ và gỡ đường, hộp khung, chỗ thả, xếp theo tên');
