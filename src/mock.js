@@ -7,6 +7,7 @@
 //   backend.split(card, {turn, items}, desk)   user branched from a turn (items empty), or made cards out of rows of a list
 //   backend.stop(card, desk)                   user pressed Stop
 //   backend.retry(card, desk, cfg, atts)       user pressed Retry on a card in error
+//   backend.pick(card)                         user changed the model, mode or effort chip of a card (already in card.cfg): keep it
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
@@ -314,6 +315,7 @@ export const backend = {
     desk.unsent(card);
     desk.update(card, { status: 'done', busy: null }); desk.log(card, '✕ Đã dừng'); desk.mood(card, null);
   },
+  async pick() {}, // nothing outlives this page, and a closed card is packed with the chip it shows
   async retry(card, desk, cfg) { say(card, { ...lastSaid.get(card), cfg }, desk); },
 };
 

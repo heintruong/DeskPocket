@@ -815,7 +815,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       back();
       if (v?.ok !== true || gone()) return typeof v?.note === 'string' && v.note.trim()
         ? { behavior: 'deny', message: `Người dùng chưa duyệt kế hoạch và góp ý:\n${v.note}\nHãy sửa kế hoạch theo góp ý rồi trình lại.` } : DENY;
-      e.mode = allowed(e, v.mode === 'edits' ? 'edits' : 'ask'); // không bao giờ thành bypass
+      const mode = v.mode === 'edits' ? 'edits' : 'ask'; // không bao giờ thành bypass
+      saved?.pick(e.id, { mode });
+      e.mode = allowed(e, mode);
       return { behavior: 'allow', updatedInput: input, updatedPermissions: [{ type: 'setMode', mode: MODES[/** @type {keyof MODES} */ (e.mode)], destination: 'session' }] };
     }
     // "Đã cho phép một lần thì đừng hỏi nữa" (27/12): mọi thẻ đều có nút cho cả card, trừ sửa file (EDITS) và công cụ MCP phải hỏi từng lần.
@@ -1263,6 +1265,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       try { orBack(list, () => {
         const e = add({ cwd, folder: !!r.cwd, box, ids: new Set([msg]), title: short(text) });
         emit({ t: 'root', id: e.id, msg, data: { type: 'work', title: short(text), status: 'working', busy: THINK } });
+        saved?.pick(e.id, cfg);
         run(e, [{ id: msg, text, cfg, atts: list }]);
       }); } catch (err) { blobs.unbox(box); throw err; } // file đã về kho, thư mục của card thì không ai dùng nữa
       return OK;
@@ -1282,6 +1285,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const h = blobs.hold(atts, e.box);
       if (!h.list) return failCode(h.code);
       e.ids.add(msg);
+      saved?.pick(card, cfg);
       const x = { id: msg, text, cfg, atts: h.list };
       if (live(e)) { queue(e, x); return OK; }
       e.waiting.push(x);
@@ -1293,7 +1297,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     /**
      * Tách card từ một lượt: mỗi việc một card chưa làm, chờ người dùng gõ câu đầu; `items` rỗng là rẽ nhánh, một card trống.
      * `cfg`: cấu hình đang hiện trên card nguồn, có thể khác lần chạy gần nhất của nó. Ghi vào bản lưu của card con để mở lại trang không ra
-     * mức quyền rộng hơn; thiếu thì bản lưu chép lần chạy gần nhất. Card vẫn chạy bằng `cfg` của câu đầu. @param {{card: string, turn: string, items: any, cfg?: any}} m
+     * mức quyền rộng hơn; thiếu thì bản lưu chép cái đã lưu của card nguồn. Card vẫn chạy bằng `cfg` của câu đầu. @param {{card: string, turn: string, items: any, cfg?: any}} m
      */
     async split({ card, turn, items, cfg = null }) {
       const e = cards.get(card), t = e?.turns.find((x) => x.id === turn);
@@ -1305,14 +1309,27 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const no = cfg && bad({ ...cfg, folder: null }); // thư mục luôn là của card nguồn
       if (no) return fail(no);
       const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
-        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, shun: new Set(e.shun), ...(cfg && { model: cfg.model, effort: cfg.effort, mode: cfg.mode }), ...f });
+        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, shun: new Set(e.shun), ...f });
         emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data } });
+        if (cfg) saved?.pick(c.id, cfg);
       };
       if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });
       for (const { ref, title, detail, list, row } of items) {
         make({ title, ...(ref ? { ref } : {}), ...(detail ? { summary: detail } : {}) },
           { ...(list === undefined ? {} : { from: { card, turn, list, row } }), title, seed: seedOf(title, detail, ref) });
       }
+      return OK;
+    },
+
+    /**
+     * Người dùng vừa đổi chip cấu hình của card. Chỉ ghi vào bản lưu, để tải lại trang không ra mức quyền rộng hơn cái vừa chọn: không đụng lần
+     * đang chạy, và mọi lần chạy sau vẫn theo `cfg` của câu gửi. Thư mục trong `cfg` bị bỏ qua. @param {{card: string, cfg: any}} m
+     */
+    async pick({ card, cfg }) {
+      if (!cards.has(card)) return fail(GONE);
+      const no = bad(cfg && { ...cfg, folder: null });
+      if (no) return fail(no);
+      saved?.pick(card, cfg);
       return OK;
     },
 
@@ -1333,6 +1350,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const no = bad(cfg), g = gen, e = cards.get(card);
       if (no) return fail(no);
       if (!e) return fail(GONE);
+      saved?.pick(card, cfg); // trước lúc chờ: chip đổi trong lúc đó là ý mới hơn
       await settled(e);
       if (g !== gen) return fail(LEFT);
       if (cards.get(card) !== e) return fail(GONE);

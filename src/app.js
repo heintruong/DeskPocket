@@ -413,6 +413,7 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
    toast(e.message)}); // refused: say why, give the text and the files back
 }
 // the running turn keeps its settings until you say something: the backend only hears of new ones with your next text
+const pick=(c,p)=>{Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c);backend.pick?.(c)?.catch(e=>toast(e.message))}; // the chip of a card: the backend keeps it, the next question carries it
 const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu kế tiếp bạn gửi':'';
 const cfgOf=(c,text='')=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[]});
 /* files along with a question (src/attach.js): `c` is the card whose box they go to, null the composer */
@@ -475,7 +476,7 @@ const ACT={
  retry:c=>{if(blocked(c))return;const atts=last(c)?.atts??[],go=()=>c.status==='error'?backend.retry?.(c,desk,cfgOf(c),atts):null; // the same turn again: desk.turn with its id starts it over
   forget(atts);(atts.length?fresh(atts,c.desk,backend.upload).then(go):go())?.catch(e=>toast(e.message))}, // Claude had read its files, so the daemon no longer has them
  resume:c=>{if(resumable(c))onPrompt(c,RESUME,false,[],true)}, // not `typed`: the text and files in the box stay there
- cfg:(c,b)=>cfgMenu(b,c.cfg,p=>{Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)},later(c)),
+ cfg:(c,b)=>cfgMenu(b,c.cfg,p=>pick(c,p),later(c)),
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
 // a repeated click does nothing, and a decision takes no answer until you had time to see it. Saying no, Stop and ✕ need no such wait.
@@ -751,8 +752,8 @@ function commands(){return [
  {name:'/clear',hint:'Hỏi câu mới, cùng thư mục và model'},{name:'/rewind',hint:'Quay lại trước một câu đã hỏi'},...(backend.commands||[])]}
 function runCommand(name,c,text){
  const anchor=c?(mcard===c&&modal.querySelector('[data-act=cfg]'))||c.el.querySelector('[data-act=cfg]'):$('#ccfg');
- if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:asked(),p=>{if(c){Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)}else setAsked(p)},c&&later(c));
- if(name==='/plan'){if(c){c.cfg.mode='plan';delete c.lowered;render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else setAsked({mode:'plan'});return toast('Đã bật Plan mode')}
+ if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:asked(),p=>c?pick(c,p):setAsked(p),c&&later(c));
+ if(name==='/plan'){if(c){pick(c,{mode:'plan'});if(later(c))return toast('Plan mode từ câu kế tiếp')}else setAsked({mode:'plan'});return toast('Đã bật Plan mode')}
  if(name==='/compact')return c?onPrompt(c,name,false,[],true):toast(SAY['compact-none']); // `auto`: picked, not typed, so it does not come back to the box
  if(name==='/clear')return c?askLike(c,text):toast(ONLYNEW);
  if(name==='/rewind')return c?anchor&&rewindMenu(c,anchor):toast('Mở một card đang trò chuyện rồi gõ /rewind ở đó');
