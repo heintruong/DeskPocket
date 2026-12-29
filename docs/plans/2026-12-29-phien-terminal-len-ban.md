@@ -8,7 +8,7 @@
 
 1. **Lên bàn rồi thì terminal còn dùng tiếp được không?** Đề xuất: **được, và hai bên tách nhau từ đó.** Card nhớ mọi thứ tới lúc đưa lên. Câu hỏi sau đó ở terminal không sang card, và ngược lại.
 2. **Card có cần tự cập nhật khi terminal đang chạy không?** Đề xuất: **chưa.** Làm giai đoạn 1 trước: đưa lên rồi hỏi tiếp ở card. Dùng thử thấy thiếu thì làm giai đoạn 2: card tự hiện thêm lượt mới của terminal cho tới khi bạn hỏi câu đầu ở card.
-3. **Chọn phiên ở đâu?** Đề xuất: **một dòng "Tiếp một phiên ở terminal…" trong ô "Hỏi Claude"**, mở ra danh sách phiên gần đây của tab đang xem, mọi thư mục, mới nhất trước.
+3. **Chọn phiên ở đâu?** Đề xuất: **một dòng "Tiếp một phiên ở terminal…" trong ô "Hỏi Claude"**, mở ra danh sách phiên gần đây của tab đang xem, mọi thư mục, mới nhất trước. (Đổi 30/12, V7: tên mục là "Tiếp một phiên Claude Code…", phiên thiếu thư mục thì ẩn.)
 4. **Card hiện lịch sử cũ tới đâu?** Đề xuất: **50 lượt gần nhất**, gồm câu bạn hỏi, câu trả lời và các bước đã làm. Claude vẫn nhớ phần cũ hơn. Phiên đã `/compact` thì chỉ hiện được phần sau lần compact cuối.
 
 ## Kết quả khảo sát
@@ -173,6 +173,8 @@ Khi làm xong thì ghi điều này vào `docs/ARCHITECTURE.md` mục 7, cạnh 
 | 10 | Mở cùng phiên hai lần | Hai card, hai id |
 | 11 | Đưa lên, khởi động lại daemon, rồi mới hỏi | Vẫn tách đúng chỗ, phiên gốc không đổi |
 | 12 | Phiên bị Claude Code dọn sau khi đưa lên | Lỗi `session-gone` và cách xử lý sẵn có |
+| 13 | Danh sách: thư mục không còn trên máy, là symlink, nằm trong `~/.deskpocket`, hay chứa cả chỗ tạm của DeskPocket | Phiên không có trong danh sách; 50 phiên là 50 phiên còn hiện |
+| 14 | Danh sách, Windows: thư mục gõ khác chữ hoa thường | Vẫn có, `folder` là đường dẫn thật |
 
 ## Giai đoạn
 
@@ -201,7 +203,7 @@ Giai đoạn 1 đụng `src/controls.js`, `src/bridge.js`, `src/mock.js` và `sr
 
 **Đã kiểm, bằng chạy thử** (Claude Code thật, API model giả, thư mục nhà tạm; không đụng `~/.claude*` hay `~/.deskpocket` thật):
 
-- Hai bảng ở trên thành 38 ca trong `daemon/test/terminal.test.mjs`. Hai ca chạy Claude Code thật: đưa lên, mở lại app, hỏi hai câu, phiên gốc giữ nguyên từng byte; và phiên còn việc nền chưa xong, hỏi rồi bấm Dừng. `node scripts/test.mjs` qua hết trên macOS và Windows; `locks-real.test.mjs` không sửa dòng nào.
+- Hai bảng ở trên thành 39 ca trong `daemon/test/terminal.test.mjs`. Hai ca chạy Claude Code thật: đưa lên, mở lại app, hỏi hai câu, phiên gốc giữ nguyên từng byte; và phiên còn việc nền chưa xong, hỏi rồi bấm Dừng. `node scripts/test.mjs` qua hết trên macOS và Windows; `locks-real.test.mjs` không sửa dòng nào.
 - Terminal thật đang mở, trên cả hai máy: câu hỏi trong card không sang terminal, câu hỏi ở terminal không sang card, câu đang làm dở không theo sang, phiên gốc không có dòng nào do daemon ghi. Trên Windows danh sách hết 339 ms, đưa lên hết 508 ms; trên macOS 126 ms và 190 ms.
 - Giao diện, sáng và tối, console không lỗi: danh sách dài, lọc, bàn phím, danh sách trống, card nhiều lượt, card chỉ để xem, tải lại trang. `scripts/ui-check.mjs` có thêm bước này và qua hết trên macOS và Windows.
 
@@ -224,6 +226,6 @@ Giai đoạn 1 đụng `src/controls.js`, `src/bridge.js`, `src/mock.js` và `sr
 
 Câu đầu ở card luôn fork, câu sau nối vào bản tách; bản tách không hiện lại trong danh sách. Danh sách 50 phiên trong 790 phiên thật hết khoảng 150 ms. Phiên chỉ có một `/lệnh` thì báo `term-empty`, đúng ca 8.
 
-Thấy thêm: danh sách có cả phiên của app Claude desktop (`entrypoint: claude-desktop`), và phiên có thư mục `C:\…` không có trên máy này, đưa lên thì chỉ để xem.
+Thấy thêm: danh sách có cả phiên của app Claude desktop (`entrypoint: claude-desktop`), và phiên có thư mục `C:\…` không có trên máy này, đưa lên thì chỉ để xem. Chủ dự án chốt 30/12 (V7): giữ mọi phiên, đổi tên mục thành "Tiếp một phiên Claude Code…", ẩn phiên thiếu thư mục.
 
 **Chưa kiểm:** Claude thật trên Windows; card dùng công cụ hay MCP với Claude thật sau khi tách; phiên đang chạy của app Claude desktop, phiên nền `claude --bg`, phiên có việc hẹn giờ; phiên do bản Claude Code cũ hơn 2.1.355 tạo.

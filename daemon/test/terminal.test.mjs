@@ -153,6 +153,15 @@ test('danh sách: mỗi tab phiên của mình, không có phiên của card; tr
   await Promise.all([w, v, u].map(d => d.shut()));
 });
 
+test('danh sách: phiên có thư mục không mở được thì ẩn, 50 phiên là 50 phiên còn hiện', async () => {
+  const w = await desk(), own = path.join(w.home, '.deskpocket', 'x'), link = path.join(w.home, 'noi'); fs.mkdirSync(own); fs.symlinkSync(w.work, link, 'junction');
+  const add = (dir, age, n = 1) => Array.from({ length: n }, (_, i) => { const s = session(w.home, dir, { texts: ['x'] }), at = Date.now() / 1000 - age - i; fs.utimesSync(s.file, at, at); return s.id; });
+  for (const [i, dir] of [path.join(w.home, 'mat'), own, link, WIN ? '/khong/co' : 'C:\\khong\\co', path.parse(w.home).root].entries()) add(dir, i, 12); // cái cuối chứa cả chỗ tạm của DeskPocket
+  const ids = add(WIN ? w.work.toLowerCase() : w.work, 1000, 55), { list } = await w.list();
+  assert.deepEqual(list.map(r => r.id), ids.slice(0, 50)); assert.ok(list.every(r => r.folder === w.work), 'đường dẫn thật, kể cả khi gõ khác chữ hoa thường');
+  assert.equal((await w.open(ids[0])).ok, true); assert.equal(w.cards()[0].code, undefined, 'phiên hiện ra thì mở và hỏi tiếp được'); await w.shut();
+});
+
 test('đưa lên: card đủ lịch sử, hai lần là hai card; quyền về hỏi từng lần; còn đó sau khi mở lại app', async () => {
   const w = await desk(), s = session(w.home, w.work), was = fs.readFileSync(s.file, 'utf8');
   assert.deepEqual(await w.open(s.id, { mode: 'bypass' }), { ok: true, id: 'd1' }); assert.deepEqual(await w.open(s.id), { ok: true, id: 'd2' });

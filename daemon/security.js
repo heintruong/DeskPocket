@@ -3,7 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { realpathSync, statSync } from 'node:fs';
-import { WIN, realpath, oddName, remote } from './paths.js';
+import { WIN, realpath, oddName, remote, inside, under, backdoor } from './paths.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -39,6 +39,20 @@ export function staticPath(root, urlPath) {
  */
 export function sameFolder(cwd) {
   try { return path.isAbsolute(cwd) && realpath(cwd) === cwd && statSync(cwd).isDirectory(); } catch { return false; }
+}
+
+/** Thư mục nằm trong `own`, chỗ DeskPocket cất dữ liệu. @param {string} cwd @param {string|null} own */
+export const ownFolder = (cwd, own) => !!own && ((WIN && backdoor(cwd)) || under(cwd, own));
+/** Vì sao không làm việc được ở `cwd`: không còn là thư mục thật, chứa cả chỗ tạm `run` của DeskPocket, hoặc nằm trong `own`. null: được. @param {string} cwd @param {string} run @param {string|null} own */
+export const unfitFolder = (cwd, run, own) => !sameFolder(cwd) || inside(run, cwd) ? 'folder-gone' : ownFolder(cwd, own) ? 'folder-own' : null;
+
+/**
+ * Thư mục của một phiên Claude Code. Windows: nó được ghi đúng chữ hoa thường người dùng gõ (`cd c:\repo`, đo 29/12), mà `sameFolder` cần
+ * đường dẫn thật. Khác hơn thế (junction, symlink) thì không đổi. @param {string} cwd
+ */
+export function trueCase(cwd) {
+  if (WIN) try { const to = realpath(cwd); if (to.toLowerCase() === cwd.toLowerCase()) return to; } catch {}
+  return cwd;
 }
 
 /** @param {string|null} input @returns {Promise<{cwd: string|null, error?: string}>} */
