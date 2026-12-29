@@ -112,9 +112,9 @@ export function createTerminal({ env, claude, run = execFile, listMs = 15000, as
     .then((l) => new Map((Array.isArray(l) ? l : []).filter((x) => isSession(x?.sessionId)).map((x) => [x.sessionId, ['idle', 'busy', 'waiting'].includes(x.status) ? x.status : 'busy'])))
     .catch(() => null);
   return {
-    /** Các phiên gần đây ở terminal, mới nhất trước. `status` null: không mở, hoặc không biết. */
-    async list() {
-      const [l, on] = await Promise.all([json(process.execPath, [READER, 'list'], listMs), open()]);
+    /** Các phiên gần đây có thư mục còn làm việc được (`unfitFolder`), mới nhất trước. `status` null: không mở, hoặc không biết. @param {string} tmp @param {string|null} own */
+    async list(tmp, own) {
+      const [l, on] = await Promise.all([json(process.execPath, [READER, 'list', tmp, own ?? ''], listMs), open()]);
       return l.map((/** @type {any} */ x) => ({ ...x, status: on?.get(x.id) ?? null }));
     },
     /** → bản ghi card, hoặc mã: `term-gone`, `term-empty`. @param {string} session @param {{model: string, effort: string}} cfg */

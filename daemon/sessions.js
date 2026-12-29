@@ -7,8 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
-import { resolveFolder, sameFolder } from './security.js';
-import { HOME, WIN, real, realpath, inside, target, under, remote, backdoor, oddName, listFiles, listDirs, listDrives } from './paths.js';
+import { resolveFolder, ownFolder, unfitFolder, trueCase } from './security.js';
+import { HOME, WIN, real, realpath, inside, target, under, remote, oddName, listFiles, listDirs, listDrives } from './paths.js';
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
@@ -665,10 +665,10 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   }
   saved?.ready.then(() => saved.wake(wake)); // trước mọi việc khác chờ `ready`
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
-  const ours = (/** @type {string} */ cwd) => !!own && ((WIN && backdoor(cwd)) || under(cwd, own));
+  const ours = (/** @type {string} */ cwd) => ownFolder(cwd, own);
   /** Vì sao card này không chạy được: thư mục làm việc không còn là thư mục thật, chứa cả chỗ tạm của DeskPocket, hoặc nằm trong chỗ cất dữ liệu của nó. @param {Card} e */
   const stuck = (e) => !e.folder ? null : unfit(e.cwd);
-  const unfit = (/** @type {string} */ cwd) => !sameFolder(cwd) || inside(runDir(), cwd) ? 'folder-gone' : ours(cwd) ? 'folder-own' : null;
+  const unfit = (/** @type {string} */ cwd) => unfitFolder(cwd, runDir(), own);
   const children = (/** @type {string} */ id) => [...cards.values()].filter((c) => c.parent === id);
   /** Còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
   const live = (e) => !!e.running && !e.running.signal.aborted && !e.ended && !e.stopper?.signal.aborted;
@@ -1238,7 +1238,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   }
 
   /** Không đọc được phiên ở terminal. Chỉ ghi loại lỗi: lời báo của tiến trình con có thể mang nội dung phiên. @param {any} err */
-  const badTerm = (err) => { console.error(`Không đọc được phiên ở terminal: ${err?.killed ? 'quá lâu' : err?.code ?? err?.name}`); return failCode('term-fail'); };
+  const badTerm = (err) => { console.error(`Không đọc được phiên Claude Code: ${err?.killed ? 'quá lâu' : err?.code ?? err?.name}`); return failCode('term-fail'); };
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -1436,9 +1436,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       return OK;
     },
 
-    /** Các phiên Claude Code gần đây ở terminal của tab này, để chọn đưa lên bàn. */
+    /** Các phiên Claude Code gần đây của tab này, để chọn đưa lên bàn: chỉ phiên có thư mục mà card làm việc được. */
     async 'term-list'() {
-      try { return { ok: true, list: await terminal?.list() ?? [] }; } catch (err) { return badTerm(err); }
+      try { return { ok: true, list: await terminal?.list(runDir(), own) ?? [] }; } catch (err) { return badTerm(err); }
     },
     /** Đưa một phiên ở terminal lên bàn: một card tách ra từ nó, không gì tự chạy. Phiên gốc không bị ghi vào. @param {{session: any, cfg: any}} m */
     async 'term-open'({ session, cfg }) {
@@ -1450,8 +1450,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       try { r = await terminal.read(session, cfg); } catch (err) { return badTerm(err); }
       if (g !== gen) return fail(LEFT);
       if (r.code || !saved) return failCode(r.code ?? 'term-fail');
-      // Windows: Claude Code ghi thư mục đúng chữ hoa thường người dùng gõ (`cd c:\repo`, đo 29/12), mà `sameFolder` cần đường dẫn thật. Khác hơn thế (junction, symlink) thì không đổi
-      if (WIN) try { const c = r.card.cfg, to = realpath(c.folder); if (to.toLowerCase() === c.folder.toLowerCase()) c.folder = to; } catch {}
+      r.card.cfg.folder = trueCase(r.card.cfg.folder);
       const id = prefix + 'd' + (n = Math.max(n, saved.top()) + 1);
       try { emit(saved.adopt({ ...r.card, id }, wake, codeOf)); } catch (err) { cards.delete(id); return badTerm(err); }
       return { ok: true, id };

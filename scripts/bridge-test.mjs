@@ -361,12 +361,12 @@ got('restore', { acct: 'claude', id: 'd9', parent: null, data: { id: 'd9', type:
   got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'deny-big' } }); assert.match(c9.error, /200 luật/);
   got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'session-gone' } }); assert.match(c9.error, /cuộc trò chuyện mới/);
   for (const c of [c8, c9]) live.delete(c); }
-// phiên ở terminal: danh sách như daemon gửi; card về trước hay sau câu trả lời đều được đưa vào tầm nhìn đúng một lần; bị từ chối thì có lời
+// phiên Claude Code: danh sách như daemon gửi; card về trước hay sau câu trả lời đều được đưa vào tầm nhìn đúng một lần; bị từ chối thì có lời
 { const it = { id: 'p1', name: 'n', folder: '/x', at: 1, status: null }, land = id => got('restore', { acct: 'claude', id, parent: null, data: { id, type: 'work', status: 'done' } });
   reply = m => ({ t: 'ok', req: m.req, list: [it] }); assert.deepEqual([await backend.terminal.list('claude'), sent.at(-1).t, sent.at(-1).acct], [[it], 'term-list', 'claude']);
   reply = m => { land('d10'); return { t: 'ok', req: m.req, id: 'd10' }; }; await backend.terminal.open('claude', 'p1', { model: 'opus' }); assert.deepEqual([gone, sent.at(-1).session, sent.at(-1).cfg], [['d10'], 'p1', { model: 'opus' }]);
   reply = m => ({ t: 'ok', req: m.req, id: 'd11' }); await backend.terminal.open('claude', 'p1', {}); assert.deepEqual(gone, ['d10']); land('d11'); assert.deepEqual(gone, ['d10', 'd11']);
-  reply = m => ({ t: 'err', req: m.req, message: 'term-gone', code: 'term-gone' }); await assert.rejects(backend.terminal.open('claude', 'p1', {}), /không còn ở terminal/);
+  reply = m => ({ t: 'err', req: m.req, message: 'term-gone', code: 'term-gone' }); await assert.rejects(backend.terminal.open('claude', 'p1', {}), /không còn nữa/);
   reply = ok; gone.length = 0; sent = []; for (const [c] of back.splice(2)) live.delete(c); }
 look = { cards: { d1: { x: 5 } }, notes: [] };
 await until(() => sent.some(m => m.t === 'view'), 'bố cục'); assert.deepEqual([sent.at(-1).acct, sent.at(-1).view], ['claude', look]);
