@@ -206,7 +206,7 @@ test('bộ nhớ có trần: thứ đã cắt lúc ghi thì bản ghi cũng bỏ
 });
 
 test('hai dòng trùng chữ: đúng dòng bạn bấm thành card, danh sách đã bị thay thì không nối; card con mang cấu hình của cha trong file, card của daemon không đổi', async () => {
-  const { saved, wrote, e, root } = bare(), p = root('d1'), kid = e({ from: { card: 'd1', turn: 'a', list: 'l', row: 1 }, model: '', effort: '' });
+  const { saved, wrote, e, root } = bare(), p = root('d1'), kid = e({ from: { card: 'd1', turn: 'a', list: 'l', row: 1 }, model: '', effort: '' }); saved.pick('d1', p);
   saved.take({ t: 'list', card: 'd1', id: 'l', title: 'L', items: [{ title: 'Hai' }, { title: 'Hai' }, { title: 'Ba' }] }, p);
   saved.take({ t: 'child', id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Hai' } }, kid);
   saved.take({ t: 'child', id: 'd3', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Ba' } }, kid); await saved.flush();

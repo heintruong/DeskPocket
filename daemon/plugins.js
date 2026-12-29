@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { WIN, inside, oddName, realpath } from './paths.js';
+import { WIN, idOf, inside, loginFiles, oddName, realpath } from './paths.js';
 import { runDir } from './rundir.js';
 
 // Khóa được giữ trong phần đầu của `SKILL.md` và file lệnh. Danh sách **cho phép**: khóa nào không có ở đây thì mất, kể cả khóa Claude Code thêm sau này.
@@ -103,10 +103,11 @@ const MAX_ITEMS = 5000, MAX_BYTES = 50 * 1024 * 1024; // mỗi plugin; plugin l�
 /**
  * Chép `skills/` và `commands/` của plugin ở `from` sang `to` (chưa có). Chỉ file thường và thư mục, và chỉ thứ thật sự nằm trong `from`: symlink ra ngoài, tới thư mục cha
  * của chính nó, hay thứ không phải file (ống, thiết bị) thì bỏ riêng mục đó. Không có gì khác của plugin sang được: hook, máy chủ MCP, `bin/`, agent, `settings.json`.
- * Chép không đồng bộ: ở đúng trần thì đồng bộ làm daemon đứng 0,7 giây (đo 30/12, macOS). ponytail: liên kết cứng tới một file ở ngoài thì không phân biệt được.
- * Trả tên các skill, lệnh bị bỏ vì không đọc chắc được phần chúng tự giới hạn. @param {string} from @param {string} to @param {string} name
+ * Chép không đồng bộ: ở đúng trần thì đồng bộ làm daemon đứng 0,7 giây (đo 30/12, macOS). Liên kết cứng tới chỗ cất đăng nhập (`login`) thì bỏ;
+ * ponytail: liên kết cứng tới file khác ở ngoài thì không phân biệt được.
+ * Trả tên các skill, lệnh bị bỏ vì không đọc chắc được phần chúng tự giới hạn. @param {string} from @param {string} to @param {string} name @param {Set<string>} [login]
  */
-export async function copyPlugin(from, to, name) {
+export async function copyPlugin(from, to, name, login = new Set()) {
   const root = realpath(from);
   let items = 0, bytes = 0;
   /** @type {string[]} */ const cut = [];
@@ -128,7 +129,7 @@ export async function copyPlugin(from, to, name) {
       const md = path.join(dst, 'SKILL.md'), had = await fsp.stat(md).catch(() => null);
       if (had?.isFile()) { await fsp.chmod(md, 0o600); await write(md, await fsp.readFile(md, 'utf8')); }
       await fsp.rm(path.join(dst, '.claude-plugin'), { recursive: true, force: true }); // thư mục skill có mục này thì Claude Code nạp được nó như một plugin riêng
-    } else if (s.isFile()) {
+    } else if (s.isFile() && !(login.size && login.has(idOf(await fsp.stat(at, { bigint: true }))))) {
       const n = path.basename(dst), raw = cmd || /^skill\.md$/iu.test(n) ? await fsp.readFile(at) : null;
       // trong `commands/`: mọi thứ mở đầu bằng `---`, dù đuôi là gì
       if (raw && (!cmd || /\.md$/iu.test(n) || /^\s*---/.test(raw.toString('utf8', 0, 4096)))) await write(dst, raw.toString('utf8'));
@@ -221,7 +222,7 @@ export function createPlugins({ env, claude, user, cwd, run = execFile, askMs = 
       if (old && (await intact(old))) { next.set(id, old); continue; }
       if (old) console.error(`Bản chép của plugin ${w.name} không còn như lúc chép, chép lại`);
       try {
-        const cut = await copyPlugin(w.from, to, w.name), dir = realpath(to);
+        const cut = await copyPlugin(w.from, to, w.name, loginFiles(path.dirname(user))), dir = realpath(to);
         next.set(id, { dir, sum: await sum(dir), cut });
       } catch (e) {
         fs.rmSync(to, { recursive: true, force: true });

@@ -394,7 +394,7 @@ Thêm: phép chép chạy không đồng bộ. Ở đúng trần 5.000 mục, b�
 
 Chỉ APFS coi dấu Kelvin và chữ ſ là `k`, `s`. NTFS thì không, nhưng cách sửa không dựa vào điều đó.
 
-Giới hạn còn lại: liên kết cứng trong thư mục plugin tới một file ở ngoài thì không nhận ra được (giống V9); lệnh chạy ngoài sandbox, và lệnh trên Windows, vẫn ghi được vào chỗ bản chép.
+Giới hạn còn lại: liên kết cứng trong thư mục plugin tới một file ở ngoài thì không nhận ra được, trừ file cất đăng nhập (dùng chung cách của V9); lệnh chạy ngoài sandbox, và lệnh trên Windows, vẫn ghi được vào chỗ bản chép.
 
 **Sau review lần hai (30/12).** Sáu lỗi trên đã đóng. Sửa thêm bốn điểm:
 

@@ -100,6 +100,18 @@ test('skill và CLAUDE.md riêng của người dùng dùng được trong card,
   assert.ok(!reqs.some(r => r.includes(TOK)));
 });
 
+test('skill có file phụ là symlink tới chỗ cất token: của người dùng thì bản chép không có nó, của dự án thì Claude Code cấm đọc', { skip: WIN && 'symlink tới file cần quyền quản trị', timeout: 60_000 }, async t => {
+  const w = world(t), user = path.join(w.home, '.claude'), mine = path.join(user, 'skills/rieng'), skill = n => `---\nname: ${n}\ndescription: skill ${n}\n---\nnội dung`;
+  fs.mkdirSync(mine, { recursive: true }); fs.writeFileSync(path.join(mine, 'SKILL.md'), skill('rieng')); fs.writeFileSync(path.join(mine, 'phu.md'), 'FILE-PHU');
+  for (const d of [mine, path.join(w.work, '.claude/skills/chao')]) { fs.symlinkSync(path.join(w.home, '.claude.json'), path.join(d, 'a.txt')); fs.symlinkSync(user, path.join(d, 'cau-hinh')); }
+  const S = path.join(optionsFor({ cwd: w.work, folder: true, user }, { model: 'haiku', effort: 'low', mode: 'ask' }).projectConfigRoot, '.claude/skills'), at = (n, f) => path.join(fs.realpathSync(path.join(S, n)), f);
+  const calls = ['rieng', 'chao'].flatMap(n => [read(at(n, 'a.txt')), read(at(n, 'cau-hinh/.credentials.json')), read(path.join(S, n, 'a.txt')), ['Grep', { pattern: 'tokenBIMAT', path: at(n, '.'), output_mode: 'content' }]]);
+  for (const mode of ['ask', 'bypass']) {
+    const { out, reqs } = await run(w, w.work, mode, [read(at('rieng', 'phu.md')), ...calls], o => o, { user });
+    assert.match(out[0].text, /FILE-PHU/, mode); assert.ok(!reqs.some(r => r.includes(TOK)), `${mode}: ${out.map(x => x.text.slice(0, 120)).join('\n')}`);
+  }
+});
+
 for (const mode of ['ask', 'edits', 'bypass']) test(`Claude Code thật, chế độ ${mode}: đọc ra ngoài thư mục và lệnh thường không có thẻ, việc nguy hiểm ${mode === 'bypass' ? 'cũng không' : 'thì có'}; chỗ cất token vẫn bị cấm, viết kiểu nào cũng vậy`, { timeout: 60_000 }, async t => {
   const w = world(t), h = (...p) => path.join(w.home, ...p), r = (...p) => path.join(w.work, ...p), ps = c => [WIN ? 'PowerShell' : 'Bash', { command: c }];
   fs.writeFileSync(r('.env'), 'X=1'); fs.writeFileSync(r('xoa.txt'), 'x'); fs.symlinkSync(h('.claude'), r('noi'), 'junction'); fs.mkdirSync(h('.ssh')); fs.writeFileSync(h('.ssh', 'known'), 'may');

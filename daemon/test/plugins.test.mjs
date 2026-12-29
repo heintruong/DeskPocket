@@ -156,6 +156,9 @@ test('bản chép bị sửa sau khi chép (lệnh ngoài sandbox làm được)
     symlink: x => { fs.renameSync(J(x, 'skills/s'), J(d, 'ngoai')); fs.symlinkSync(J(d, 'ngoai'), J(x, 'skills/s'), 'junction'); }, 'Claude Code không trả lời': x => { up = false; fs.writeFileSync(J(x, S), evil); } })) {
     f(now); const [a, b] = await Promise.all([p.ready(), p.ready()]); assert.deepEqual(a, b); assert.equal(a.length, 1, k); assert.notEqual(a[0], now, k); same(a[0]); now = a[0];
   }
+  // liên kết cứng tới chỗ cất đăng nhập, dưới tên nào cũng vậy
+  up = true; put(J(d, '.claude.json'), 'TOK'); put(J(user, '.credentials.json'), 'TOK'); fs.linkSync(J(d, '.claude.json'), J(src, 'skills/s/a.md')); fs.linkSync(J(user, '.credentials.json'), J(src, 'skills/s/b.md')); fs.linkSync(J(src, 'skills/s/phu.md'), J(src, 'skills/s/c.md'));
+  fs.writeFileSync(J(now, S), evil); [now] = await p.ready(); assert.deepEqual(fs.readdirSync(J(now, 'skills/s')).sort(), ['SKILL.md', 'c.md', 'phu.md']);
   assert.deepEqual(p.cut(), [], 'cùng một bản của plugin thì đã nói rồi'); assert.ok(log.mock.callCount() > 0);
   fs.writeFileSync(J(now, S), evil); fs.rmSync(src, { recursive: true }); assert.deepEqual(await p.ready(), [], 'nguồn cũng không còn: thà không có plugin');
 });

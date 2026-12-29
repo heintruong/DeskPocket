@@ -195,6 +195,7 @@ scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
+scripts/look-test.mjs   kiểm tra cài đặt chung của các tab trình duyệt (src/look.js)
 scripts/notify-test.mjs  kiểm tra thông báo và tiêu đề tab với Notification giả (src/notify.js)
 scripts/live-test.mjs   kiểm tra card Trình duyệt và tiện ích với `chrome` giả (src/live.js, extension/)
 scripts/folders-test.mjs  kiểm tra hộp chọn thư mục (src/folders.js, src/path.js)

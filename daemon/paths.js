@@ -136,3 +136,13 @@ export function listDrives(access = fsp.access) {
   };
   return scan ??= Promise.all([ask(), ask()]).then(() => DRIVES.filter((d) => drives.has(d) && !asking.has(d)).sort()).finally(() => { scan = null; });
 }
+
+export const idOf = (/** @type {fs.BigIntStats} */ s) => `${s.dev}:${s.ino}`; // bigint: số thường làm tròn mất mã file của Windows
+/** Các file cất đăng nhập của mọi instance ở thư mục nhà `home`, kể cả bản sao lưu, theo `idOf`: nhận ra một liên kết cứng tới chúng. @param {string} home @returns {Set<string>} */
+export function loginFiles(home) {
+  /** @type {Set<string>} */ const out = new Set();
+  const list = (/** @type {string} */ d) => { try { return fs.readdirSync(d); } catch { return []; } };
+  for (const d of [home, ...list(home).filter((n) => /^\.claude(-|$)/i.test(n)).flatMap((n) => [path.join(home, n), path.join(home, n, 'backups')])])
+    for (const n of list(d)) if (/^\.(claude|credentials)\.json/i.test(n)) try { out.add(idOf(fs.statSync(path.join(d, n), { bigint: true }))); } catch {}
+  return out;
+}

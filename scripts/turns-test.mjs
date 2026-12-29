@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the list of turns on a card (src/turns.js): node scripts/turns-test.mjs
 import assert from 'node:assert/strict';
-import { rejoin, rewinds, ownCommand, enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
+import { repick, rejoin, rewinds, ownCommand, enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
 
 // /rewind: mới nhất trước; nhánh mọc từ lượt ngay trước câu được chọn; câu đầu là cuộc trò chuyện mới, trừ khi trước nó còn chuyện nằm ngoài card
 { const T = [{ id: '1', text: 'a', atts: [] }, { id: '2', text: '/compact', atts: [] }, { id: '3', text: 'c', atts: [{}] }], ids = c => rewinds(c).map(t => [t.id, t.after]);
@@ -156,6 +156,22 @@ const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', bo
     ['chưa có lượt nào (xem thử hiệu ứng)', { turns: [] }, false],
     ['card không có lượt (ghi chú, tài liệu)', { turns: undefined }, false],
   ]) assert.equal(resumable({ ...R, ...patch }), want, name);
+}
+{ // đổi chip: backend không giữ được (mất kết nối, tab khác đang dùng) thì chip về mức backend đang giữ
+  const make = f => ({ cfg: { model: 'opus', mode: 'bypass', effort: 'low', folder: '/x' }, ...f }), no = () => Promise.reject(new Error('mất kết nối')), yes = async () => {};
+  const go = []; const wait = cfg => new Promise((ok, bad) => go.push({ cfg, ok, bad }));
+  let c = make(), p = repick(c, { mode: 'ask' }, no); assert.equal(c.cfg.mode, 'ask', 'hiện ngay lúc bấm'); await assert.rejects(p, /mất/);
+  assert.deepEqual(c, make(), 'bị từ chối: về mức cũ, không để lại gì trên card');
+  await repick(c, { mode: 'ask', model: 'haiku' }, yes); assert.deepEqual([c.cfg.mode, c.cfg.model, c.kept], ['ask', 'haiku', undefined]);
+  c = make({ lowered: true }); c.cfg.mode = 'ask'; p = repick(c, { mode: 'edits' }, no); assert.equal(c.lowered, undefined); await assert.rejects(p); assert.deepEqual([c.cfg.mode, c.lowered], ['ask', true], 'lời báo hạ quyền trở lại cùng chip');
+  // đổi liên tiếp: lần đầu được, lần hai bị từ chối → về lần đầu. Lần đầu bị từ chối, lần hai được → giữ lần hai. Cả hai bị từ chối → về gốc
+  for (const [a, b, want] of [['ok', 'bad', 'edits'], ['bad', 'ok', 'plan'], ['bad', 'bad', 'bypass'], ['ok', 'ok', 'plan']]) {
+    c = make(); go.length = 0; const all = [repick(c, { mode: 'edits' }, wait), repick(c, { mode: 'plan' }, wait)];
+    assert.deepEqual(go.map(g => g.cfg.mode), ['edits', 'plan'], 'mỗi tin mang mức của lần bấm đó');
+    go[0][a](); await all[0].catch(() => {}); assert.equal(c.cfg.mode, 'plan', 'còn lần sau đang đi: chip chưa động'); go[1][b](); await all[1].catch(() => {});
+    assert.deepEqual([c.cfg.mode, 'kept' in c], [want, false], a + ' rồi ' + b);
+  }
+  c = make(); p = repick(c, { mode: 'ask' }, wait.bind(null)); c.cfg.mode = 'edits'; go.at(-1).bad(new Error('x')); await assert.rejects(p); assert.equal(c.cfg.mode, 'edits', 'kế hoạch vừa duyệt đổi chế độ trong lúc chờ: không đè');
 }
 finish(card(), 'done'); // chưa có lượt nào: không làm gì
 console.log('turns: ok');
