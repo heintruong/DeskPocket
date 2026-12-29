@@ -77,11 +77,18 @@ try {
     await mouse('mouseReleased', x + dx, y + dy, 0, 0);
   };
   const center = sel => ev(`(()=>{const e=${sel};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
-  const clickOn = async (sel, mod) => {
-    // chờ tới khi phần tử thật sự nằm trên cùng ở chỗ sẽ bấm (màn hình chào, hiệu ứng hiện ra)
-    await until(`(()=>{const e=${sel};if(!e)return false;const r=e.getBoundingClientRect(),t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!t&&(e===t||e.contains(t))})()`, 'bấm được: ' + sel);
-    const p = await center(sel); await click(p[0], p[1], mod);
+  // Chỗ bấm của một phần tử: chờ tới khi nó hiện, nằm trên cùng ở chỗ đó và **đứng yên** STILL ms liền (menu đang nảy ra, card đang dài thêm, màn hình chào).
+  // Xét từng khung hình ngay trong trang rồi trả luôn tọa độ: đo xong mới hỏi lại vị trí thì nó đã dời, và cú bấm rơi vào nút bên cạnh
+  const STILL = 250;
+  const still = async sel => {
+    const p = await ev(`new Promise((ok,no)=>{const t0=performance.now();let e0,k0,at;(function look(){try{
+      const e=${sel},r=e?.getBoundingClientRect(),x=r&&r.left+r.width/2,y=r&&r.top+r.height/2,t=e&&document.elementFromPoint(x,y),k=t&&e.contains(t)?[r.left,r.top,r.width,r.height].join():'',now=performance.now();
+      if(!k||e!==e0||k!==k0){e0=e;k0=k;at=now}else if(now-at>=${STILL})return ok([x,y]);
+      if(now-t0>20000)return ok(null);requestAnimationFrame(look)}catch(e){no(e)}})()})`);
+    if (!p) throw new Error('chờ quá lâu: bấm được: ' + sel);
+    return p;
   };
+  const clickOn = async (sel, mod) => { const p = await still(sel); await click(p[0], p[1], mod); };
   const key = async (key, code, vk, mod = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, modifiers: mod }); };
   const type = text => send('Input.insertText', { text });
   const shot = async name => writeFileSync(join(out, name + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
@@ -102,7 +109,7 @@ try {
   const split = `[...document.querySelectorAll('.card button')].find(b=>b.textContent.trim()==='Tách ra')`;
   await until(`!!document.querySelector('.menu .mi')||!!${split}`, 'menu thư mục hoặc card'); // hồ sơ mới: lần gửi đầu tiên hỏi thư mục làm việc trước
   if (await ev(`!!document.querySelector('.menu .mi')`)) await clickOn(`document.querySelector('.menu .mi')`);
-  await until(`!!${split}`, 'nút Tách ra', 40000);
+  await until(`${split}?.closest('.card').dataset.status==='done'`, 'nút Tách ra, lượt đã xong', 40000); // lượt còn chạy thì card còn dài ra và nút còn dời
   await clickOn(split);
   await until(`document.querySelectorAll('.card.work').length>=2`, 'card con');
   await sleep(1500);
@@ -196,8 +203,8 @@ try {
     await shot(name);
   };
   await clickOn(`[...document.querySelectorAll('.card.work button')].find(b=>(b.title||b.getAttribute('aria-label'))==='Đóng')`);
-  await until(`!!document.querySelector('[data-hold]')`, 'nút giữ để cất'); await sleep(300);
-  const h = await center(`document.querySelector('[data-hold]')`);
+  await until(`!!document.querySelector('[data-hold]')`, 'nút giữ để cất');
+  const h = await still(`document.querySelector('[data-hold]')`);
   await mouse('mouseMoved', h[0], h[1], 0, 0); await mouse('mousePressed', h[0], h[1], 0, 1);
   await until(`!document.querySelector('#tb-closed').hidden`, 'nhánh vào Đã đóng'); await mouse('mouseReleased', h[0], h[1], 0, 0); await sleep(1200);
   await inShut('10-da-dong-toi');
