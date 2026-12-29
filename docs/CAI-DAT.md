@@ -48,6 +48,8 @@ claude mcp add --scope user tên-máy-chủ -e TÊN_BIẾN=giá_trị '--' node 
 
 Card mới dùng được ngay, không phải khởi động lại DeskPocket. Dùng công cụ nào, lấy task ở đâu thì ghi trong `CLAUDE.md` của dự án: Claude đọc nó khi card mở ở thư mục đó. `CLAUDE.md` và skill riêng của bạn (`~/.claude/CLAUDE.md`, `~/.claude/skills`) cũng có tác dụng trong mọi card, như ở terminal.
 
+Một skill riêng không hiện trong card, hay thiếu file phụ, thì xem cửa sổ dòng lệnh đang chạy DeskPocket: ở đó có một dòng nêu tên skill và lý do. Skill bị bỏ khi có hơn 10.000 mục hoặc quá 200 MB (thường vì `node_modules` nằm trong skill), hoặc khi `SKILL.md` là symlink trỏ ra ngoài thư mục của skill. File phụ trỏ ra ngoài hay không đọc được thì chỉ file đó bị bỏ.
+
 ### Xem trình duyệt khi agent test (không bắt buộc)
 
 Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì bấm và gõ được. Cần cài tiện ích DeskPocket một lần:
