@@ -142,3 +142,13 @@ Sáu phát hiện đều đúng với code và đã sửa:
 | Trình đọc màn hình có thể không đọc câu gợi ý | Hiện khung trước, đặt chữ ở khung hình sau; chữ không đổi thì không đặt lại |
 
 Đã thử lại trên `?mock`: hai dòng cùng hiện ở sáng và tối, đợt đi vắng mới, `Enter` thật, hai tab thật (bật ở tab này, tab kia ẩn lời gợi ý, công tắc đổi theo và không ghi đè). **Chưa kiểm:** VoiceOver hay trình đọc màn hình khác.
+
+### Thử trên Chrome thật (30/12, chủ dự án đồng ý)
+
+Chrome 159 trên Mac, `?mock` ở `http://localhost:5194`, lái bằng `bsk` vì Claude in Chrome không nối được. Tab chạy trong cửa sổ nền nên thật sự bị ẩn (`visibilityState` là `hidden`), quyền và `Notification` là thật.
+
+**Đã thấy:** địa chỉ mới có quyền `default`; một việc xong lúc tab ẩn thật thì khi quay lại lời gợi ý hiện (phần "quay lại" vẫn giả lập, vì cửa sổ nền không lên trước được); bấm thật vào **Bật thông báo** thì Chrome trả `default`, app nói "Chưa bật thông báo…", không hỏi lại, công tắc vẫn tắt; console không lỗi.
+
+**Chưa thấy, phải có người bấm:** bảng hỏi quyền là của Chrome, nằm ngoài trang nên công cụ lái trang không thấy và không bấm được. Vì vậy chưa thử Cho phép, Chặn, và thông báo thật của cả ba loại.
+
+**Lưu ý khi thử bằng mock:** kịch bản mock chạy bằng hẹn giờ của trang, mà Chrome làm chậm hẹn giờ của tab ẩn (rất chậm sau 5 phút), nên việc giả lâu xong hơn. Đó là giới hạn của mock.
