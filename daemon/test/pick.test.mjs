@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createAccounts } from '../accounts.js';
 
@@ -134,4 +135,17 @@ test('17: đóng rồi mở lại từ "Đã đóng": mức vừa chọn, qua lu
     const { w } = await ran(CFG); await w.pick('d1', { ...PICKED, mode }); const { id } = await w.s.close({ card: 'd1' }); w.out.length = 0;
     assert.deepEqual(await w.s.reopen({ item: id }), OK); const { cfg } = w.out.find(m => m.t === 'restore').data; assert.deepEqual([cfg.mode, cfg.model], [want, 'sonnet']); await w.shut();
   }
+});
+
+test('21: card ở bản riêng đổi chip như card thường; thư mục vẫn là bản riêng', async () => {
+  const h = home(), repo = tmp(), git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'một'); git('init', '-q'); git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  const w = await h.open(); assert.deepEqual(await w.ask('một', { ...WIDE, folder: repo, apart: true }), OK); await w.status('d1', 'done'); await w.a.idle();
+  const { apart, folder } = (m => ({ apart: m.data.apart, folder: m.folder }))(w.out.find(m => m.t === 'root')), want = { ...PICKED, folder };
+  assert.ok(folder !== repo && apart.from === repo, folder);
+  for (const other of [repo, null, '/nơi khác']) assert.deepEqual(await w.pick('d1', { ...PICKED, folder: other, apart: false }), OK);
+  const d = await w.reload(); assert.deepEqual([d.cfg, d.apart, h.calls.length], [want, apart, 1]);
+  await w.prompt('d1', 'hai', d.cfg); await w.status('d1', 'done'); await w.a.idle(); assert.equal(h.calls.at(-1).options.cwd, folder);
+  await w.pick('d1', { ...PICKED, mode: 'bypass' }); await w.shut();
+  const x = await h.open(), r = x.out.find(m => m.t === 'restore').data; assert.deepEqual([r.cfg, r.apart, r.lowered], [want, apart, true]); await x.shut();
 });
