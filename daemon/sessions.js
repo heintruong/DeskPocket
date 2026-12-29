@@ -580,11 +580,11 @@ export async function probeAccount(query, measure = null) {
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
- * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `refused`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
+ * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `rated`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, refused?: (info: any) => void}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, refused = () => {} }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {} }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -1032,7 +1032,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
-          if (m.type === 'rate_limit_event') refused(m.rate_limit_info);
+          if (m.type === 'rate_limit_event') rated(m.rate_limit_info);
           if (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init')) begun = true;
           if (m.type === 'system' && m.subtype === 'init') {
             e.taken = true;

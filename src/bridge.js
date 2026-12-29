@@ -61,7 +61,8 @@ function status(patch) {
 }
 const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, saved: notes.get(a.id) ?? null, savedClosed: boxNotes.get(a.id) ?? null }))); };
 function setAccounts(list) {
-  accts = list; checked.clear();
+  for (const a of list) if (a.auth !== accts?.find(x => x.id === a.id)?.auth) checked.delete(a.id); // chỉ khi đăng nhập đổi: danh sách còn được gửi lại sau mỗi lần đo mức dùng
+  accts = list;
   const has = id => list.some(a => a.id === id);
   for (const [k, c] of byId) if (!has(c.desk)) { byId.delete(k); idOf.delete(c); } // tab đã bị xóa: daemon đã bỏ card của nó
   for (const m of [shown, looks, notes, read, shut, boxNotes, boxRead]) for (const id of [...m.keys()]) if (!has(id)) m.delete(id);

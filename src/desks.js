@@ -14,11 +14,10 @@ export const dotStyle = a => { const c = COLORS.includes(a?.color) ? a.color : '
 const NEAR = 75, STALE = 3600_000; // từ bao nhiêu phần trăm thì tab hiện con số · khung không có giờ đặt lại: số đo dùng được bao lâu (ms)
 const two = n => String(n).padStart(2, '0');
 const hm = d => `${two(d.getHours())}:${two(d.getMinutes())}`, dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
-/** Lúc `ms`: cùng ngày với `now` thì "19:20", khác ngày thì "07:00 31/12". `short` (chỗ hẹp trên tab): còn dưới một ngày thì chỉ giờ, xa hơn thì chỉ ngày. */
+/** Lúc `ms`: cùng ngày với `now` thì "19:20", khác ngày thì "07:00 31/12". `short` (chỗ hẹp trên tab): khác ngày thì chỉ ngày, trừ khi còn dưới 12 giờ: "00:38" lúc 22:38 không thể đọc nhầm là giờ đã qua. */
 export function clock(ms, now, short = false) {
-  const d = new Date(ms);
-  if (short) return ms - now < 24 * 3600_000 ? hm(d) : dm(d);
-  return d.toDateString() === new Date(now).toDateString() ? hm(d) : `${hm(d)} ${dm(d)}`;
+  const d = new Date(ms), today = d.toDateString() === new Date(now).toDateString();
+  return today || (short && ms - now < 12 * 3600_000) ? hm(d) : short ? dm(d) : `${hm(d)} ${dm(d)}`;
 }
 /** Những gì còn đúng lúc `now` → {level: null|'ok'|'near'|'full', used, until, rows}. Trong một khung mức dùng chỉ tăng, nên số cũ vẫn là mức tối thiểu tới giờ
  *  đặt lại; qua giờ đó thì bỏ khung, không đoán là 0. Giới hạn riêng của một model chỉ nằm ở `rows`: hết nó thì tài khoản vẫn dùng được. */

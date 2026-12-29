@@ -62,6 +62,7 @@ assert.equal(notice(on, { auth: false, saved: 'corrupt' }).action, 'login', 'ch�
   assert.deepEqual(sum(use(win('five_hour', 100, null))), ['full', 100, null, ['five_hour']]);
   assert.deepEqual([clock(at(29, 19, 20), NOW), clock(at(31, 7), NOW), clock(at(31, 7), NOW, true), clock(at(29, 16, 5), NOW, true)], ['19:20', '07:00 31/12', '31/12', '16:05']);
   assert.deepEqual([clock(at(30, 0, 38), at(29, 22, 38), true), clock(at(30, 0, 38), at(29, 22, 38))], ['00:38', '00:38 30/12'], 'tối muộn: hai tiếng nữa thì ghi giờ, không ghi "30/12"');
+  assert.deepEqual([at(30, 12, 30), at(30, 0, 59), at(30, 1), at(29, 23, 59)].map(t => clock(t, at(29, 13), true)), ['30/12', '00:59', '30/12', '23:59'], 'khác ngày và còn từ 12 giờ thì ghi ngày: "12:30" lúc 13:00 đọc như giờ đã qua');
 
   const tab = (limits, more) => tabsHtml([{ ...A, auth: true, limits, ...more }], 'khác', {}, NOW), bare = tab(null);
   assert.ok(!/ use|class="tu"|--u/.test(bare), 'chưa có số: tab như cũ');
@@ -77,8 +78,11 @@ assert.equal(notice(on, { auth: false, saved: 'corrupt' }).action, 'login', 'ch�
   assert.match(page(null), /Chưa có số/); assert.match(page(use()), /không báo giới hạn gói/); assert.match(page({ at: 1, windows: [win('five_hour', 5, 2)] }), /Chưa có số/, 'số đã hết hiệu lực');
   t = page(use(win('five_hour', 42), week(100), win('model', 30, at(31, 7), '<b>x')));
   assert.ok(t.includes('Đặt lại lúc 19:20') && t.includes('Đã hết') && t.includes('Tuần, riêng &lt;b&gt;x') && !t.includes('<b>x') && t.includes('Đo lúc 14:05'));
-  // chỉ nói về chính tài khoản đó: không câu nào gợi ý đổi tài khoản để né giới hạn
-  for (const l of [null, use(), use(win('five_hour', 82)), use(win('five_hour', 100), week(100))]) assert.doesNotMatch(tab(l) + page(l), /tab khác|tài khoản khác|chuyển|còn trống|nâng gói|đổi sang/i);
+  // chỉ nói về chính tài khoản đó: không câu nào gợi ý đổi tài khoản để né giới hạn. Câu lỗi trên card: daemon/test/translate.test.mjs
+  const me = l => ({ ...A, auth: true, email: 'a@b.c', plan: 'Pro', models: [], folders: [], login: null, error: null, limits: l }), cfg = { model: [], mode: [], effort: [] };
+  const all = (l, now) => tab(l) + page(l) + notice({ connected: true }, me(l), now).text + settingsHtml(me(l), [me(l), { ...me(l), id: 'claude-b', email: 'khac@b.c' }], {}, cfg);
+  assert.match(all(use(week(100)), NOW), /chạm giới hạn dùng Claude/);
+  for (const l of [null, use(), use(win('five_hour', 82)), use(win('five_hour', 100), week(100)), use(win('other', 100))]) assert.doesNotMatch(all(l, NOW), /(tab|tài khoản|instance) khác|chuyển|còn trống|nâng gói|đổi sang/i);
 }
 
 /* trang Tài khoản */

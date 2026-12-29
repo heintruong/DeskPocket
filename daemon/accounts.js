@@ -15,7 +15,7 @@ import { createSaved } from './saved.js';
 import { goodId, WIN } from './paths.js';
 import { fixedEmpty } from './rundir.js';
 import { readServers, createTrust } from './mcp.js';
-import { askUsage, fromUsage, refused } from './limits.js';
+import { askUsage, fromUsage, measured, rated } from './limits.js';
 
 export { FALLBACK, goodId };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -80,7 +80,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, limits: null, asked: 0, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), refused: (/** @type {any} */ info) => heard(a, refused(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), rated: (/** @type {any} */ info) => heard(a, rated(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
     accts.set(id, a);
     return a;
   }
@@ -136,16 +136,16 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   /** Phát bàn đã lưu của `a` cho trang đang nối. @param {Acct} a */
   const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play(a.sessions.codeOf)) emit({ ...m, acct: a.id }); publish(); }); // bản lưu đọc xong thì mới biết các thư mục gần đây
 
-  /** @param {Acct} a @param {Acct['limits']} l null: không biết thêm gì */
+  /** @param {Acct} a @param {Acct['limits']} l */
   function heard(a, l) {
-    if (!l || l === a.limits || accts.get(a.id) !== a) return;
+    if (l === a.limits || accts.get(a.id) !== a) return;
     a.limits = l;
     publish();
   }
   /** Hỏi mức dùng của `a` qua `q` đang mở. `after`: chờ tới khi biết `q` là của tài khoản nào; trả false thì bỏ. @param {Acct} a @param {any} q @param {Promise<boolean>} [after] */
   async function measure(a, q, after) {
     const from = a.asked = Date.now(), l = fromUsage(await askUsage(q), from);
-    if (await (after ?? true) && !(a.limits && a.limits.at > from)) heard(a, l); // trong lúc hỏi đã có tin mới hơn (vừa bị từ chối): giữ tin đó
+    if (await (after ?? true) && l && !(a.limits && a.limits.at > from)) heard(a, measured(a.limits, l)); // trong lúc hỏi đã có tin mới hơn (vừa bị từ chối): giữ tin đó
   }
 
   /** Hỏi Claude Code về tài khoản này. Lần hỏi sau thắng lần trước; không hỏi được thì giữ điều đã biết. @param {Acct} a */

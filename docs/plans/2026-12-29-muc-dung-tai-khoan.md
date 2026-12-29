@@ -5,7 +5,7 @@
 ## Cần chủ dự án xem khi duyệt
 
 1. **Tab hiện gì?** Đề xuất: một vòng mảnh quanh chấm màu của tab, đầy dần theo mức dùng. Từ 75% mới có thêm con số. Hết thì ghi "hết tới 19:20". Cách khác là luôn hiện con số: rõ hơn, nhưng tab dài ra và lúc nào cũng nhắc tới giới hạn.
-2. **Dùng một hàm SDK còn thử nghiệm được không?** Đề xuất: **được**. Đó là cách duy nhất có khai báo kiểu để hỏi phần trăm mà không tốn lượt. Anthropic ghi rõ nó có thể đổi hoặc bị bỏ. Bản SDK trong repo được ghim cứng nên nó chỉ đổi khi mình tự nâng bản, và có một bài test báo ngay lúc đó. Mất hàm thì vòng không hiện, mọi thứ khác vẫn chạy.
+2. **Dùng một hàm SDK còn thử nghiệm được không?** Đề xuất: **được**. Đó là cách duy nhất có khai báo kiểu để hỏi phần trăm mà không tốn lượt. Anthropic ghi rõ nó có thể đổi hoặc bị bỏ. Bản SDK trong repo được ghim cứng nên nó chỉ đổi khi mình tự nâng bản, và có một bài test báo ngay lúc đó. Mất hàm thì vòng không có phần trăm, mọi thứ khác vẫn chạy; "đã hết" vẫn hiện khi Claude từ chối và tự gỡ khi Claude cho chạy lại.
 
 Plan bên dưới viết theo đề xuất. Đồng ý cả hai thì chỉ cần nói "duyệt".
 
@@ -33,7 +33,7 @@ Hôm nay chỉ biết khi đã chạm giới hạn: card báo lỗi, và một c
 | Chưa có số, chưa đăng nhập, hoặc tài khoản không có giới hạn gói | Như hôm nay, không vòng, không dấu hỏi | Như hôm nay |
 | Dưới 75% | Vòng mảnh quanh chấm, đầy theo mức dùng | "5 giờ: 42%, đặt lại 19:20. Tuần: 61%, đặt lại 07:00 31/12." |
 | Từ 75% | Thêm con số nhỏ màu `muted` sau tên: "82%" | Như trên |
-| Đã hết | Vòng đầy, chấm nhạt đi, chữ nhỏ "hết tới 19:20" (còn hơn một ngày: "hết tới 31/12") | "5 giờ: đã dùng hết, đặt lại 19:20." rồi các khung còn lại |
+| Đã hết | Vòng đầy, chấm nhạt đi, chữ nhỏ "hết tới 19:20" (khác ngày và còn từ 12 giờ: "hết tới 31/12") | "5 giờ: đã dùng hết, đặt lại 19:20." rồi các khung còn lại |
 
 - Vòng lấy khung **đầy hơn** trong hai khung 5 giờ và tuần. Giới hạn riêng của một model không tính vào vòng: hết phần Opus thì tài khoản vẫn dùng được model khác.
 - Vòng dùng màu của chính tài khoản (`--ct`) trên nền `hair`, ở mọi mức. Không chuyển vàng hay đỏ: `butter` là "Chờ bạn", `rose` là "Lỗi" (DESIGN mục 4), và hàng tab không nên thành đèn báo động. Vòng đứng yên, không nhấp nháy.
@@ -85,7 +85,8 @@ Event hôm nay còn mang `unifiedWindows` có đủ hai khung, nhưng cả `sdk.
 
 **Chưa biết, không đoán:**
 
-- `status` là gì khi tài khoản đang chạy bằng tín dụng mua thêm.
+- `status` là gì khi tài khoản đang chạy bằng tín dụng mua thêm. Nếu là `allowed` thì chữ "hết" bị gỡ ở đầu lượt rồi có thể hiện lại sau lần đo.
+- `seven_day_overage_included` là khung của cả tài khoản hay của vài model: `sdk.d.ts` chỉ nêu tên, và chỗ gần nhất (`model_scoped`) nhắc "overage-included-models allowlist" mà không nói hai thứ là một. Tạm ghi là `other`, nên tab hiện "hết"; chạy được bằng model khác thì chữ đó tự gỡ.
 - Hỏi mức dùng dày quá thì có bị chặn không. Vì vậy có giãn cách 60 giây.
 - Hàm hỏi riêng trả gì đúng lúc đã chạm giới hạn. Chưa gặp `rejected` thật, và không cố chạy cho tới đó.
 
@@ -95,7 +96,7 @@ Event hôm nay còn mang `unifiedWindows` có đủ hai khung, nhưng cả `sdk.
 
 1. Lúc `probeAccount` hỏi tài khoản: daemon khởi động, trang nối vào sau hơn một giờ, đăng nhập xong, bấm Kiểm tra lại. Email, gói, model được gửi **trước**; mức dùng về sau, chờ tối đa 8 giây rồi thôi, nên màn hình đăng nhập không chậm đi.
 2. Sau mỗi lượt, cùng lúc với `getContextUsage` và chung mức chờ 5 giây đang có. Mỗi tài khoản cách nhau ít nhất 60 giây.
-3. Khi có `rate_limit_event` `rejected`: ghi ngay khung đó là đã hết. Các `status` khác thì bỏ qua, vì số đúng tới ngay sau lượt.
+3. Khi có `rate_limit_event` `rejected`: ghi ngay khung đó là đã hết. Khi có `allowed` hay `allowed_warning`: gỡ ngay các khung đang ghi hết của cả tài khoản, vì lần đo sau có thể còn cách 60 giây, hoặc không bao giờ tới nếu SDK mất hàm.
 
 **Đường đi của dữ liệu:** mỗi phần tử của `accounts` có thêm `limits`:
 
@@ -114,7 +115,7 @@ limits: { at, windows: [{ kind: 'five_hour'|'seven_day'|'model'|'other', name: s
 
 | File | Đổi gì |
 |---|---|
-| `daemon/limits.js` (mới) | Hai hàm thuần `fromUsage`, `refused` theo bảng dưới. Tên hàm thử nghiệm của SDK chỉ xuất hiện ở đây |
+| `daemon/limits.js` (mới) | Ba hàm thuần `fromUsage`, `rated`, `measured` theo bảng dưới. Tên hàm thử nghiệm của SDK chỉ xuất hiện ở đây |
 | `daemon/sessions.js`, `daemon/translate.js`, `daemon/accounts.js` | Hỏi ở hai chỗ trên, giữ `limits` theo tài khoản, bỏ `limitState`; câu báo có ngày |
 | `src/wire.js`, `src/bridge.js` | `accounts` có `limits`, bỏ `status` |
 | `src/desks.js` | `usageOf`, `clock` (thuần), vòng và chữ trong `tabsHtml`, mục Mức dùng, `notice` đọc dạng mới |
@@ -143,7 +144,7 @@ limits: { at, windows: [{ kind: 'five_hour'|'seven_day'|'model'|'other', name: s
 | 12 | `model_scoped` có `display_name` trống hoặc không phải chuỗi · dài 200 ký tự · 20 dòng | bỏ dòng · cắt còn 40 ký tự · giữ 8 dòng đầu |
 | 13 | Có `extra_usage`, `seven_day_oauth_apps` và khóa lạ | bỏ qua |
 
-### Bảng `refused(old, info, now)`
+### Bảng `rated(old, info, now)`
 
 `info` là `rate_limit_info`.
 
@@ -154,8 +155,22 @@ limits: { at, windows: [{ kind: 'five_hour'|'seven_day'|'model'|'other', name: s
 | 3 | `rejected` `seven_day_opus` | khung `model` "Opus" đã hết |
 | 4 | `rejected`, `rateLimitType` thiếu, lạ, `overage` hoặc `seven_day_overage_included` | khung `other` đã hết |
 | 5 | `rejected` `five_hour`, thiếu `resetsAt` | giữ `resets` cũ của khung đó, không có thì `null` |
-| 6 | `allowed`, `allowed_warning` | trả đúng `old` |
+| 6 | `allowed`, `allowed_warning`, `old` có khung cả tài khoản đã hết (kể cả `other`) | bỏ mọi khung đó, `at` giữ nguyên; không còn khung nào thì `null` (chưa biết) |
+| 6b | `allowed`, `allowed_warning`, chỉ khung của một model đã hết | giữ, trừ khi tin nói đúng khung đó |
+| 6c | `allowed`, `allowed_warning`, không khung nào hết | trả đúng `old` |
 | 7 | `info` là `null` hoặc `{}` | trả đúng `old` |
+
+### Bảng `measured(old, l)`
+
+Kết quả đo `l` thay cho `old`. Hàm hỏi riêng không bao giờ nói về khung `other`.
+
+| # | Đầu vào | Kết quả |
+|---|---|---|
+| 1 | `old` không có khung `other` đang hết | `l` |
+| 2 | `other` đang hết, chưa tới giờ đặt lại | `l` thêm khung đó |
+| 3 | `other` đang hết, đã tới giờ đặt lại | `l` |
+| 4 | `other` đang hết, không có giờ đặt lại, ghi cách đây dưới 1 giờ | `l` thêm khung đó, `at` giữ của `old` để đo lại không gia hạn cho nó |
+| 5 | Như 4, đã 1 giờ | `l` |
 
 ### Bảng hành vi của daemon (với `query` giả)
 
@@ -174,6 +189,9 @@ limits: { at, windows: [{ kind: 'five_hour'|'seven_day'|'model'|'other', name: s
 | 11 | Hai tab, một tab bị từ chối | chỉ `limits` của tab đó đổi |
 | 12 | Event `rejected`, `result` lỗi | card Lỗi, `limits` có khung đã hết |
 | 13 | Event `rejected`, `result` thành công | card Xong, có câu trả lời |
+| 13b | Event `rejected` kèm lỗi của Claude (`billing_error`…), `result` ghi thành công | card Lỗi |
+| 13c | Bị từ chối, lượt sau `allowed`; SDK mất hàm, hàm luôn lỗi, hoặc chưa đủ 60 giây | "hết" được gỡ, `accounts` gửi đúng một lần |
+| 13d | Bị từ chối, không rõ khung | vẫn là hết sau lần đo cuối lượt, dù đo lại ngay hay chưa |
 | 14 | Trang nối lại | `welcome` mang đủ `limits` |
 | 15 | Bản SDK đang cài | còn đúng tên hàm thử nghiệm; mất thì test đỏ khi nâng bản |
 
@@ -203,7 +221,7 @@ Trả `{level: null|'ok'|'near'|'full', used, until, rows}`. `until` là ms ho�
 | 10 | Chỉ có khung `other` đã hết | `full` |
 | 11 | Đã hết, không có giờ đặt lại | `full`, `until: null`, tab ghi "hết" |
 
-`clock(ms, now)`: cùng ngày "19:20"; khác ngày "07:00 31/12"; trên tab, còn dưới một ngày thì chỉ ghi giờ, xa hơn thì chỉ ghi "31/12". Tên model là dữ liệu ngoài nên phải escape.
+`clock(ms, now)`: cùng ngày "19:20"; khác ngày "07:00 31/12"; trên tab, khác ngày và còn từ 12 giờ thì chỉ ghi "31/12", còn lại thì chỉ ghi giờ. Tên model là dữ liệu ngoài nên phải escape.
 
 ### Bản mock (`?mock`)
 
@@ -242,7 +260,9 @@ Làm trong một phiên, hai bước: daemon và hợp đồng trước, giao di
 - Daemon thật với Haiku trên macOS (bàn lưu ở thư mục tạm): số có ngay khi mở, khớp `/usage` của Claude Code cả phần trăm lẫn giờ đặt lại; xong một lượt thì "Đo lúc" đổi mà ô chọn Model đang được chọn không bị dựng lại; tải lại trang số vẫn còn.
 - Windows (Dev PC): hỏi mức dùng thật một lần, có số sau 1,4 giây; `node scripts/ui-check.mjs` qua hết 15 bước, thấy vòng trong ảnh.
 
-**Khác với plan lúc duyệt:** trên tab, giờ đặt lại còn dưới một ngày thì ghi giờ. Plan ghi ngày mỗi khi khác ngày, nên 22:38 mà hai tiếng nữa đặt lại thì tab ghi "hết tới 30/12", đọc như phải chờ cả ngày.
+**Khác với plan lúc duyệt:** trên tab, giờ đặt lại còn dưới 12 giờ thì ghi giờ dù đã sang ngày khác. Plan ghi ngày mỗi khi khác ngày, nên 22:38 mà hai tiếng nữa đặt lại thì tab ghi "hết tới 30/12", đọc như phải chờ cả ngày.
+
+**Sửa sau review độc lập (29/12):** "đã hết" tự gỡ khi Claude cho chạy lại; khung không rõ tên không bị lần đo cuối lượt xóa mất; lỗi kèm tin bị từ chối luôn là Lỗi; trang không nhờ hỏi lại đăng nhập sau mỗi lần đo; giờ trên tab không đọc nhầm thành giờ đã qua; tab không rộng thêm vì vòng; bài chặn lời gợi ý quét thêm thông báo kết nối, cả trang Tài khoản và câu lỗi trên card.
 
 **Chưa kiểm được:** chạm giới hạn thật, và tài khoản có tín dụng mua thêm; hai ca này chỉ có `query` giả. Chưa nghe bằng trình đọc màn hình, mới xem nhãn.
 

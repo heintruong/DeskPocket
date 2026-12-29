@@ -140,7 +140,7 @@ export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hi
       emit({ t: 'log', card, line: '✕ Đã dừng' });
     } else if (assistantError === 'authentication_failed') {
       update({ status: 'error', busy: null, error: AUTH_ERROR });
-    } else if (assistantError === 'rate_limit' || (m.is_error && limits?.status === 'rejected')) { // Claude đã trả lời xong thì vẫn là xong, dù giữa lượt có tin bị từ chối
+    } else if (assistantError === 'rate_limit' || (limits?.status === 'rejected' && (m.is_error || assistantError))) { // bị từ chối mà Claude vẫn trả lời xong, không lỗi nào, thì là xong
       update({ status: 'error', busy: null, error: rateMessage() });
     } else if (m.is_error) {
       update({ status: 'error', busy: null, error: cut(hide(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.')), 160) });

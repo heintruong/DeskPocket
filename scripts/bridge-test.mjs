@@ -234,6 +234,10 @@ sent = [];
 got('update', { card: 'd2', patch: { status: 'done', body: 'x' } });
 got('update', { card: W, patch: { status: 'done', body: 'x' } }); got('update', { card: W, patch: { body: 'y' } }); await tick();
 assert.deepEqual(sent.map(m => [m.t, m.acct]), [['acct-check', B]]);
+// danh sách gửi lại vì mức dùng vừa đo, đăng nhập không đổi: không hỏi lại lần nữa; đăng nhập đổi thì lần sau lại được hỏi
+const off = o => got('accounts', { list: [two[0], { ...two[1], ...o }] }), say = async () => { got('update', { card: W, patch: { body: 'z' } }); await tick(); return sent.length; };
+off({ limits: USED }); assert.equal(await say(), 1);
+off({ auth: true }); assert.equal(await say(), 1); off({ auth: false }); assert.equal(await say(), 2);
 got('accounts', { list: [two[0], acct(B)] });
 assert.deepEqual(dl.map(a => [a.auth, a.limits]), [[true, USED], [true, null]]);
 

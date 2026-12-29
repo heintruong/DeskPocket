@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ASK, askUsage, fromUsage, refused } from '../limits.js';
+import { ASK, askUsage, fromUsage, measured, rated } from '../limits.js';
 import { createAccounts } from '../accounts.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
 
@@ -34,16 +34,38 @@ test('fromUsage: hai khung, giới hạn riêng từng model, dữ liệu hỏng
   assert.deepEqual(of({ five_hour: w(1), extra_usage: { utilization: 90 }, seven_day_oauth_apps: w(80), tangelo: w(70) }), [win('five_hour', 1)]);
 });
 
-test('refused: khung bị từ chối là đã hết, khung khác giữ nguyên', () => {
+test('rated, bị từ chối: khung bị từ chối là đã hết, khung khác giữ nguyên', () => {
   const no = (o) => ({ status: 'rejected', resetsAt: T / 1000, ...o }), old = { at: 1, windows: [win('five_hour', 80, { resets: 7 }), win('seven_day', 20)] };
-  assert.deepEqual(refused(null, no({ rateLimitType: 'five_hour' }), NOW), { at: NOW, windows: [win('five_hour', 100)] });
-  assert.deepEqual(refused(old, no({ rateLimitType: 'five_hour' }), NOW).windows, [win('five_hour', 100), win('seven_day', 20)]);
+  assert.deepEqual(rated(null, no({ rateLimitType: 'five_hour' }), NOW), { at: NOW, windows: [win('five_hour', 100)] });
+  assert.deepEqual(rated(old, no({ rateLimitType: 'five_hour' }), NOW).windows, [win('five_hour', 100), win('seven_day', 20)]);
   assert.equal(old.windows[0].used, 80, 'không sửa bản cũ');
-  assert.deepEqual(refused(null, no({ rateLimitType: 'seven_day_opus' }), NOW).windows, [win('model', 100, { name: 'Opus' })]);
-  for (const rateLimitType of [undefined, 'lạ', 'overage', 'seven_day_overage_included', '__proto__']) assert.deepEqual(refused(null, no({ rateLimitType }), NOW).windows, [win('other', 100)]);
-  assert.equal(refused(old, no({ rateLimitType: 'five_hour', resetsAt: undefined }), NOW).windows[0].resets, 7);
-  assert.equal(refused(null, no({ rateLimitType: 'five_hour', resetsAt: undefined }), NOW).windows[0].resets, null);
-  for (const i of [{ status: 'allowed' }, { status: 'allowed_warning', rateLimitType: 'five_hour' }, null, {}]) assert.equal(refused(old, i, NOW), old);
+  assert.deepEqual(rated(null, no({ rateLimitType: 'seven_day_opus' }), NOW).windows, [win('model', 100, { name: 'Opus' })]);
+  for (const rateLimitType of [undefined, 'lạ', 'overage', 'seven_day_overage_included', '__proto__']) assert.deepEqual(rated(null, no({ rateLimitType }), NOW).windows, [win('other', 100)]);
+  assert.equal(rated(old, no({ rateLimitType: 'five_hour', resetsAt: undefined }), NOW).windows[0].resets, 7);
+  assert.equal(rated(null, no({ rateLimitType: 'five_hour', resetsAt: undefined }), NOW).windows[0].resets, null);
+  for (const i of [null, undefined, {}, { status: 'lạ' }]) assert.equal(rated(old, i, NOW), old);
+});
+
+test('rated, trở lại allowed: khung đã hết của cả tài khoản được gỡ, không cần đo lại', () => {
+  const full = win('seven_day', 100), five = win('five_hour', 80), opus = win('model', 100, { name: 'Opus' }), at = (...windows) => ({ at: 1, windows });
+  for (const status of ['allowed', 'allowed_warning']) {
+    assert.deepEqual(rated(at(five, full), { status, rateLimitType: 'five_hour' }, NOW), at(five), 'gỡ cả khung mà tin không nhắc tới; `at` vẫn là lúc đo');
+    assert.equal(rated(at(full), { status }, NOW), null, 'không còn khung nào là chưa biết, không phải "không có giới hạn gói"');
+    assert.equal(rated(at(win('other', 100)), { status }, NOW), null);
+    for (const l of [null, at(), at(five)]) assert.equal(rated(l, { status, rateLimitType: 'five_hour' }, NOW), l, 'không có gì hết thì không đổi');
+    const l = at(five, opus); assert.equal(rated(l, { status, rateLimitType: 'five_hour' }, NOW), l, 'chạy được không có nghĩa là còn Opus');
+    assert.deepEqual(rated(l, { status, rateLimitType: 'seven_day_opus' }, NOW), at(five));
+  }
+});
+
+test('measured: đo lại không làm mất khung "other" đang hết, và không gia hạn cho nó', () => {
+  const l = { at: NOW, windows: [win('five_hour', 10)] }, other = (resets, hit = true) => ({ kind: 'other', name: null, used: 100, resets, hit }), old = (at, ...windows) => ({ at, windows });
+  assert.equal(measured(null, l), l);
+  assert.equal(measured(old(1, win('five_hour', 100), win('seven_day', 100), win('model', 100, { name: 'Opus' })), l), l, 'các khung khác: số đo thắng');
+  assert.deepEqual(measured(old(1, other(NOW + 1)), l), { at: NOW, windows: [...l.windows, other(NOW + 1)] });
+  assert.equal(measured(old(1, other(NOW)), l), l, 'đã tới giờ đặt lại');
+  assert.deepEqual(measured(old(NOW - 3599_999, other(null)), l), { at: NOW - 3599_999, windows: [...l.windows, other(null)] });
+  assert.equal(measured(old(NOW - 3600_000, other(null)), l), l, 'không có giờ đặt lại: một giờ');
 });
 
 test('bản SDK đang cài còn hàm hỏi mức dùng', () => {
@@ -153,4 +175,28 @@ test('bị từ chối: card lỗi, tab đó đã hết, tab khác không đổi
 test('có tin bị từ chối mà Claude vẫn trả lời xong: card xong, giữ câu trả lời', async () => {
   const { turn } = world({ script: async function* () { yield NO; yield DONE; } }), p = await turn();
   assert.deepEqual([p.status, p.body], ['done', 'xong']);
+});
+
+const rate = o => ({ type: 'rate_limit_event', rate_limit_info: o }), later = Date.now() / 1000 + 86400;
+test('hết tuần rồi chạy lại được: tab hết ghi "hết", báo đúng một lần, dù SDK mất hàm hỏi hay chưa đủ 60 giây để đo lại', async () => {
+  for (const u of [null, async () => { throw new Error('x'); }, async () => usage({ seven_day: w(100, new Date(later * 1000).toISOString()) })]) {
+    let said; const { a, out, get, turn } = world({ usage: u, script: async function* () { yield* said; } });
+    said = [rate({ status: 'rejected', rateLimitType: 'seven_day', resetsAt: later }), FAILED];
+    assert.equal((await turn()).status, 'error'); await a.idle(); assert.equal(get().limits.windows[0].hit, true);
+    said = [rate({ status: 'allowed', rateLimitType: 'five_hour' }), rate({ status: 'allowed', rateLimitType: 'five_hour' }), DONE]; out.length = 0;
+    assert.equal((await turn()).status, 'done'); await a.idle();
+    assert.deepEqual([get().limits, out.filter(m => m.t === 'accounts').length], [null, 1]);
+  }
+});
+
+test('bị từ chối mà không rõ khung nào: vẫn là hết sau lần đo cuối lượt, đo lại ngay hay chưa đều như nhau', async () => {
+  for (const gapMs of [0, 60000]) for (const rateLimitType of [undefined, 'lạ', 'overage']) {
+    let said = [DONE]; const { a, s, get, turn } = world({ gapMs, script: async function* () { yield* said; } });
+    await turn(); await a.idle(); await tick(2);
+    said = [rate({ status: 'rejected', rateLimitType, resetsAt: later }), FAILED]; await turn(); await a.idle();
+    assert.equal(s.asks.length, gapMs ? 1 : 2);
+    assert.deepEqual(get().limits.windows.map(x => [x.kind, x.hit]), [['five_hour', false], ['other', true]]);
+    said = [rate({ status: 'allowed' }), DONE]; await turn(); await a.idle();
+    assert.deepEqual(get().limits.windows.map(x => x.kind), ['five_hour']);
+  }
 });

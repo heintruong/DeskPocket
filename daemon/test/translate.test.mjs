@@ -77,6 +77,7 @@ test('rate-limit: error có giờ, khác ngày thì có cả ngày', () => {
   const now = new Date(), two = n => String(n).padStart(2, '0');
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 20), later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 7, 0);
   assert.deepEqual([said(today / 1000).status, said(today / 1000).error], ['error', 'Chạm giới hạn dùng Claude. Thử lại sau 19:20.']);
+  for (const t of [today / 1000, later / 1000, undefined]) assert.doesNotMatch(said(t).error, /(tab|tài khoản|instance) khác|chuyển|còn trống|nâng gói|đổi sang/i, 'không gợi ý đổi tài khoản, như scripts/desks-test.mjs');
   assert.equal(said(later / 1000).error, `Chạm giới hạn dùng Claude. Thử lại sau ${two(7)}:00 ngày ${later.getDate()}/${later.getMonth() + 1}.`);
 });
 
@@ -105,6 +106,15 @@ test('bỏ qua subagent, ghép nhiều khối chữ', () => {
   const { out } = run([a('một'), a('phụ', 'toolu_x'), a('hai'), { type: 'result', subtype: 'success', is_error: false, result: 'hai' }]);
   assert.equal(last(out).patch.body, 'một\n\nhai');
   assert.equal(last(out).patch.summary, 'một');
+});
+
+test('bị từ chối kèm lỗi của Claude: card là Lỗi, câu lỗi không thành câu trả lời, kể cả khi result ghi là thành công', () => {
+  for (const error of ['billing_error', 'rate_limit', 'unknown']) {
+    const { out } = run([{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', errorCode: 'credits_required' } },
+      { type: 'assistant', error, message: { content: [{ type: 'text', text: 'Credit balance is too low' }] }, parent_tool_use_id: null, uuid: 'a' },
+      { type: 'result', subtype: 'success', is_error: false, result: 'Credit balance is too low' }]);
+    assert.deepEqual([last(out).patch.status, last(out).patch.error, last(out).patch.body], ['error', 'Chạm giới hạn dùng Claude. Thử lại sau.', undefined]);
+  }
 });
 
 test('gần hết, hay bị từ chối giữa chừng mà vẫn trả lời xong: card xong, không phải lỗi', () => {
