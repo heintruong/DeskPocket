@@ -158,14 +158,14 @@ globalThis.document?.addEventListener('visibilitychange', () => { if (document.h
 
 /* ===== trình duyệt → daemon ===== */
 const post = async (msg, more) => { const m = await reply(send({ ...msg, req: ++req }, more)); if (m.t !== 'ok') throw new Error('DeskPocket gặp lỗi. Hãy thử lại.'); return m; };
-/** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã. */
+/** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã, `lost` nếu không rõ daemon đã nhận tin chưa. */
 async function reply(sent) {
   const r = await sent.catch(e => e === OFF ? OFF : null);
   if (r === OFF) throw new Error('DeskPocket đang mở ở tab khác. Bấm “Dùng ở tab này” rồi thử lại.');
-  if (!r) throw new Error('Không gửi được tới DeskPocket. Hãy thử lại.');
+  if (!r) throw Object.assign(new Error('Không gửi được tới DeskPocket. Hãy thử lại.'), { lost: true });
   if (r.status === 401) { stale(); throw new Error('DeskPocket vừa khởi động lại. Hãy tải lại trang.'); }
   const m = await r.json().catch(() => null);
-  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code });
+  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code, lost: !m });
   return m;
 }
 /** Như `fetch('/blob')` nhưng báo tiến độ: `fetch` không làm được việc đó. */
@@ -349,8 +349,12 @@ export const backend = {
   prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items, cfg: card.cfg }), // `cfg`: chip vừa đổi thì chưa câu nào mang nó tới daemon
-  /** Chip cấu hình của card vừa đổi thành `cfg`: daemon lưu lại. `keepalive`: bấm chip rồi tải lại trang ngay thì tin vẫn đi. */
-  pick: (card, cfg) => picks = picks.catch(() => {}).then(() => to(card, { t: 'pick', cfg }, { keepalive: true })),
+  /** Chip cấu hình của card vừa đổi thành `cfg`: daemon lưu lại. `keepalive`: bấm chip rồi tải lại trang ngay thì tin vẫn đi.
+   * Mất câu trả lời thì daemon có thể đã lưu rồi: gửi lại một lần (lưu hai lần cũng như một). Vẫn mất thì chip về mức cũ, và lúc nối lại daemon dựng bàn theo bản lưu. */
+  pick(card, cfg) {
+    const go = () => to(card, { t: 'pick', cfg }, { keepalive: true });
+    return picks = picks.catch(() => {}).then(go).catch(e => { if (e.lost) return go(); throw e; });
+  },
   shot: shotUrl, // địa chỉ ảnh gốc của một ảnh do công cụ trả về; có thể không còn
   // địa chỉ một file card làm ra; `at` đổi là file đã đổi. `card.id` là id của daemon, có cả khi `desk.restore` đang dựng card, trước lúc trang này ghi nó vào `idOf`
   made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,

@@ -35,8 +35,9 @@ trên chip*. Hai thứ khác nhau từ lúc người dùng đổi chip tới lú
 | 19 | Đổi chip lúc mất kết nối hoặc tab khác đang dùng bàn | Giao diện báo lý do, chip về mức cuối cùng daemon đã giữ, lời báo `lowered` cũng trở lại |
 | 20 | Hai lần đổi liên tiếp, một hoặc cả hai lần bị từ chối | Chip đứng ở lần cuối được giữ; không lần nào thì về mức ban đầu |
 | 21 | Card ở bản riêng (`apart`), `pick` kèm thư mục khác, tải lại trang rồi khởi động lại daemon | Như card thường: cấu hình mới được giữ, thư mục vẫn là bản riêng, nhãn nhánh còn nguyên, câu sau chạy ở đó |
+| 22 | Daemon đã lưu nhưng câu trả lời bị mất | Trang gửi lại một lần; tới được thì chip giữ mức mới, khớp bản lưu. Bị daemon từ chối thì không gửi lại |
 
-Ca 1–4, 6–17 và 21: `daemon/test/pick.test.mjs`. Ca 5 và 18: thêm ở `scripts/bridge-test.mjs`. Ca 19, 20: `repick` trong `scripts/turns-test.mjs`.
+Ca 1–4, 6–17 và 21: `daemon/test/pick.test.mjs`. Ca 5, 18 và 22: thêm ở `scripts/bridge-test.mjs`. Ca 19, 20: `repick` trong `scripts/turns-test.mjs`.
 
 ## Phiên bản tin
 
