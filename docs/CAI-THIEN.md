@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12, 04:40. Đã gộp vào `main` (`VERSION` 22; test qua hết trên macOS): N1, N2, N3 (đo và sửa lỗi bàn không nghỉ), L1 giai đoạn 1 và bước sandbox macOS, L2 giai đoạn 1, L3, L4 giai đoạn 1, 2 và 3a, V1, V2, V3, V5, V6, V7, V8, V9. Đang làm: L1 giai đoạn 2 (nút "Đưa về"); L4 V10 (lọc skill của dự án và cá nhân).
+**Cập nhật lần cuối:** 30/12, 05:50. Đã gộp vào `main` (`VERSION` 23; test qua hết trên macOS; bản `5a63a93` trước V10 đã qua trên Windows): N1, N2, N3, L1 giai đoạn 1 và bước sandbox macOS, L2 giai đoạn 1, L3, L4 giai đoạn 1, 2, 3a, V1 tới V3, V5 tới V10. Đang làm: L1 giai đoạn 2 (nút "Đưa về"), đã qua review và đang sửa.
 
 ## Cách dùng file này
 
@@ -38,10 +38,10 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
-| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 và bước sandbox macOS xong 30/12; đang làm giai đoạn 2 |
+| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 và bước sandbox macOS xong 30/12; giai đoạn 2 đang sửa theo review |
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
-| L4 | Lấp khoảng trống so với Claude Code | Lớn | Giai đoạn 1, 2 và 3a xong 30/12; đang làm V10 |
+| L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); hook cá nhân không làm |
 | L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
@@ -125,7 +125,7 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
   - `/clear`, `/rewind`: xong. `/clear` mở ô "Hỏi Claude" với đúng thư mục, model, chế độ của card, card cũ ở nguyên; `/rewind` mở card nhánh từ ngay trước câu được chọn, card cũ và file trên đĩa không đổi. `/new`, `/reset` làm như `/clear`, trừ khi có skill trùng tên.
   - Kèm theo: sửa một lỗi quyền có sẵn (card tách ra chép mức quyền của lần chạy trước thay vì mức đang hiện trên chip).
   - Plugin cá nhân và luật cấm của dự án (giai đoạn 3a): xong, gộp 30/12. Skill và lệnh của plugin người dùng tự cài và bật được nạp qua một bản chép có lọc (chỉ giữ các khóa đã biết; không `allowed-tools`, hook, máy chủ MCP, `bin/`, và không giữ `model`, `effort`); `permissions.deny` trong `.claude/settings.json` của dự án được cộng sau luật cấm của DeskPocket, có tác dụng cả ở bản riêng, trần 200 luật. Qua hai lượt review độc lập với Claude Code thật. Luật cấm trong `settings.local.json` và `~/.claude/settings.json`: chưa làm.
-  - V10 (skill của dự án và skill cá nhân cũng qua phép lọc, cho máy có cấu hình quản lý của công ty): plan `plans/2026-12-30-loc-skill.md` trên nhánh, phiên điều phối đã duyệt vì chỉ siết; đang code.
+  - V10 (skill của dự án và skill cá nhân cũng qua phép lọc, cho máy có cấu hình quản lý của công ty): xong, gộp 30/12 ([plan](plans/2026-12-30-loc-skill.md)). Mỗi skill của dự án giờ là một thư mục do daemon dựng: `SKILL.md` được viết lại qua phép lọc, `.claude-plugin` bị bỏ, file phụ vẫn nối về dự án. Qua review độc lập; mới thử ở trạng thái mô phỏng máy công ty, chưa thử máy thật. Đánh đổi chờ chủ dự án xem: sửa `SKILL.md` giữa lượt thì lượt sau card mới thấy; `find`, `grep -r` trong thư mục skill không còn thấy file phụ (`Glob`, `Grep`, `Read` thì vẫn thấy); skill dự án và cá nhân giữ `model`, `effort` còn plugin thì bỏ.
   - Hook cá nhân: **không làm lúc này** (chốt 29/12). Hook chạy ngoài sandbox và đổi được lệnh sau khi daemon đã xét. Xem lại khi có người cần một hook cụ thể.
 
 ### L5. Cài đặt nhẹ hơn
@@ -160,7 +160,7 @@ Không thuộc mục nào ở trên. Mỗi dòng là một việc nhỏ chờ x�
 | V7 | Danh sách "Tiếp một phiên ở terminal…" có cả phiên của app Claude desktop và phiên có thư mục không có trên máy. Chủ dự án chốt 30/12: giữ mọi phiên, đổi tên mục thành "Tiếp một phiên Claude Code…", ẩn phiên thiếu thư mục | Thử L2, 30/12 | Xong 30/12 |
 | V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Xong 30/12 |
 | V9 | Skill cá nhân trong `~/.claude/skills` có symlink trỏ tới `~/.claude.json` thì daemon chép luôn nội dung file đó sang bản chép cho card, và Claude đọc được mà không hỏi: vòng qua luật cấm đọc chỗ cất token. Đã tái hiện trên macOS với thư mục nhà giả | Đo L4 3a, 30/12 | Xong 30/12 |
-| V10 | Máy có cấu hình quản lý của công ty: ở đó `managedSettings` của daemon bị bỏ, nên skill của repo lạ có `allowed-tools` ghi file không hỏi. Mới mô phỏng bằng cách bỏ `managedSettings`, chưa thử trên máy như vậy | Đo L4 3a, 30/12 | Đang làm (30/12), phiên L4; plan đã duyệt |
+| V10 | Máy có cấu hình quản lý của công ty: ở đó `managedSettings` của daemon bị bỏ, nên skill của repo lạ có `allowed-tools` ghi file không hỏi. Mới mô phỏng bằng cách bỏ `managedSettings`, chưa thử trên máy như vậy | Đo L4 3a, 30/12 | Xong 30/12 (mô phỏng máy công ty; chưa thử máy thật) |
 | V11 | Card có thể tự sửa `.claude/settings.json` của dự án để gỡ luật cấm cho lần chạy sau (hỏi ở "Hỏi từng lần" và "Tự nhận sửa file", không hỏi ở "Bỏ qua quyền"; lệnh ngoài sandbox ghi được không hỏi). Có nên coi file đó là tên cần hỏi ở mọi chế độ không | Review L4 3a, 30/12 | Chờ chủ dự án |
 | V12 | V6 đổi một hành vi có chủ ý: chip vừa nâng lên "Bỏ qua quyền" mà chưa gửi câu nào nay cũng sống qua lần tải lại trang (trước đây về mức cũ); khởi động lại daemon thì vẫn hạ | Review V6, 30/12 | Chờ chủ dự án xem |
 | V13 | Skill cá nhân quản lý bằng symlink từng file (kiểu stow) hoặc trỏ vào `~/.claude/plugins/…` nay bị bỏ vì V9 siết việc chép; daemon báo tên skill bị bỏ ở terminal. Có nới để nhận lại không | Review V9, 30/12 | Chờ chủ dự án |
