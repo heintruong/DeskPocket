@@ -173,13 +173,13 @@ export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
   };
 }
 
-// The Claude Code sessions of this tab's terminal (docs/UI-SPEC.md §4): load() → [{id, name, folder, at, status}], newest first. Typing filters by name and
+// The Claude Code sessions of this tab, from a terminal or the desktop app (docs/UI-SPEC.md §4): load() → [{id, name, folder, at, status}], newest first. Typing filters by name and
 // folder; ↑ ↓ Home End move, Enter in the field takes the first row. The menu is there at once, the rows come when the daemon has read them
 export function termMenu(anchor, load, onPick) {
   if (opener === anchor) return closeMenu();
   closeMenu();
-  const m = document.createElement('div'); m.className = 'menu ui term'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Phiên ở terminal'); m.tabIndex = -1;
-  const say = t => { m.innerHTML = `<div class="mh" aria-hidden="true">Phiên ở terminal</div><p role="status">${esc(t)}</p>`; show(m, anchor); };
+  const m = document.createElement('div'); m.className = 'menu ui term'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Phiên Claude Code'); m.tabIndex = -1;
+  const say = t => { m.innerHTML = `<div class="mh" aria-hidden="true">Phiên Claude Code</div><p role="status">${esc(t)}</p>`; show(m, anchor); };
   const rows = () => [...m.querySelectorAll('.mi')];
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
   m.onkeydown = e => {
@@ -196,12 +196,12 @@ export function termMenu(anchor, load, onPick) {
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
   load().then(l => {
     if (open !== m) return;
-    if (!l.length) return say('Tab này chưa có phiên nào ở terminal.');
-    m.innerHTML = '<div class="mtop"><div class="mh" aria-hidden="true">Phiên ở terminal</div><input type="text" placeholder="Tìm theo tên hoặc thư mục" aria-label="Tìm phiên theo tên hoặc thư mục" autocomplete="off" spellcheck="false"></div><div class="mrows"></div>';
+    if (!l.length) return say('Tab này chưa có phiên Claude Code nào để tiếp.');
+    m.innerHTML = '<div class="mtop"><div class="mh" aria-hidden="true">Phiên Claude Code</div><input type="text" placeholder="Tìm theo tên hoặc thư mục" aria-label="Tìm phiên theo tên hoặc thư mục" autocomplete="off" spellcheck="false"></div><div class="mrows"></div>';
     const inp = m.querySelector('input'), box = m.querySelector('.mrows'), by = new Map(l.map(x => [x.id, x]));
     const draw = () => {
       box.innerHTML = find(inp.value, l.map(x => ({ id: x.id, name: x.name, texts: [x.folder ?? ''] }))).map(({ id }) => { const x = by.get(id), n = x.name || 'Phiên chưa có tên';
-        return `<button class="mi" data-id="${esc(id)}" title="${esc(n)}"><span>${esc(n)}</span><small title="${esc(x.folder ?? '')}">${x.status ? '<b>Đang mở ở terminal</b> · ' : ''}${x.folder ? `${esc(folderName(x.folder))} · ` : ''}${ago(x.at, undefined, 'vừa xong')}</small></button>`; }).join('') || '<p role="status">Không có phiên nào khớp.</p>';
+        return `<button class="mi" data-id="${esc(id)}" title="${esc(n)}"><span>${esc(n)}</span><small title="${esc(x.folder ?? '')}">${x.status ? '<b>Đang mở</b> · ' : ''}${x.folder ? `${esc(folderName(x.folder))} · ` : ''}${ago(x.at, undefined, 'vừa xong')}</small></button>`; }).join('') || '<p role="status">Không có phiên nào khớp.</p>';
       m.scrollTop = 0;
     };
     inp.oninput = draw; draw(); show(m, anchor); box.style.minHeight = box.offsetHeight + 'px'; // fewer rows: the menu keeps its size, so the field stays under your eyes

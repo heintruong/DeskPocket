@@ -711,8 +711,8 @@ ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isCompo
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,asked(),setAsked);
 $('#cfold').onclick=()=>pickFolder();
-// a session of the terminal: a card split off from it lands on the desk, nothing runs by itself
-$('#cterm').hidden=!backend.terminal;$('#cterm').innerHTML=I.term+'Tiếp một phiên ở terminal…';
+// a Claude Code session, from a terminal or the desktop app: a card split off from it lands on the desk, nothing runs by itself
+$('#cterm').hidden=!backend.terminal;$('#cterm').innerHTML=I.term+'Tiếp một phiên Claude Code…';
 $('#cterm').onclick=e=>{const b=e.currentTarget,on=cur;if(offline())return;
  termMenu(b,()=>backend.terminal.list(on),async id=>{if(offline())return;b.disabled=true;
   try{await backend.terminal.open(on,id,{...settings.claude,folder:null},desk);if(!ctext.value.trim()&&!cbox.atts.length)closeComposer()}catch(e){if(conn.connected!==false)toast(e.message)}finally{b.disabled=false}})};

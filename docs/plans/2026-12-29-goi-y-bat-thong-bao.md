@@ -1,6 +1,6 @@
 # Gợi ý bật thông báo
 
-**Trạng thái:** đã duyệt 29/12 qua phiên điều phối, theo lời chủ dự án giao: "plan bạn thấy ổn thì triển khai, nào bạn nghĩ cần tôi review thì hả đưa tôi review". Mục N2 của danh sách cải thiện (`docs/CAI-THIEN.md`). Làm ở worktree và nhánh riêng `worktree-n2-goi-y-thong-bao`, phiên điều phối review rồi gộp. Kết quả ở cuối file.
+**Trạng thái:** đã làm và gộp vào `main`, còn hai bước bấm tay ở mục "Chờ chủ dự án" cuối file. Đã duyệt 29/12 qua phiên điều phối, theo lời chủ dự án giao: "plan bạn thấy ổn thì triển khai, nào bạn nghĩ cần tôi review thì hả đưa tôi review". Mục N2 của danh sách cải thiện (`docs/CAI-THIEN.md`). Làm ở worktree và nhánh riêng `worktree-n2-goi-y-thong-bao`, phiên điều phối review rồi gộp. Kết quả ở cuối file.
 
 ## Câu hỏi đã chốt
 
@@ -164,3 +164,20 @@ Chrome 159 trên Mac, `?mock` ở `http://localhost:5194`, lái bằng `bsk` vì
 **Đã thấy trên Chrome 159 và macOS thật sau khi sửa** (quyền đã cấp sẵn, phần mất focus giả lập): bấm Bật thông báo thì bật cả ba loại; "Xong", "Cần bạn duyệt", "Có lỗi" đều được Chrome báo là đã hiện. Icon SVG của app hiện đúng trên thông báo (ảnh của chủ dự án), điểm plan 24/12 còn để ngỏ.
 
 **Chưa thấy:** bấm vào thông báo để về card, ca Chặn, và cho phép muộn trên Chrome thật (mới có ca test).
+
+### Trên Windows (30/12, Dev PC, Node 24, Edge 159 không giao diện)
+
+- `node scripts/test.mjs` qua hết 20 bài; `node scripts/ui-check.mjs` qua hết 24 bước. Không phải sửa gì.
+- Thử riêng lời gợi ý bằng một kịch bản tạm (không để trong repo): im lúc đi vắng, hiện khi quay lại, nằm gọn một dòng ở cả sáng và tối, bấm **Bật thông báo** thì bật cả ba loại, sau đó app gửi "Có lỗi" và "Xong". Console không có lỗi.
+- **Giả lập:** quyền, `Notification` và việc rời cửa sổ. Thông báo thật của Windows chưa thấy.
+
+## Chờ chủ dự án
+
+Hai bước phải có người bấm, vì bảng hỏi quyền và thông báo nằm ngoài trang:
+
+1. **Bấm vào thông báo:** ở `http://localhost:5194/?mock`, bấm **Tài liệu**, chọn **Không thư mục** nếu được hỏi, sang app khác khoảng 20 giây, rồi bấm vào thông báo "Xong". Chrome phải ra trước và về đúng card. Địa chỉ này đang bật cả ba loại, không cần bật lại.
+2. **Ca Chặn:** ở `http://127.0.0.1:5194/?mock`, bấm **Sửa nhiều file**, chọn **Không thư mục**, sang app khác khoảng 15 giây rồi quay lại. Bấm **Bật thông báo**, rồi **Chặn** ở bảng hỏi của Chrome. Phải thấy "Trình duyệt đang chặn thông báo." kèm nút **Xem cách mở**.
+
+**Chạy lại server thử:** ở thư mục dự án trên `main`, chạy `python3 scripts/serve.py 5194`; tắt bằng `Ctrl + C`. Phải đúng cổng 5194, vì quyền của Chrome gắn theo địa chỉ. Tab nào mở từ lần thử trước thì tải lại.
+
+**Quyền đang có trong Chrome:** `localhost:5194` được cấp quyền thông báo; `127.0.0.1:5194` chưa cấp cũng chưa chặn. Muốn gỡ thì bấm biểu tượng cạnh địa chỉ trang.
