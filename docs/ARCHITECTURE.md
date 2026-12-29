@@ -579,6 +579,8 @@ Mỗi lát có plan riêng trong `docs/plans/`, chủ dự án duyệt trước 
 3. Tải `DeskPocket.zip` của bản đó, giải nén vào `.update/new`, kiểm số bản, rồi đổi tên từng mục vào chỗ. Bản cũ nằm lại ở `.update/old`, `node_modules` được giữ.
 4. Lỗi ở bước nào thì trả mọi thứ về chỗ cũ và chạy bản đang có. Bản clone (có `.git`) không tự cập nhật.
 
+**Quay về bản cũ:** không quay về bản trước `/compact` (`VERSION` 16 trong `src/wire.js`) khi trên bàn đã có card từng nén, kể cả do Claude tự nén. Bản cũ không đọc được card đó: nó ẩn đi, card con mất hẳn khi bàn được ghi lại, và "Dọn hết" của kho "Đã đóng" xóa luôn. Cần quay về thì chép `~/.deskpocket` ra chỗ khác trước.
+
 Chỉ bản được phát hành mới tới người dùng, push lên `main` thì không. **Chưa có chữ ký số:** file được tin vì tải qua HTTPS từ repo này, nên ai chiếm được tài khoản GitHub thì đưa được mã tới mọi máy. Tài khoản đó phải bật xác thực hai bước.
 
 Phát hành một bản, chỉ khi chủ dự án yêu cầu: tăng `version` trong `daemon/package.json`, chạy hết test, commit và push `main`, rồi:

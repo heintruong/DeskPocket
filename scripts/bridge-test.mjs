@@ -19,7 +19,7 @@ const desk = {
   update: (c, p) => { if (p.status && p.status !== 'wait') answer?.(false); Object.assign(c, p); settle(c, p); },
   lost(cs, { error, silent }) { losses.push([cs.length, silent]); for (const c of cs) this.update(c, { status: 'error', busy: null, error, retry: false }); },
   shot: (c, s) => calls.push(['shot', c, s]), log: (c, l) => calls.push(['log', l]), stream: (c, t) => calls.push(['stream', t]),
-  compact: (c, x) => calls.push(['compact', c, x]), mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
+  compact: (c, x) => { calls.push(['compact', c, x]); c.turns?.at(-1)?.events.push({ k: 'compact', ...x }); }, mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
   turn: (c, t) => { calls.push(['turn', c, t]); begin(c, t); }, unsent: (c, id) => { calls.push(['unsent', c]); (c.back ??= []).push(...unqueue(c, id).map(q => q.text)); },
   permission: (c, d) => new Promise(r => { answer = c.answer = r; perm = d; }),
   choose: (c, d) => new Promise(r => { answer = r; perm = d; }), approve: (c, d) => new Promise(r => { answer = r; perm = d; }),
@@ -117,13 +117,16 @@ got('update', { card: 'd2', patch: { status: 'done', body: 'x' } });
 assert.ok(calls.some(c => c[0] === 'celebrate'));
 
 // nén ngữ cảnh: mã thành lời ở đây, sự kiện tới đúng card; xong thì không ăn mừng vì chẳng có câu trả lời nào. Bị từ chối thì có lời
-{ const n = calls.filter(c => c[0] === 'celebrate').length;
-  got('update', { card: 'd2', patch: { status: 'working', busy: 'compacting' } }); assert.equal(r.busy, 'đang nén ngữ cảnh…');
+{ const n = calls.filter(c => c[0] === 'celebrate').length, turns = [...r.turns];
+  got('turn', { card: 'd2', id: 'nén', text: '/compact' }); got('update', { card: 'd2', patch: { status: 'working', busy: 'compacting' } }); assert.equal(r.busy, 'đang nén ngữ cảnh…');
   got('compact', { card: 'd2', state: 'done', auto: false }); got('compact', { card: 'lạ', state: 'done', auto: false });
   assert.deepEqual(calls.filter(c => c[0] === 'compact'), [['compact', r, { state: 'done', auto: false }]]);
   got('update', { card: 'd2', patch: { status: 'done', busy: null, body: '' } }); assert.equal(calls.filter(c => c[0] === 'celebrate').length, n);
+  // lượt thường không có chữ nào (Claude chỉ gọi công cụ), kể cả khi Claude tự nén giữa chừng: vẫn ăn mừng
+  got('turn', { card: 'd2', id: 'im', text: 'làm đi' }); got('update', { card: 'd2', patch: { status: 'working' } }); got('compact', { card: 'd2', state: 'done', auto: true });
+  got('update', { card: 'd2', patch: { status: 'done', busy: null, body: '' } }); assert.equal(calls.filter(c => c[0] === 'celebrate').length, n + 1);
   const was = reply; reply = m => ({ t: 'err', req: m.req, message: 'compact-none', code: 'compact-none' });
-  await assert.rejects(backend.prompt(r, '/compact', desk, {}, 'u8'), e => e.message === SAY['compact-none']); reply = was; }
+  await assert.rejects(backend.prompt(r, '/compact', desk, {}, 'u8'), e => e.message === SAY['compact-none']); reply = was; r.turns = turns; }
 
 got('log', { card: 'd2', line: '› Read a' }); got('stream', { card: 'd2', text: 'chữ' });
 assert.deepEqual(calls.slice(-2), [['log', '› Read a'], ['stream', 'chữ']]);

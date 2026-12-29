@@ -1852,3 +1852,23 @@ test('/compact không có gì để nén, câu thường gõ ngay sau nó: chỉ
   assert.deepEqual([x.ok, x.code, y.ok], [false, 'compact-none', true]);
   await until(() => c.calls[1]?.text); assert.ok(c.calls[1].text.endsWith('b') && !c.calls[1].text.includes('/compact'));
 });
+
+test('/compact ở nhánh vừa rẽ từ lượt bị dừng, tiến trình của nó chưa thoát: chờ rồi nối đúng như câu thường', async () => {
+  const c = chat({ a: async function* (call, o, sid) { yield init(sid); yield delta('dở'); await interrupted(call); await some(30); yield said('UA', text('dở')); yield cut; } }), a = await c.askNow('a');
+  await c.s.stop({ card: a });
+  const [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.say(n, '/compact'); assert.deepEqual(c.sent(1), ['/compact', 'S1', true, 'UA']);
+});
+
+test('nhánh mở bằng /compact, session của nó bị dọn: câu sau đi một mình, không kèm khối bối cảnh rỗng', async () => {
+  const c = chat({ '/compact': squeeze(), b: async function* () { yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: S2'] }; } });
+  const a = await c.ask('a'), [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.say(n, '/compact'); await c.say(n, 'b');
+  const k = c.calls.length; assert.equal((await c.s.retry({ card: n, cfg: CFG })).ok, true); await until(() => c.calls[k]?.text);
+  assert.deepEqual(c.sent(k), ['b', 'S1', true, 'U1']);
+});
+
+test('chữ `/compacted` gõ vào card đang trò chuyện cũng là câu thường', async () => {
+  const c = chat(), a = await c.ask('a'); await c.say(a, '/compacted là gì');
+  assert.deepEqual([c.sent(1), compactsOf(c.out, a)], [['/compacted là gì', 'S1', undefined, undefined], []]);
+});

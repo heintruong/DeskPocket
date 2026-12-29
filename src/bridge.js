@@ -179,7 +179,7 @@ function effects(card, { status: s, body }) {
   last.set(card, s);
   if (s === 'working') desk.mood(card, 'type');
   else if (s === 'wait') desk.mood(card, 'wait', 'cần bạn duyệt!');
-  else if (s === 'done' && card.type === 'work' && body) { // `done` không kèm `body` là đã dừng, `body` trống là `/compact`: không ăn mừng
+  else if (s === 'done' && card.type === 'work' && body != null && !card.turns?.at(-1)?.events.some(x => x.k === 'compact' && !x.auto)) { // `done` không kèm `body` là đã dừng, còn lượt `/compact` thì chẳng có câu trả lời nào: không ăn mừng
     desk.celebrate(card); desk.mood(card, 'done', 'xong ✨');
     setTimeout(() => { if (last.get(card) === 'done') desk.mood(card, null); }, 2000);
   } else desk.mood(card, null);

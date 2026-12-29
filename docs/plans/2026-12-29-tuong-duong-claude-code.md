@@ -111,7 +111,7 @@ Luật cấm: thêm `Bash(touch *)` vào `managedSettings.permissions.deny` thì
 | 2 | `success`, boundary `manual`, `result` của `compact` | `compact {state: 'done', auto: false}`, `update {status: 'done', body: ''}`; `lastUuid` = uuid câu `/compact` |
 | 3 | Như 2, tin phát lại câu `/compact` tới sau boundary (gửi lúc đang chạy) | Như 2, dòng nằm ở lượt `/compact`, không ở lượt trước |
 | 4 | Không có `compact_result`, chữ "Error: No messages to compact" | `state: 'none'`; chữ tiếng Anh không vào `body` |
-| 5 | `compact_result: 'failed'` | `state: 'failed'`; `status` là `done`, không phải `error` |
+| 5 | `compact_result: 'failed'` | `state: 'failed'`; `status` là `done`, không phải `error`. Trừ khi tiến trình đã nhận `rate_limit_event` `rejected`: card là `error` "Chạm giới hạn dùng Claude" kèm giờ, có Thử lại |
 | 6 | Boundary `auto` giữa một lượt thường | `compact {state: 'done', auto: true}`; câu trả lời và `lastUuid` của lượt không đổi |
 | 7 | Hai lần nén trong một tiến trình, lần sau hỏng | `done` rồi `failed`: lần sau không dùng lại kết quả lần trước |
 | 8 | `result` của lệnh khác (`local_command: 'context'`) | Như hiện nay: chữ hiện ở câu trả lời |
@@ -130,9 +130,11 @@ Luật cấm: thêm `Bash(touch *)` vào `managedSettings.permissions.deny` thì
 | 8 | `/compact` ở card Todo chưa bắt đầu, hoặc trong `ask` | Từ chối `compact-none`; phần việc đang chờ (`seed`) còn nguyên |
 | 9 | `/compact` ở card nhánh chưa hỏi gì | Fork từ lượt nguồn rồi nén |
 | 10 | `/compact` kèm file | Từ chối `compact-files`; file về lại kho |
-| 11 | `/compact` khi session cũ không còn | `compact-none`; không mở session mới |
-| 12 | `/compacted là gì`, `nói về /compact` | Câu hỏi thường |
+| 11 | `/compact` khi session cũ không còn | Lần đầu daemon chưa biết, nên chạy và báo `session-gone` như câu thường; từ lần sau là `compact-none`. Không mở session mới |
+| 12 | `/compacted là gì`, `nói về /compact`, ở ô soạn và trong card | Câu hỏi thường |
 | 13 | Đóng rồi mở lại card đã nén, hỏi tiếp | Như ca 3 |
+| 14 | `/compact` ở nhánh vừa rẽ từ lượt bị dừng, tiến trình của lượt đó chưa thoát | Chờ nó thoát rồi mới xét, nối đúng câu trả lời dở |
+| 15 | Nhánh mở bằng `/compact`, session của nhánh đã mất, bấm Thử lại | Nối từ lượt nguồn, chữ gửi đi không có khối bối cảnh rỗng |
 
 ### Kiểm tra
 
@@ -147,9 +149,9 @@ Luật cấm: thêm `Bash(touch *)` vào `managedSettings.permissions.deny` thì
 Làm đúng plan, thêm bốn điều chỉ thấy khi code và chạy thử:
 
 1. **Nén bị dừng thì không có nút Tiếp tục.** Nút đó bảo Claude "tiếp tục việc đang làm dở", mà lượt `/compact` không có việc nào dở.
-2. **Không ăn mừng khi nén xong**, vì không có câu trả lời nào.
+2. **Không ăn mừng khi nén xong**, vì không có câu trả lời nào. Lượt thường không có chữ nào thì vẫn ăn mừng.
 3. **Nhánh mà câu đầu là `/compact` không mang tên "/compact"**: câu hỏi thật kế tiếp mới đặt tên.
-4. **Nén hỏng thì card chỉ ghi "Chưa nén được, cuộc trò chuyện còn nguyên", không nói lý do.** Đo với API giả trả 401, 429 và 500: Claude Code luôn trả `failed` kèm một câu tiếng Anh, không có mã lỗi. Chưa đăng nhập hay chạm giới hạn thì câu hỏi kế tiếp báo rõ như thường lệ.
+4. **Nén hỏng thì card chỉ ghi "Chưa nén được, cuộc trò chuyện còn nguyên", không nói lý do.** Đo với API giả trả 401, 429 và 500: Claude Code luôn trả `failed` kèm một câu tiếng Anh, không có mã lỗi. Chưa đăng nhập thì câu hỏi kế tiếp báo rõ như thường lệ. Chạm giới hạn mà Claude Code đã báo trước bằng `rate_limit_event` thì card báo lỗi kèm giờ ngay (ca 5 của `translate`).
 
 Review độc lập tìm ra sáu điểm. Năm điểm đã sửa, mỗi điểm có ca test:
 
@@ -174,6 +176,11 @@ Review độc lập tìm ra sáu điểm. Năm điểm đã sửa, mỗi điểm
 | Ca 7: câu của lượt bị dừng còn sau khi nén | 6/6 trên macOS, 1/1 trên Windows |
 
 **Chưa thử:** Claude Code tự nén vì gần đầy (chỉ có test theo kiểu tin trong SDK); giao diện trên Windows.
+
+**Lưu ý khi dùng tiếp:**
+
+- **Không quay về bản dùng `VERSION` 16 sau khi đã nén.** Bản đó không đọc được card có dòng nén, kể cả card chỉ bị Claude tự nén: card bị ẩn, card con mất chỗ nối và mất hẳn khi bản cũ ghi lại bàn. Trong kho "Đã đóng" thì "Dọn hết" của bản cũ xóa luôn card đó.
+- **Nâng SDK thì đo lại thứ tự tin khi nén.** Trường `local_command_source` không có trong `sdk.d.ts` 0.3.355, và `init` tới sau khi nén xong là điều đo được, không phải điều tài liệu hứa.
 
 ## Giai đoạn 2: `/clear` và `/rewind`
 

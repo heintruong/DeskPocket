@@ -329,17 +329,20 @@ async function finish(c, desk, go, body, patch = {}, bubble = 'xong ✨') {
 const failed = (c, desk, error) => { running.delete(c); desk.unsent(c); queues.set(c, []); desk.update(c, { status: 'error', busy: null, error }); desk.mood(c, null); };
 const read = async (c, desk, go, ...lines) => { for (const l of lines) { await go.step(700); desk.log(c, l); } };
 
-async function compact(c, desk, go) {
+// `/compact`, and the ways it can end: "/compact chưa có gì", "/compact hỏng". Claude doing it by itself: any question with "tự nén"
+async function compact(c, desk, go, { text }) {
+  const state = /chưa có gì/i.test(text) ? 'none' : /hỏng/i.test(text) ? 'failed' : 'done', left = state === 'done' ? { context: 12 } : {};
   desk.update(c, { busy: 'đang nén ngữ cảnh…' });
   await go.step(1500);
-  desk.compact(c, { state: 'done', auto: false });
-  if (go.more()) return desk.update(c, { body: '', busy: 'đang nghĩ…', context: 12 });
-  running.delete(c); desk.update(c, { status: 'done', busy: null, body: '', context: 12 }); desk.mood(c, null);
+  desk.compact(c, { state, auto: false });
+  if (go.more()) return desk.update(c, { body: '', busy: 'đang nghĩ…', ...left });
+  running.delete(c); desk.update(c, { status: 'done', busy: null, body: '', ...left }); desk.mood(c, null);
 }
 
 async function chat(c, desk, go, { text }) {
   desk.mood(c, 'think', 'đọc nè…');
   await read(c, desk, go, '› Read README.md', '› Glob docs/**/*.md · 4 file');
+  if (/tự nén/i.test(text)) { desk.compact(c, { state: 'done', auto: true }); desk.update(c, { context: 12 }); }
   let choice = null;
   if (/phân tích|ý tưởng|so sánh|\bnên\b|hướng/i.test(text)) { // an idea to weigh: ask which way before writing
     desk.mood(c, 'wait', 'hỏi bạn nè!');

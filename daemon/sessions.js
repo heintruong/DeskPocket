@@ -364,7 +364,7 @@ const head = (s, max) => s.length <= max ? s : s.slice(0, max).replace(/[\ud800-
  * bị dừng hay lỗi mới nói là đã hủy. Kèm phần đầu câu trả lời gần nhất còn trong bản ghi. Có trần: giữ các lượt cuối. Đổi chữ nào thì đo lại.
  * @param {Said[]} old @param {string} text
  */
-export const lostContext = (old, text) => [...lostBefore(old), "[The user's new message:]", text].join('\n\n');
+export const lostContext = (old, text) => !old.length ? text : [...lostBefore(old), "[The user's new message:]", text].join('\n\n');
 /** @param {Said[]} old */
 function lostBefore(old) {
   const reply = old.findLastIndex((q) => q.body?.trim());
@@ -1225,7 +1225,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const why = live(e) ? null : stuck(e);
       if (why) return failCode(why);
       if (COMPACT.test(text) && atts?.length) return failCode('compact-files');
-      if (!e.running && !e.waiting.length && nothing(e, text)) return failCode('compact-none'); // đang thoát thì `start` xét lại, khi đã biết lượt cuối trả lời tới đâu
+      // card này hay card nó rẽ ra đang thoát thì để `start` xét, khi đã biết lượt cuối trả lời tới đâu
+      if (!live(e) && !e.waiting.length && ![...path(e)].some(({ c }) => c.running && !live(c)) && nothing(e, text)) return failCode('compact-none');
       const h = blobs.hold(atts, e.box);
       if (!h.list) return failCode(h.code);
       e.ids.add(msg);
