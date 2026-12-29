@@ -165,6 +165,12 @@ Chrome 159 trên Mac, `?mock` ở `http://localhost:5194`, lái bằng `bsk` vì
 
 **Chưa thấy:** bấm vào thông báo để về card, ca Chặn, và cho phép muộn trên Chrome thật (mới có ca test).
 
+### Trên Windows (30/12, Dev PC, Node 24, Edge 159 không giao diện)
+
+- `node scripts/test.mjs` qua hết 20 bài; `node scripts/ui-check.mjs` qua hết 24 bước. Không phải sửa gì.
+- Thử riêng lời gợi ý bằng một kịch bản tạm (không để trong repo): im lúc đi vắng, hiện khi quay lại, nằm gọn một dòng ở cả sáng và tối, bấm **Bật thông báo** thì bật cả ba loại, sau đó app gửi "Có lỗi" và "Xong". Console không có lỗi.
+- **Giả lập:** quyền, `Notification` và việc rời cửa sổ. Thông báo thật của Windows chưa thấy.
+
 ## Chờ chủ dự án
 
 Hai bước phải có người bấm, vì bảng hỏi quyền và thông báo nằm ngoài trang:
