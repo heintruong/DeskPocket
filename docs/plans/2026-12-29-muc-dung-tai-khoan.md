@@ -1,6 +1,6 @@
 # Mức dùng của từng tài khoản trên tab
 
-**Trạng thái:** chờ chủ dự án duyệt (29/12). Chưa code. Mục L3 trong danh sách cải thiện `docs/CAI-THIEN.md`. Duyệt xong thì code ở worktree và nhánh riêng `l3-muc-dung`; phiên điều phối review rồi gộp về `main` khi chủ dự án đồng ý.
+**Trạng thái:** đã duyệt 29/12, đồng ý cả hai đề xuất bên dưới (duyệt qua phiên điều phối, trích lời chủ dự án: "plan bạn thấy ổn thì triển khai"), và làm xong cùng ngày. Kết quả ở cuối file. Mục L3 trong danh sách cải thiện `docs/CAI-THIEN.md`. Làm trên nhánh `worktree-l3-muc-dung`, chưa gộp.
 
 ## Cần chủ dự án xem khi duyệt
 
@@ -11,7 +11,7 @@ Plan bên dưới viết theo đề xuất. Đồng ý cả hai thì chỉ cần
 
 ## Mục tiêu
 
-Giới hạn gói là điều người dùng Claude Code than nhiều nhất. Mỗi tab là một tài khoản, nên nhìn hàng tab là phải biết tài khoản nào còn dùng được, và tài khoản đã hết thì bao giờ dùng lại được.
+Giới hạn gói là điều người dùng Claude Code than nhiều nhất. Mỗi tab là một tài khoản, nên mỗi tab phải cho biết tài khoản đó đã dùng tới đâu, và khi hết thì bao giờ đặt lại.
 
 Hôm nay chỉ biết khi đã chạm giới hạn: card báo lỗi, và một câu nằm trong chú thích của chấm kết nối. Tải lại trang là câu đó mất.
 
@@ -88,7 +88,6 @@ Event hôm nay còn mang `unifiedWindows` có đủ hai khung, nhưng cả `sdk.
 - `status` là gì khi tài khoản đang chạy bằng tín dụng mua thêm.
 - Hỏi mức dùng dày quá thì có bị chặn không. Vì vậy có giãn cách 60 giây.
 - Hàm hỏi riêng trả gì đúng lúc đã chạm giới hạn. Chưa gặp `rejected` thật, và không cố chạy cho tới đó.
-- Chưa chạy trên Windows.
 
 ## Cách làm
 
@@ -233,3 +232,21 @@ Ba tài khoản mẫu cho đủ mọi tình trạng, không cần thêm kịch b
 - **Sẽ không kiểm được:** chạm giới hạn thật, và tài khoản có tín dụng mua thêm. Hai ca này chỉ có `query` giả.
 
 Làm trong một phiên, hai bước: daemon và hợp đồng trước, giao diện và mock sau.
+
+## Kết quả (29/12)
+
+**Đã kiểm:**
+
+- `node scripts/test.mjs` qua hết 20 bài trên macOS và Windows. Mỗi dòng của các bảng ở trên có ca test: `daemon/test/limits.test.mjs`, `translate.test.mjs`, `scripts/desks-test.mjs`, `bridge-test.mjs`. Có bài báo ngay nếu bản SDK đang cài không còn hàm hỏi mức dùng, bài giữ tên hàm đó chỉ nằm trong `daemon/limits.js`, và bài chặn các từ kiểu "tab khác", "chuyển", "còn trống" trong lời của tab và mục Mức dùng.
+- Mock, trình duyệt tích hợp, console sạch: ba tab mẫu, đăng nhập giả, mở và đóng trang Tài khoản. Ảnh sáng và tối của bốn tình trạng, của 8 tab tên dài và của mục Mức dùng: đã xem.
+- Daemon thật với Haiku trên macOS (bàn lưu ở thư mục tạm): số có ngay khi mở, khớp `/usage` của Claude Code cả phần trăm lẫn giờ đặt lại; xong một lượt thì "Đo lúc" đổi mà ô chọn Model đang được chọn không bị dựng lại; tải lại trang số vẫn còn.
+- Windows (Dev PC): hỏi mức dùng thật một lần, có số sau 1,4 giây; `node scripts/ui-check.mjs` qua hết 15 bước, thấy vòng trong ảnh.
+
+**Khác với plan lúc duyệt:** trên tab, giờ đặt lại còn dưới một ngày thì ghi giờ. Plan ghi ngày mỗi khi khác ngày, nên 22:38 mà hai tiếng nữa đặt lại thì tab ghi "hết tới 30/12", đọc như phải chờ cả ngày.
+
+**Chưa kiểm được:** chạm giới hạn thật, và tài khoản có tín dụng mua thêm; hai ca này chỉ có `query` giả. Chưa nghe bằng trình đọc màn hình, mới xem nhãn.
+
+**Giới hạn đã biết:**
+
+- Lượt xong trong vòng 60 giây sau lần hỏi trước thì số chưa đổi, tới lượt sau mới đo lại; "Đo lúc" cho biết điều đó.
+- Nhiều tab hoặc cửa sổ hẹp thì hàng tab cuộn ngang như trước, nên chữ "hết tới…" của tab cuối có thể nằm ngoài khung nhìn.
