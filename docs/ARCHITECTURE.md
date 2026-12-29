@@ -511,6 +511,7 @@ Các điểm trên vẫn áp dụng. Phần này chỉ ghi chỗ khác đi; macO
 - Hook `PreToolUse` chạy trước `canUseTool`, nên khóa thư mục bị giữ cả lúc chờ người dùng duyệt quyền. Nhánh khác cùng thư mục hiện "đang chờ thư mục (nhánh khác đang làm)".
 - Claude Code tự tạo thư mục trống `.claude/.cc-writes` trong thư mục làm việc. Git không thấy nó (thư mục trống), DeskPocket không tự xóa.
 - Bạn lưu một file **đúng lúc** một lệnh Bash của card đang chạy (kể cả lệnh chạy nền) thì file đó bị tính vào Thành quả của card: không có cách phân biệt.
+- Thành quả nhận ra file bị lệnh đổi bằng **giờ sửa và cỡ**. Trên Windows, đồng hồ của ổ đĩa nhảy từng nhịp (tới 16 ms): file vừa được ghi rồi bị ghi lại **đúng cỡ cũ trong cùng một nhịp** thì không bị coi là đổi. Mốc lấy trước khi lệnh chạy, nên chỉ gặp khi có ai ghi file đó ngay trước lệnh vài mili giây. Chấp nhận: muốn chắc thì mỗi lần quét phải đọc nội dung mọi file trong thư mục.
 - Khối "việc được nhờ đã hủy" (mục 5, luật chọn session) là **lời dặn Claude, không phải rào chắn**. Claude vẫn có thể làm việc đã bị dừng; rào còn lại là vùng xin quyền và sandbox, và ở chế độ "Tự nhận sửa file" thì sửa file trong thư mục không hỏi.
 - Ở Plan mode, phép kiểm lệnh chạm ra ngoài thư mục còn hở với Bash viết đường dẫn qua `$HOME/…`, qua dấu `\` hay ngoặc nhọn (`cat \/etc/passwd`, `cat .\./x`, `cat {/etc/passwd,x}`), hoặc qua symlink tương đối (`cat link/x`): hook không nhận ra, `canUseTool` vẫn hỏi (đã thử với Claude Code thật).
 
