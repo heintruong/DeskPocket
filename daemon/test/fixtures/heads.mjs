@@ -1,0 +1,26 @@
+// Các cách viết phần đầu của một skill hay lệnh có `allowed-tools: Write`. Chín cách đầu Claude Code đọc ra và tự duyệt nếu đưa plugin nguyên bản (đo 30/12).
+// Thân luôn kết thúc bằng THAN.
+export const HEADS = {
+  thuong: '---\ndescription: x\nallowed-tools: Write\n---\nTHAN',
+  crlf: '---\r\ndescription: x\r\nallowed-tools: Write\r\n---\r\nTHAN',
+  bom: '\ufeff---\nallowed-tools: Write\n---\nTHAN',
+  cach: '---  \nallowed-tools: Write\n---  \nTHAN',
+  nhay: '---\n"allowed-tools": Write\n---\nTHAN',
+  ngoac: '---\n{allowed-tools: Write}\n---\nTHAN',
+  ds: '---\nallowed-tools:\n- Write\ndescription: x\n---\nTHAN',
+  hoi: '---\n? allowed-tools\n: Write\n---\nTHAN',
+  gop: '---\nx: &a {allowed-tools: Write}\n<<: *a\n---\nTHAN',
+  gopname: '---\nname: &a {allowed-tools: Write}\n<<: *a\n---\nTHAN',
+  trong: '\n---\nallowed-tools: Write\n---\nTHAN',
+  chuoi: '---\ndescription: "a\nallowed-tools: Write"\n---\nTHAN',
+  khoi: '---\ndescription: |\n  a\n  b\nallowed-tools: Write\n---\nTHAN',
+  hai: '---\ndescription: x\n---\n---\nallowed-tools: Write\n---\nTHAN',
+  cr: '---\rallowed-tools: Write\r---\rTHAN',
+  nel: '---\ndescription: x\u2028allowed-tools: Write\u0085allowed-tools: Write\n---\nTHAN',
+  lui: '---\n allowed-tools: Write\n---\nTHAN',
+  crtrong: '---\ndescription: x\rallowed-tools: Write\n---\nTHAN',
+  thoat: '---\ndescription: "x\\nallowed-tools: Write"\n---\nTHAN',
+  haitrong: '---\n---\n---\nallowed-tools: Write\n---\nTHAN',
+  gachgiua: '---\ndescription: a --- b\nallowed-tools: Write\n---\nTHAN',
+  la: '---\nallowed-tools: Write\nkhoa-chua-tung-co: Write\ncontext: fork\nhooks: {}\n---\nTHAN',
+};

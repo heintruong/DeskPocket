@@ -1,6 +1,6 @@
 # Lấp khoảng trống so với Claude Code
 
-**Trạng thái:** mục L4 trong [CAI-THIEN.md](../CAI-THIEN.md). Giai đoạn 1 được duyệt ngày 29/12: phiên điều phối duyệt theo quyền chủ dự án giao ("plan bạn thấy ổn thì triển khai"); đã code và gộp, xem [Kết quả giai đoạn 1](#kết-quả-giai-đoạn-1-2912). Câu 2 đến 6 được chủ dự án duyệt cùng ngày, lời do phiên điều phối chuyển: "Duyệt theo khuyến nghị. L2 và L4 theo khuyến nghị". Giai đoạn 2 đã code và gộp, xem [Kết quả giai đoạn 2](#kết-quả-giai-đoạn-2-2912). Giai đoạn 3a: đã đo và viết bảng ca (30/12), **chưa code**; đo ra một điều khác giả định lúc duyệt, xem [3a](#3a-chữ-của-plugin-và-luật-cấm-duyệt-2912-đo-3012-chưa-code). Giai đoạn 3b không làm.
+**Trạng thái:** mục L4 trong [CAI-THIEN.md](../CAI-THIEN.md). Giai đoạn 1 được duyệt ngày 29/12: phiên điều phối duyệt theo quyền chủ dự án giao ("plan bạn thấy ổn thì triển khai"); đã code và gộp, xem [Kết quả giai đoạn 1](#kết-quả-giai-đoạn-1-2912). Câu 2 đến 6 được chủ dự án duyệt cùng ngày, lời do phiên điều phối chuyển: "Duyệt theo khuyến nghị. L2 và L4 theo khuyến nghị". Giai đoạn 2 đã code và gộp, xem [Kết quả giai đoạn 2](#kết-quả-giai-đoạn-2-2912). Giai đoạn 3a: đã đo, duyệt và code trên nhánh `worktree-l4-tuong-duong-claude-code` (30/12), chờ review, xem [3a](#3a-chữ-của-plugin-và-luật-cấm-duyệt-và-code-3012). Giai đoạn 3b không làm.
 
 ## Câu hỏi cho chủ dự án
 
@@ -249,9 +249,11 @@ Luật hiện nay ([ARCHITECTURE.md](../ARCHITECTURE.md) mục 2 và mục 7 đi
 | **`settings.json` cá nhân, trừ hook** | Biến môi trường, luật cho phép quen dùng | Luật cho phép làm mất thẻ hỏi; `env` có thể đổi địa chỉ API hoặc đưa bí mật vào mọi lệnh | Không nạp; chỉ nhận luật cấm |
 | **`settings.json` của dự án** | Luật chung của nhóm, hook của repo | Người lạ viết. Đã biết từ trước: chỉ cần gõ "hi" là nó chạy được mã, đổi địa chỉ API, tự cho phép lệnh | Không nạp; chỉ nhận luật cấm |
 
-### 3a. Chữ của plugin và luật cấm (duyệt 29/12, đo 30/12, chưa code)
+### 3a. Chữ của plugin và luật cấm (duyệt và code 30/12)
 
-**Điều khác với lúc duyệt, cần phiên điều phối đọc trước:**
+Chủ dự án duyệt 30/12: "Duyệt bản chép có lọc. Code 3a: plugin qua bản chép chỉ giữ khóa đã biết, và luật cấm của dự án".
+
+**Điều khác với lần duyệt đầu (29/12):**
 
 1. **Không phải gỡ khóa nào, nhưng có một khóa không phủ tới plugin.** Lúc duyệt, plan ghi "mọi thao tác vẫn qua luật quyền". Điều đó sai nếu đưa plugin nguyên bản: skill hay lệnh có `allowed-tools: Write` thì Claude ghi file **không hỏi**, kể cả ghi ra **ngoài** thư mục làm việc, ở "Hỏi từng lần" lẫn "Tự nhận sửa file". `allowManagedPermissionRulesOnly` bỏ dòng này ở skill cá nhân và skill của dự án, nhưng Claude Code cố ý chừa plugin đưa qua tùy chọn `plugins` (tài liệu nói vậy, đo cũng ra vậy). Lệnh thì vẫn hỏi, vì hook của daemon trả `ask`. **Cách xử lý:** bỏ dòng đó lúc chép. Đã thử, hỏi đủ như không có plugin.
 2. **`permissions.deny` chỉ siết, không nới được gì** (đúng giả định). Nhưng repo có thể làm **hỏng** card của chính nó: luật `*` bỏ hết công cụ, và danh sách quá dài làm Claude Code không khởi động được trên Windows. Cần một trần và một lời báo.
@@ -352,15 +354,26 @@ Bộ đo: Claude Code thật đi kèm SDK (2.1.355), API giả, thư mục nhà 
 
 #### Chưa biết, chưa đo
 
-- **Máy có cấu hình quản lý thật của công ty.** Tài liệu nói công ty có thể đặt `disableSideloadFlags`, khi đó Claude Code **từ chối khởi động** nếu được đưa plugin. Vì vậy cần đường lui: khởi động hỏng khi có plugin thì chạy lại một lần không có plugin và nhớ điều đó. Cũng chưa biết `plugin list` có loại plugin mà công ty cấm hay không.
+- **Máy có cấu hình quản lý thật của công ty.** Đường lui dưới đây đã code và thử bằng cách đặt cờ ở `managedSettings` của ta. Tài liệu nói công ty có thể đặt `disableSideloadFlags`, khi đó Claude Code **từ chối khởi động** nếu được đưa plugin. Vì vậy cần đường lui: khởi động hỏng khi có plugin thì chạy lại một lần không có plugin và nhớ điều đó. Cũng chưa biết `plugin list` có loại plugin mà công ty cấm hay không.
 - Plugin đồng bộ từ claude.ai (`scope: synced`): bản đầu không nạp.
 - Plugin dùng `${CLAUDE_PLUGIN_ROOT}` để gọi chương trình nằm ngoài `skills/` thì phần đó không chạy, đúng ý "không chương trình". Skill dựa vào hook của plugin (như lời mở đầu của `superpowers`) thì mất phần hook, từng skill vẫn dùng được.
 - Linux.
 
-#### Câu hỏi khi đọc plan này
+#### Kết quả (code 30/12)
 
-1. Đồng ý nạp plugin qua **bản chép có lọc** không? Khuyến nghị: có. Không khóa nào bị gỡ, nhưng an toàn dựa vào phép lọc chứ không dựa vào khóa của Claude Code, khác với điều đã nói lúc duyệt.
-2. Luật cấm trong `.claude/settings.local.json` của dự án và trong `~/.claude/settings.json` của người dùng? Khuyến nghị: chưa. Lúc duyệt chỉ nói `settings.json` của dự án; đọc thêm hai file này cũng chỉ siết.
+Hai câu hỏi của bản trước: nạp plugin qua bản chép có lọc, **duyệt**; đọc thêm `settings.local.json` và `settings.json` của người dùng, **chưa**.
+
+Khác với "Cách làm" ở trên, đều chặt hơn hoặc rõ hơn:
+
+- Phép lọc không chép dòng nào của phần đầu cũ: nó đọc giá trị ra rồi viết lại thành chuỗi JSON. Nhờ vậy cả `\r` đứng một mình giữa dòng cũng không thành khóa mới. Bộ thử có 22 cách viết, thay cho 17.
+- Tên file không phân biệt hoa thường: trên macOS, Windows thì Claude Code mở được cả `skill.md`.
+- `Edit`, `Write` vào bản chép bị từ chối ở mọi chế độ.
+- Luật cấm chỉ bị bỏ khi **bắt đầu** bằng `!` (`Read(!x)`). Dấu `!` ở chỗ khác, như `Bash(git commit -m x!)`, không gỡ gì, mà bỏ nó là nới.
+- Trần 8.000 ký tự tính trên luật đã viết lại thành đường dẫn tuyệt đối, và theo độ dài thật trên dòng lệnh. Chạy trên Windows mới lộ ra: một dấu `"` thành 4 ký tự, nên 190 luật toàn dấu nháy làm Claude Code không mở được (`ENAMETOOLONG`) dù chưa tới trần nếu đếm thô.
+- Thư mục làm việc là thư mục nhà thì `.claude/settings.json` ở đó là của người dùng, nên không đọc.
+- Thêm mã `plugins-off`: card nói một lần khi phải chạy không có plugin.
+
+Bài test: `daemon/test/plugins.test.mjs` (hai bảng ca), `daemon/test/plugins-real.test.mjs` (Claude Code thật, API giả), và một ca trong `sessions.test.mjs` cho việc chạy lại.
 
 ### 3b. Hook cá nhân (không làm, chốt 29/12)
 

@@ -80,7 +80,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 - **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng", tìm lại được bằng chữ trong cuộc trao đổi, và mở lại được.
 - **Tiếp việc từ terminal:** đưa một phiên Claude Code bạn đã mở ở terminal lên bàn thành card rồi hỏi tiếp ở đó. Card là bản tách ra, nên phiên ở terminal vẫn nguyên.
 - **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
-- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
+- **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), cả skill và lệnh của các plugin bạn đã bật trong Claude Code (không gồm hook, máy chủ MCP và chương trình của plugin); tôn trọng luật cấm `permissions.deny` trong `.claude/settings.json` của dự án; dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng, và cho thấy đã dùng bao nhiêu giới hạn của gói, bao giờ đặt lại.
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
 - **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
@@ -155,6 +155,8 @@ daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quy
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
 daemon/desk-tools.js    công cụ `document`, `list` để Claude đưa tài liệu, danh sách việc lên bàn
 daemon/mcp.js           máy chủ MCP người dùng đã cài: đọc cấu hình, luật quyền từng công cụ, che bí mật
+daemon/plugins.js       plugin cá nhân: hỏi danh sách đang bật, chép phần chữ có lọc
+daemon/deny.js          luật cấm `permissions.deny` của dự án
 daemon/shots.js         ảnh do công cụ MCP trả về: kiểm loại và cỡ, giữ bản gốc trong bộ nhớ
 daemon/guide.js         bộ hướng dẫn cho Claude: cách dùng bàn, đi kèm mọi lượt
 daemon/changes.js       Thành quả: file nào card đã đổi, diff ra sao

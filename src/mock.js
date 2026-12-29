@@ -543,7 +543,7 @@ async function task(c, desk, go, { text, cfg }) {
     { next: COMMIT, changes: [{ path: w.edit, status: 'modified', lines: w.diff }, ...(w.more || [])] }, 'xong rồi ✨');
 }
 
-// a tool of an MCP server the user installed: every argument is shown, as text. "mcp hỏng" is the same card with a server that does not connect;
+// a tool of an MCP server the user installed: every argument is shown, as text. "mcp hỏng" is the same card with a server that does not connect ("mcp hỏng hết": other parts of the setup are left out too);
 // "mcp riêng": the project's own .mcp.json asks first (no tool: the question is about the whole server)
 // a page as a browser tool would photograph it: drawn here, so the mock needs no file
 function shotOf(w, h) {
@@ -557,7 +557,7 @@ function shotOf(w, h) {
 const shots = new Map(); // id → the whole picture, like the daemon while it runs
 async function mcp(c, desk, go, { text }) {
   const off = /hỏng/i.test(text);
-  desk.update(c, { noMcp: off ? ['tasks'] : null });
+  desk.update(c, { noMcp: off ? ['tasks'] : null, skipped: /hỏng hết/i.test(text) ? ['deny-unread', 'plugins-off'] : null });
   if (off) return finish(c, desk, go, 'Mình chưa xem được task: máy chủ `tasks` chưa nối được.');
   const arg = (k, v, more = 0) => ({ k, v: { text: v, more } });
   if (/riêng/i.test(text)) {

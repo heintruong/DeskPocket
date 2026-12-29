@@ -1434,7 +1434,7 @@ async function asking(body, { mode = 'ask', folder = null, ...extra } = {}) {
 test('kế hoạch: góp ý thì Claude nhận đúng góp ý; duyệt thì đổi sang đúng chế độ đã chọn', async () => {
   const got = [];
   const r = await asking(async can => { got.push(await can('ExitPlanMode', { plan: '# A' })); got.push(await can('ExitPlanMode', { plan: '# B' })); }, { mode: 'plan' });
-  assert.equal(r.calls[0].options.permissionMode, 'plan');
+  await until(() => r.calls[0]); assert.equal(r.calls[0].options.permissionMode, 'plan');
   const a = await r.reply({ ok: false, note: 'bỏ bước 2' });
   assert.deepEqual([a.kind, a.data], ['plan', { plan: '# A' }]);
   await r.reply({ ok: true, mode: 'edits' });
@@ -1903,4 +1903,17 @@ test('nhánh mở bằng /compact, session của nó bị dọn: câu sau đi m�
 test('chữ `/compacted` gõ vào card đang trò chuyện cũng là câu thường', async () => {
   const c = chat(), a = await c.ask('a'); await c.say(a, '/compacted là gì');
   assert.deepEqual([c.sent(1), compactsOf(c.out, a)], [['/compacted là gì', 'S1', undefined, undefined], []]);
+});
+
+test('plugin làm Claude Code không khởi động được: chạy lại đúng câu đó một lần, không có plugin; lần đó cũng hỏng hay lỗi khác thì là lỗi thường, plugin vẫn giữ', async () => {
+  const gone = () => { throw new Error('Claude Code process exited with code 1. stderr: x'); }, want = { ready: async () => ['/p'], refuse() { this.off = (this.off ?? 0) + 1; } };
+  const go = async (script, more = {}) => { const plugins = { ...want, ...more }, r = setup(script, { plugins }); await r.s.ask({ text: 'việc', cfg: CFG }); r.card = r.out.find(m => m.t === 'root').id; r.end = () => r.out.findLast(m => m.patch?.status)?.patch; r.plugins = plugins; return r; };
+  const a = await go(async function* (call, o) { if (o.plugins) gone(); yield* turnMsgs('S', 'U').slice(0, 3); const m = await call.read(); yield ok; yield replay(m); yield* turnMsgs('S', 'U2').slice(1); });
+  await until(() => a.calls.length === 2); assert.deepEqual(await a.s.prompt({ card: a.card, text: 'gõ thêm', cfg: CFG }), { ok: true });
+  await until(() => turnsOf(a.out, a.card).length === 2 && a.end()?.status === 'done'); assert.deepEqual(a.calls.map(c => [!!c.options.plugins, c.text]), [[true, 'việc'], [false, 'việc']]); assert.equal(a.plugins.off, 1);
+  assert.deepEqual(turnsOf(a.out, a.card).map(m => m.text), ['việc', 'gõ thêm']); assert.equal(a.calls[1].got.length, 2, 'câu gõ thêm tới đúng một lần');
+  const b = await go(async function* () { gone(); }); await until(() => b.end()?.status === 'error'); assert.deepEqual([b.calls.length, b.plugins.off], [2, undefined], 'cả hai lần đều hỏng: không đổ cho plugin');
+  const c = await go(async function* () { throw new Error('khác'); }); await until(() => c.end()?.status === 'error'); assert.deepEqual([c.calls.length, c.plugins.off], [1, undefined]);
+  const d = await go(async function* () { yield init('S'); gone(); }); await until(() => d.end()?.status === 'error'); assert.equal(d.calls.length, 1, 'đã khởi động được thì không chạy lại');
+  const e = await go(async function* () { yield* turnMsgs('S', 'U'); }, { ready: () => new Promise(() => {}) }); await some(); await e.s.stop({ card: e.card }); await e.s.idle(); assert.deepEqual([e.calls.length, e.end().status], [0, 'done'], 'bấm Dừng khi còn chờ danh sách plugin');
 });

@@ -21,6 +21,8 @@ import { FILES } from '../src/artifact.js';
 import { openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
 import { runDir } from './rundir.js';
+import { denyOf } from './deny.js';
+import { ownPlugins } from './plugins.js';
 
 const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
   'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']; // có ToolSearch thì công cụ MCP chỉ được nạp khi Claude cần; thiếu nó thì nạp hết vào mọi card
@@ -442,15 +444,22 @@ const locked = (cwd, fixed = false, os = process.platform, user = null) => ({
 
 /**
  * @param {{cwd: string, folder: boolean, fixed?: boolean, session?: object, canUseTool?: Function, abortController?: AbortController,
- *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, free?: (tool: string, input?: any) => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, servers?: Record<string, any>, rule?: typeof mcpRule, attached?: () => string|null|undefined, attRoot?: () => string, user?: string|null}} t
+ *   lock?: (signal: AbortSignal) => Promise<void>, settled?: () => Promise<void>, planning?: () => boolean, free?: (tool: string, input?: any) => boolean, before?: (tool: string, id: string) => Promise<void>, document?: (d: any) => void, list?: (l: any) => void, servers?: Record<string, any>, rule?: typeof mcpRule, attached?: () => string|null|undefined, attRoot?: () => string, user?: string|null, plugins?: string[], deny?: {managed: string[], settings: string[]}}} t
  * `free`: khỏi hỏi (`may`); không có thì gì cũng hỏi · `servers`: máy chủ MCP của người dùng và của dự án · `rule`: luật quyền cho công cụ của chúng, tính cả điều đã cho phép trong card ·
  * `attached`: thư mục đính kèm của card, có thể mới có ở câu gõ thêm · `attRoot`: thư mục chứa file đính kèm của mọi card ·
- * `user`: thư mục cấu hình Claude Code của tab (~/.claude…): lấy skill riêng và CLAUDE.md của người dùng ở đó
+ * `user`: thư mục cấu hình Claude Code của tab (~/.claude…): lấy skill riêng và CLAUDE.md của người dùng ở đó ·
+ * `plugins`: các bản chép **đã lọc** (daemon/plugins.js); đưa plugin nguyên bản vào đây thì nó tự duyệt được công cụ · `deny`: luật cấm của dự án (daemon/deny.js)
  * @param {{model?: string, effort?: string, mode?: string}} cfg @param {string} [os] nền tảng, để kiểm cấu hình của Windows từ máy khác
  */
 export function optionsFor(t, cfg, os = process.platform) {
+  const base = locked(t.cwd, t.fixed, os, t.user);
+  // luật của dự án đứng **sau** luật của ta và chỉ thêm luật cấm: không gỡ được gì (đã đo, plan 3a)
+  const withDeny = (/** @type {any} */ s, /** @type {string[]|undefined} */ more) => ({ ...s, permissions: { deny: [...NO_READ.deny, ...(more ?? [])] } });
   return {
-    ...locked(t.cwd, t.fixed, os, t.user),
+    ...base,
+    settings: withDeny(base.settings, t.deny?.settings),
+    managedSettings: withDeny(base.managedSettings, t.deny?.managed),
+    ...(t.plugins?.length ? { plugins: t.plugins.map((p) => ({ type: 'local', path: p, skipMcpDiscovery: true })) } : {}),
     ...(os === 'win32' && t.folder ? { disallowedTools: COMMANDS.filter((c) => c !== 'PowerShell') } : {}),
     systemPrompt: GUIDE + ownGuide(t.user), // prompt tùy biến; không đặt thì SDK gửi chuỗi rỗng, nên chỉ thêm một khối. Preset `claude_code` đổi cách Claude làm mọi việc
     model: cfg.model,
@@ -476,6 +485,9 @@ export function optionsFor(t, cfg, os = process.platform) {
             return decide('deny', 'DeskPocket does not write to device paths or to another network share. Use a normal path in the working directory.');
           if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && t.attRoot && (readings(file)?.some((p) => under(target(p, t.cwd), /** @type {any} */ (t).attRoot())) ?? true))
             return decide('deny', 'Attached files are read-only. Copy the file into the working directory first.');
+          // sửa bản chép là thêm lại được `allowed-tools` cho lần chạy sau
+          if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && t.user && (readings(file)?.some((p) => under(target(p, t.cwd), ownPlugins(/** @type {any} */ (t).user))) ?? true))
+            return decide('deny', 'This is a copy of a plugin and is read-only. Edit the plugin where it is installed.');
           if (WIN && ['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && (readings(file)?.some((p) => oddName(target(p, t.cwd))) ?? file != null)) // luồng phụ thì không hiện ở Thành quả
             return decide('deny', 'Windows does not allow this file name: no colon, no trailing dot or space, no device name such as CON or NUL.');
           const read = READS.includes(input.tool_name), paths = read ? readPaths(input.tool_name, input.tool_input) : [];
@@ -491,7 +503,7 @@ export function optionsFor(t, cfg, os = process.platform) {
             await t.before?.(input.tool_name, id);
           }
           if (read) return t.free?.(input.tool_name, input.tool_input) || inAttached(input.tool_name, input.tool_input, t.cwd, t.attached?.())
-            || inAttached(input.tool_name, input.tool_input, t.cwd, t.user && ownSkills(t.user), false) ? decide('allow', '') : decide('ask', 'This name usually holds private values.'); // luật cấm đọc chỗ cất token vẫn thắng (locks-real.test.mjs)
+            || (t.user && [ownSkills(t.user), ownPlugins(t.user)].some((d) => inAttached(input.tool_name, input.tool_input, t.cwd, d, false))) ? decide('allow', '') : decide('ask', 'This name usually holds private values.'); // luật cấm đọc chỗ cất token vẫn thắng (locks-real.test.mjs)
           if (!COMMANDS.includes(input.tool_name)) return {};
           if (store(input.tool_input?.command)) return decide('deny', 'Claude Code keeps sign-in data in that file. DeskPocket does not read it.');
           if (t.free?.(input.tool_name, input.tool_input)) return decide('allow', '');
@@ -514,21 +526,28 @@ export function optionsFor(t, cfg, os = process.platform) {
   };
 }
 
-/** Prompt dạng AsyncIterable: `push` thêm câu lúc đang chạy, mở tới khi gọi `close()`. */
+/**
+ * Prompt dạng AsyncIterable: `push` thêm câu lúc đang chạy, mở tới khi gọi `close()`. Gọi `gen()` lần nữa thì lần sau đọc lại từ câu đầu và lần trước thôi đọc: chỉ để
+ * chạy lại khi tiến trình trước chưa kịp làm gì (`messages`). `read()`: Claude Code đã nhận, không cần giữ câu cũ (kèm cả file đính kèm) nữa.
+ */
 function openPrompt() {
-  /** @type {any[]} */ const items = [];
-  let wake = () => {}, closed = false;
+  /** @type {any[]} */ let items = [];
+  let wake = () => {}, closed = false, keep = true, turn = 0, at = 0;
   return {
     /** `atts`: file đính kèm, đứng trước chữ. @param {string} uuid @param {string} text @param {import('./blobs.js').Blob[]} atts */
     push(uuid, text, atts) { items.push({ type: 'user', uuid, message: { role: 'user', content: atts.length ? [...blocks(atts), { type: 'text', text }] : text }, parent_tool_use_id: null, session_id: '' }); wake(); },
     close() { closed = true; wake(); },
-    gen: (async function* () {
-      for (;;) {
-        if (items.length) yield items.shift();
+    read() { keep = false; items = items.slice(at); at = 0; },
+    async *gen() {
+      const mine = ++turn;
+      at = 0;
+      wake();
+      while (mine === turn) {
+        if (at < items.length) { const x = items[at]; if (keep) at++; else items.shift(); yield x; }
         else if (closed) return;
         else await new Promise((r) => { wake = () => r(undefined); });
       }
-    })(),
+    },
   };
 }
 
@@ -572,11 +591,11 @@ export async function probeAccount(query, measure = null) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean, skipped: boolean}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
- * `granted`: công cụ MCP, cả một máy chủ (`mcp__<tên>`), hoặc mọi lệnh (`ALL_CMD`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `serving`: tên → `serverId` của máy chủ lượt gần nhất · `refused`: `serverId` đã bị từ chối ở card này · `noMcp`: đã báo có máy chủ MCP không nối được ·
+ * `granted`: công cụ MCP, cả một máy chủ (`mcp__<tên>`), hoặc mọi lệnh (`ALL_CMD`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `serving`: tên → `serverId` của máy chủ lượt gần nhất · `refused`: `serverId` đã bị từ chối ở card này · `noMcp`: đã báo có máy chủ MCP không nối được · `skipped`: đã báo có phần không nạp được ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
@@ -591,12 +610,13 @@ export async function probeAccount(query, measure = null) {
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
+ * `plugins`: plugin cá nhân của tab (daemon/plugins.js) ·
  * `terminal`: đọc các phiên ở terminal của tab (daemon/terminal.js) ·
  * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `rated`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
  * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void, terminal?: ReturnType<typeof import('./terminal.js').createTerminal>|null}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null, plugins = { ready: async () => /** @type {string[]} */ ([]), refuse() {} } }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -617,7 +637,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     if (!f.id) n = Math.max(n, saved?.top() ?? 0) + 1; // đếm tiếp từ bản lưu
     /** @type {Card} */
     const c = { id: prefix + 'd' + n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', title: '', ids: new Set(), pending: new Map(), flying: null,
-      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), made: new Map(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), serving: new Map(), refused: new Set(), noMcp: false, ...f };
+      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), made: new Map(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), serving: new Map(), refused: new Set(), noMcp: false, skipped: false, ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
     return c;
@@ -1025,11 +1045,17 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const found = mcp(e.folder ? e.cwd : null);
       hide = hider(found.map((x) => x.conf));
       const servers = await serversOf(e, found, [ac.signal, stopper.signal], update);
+      const plugs = await Promise.race([plugins.ready(), new Promise((_, no) => ac.signal.addEventListener('abort', () => no(aborted()), { once: true }))]);
+      if (ac.signal.aborted) throw aborted();
       // sát lúc chạy: đã chờ lượt, chờ người dùng lâu thì thư mục có thể vừa đổi
       const no = stuck(e), fixed = e.folder ? null : empty();
       if (no) throw new Error(no);
       if (!e.folder) e.cwd = fixed ?? emptyDir();
-      const q = (e.q = query({ prompt: input.gen, options: optionsFor({
+      const deny = e.folder ? denyOf(e.cwd, user) : { managed: [], settings: [], code: null };
+      if (deny.code === 'deny-big') throw new Error(deny.code); // bỏ bớt luật cấm rồi chạy là làm trái ý dự án
+      const skip = (/** @type {string[]} */ codes) => { if (codes.length || e.skipped) update({ skipped: codes.length ? codes : null }); e.skipped = codes.length > 0; };
+      skip(deny.code ? [deny.code] : []);
+      const open = (/** @type {string[]} */ dirs) => (e.q = query({ prompt: input.gen(), options: optionsFor({
         cwd: e.cwd, folder: e.folder, fixed: !!fixed, session: opening, abortController: ac, canUseTool: permit(e, ac, send, busy),
         lock: (signal) => lockFolder(e, ac, signal, busy),
         planning: () => e.mode === 'plan', free: (tool, input) => may(e, tool, input), before: (tool, id) => before(e, tool, id),
@@ -1037,18 +1063,33 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         list: (l) => send({ t: 'list', card: e.id, ...l }),
         servers, rule: ruleOf(e),
         attached: () => e.box?.dir,
-        attRoot: blobs.root, user,
+        attRoot: blobs.root, user, plugins: dirs, deny,
         settled: async () => {
           for (let p; p !== e.changing;) await (p = e.changing);
           if (ac.signal.aborted) throw aborted();
         },
       }, { ...cfg, mode: e.mode }) }));
+      /**
+       * Mọi tin của lượt. Máy có chính sách của công ty (`disableSideloadFlags`) thì Claude Code thoát ngay khi được đưa plugin, chưa phát tin nào: chạy lại một lần không có
+       * plugin. Lần đó chạy được thì đúng là do plugin, và các lượt sau thôi đưa vào; cũng hỏng thì là lỗi khác, đi tiếp như thường.
+       */
+      const messages = async function* () {
+        let some = false;
+        if (plugs.length) try {
+          for await (const m of open(plugs)) { if (!some) { some = true; input.read(); } yield m; }
+          return;
+        } catch (err) { if (some || ac.signal.aborted || stopper.signal.aborted || !EXITED.test(String(/** @type {any} */ (err)?.message))) throw err; }
+        for await (const m of open([])) {
+          if (!some) { some = true; input.read(); if (plugs.length) { plugins.refuse(); skip([...(deny.code ? [deny.code] : []), 'plugins-off']); } }
+          yield m;
+        }
+      };
       let begun = false; // Claude Code đã mở được session
       let read = false; // Claude Code đã đọc câu đầu
       let rested = false; // lượt `t` đã có result, còn câu chờ
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
-        for await (const m of q) {
+        for await (const m of messages()) {
           if (m.type === 'rate_limit_event') rated(m.rate_limit_info);
           if (m.type === 'user' && m.isReplay) read = true;
           // Phiên nối tiếp còn việc nền chưa xong: Claude Code báo việc đó dừng rồi phát một `result` rỗng trước khi đọc câu đầu. Coi nó là kết quả của
@@ -1101,8 +1142,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
           else {
             try { // không trả lời trong 5 giây thì bỏ, để prompt vẫn đóng và lượt nhả chỗ
               if (!stopper.signal.aborted) await Promise.allSettled([
-                within(q.getContextUsage({ detail: 'summary' }), 5000).then((u) => { if (u) send({ t: 'usage', card: e.id, context: u.percentage }); }),
-                within(measure(q), 5000),
+                within(e.q.getContextUsage({ detail: 'summary' }), 5000).then((u) => { if (u) send({ t: 'usage', card: e.id, context: u.percentage }); }),
+                within(measure(e.q), 5000),
               ]);
             } catch {}
           }
