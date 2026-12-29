@@ -208,6 +208,7 @@ scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (m�
 - [docs/UI-SPEC.md](docs/UI-SPEC.md): loại card, luật hoạt động, `desk` API giữa giao diện và backend, các điểm chưa quyết cho PRD.
 - [docs/THEMES.md](docs/THEMES.md): viết theme, danh sách token, viết hiệu ứng và gói âm thanh.
 - [docs/CHARACTERS.md](docs/CHARACTERS.md): bộ nhân vật, chuẩn asset, JSON nhân vật, vẽ bộ phận, tư thế và cả bộ mới.
+- [docs/CAI-THIEN.md](docs/CAI-THIEN.md): danh sách gợi ý cải thiện, xếp từ nhỏ tới lớn, kèm trạng thái từng mục.
 
 ## Nhạc của radio
 
