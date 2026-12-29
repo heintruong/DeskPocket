@@ -203,6 +203,10 @@ try {
   await inShut('10-da-dong-toi');
   await key('Escape', 'Escape', 27); await sleep(300);
   check('Esc đóng danh sách Đã đóng', await ev(`!document.querySelector('.menu.shut')`));
+  await clickOn(`document.querySelector('#tb-closed')`); await until(`document.activeElement.matches('.menu.shut input')`, 'danh sách Đã đóng mở');
+  await clickOn(`document.querySelector('#tb-closed')`); await sleep(300);
+  check('Bấm lại vào nút Đã đóng thì danh sách đóng', await ev(`!document.querySelector('.menu.shut')&&document.querySelector('#tb-closed').getAttribute('aria-expanded')==='false'`));
+  if (await ev(`!!document.querySelector('.menu.shut')`)) await key('Escape', 'Escape', 27);
   // gõ rồi Esc, gõ rồi Tab trước khi danh sách kịp lọc (120 ms)
   const typeNow = more => ev(`(()=>{const i=document.querySelector('.menu.shut input');i.value='login';i.dispatchEvent(new Event('input'));${more}})()`);
   const openShut = async () => { await clickOn(`document.querySelector('#tb-closed')`); await until(`document.activeElement.matches('.menu.shut input')`, 'danh sách Đã đóng mở'); await sleep(50); }; // app gắn phím Esc ngay sau khi mở, sớm hơn thế thì Esc mất

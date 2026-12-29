@@ -33,7 +33,8 @@ export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 
 /* one floating menu at a time, closed by a click outside or Esc */
 let open = null, opener = null, typedIn = null; // opener: the button of a pickMenu, which gets the focus back · typedIn: gets it instead when you leave with Esc
-const outside = e => { if (open && !open.contains(e.target) && !opener?.contains(e.target)) closeMenu(); }; // the opener's own click closes its menu (pickMenu)
+const isOut = el => open && !open.contains(el) && !opener?.contains(el); // the opener is not outside: its own click closes its menu, closing here first would let that click open it again
+const outside = e => { if (isOut(e.target)) closeMenu(); };
 const onKey = e => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); closeMenu(typedIn); } };
 export function closeMenu(to) {
   const back = opener; opener = typedIn = null;
@@ -158,7 +159,7 @@ export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
     if (to === undefined) return;
     e.preventDefault(); (l[to]?.querySelector(`[data-do="${act === 'forget' ? act : 'reopen'}"]`) ?? box).focus();
   };
-  m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && !m.contains(e.relatedTarget) && open === m) closeMenu(); });
+  m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && open === m && isOut(e.relatedTarget)) closeMenu(); });
   draw(); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
   box.focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
