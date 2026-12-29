@@ -22,7 +22,7 @@ import { openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
 import { runDir } from './rundir.js';
 import { denyOf } from './deny.js';
-import { ownPlugins } from './plugins.js';
+import { ownPlugins, plugRoot } from './plugins.js';
 
 const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
   'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']; // có ToolSearch thì công cụ MCP chỉ được nạp khi Claude cần; thiếu nó thì nạp hết vào mọi card
@@ -485,8 +485,8 @@ export function optionsFor(t, cfg, os = process.platform) {
             return decide('deny', 'DeskPocket does not write to device paths or to another network share. Use a normal path in the working directory.');
           if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && t.attRoot && (readings(file)?.some((p) => under(target(p, t.cwd), /** @type {any} */ (t).attRoot())) ?? true))
             return decide('deny', 'Attached files are read-only. Copy the file into the working directory first.');
-          // sửa bản chép là thêm lại được `allowed-tools` cho lần chạy sau
-          if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && t.user && (readings(file)?.some((p) => under(target(p, t.cwd), ownPlugins(/** @type {any} */ (t).user))) ?? true))
+          // sửa bản chép là thêm lại được `allowed-tools` cho lần chạy sau, của tab này hay tab khác
+          if (['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && file != null && (readings(file)?.some((p) => under(target(p, t.cwd), plugRoot())) ?? true))
             return decide('deny', 'This is a copy of a plugin and is read-only. Edit the plugin where it is installed.');
           if (WIN && ['Edit', 'Write', 'NotebookEdit'].includes(input.tool_name) && (readings(file)?.some((p) => oddName(target(p, t.cwd))) ?? file != null)) // luồng phụ thì không hiện ở Thành quả
             return decide('deny', 'Windows does not allow this file name: no colon, no trailing dot or space, no device name such as CON or NUL.');

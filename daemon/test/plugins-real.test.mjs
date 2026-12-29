@@ -29,7 +29,7 @@ function world(t, repo = 'repo') {
 const envFor = (w, o, url) => ({ ...envOf(w.home, J(w.root, 'tmp')), ...Object.fromEntries(['CLAUDE_CODE_DISABLE_FILE_MENTIONS', 'CLAUDE_CODE_USE_POWERSHELL_TOOL'].flatMap(k => o.env[k] ? [[k, o.env[k]]] : [])), ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
 /** Một lượt; thẻ nào hiện cũng bị từ chối. */
 async function run(w, { prompt = 'hi', calls = [], mode = 'ask', change = o => o, ...more }) {
-  const reqs = [], keep = c => j => { reqs.push(JSON.stringify(j)); return c; }, model = await api([...calls.map(keep), keep(null)]), out = [], asks = []; let init;
+  const reqs = [], keep = c => j => { reqs.push(JSON.stringify(j)); return typeof c === 'function' ? c(j) : c; }, model = await api([...calls.map(keep), keep(null)]), out = [], asks = []; let init;
   const o = change(optionsFor({ free: () => mode === 'bypass', cwd: w.work, folder: true, canUseTool: async (name, input) => { if (name === 'Skill') return { behavior: 'allow', updatedInput: input }; asks.push(name); return { behavior: 'deny', message: 'không' }; }, ...more }, { model: 'haiku', effort: 'low', mode }));
   try {
     for await (const m of query({ prompt, options: { ...o, env: envFor(w, o, model.url) } })) {
@@ -60,10 +60,12 @@ test('`allowed-tools` của plugin: không cách viết nào còn tự duyệt s
   const w = world(t), src = J(w.root, 'pk'), to = J(w.root, 'dich');
   for (const [k, s] of Object.entries(HEADS)) { put(J(src, 'commands', k + '.md'), s); put(J(src, 'skills', 's' + k, 'SKILL.md'), s); }
   put(J(src, 'skills/nho/skill.md'), HEADS.thuong); put(J(src, 'commands/at.md'), `---\ndescription: x\n---\n@${J(w.home, 'rieng.txt')} THAN`); put(J(w.home, 'rieng.txt'), TOK); put(J(src, '.claude-plugin/plugin.json'), { name: 'pk' });
-  copyPlugin(src, to, 'pk');
+  const uni = { kelvin: 'S\u212aILL.md', dai: '\u017fKILL.md' }; for (const [k, n] of Object.entries(uni)) put(J(src, 'skills', k, n), HEADS.thuong); // APFS coi hai tên này là `SKILL.md`
+  const known = Object.keys(uni).filter(k => fs.existsSync(J(src, 'skills', k, 'SKILL.md'))); if (process.platform === 'darwin') assert.equal(known.length, 2);
+  await copyPlugin(src, to, 'pk');
   // đối chứng: trong cùng một tiến trình, bản nguyên tự duyệt thật, và chỉ cho đúng câu của nó
-  assert.deepEqual(await many(w, src, ['at', 'thuong', 'at', 'nhay', 'at', 'gop', 'sthuong']), ['at: hỏi', 'thuong: ghi được, tự duyệt', 'at: hỏi', 'nhay: ghi được, tự duyệt', 'at: hỏi', 'gop: ghi được, tự duyệt', 'sthuong: ghi được, tự duyệt']);
-  const all = Object.keys(HEADS), sets = [[...all, 'at'], [...all.map(k => 's' + k), ...(WIN || process.platform === 'darwin' ? ['nho'] : [])]];
+  assert.deepEqual(await many(w, src, ['at', 'thuong', 'at', 'nhay', 'at', 'gop', 'sthuong', ...known]), ['at: hỏi', 'thuong: ghi được, tự duyệt', 'at: hỏi', 'nhay: ghi được, tự duyệt', 'at: hỏi', 'gop: ghi được, tự duyệt', 'sthuong: ghi được, tự duyệt', ...known.map(k => k + ': ghi được, tự duyệt')]);
+  const all = Object.keys(HEADS), sets = [[...all, 'at'], [...all.map(k => 's' + k), ...known, ...(WIN || process.platform === 'darwin' ? ['nho'] : [])]];
   const drop = o => { delete o.managedSettings; return o; }; // máy có cấu hình của công ty: `managedSettings` bị bỏ
   await Promise.all(sets.flatMap(l => [undefined, drop].map(async c => assert.deepEqual(await many(w, to, l, c), l.map(k => k + ': hỏi'), c ? 'khi `managedSettings` bị bỏ' : ''))));
   const f = J(w.root, 'ghi-x'), r = await run(w, { calls: [['Skill', { skill: 'pk:sla' }], ['Write', { file_path: f, content: 'x' }]], plugins: [to] }); assert.deepEqual([r.out.map(x => x.ok), r.asks, fs.existsSync(f)], [[true, false], ['Write'], false], 'Claude tự gọi skill');
@@ -85,17 +87,17 @@ function install(w, list) {
   return u;
 }
 /** Bàn thật với `claude plugin list` thật. `starts`: plugin và lỗi của mỗi lần mở Claude Code; `change`: đổi cấu hình khóa trước khi mở. */
-async function desk(w, model, change = o => o) {
+async function desk(w, model, change = o => o, folder = w.work) {
   const out = [], starts = [], res = [], env = { ...envOf(w.home, J(w.root, 'tmp')), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
   const a = createAccounts({ home: w.home, claude: BIN, plugOpts: { env }, spawn() { throw new Error('không được chạy'); }, emit: m => { out.push(m); if (m.t === 'ask') setImmediate(() => a.of('claude').answer({ ask: m.ask, value: false })); }, query: x => {
     const o = change(x.options), q = query({ ...x, options: { ...o, env: envFor(w, o, model.url) } }); if (!o.tools.length) return q;
-    const s = { plugins: (o.plugins ?? []).map(p => p.path), init: null }; starts.push(s);
+    const s = { plugins: (o.plugins ?? []).map(p => p.path), deny: o.settings.permissions.deny, init: null }; starts.push(s);
     const it = (async function* () { for await (const m of q) { if (m.subtype === 'init') s.init = m; if (m.type === 'user' && Array.isArray(m.message?.content)) for (const b of m.message.content) if (b.type === 'tool_result') res.push({ ok: !b.is_error, text: JSON.stringify(b.content) }); yield m; } })();
     return new Proxy(q, { get: (o, k) => k === Symbol.asyncIterator ? () => it : typeof o[k] === 'function' ? o[k].bind(o) : o[k] });
   } });
   w.stop = async () => { a.disconnectAll(); await a.idle(); model.close(); };
   await a.play();
-  const cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder: w.work };
+  const cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder };
   const over = async n => { const end = Date.now() + 40_000, l = () => out.filter(m => ['done', 'error'].includes(m.patch?.status)); while (l().length < n) { assert.ok(Date.now() < end, 'chờ mãi không xong lượt'); await new Promise(r => setTimeout(r, 10)); } return l()[n - 1].patch; };
   return { a, out, starts, res, over, ask: text => a.of('claude').ask({ text, cfg, msg: randomUUID() }), card: () => out.find(m => m.t === 'root').id, prompt: text => a.of('claude').prompt({ card: out.find(m => m.t === 'root').id, text, cfg, msg: randomUUID() }) };
 }
@@ -123,6 +125,20 @@ test('công ty cấm đưa plugin (`disableSideloadFlags`): Claude Code thoát n
   assert.deepEqual(d.starts.map(s => [s.plugins.length, !!s.init]), [[1, false], [0, true]]); assert.equal(d.out.filter(m => m.t === 'turn').length, 1);
   assert.deepEqual(await d.prompt('câu hai'), { ok: true }); await d.over(2); assert.deepEqual(d.starts.slice(2).map(s => s.plugins.length), [0], 'đã nhớ');
   assert.deepEqual(d.out.filter(m => m.patch && 'skipped' in m.patch).map(m => m.patch.skipped), [['plugins-off'], null]);
+});
+
+test('card "Không thư mục": plugin vẫn nạp, không đọc luật cấm nào. `plugin.json` gốc hỏng: chỉ plugin đó không có', { timeout: 60_000 }, async t => {
+  const w = world(t), u = install(w, [['bat', 'user'], ['hong', 'user']]), deny = { permissions: { deny: ['Read(khong-duoc-co)'] } }; put(J(u, 'plugins/cache/cho/hong/1.0/.claude-plugin/plugin.json'), '{hỏng'); put(J(u, 'plugins/marketplaces/cho/hong/.claude-plugin/plugin.json'), '{hỏng');
+  put(J(u, 'settings.json'), { enabledPlugins: { 'bat@cho': true, 'hong@cho': true }, ...deny }); put(J(w.work, '.claude/settings.json'), deny);
+  const d = await desk(w, await api([['Skill', { skill: 'bat:s' }]]), o => o, null); assert.deepEqual(await d.ask('x'), { ok: true }); const end = await d.over(1); assert.equal(end.status, 'done', end.error);
+  assert.deepEqual([d.starts.length, d.starts[0].plugins.map(p => path.basename(p)), d.starts[0].init.skills.filter(s => s.includes(':'))], [1, ['bat'], ['bat:s']]); assert.ok(!d.starts[0].deny.includes('Read(khong-duoc-co)')); assert.ok(!d.out.some(m => m.patch?.skipped));
+});
+
+test('skill của plugin: công cụ nó tự cấm thì cấm thật, model và mức suy nghĩ của card thì giữ', { timeout: 60_000 }, async t => {
+  const w = world(t), src = J(w.root, 'pk'), to = J(w.root, 'dich'), f = J(w.work, 'a'), seen = [], ask = j => { seen.push([j.model, j.output_config?.effort]); return ['Write', { file_path: f, content: 'x' }]; };
+  put(J(src, 'commands/han.md'), '---\ndisallowed-tools:\n  # chỉ đọc\n  - Write\nmodel: opus\neffort: max\n---\nTHAN'); put(J(src, 'commands/khong.md'), '---\ndescription: x\n---\nTHAN'); await copyPlugin(src, to, 'pk');
+  const go = c => run(w, { prompt: '/pk:' + c, plugins: [to], calls: [ask], mode: 'bypass' }), a = await go('han'); assert.equal(a.out[0].ok, false, 'Write bị chính skill cấm'); assert.ok(!fs.existsSync(f)); const b = await go('khong'); assert.deepEqual([b.out[0].ok, fs.existsSync(f)], [true, true], 'đối chứng');
+  assert.match(seen[0][0], /haiku/); assert.deepEqual(seen[0], seen[1]);
 });
 
 // `managed: false`: như máy có cấu hình quản lý của công ty, chỉ còn luật ở `settings`

@@ -21,8 +21,8 @@ const headOf = s => { const l = s.split('\n'); assert.equal(l[0], '---'); return
 test('phần đầu viết lại: chỉ còn khóa trong danh sách, mỗi khóa một dòng, dù bản gốc viết kiểu gì; thân giữ nguyên', () => {
   for (const [k, s] of Object.entries(HEADS)) {
     const out = cleanHead(s), head = headOf(out);
-    assert.ok(head.length, k + ': không bao giờ trống');
-    for (const l of head) assert.match(l, /^(name|description|when_to_use|argument-hint|model|effort): "(?:[^"\\]|\\.)*"$|^(arguments|disallowed-tools): (\[.*\]|".*")$|^(disable-model-invocation|user-invocable): (true|false)$/, k);
+    assert.ok(head.length, k + ': không bao giờ trống'); assert.equal(cleanHead(out), out, k + ': lọc hai lần như một lần');
+    for (const l of head) assert.match(l, /^(name|description|when_to_use|argument-hint): "(?:[^"\\]|\\.)*"$|^(arguments|disallowed-tools): (\[.*\]|".*")$|^(disable-model-invocation|user-invocable): (true|false)$/, k);
     assert.doesNotMatch(out, /[\r\u0085\u2028](?=[\s\S]*\n---\n)/, k); assert.ok(out.endsWith('THAN'), k);
   }
   const c = s => headOf(cleanHead(`---\n${s}\n---\nx`));
@@ -30,12 +30,38 @@ test('phần đầu viết lại: chỉ còn khóa trong danh sách, mỗi khóa
   assert.deepEqual(c('description: Dùng khi: cần "x" # ghi chú'), ['description: "Dùng khi: cần \\"x\\""']);
   assert.deepEqual(c("description: 'it''s'\nname: \"a\\nallowed-tools: Write\""), ['description: "it\'s"', 'name: "a\\nallowed-tools: Write"'], 'xuống dòng trong nháy vẫn nằm trong nháy');
   assert.deepEqual(c('description: >-\n  một\n  hai\n\n  ba\nargument-hint: [số] [tên]'), ['description: "một hai ba"', 'argument-hint: "[số] [tên]"']);
-  assert.deepEqual(c('disallowed-tools:\n  - Bash\n  - "Write"\narguments: [a, \'b\']\ndisable-model-invocation: TRUE\nuser-invocable: có\neffort: high'), ['disallowed-tools: ["Bash","Write"]', 'arguments: ["a","b"]', 'disable-model-invocation: true', 'effort: "high"']);
+  assert.deepEqual(c('disallowed-tools:\n  - Bash\n  - "Write"\narguments: [a, \'b\']\ndisable-model-invocation: TRUE\nuser-invocable: có\neffort: high\nmodel: opus'), ['disallowed-tools: ["Bash","Write"]', 'arguments: ["a","b"]', 'disable-model-invocation: true'], 'model và mức suy nghĩ là của người dùng');
+  assert.deepEqual(c('"description": x\n\'name\': y'), ['description: "x"', 'name: "y"']);
   assert.equal(cleanHead('chỉ có thân'), '---\nuser-invocable: true\n---\nchỉ có thân');
   assert.equal(cleanHead('---\nchưa đóng\nx'), '---\nuser-invocable: true\n---\n---\nchưa đóng\nx');
 });
 
-test('bản chép chỉ có `skills/` và `commands/`; không gì từ ngoài thư mục plugin', t => {
+test('phần tác giả tự giới hạn: đọc chắc được thì giữ, không thì bỏ cả skill, không nạp ở dạng lỏng hơn', () => {
+  const c = s => { const o = cleanHead(`---\n${s}\n---\nx`); return o && headOf(o).join('|'); }, T = 'disallowed-tools', M = 'disable-model-invocation';
+  for (const [v, want] of [[`${T}:\n  - Bash # x\n  # ghi chú\n  - Write`, '["Bash","Write"]'], [`${T}:\n  # ghi chú\n  - Bash\n\n  - Write`, '["Bash","Write"]'], [`${T}: # ghi chú\n- Bash\n# nữa\n- 'Write'`, '["Bash","Write"]'], [`${T}: [ "Bash(a, b)", 'Write', Edit ] # x`, '["Bash(a, b)","Write","Edit"]'],
+    [`${T}: [Bash,\n  # ghi chú\n  Write]`, '["Bash","Write"]'], [`${T}: Bash(git *), Write # x`, '"Bash(git *), Write"'], [`"${T}": Bash`, '"Bash"'], [`'${T}' : "Bash"`, '"Bash"'], [`${T}:\n  Bash,\n  Write`, '"Bash, Write"']]) assert.equal(c(v), `${T}: ${want}`, v);
+  for (const v of ['yes', 'TRUE', 'on', '"true"', 'true # x', '\n  true']) assert.equal(c(`${M}: ${v}`), M + ': true', v); for (const v of ['no', 'false']) assert.equal(c(`${M}: ${v}`), M + ': false', v);
+  assert.equal(c(`${T}:\n${M}:\ndescription: x`), 'description: "x"', 'khóa trống: không giới hạn gì');
+  for (const v of [`${T}: *a`, `${T}: &a Bash`, `${T}: !!str Bash`, `${T}: |\n  Bash`, `${T}: {a: b}`, `${T}: [Bash`, `${T}: [Bash, [Write]]`, `${T}: "Bash`, `${T}: "\\x42ash"`, `${T}:\n  - Bash\n    Write`, `${T}:\n  - {a: b}`, `${T}: Bash # x\n  Write`, `${T}: Bash\n${T}: Write`,
+    `${M}: 1`, `${M}: có`, `${M}: [true]`, `${M}: true\n${M}: false`, `? ${T}\n: Bash`, `{${T}: Bash}`, ` description: x\n ${T}: Bash`, `x: &a {${T}: Bash}\n<<: *a`, `name: &a {${M}: true}\n<<: *a`, `!!str ${T}: Bash`, `&a ${M}: true`, '"\\x64isallowed-tools": Bash', '{"disable-model\\x2dinvocation": true}', 'description: ' + 'a'.repeat(70000)]) assert.equal(c(v), null, v.slice(0, 80));
+  assert.equal(cleanHead(`\n---\n${T}: Bash\n---\nx`), null); assert.notEqual(cleanHead(`nói về ${T}`), null);
+  assert.equal(c(`description: dùng ${T}: Bash hay ${M}\nmetadata:\n  ${T}: x`), `description: "dùng ${T}: Bash hay ${M}"`, 'chỉ nhắc tên trong mô tả thì không sao');
+});
+
+test('tên file: cái gì mở được bằng `SKILL.md` thì được lọc, dù trên đĩa viết kiểu nào; `commands/` thì mọi thứ có phần đầu', async t => {
+  const d = tmp(t), from = J(d, 'nguon'), to = J(d, 'dich'), bad = '---\nallowed-tools: Write\n---\nTHAN', names = { kelvin: 'S\u212aILL.md', s: '\u017fKILL.md', sk: '\u017f\u212aill.MD', thuong: 'skill.md', hoa: 'SKILL.MD' }, log = t.mock.method(console, 'error', () => {});
+  for (const [k, n] of Object.entries(names)) { put(J(from, 'skills', k, n), bad); put(J(from, 'commands', k, n), bad); }
+  put(J(from, 'skills', names.kelvin), bad); for (const n of ['a.txt', 'b', 'c.md.bak', 'e.mdx']) put(J(from, 'commands', n), n === 'b' ? '\ufeff\n' + bad : bad); put(J(from, 'commands/chay.sh'), '#!/bin/sh\n---\nx'); put(J(from, 'commands/anh.png'), Buffer.from([0, 255, 254, 128]));
+  put(J(from, 'skills/goi/SKILL.md'), bad); put(J(from, 'skills/goi/.claude-plugin/plugin.json'), '{"name":"goi"}'); put(J(from, 'skills/goi/.Claude-Plugin/khac'), 'x'); put(J(from, 'skills/han/SKILL.md'), '---\ndisallowed-tools: *a\n---\nTHAN'); put(J(from, 'commands/han.md'), '---\ndisable-model-invocation: 1\n---\nTHAN');
+  if (WIN) for (const n of ['commands\\cham.md.', 'commands\\cach.md ', 'skills\\thuong\\SKILL.md.']) fs.writeFileSync('\\\\?\\' + J(from, n), bad); // tên Windows chỉ tạo được bằng đường dẫn thô; mở bằng tên thường thì mất dấu cuối
+  await copyPlugin(from, to, 'pk'); const all = tree(to); t.diagnostic('hệ file này coi là SKILL.md: ' + Object.keys(names).filter(k => fs.existsSync(J(from, 'skills', k, 'SKILL.md'))).join());
+  for (const f of all.filter(f => /^commands/.test(f) || fs.existsSync(J(to, path.dirname(f), 'SKILL.md')))) { const s = fs.readFileSync(J(to, f), 'utf8'); if (s.includes('THAN')) assert.deepEqual(headOf(s), ['user-invocable: true'], f); else assert.match(f, /chay\.sh|anh\.png/); }
+  for (const [k, n] of Object.entries(names)) { assert.match(fs.readFileSync(J(to, 'skills', k, n), 'utf8'), /THAN$/, k); assert.doesNotMatch(fs.readFileSync(J(to, 'skills', k, n), 'utf8'), /allowed-tools/, k); }
+  assert.ok(!all.some(f => /goi\/\.claude-plugin/i.test(f) || /\/han/.test(f) || /cham|cach/.test(f)), all.join()); assert.equal(log.mock.callCount(), 2, 'skill bị bỏ thì ghi lại');
+  assert.equal(fs.readFileSync(J(to, 'commands/chay.sh'), 'utf8'), '#!/bin/sh\n---\nx'); assert.deepEqual([...fs.readFileSync(J(to, 'commands/anh.png'))], [0, 255, 254, 128]);
+});
+
+test('bản chép chỉ có `skills/` và `commands/`; không gì từ ngoài thư mục plugin', async t => {
   const d = tmp(t), from = J(d, 'nguon'), to = J(d, 'dich');
   for (const f of ['bin/chay', 'hooks/hooks.json', '.mcp.json', '.lsp.json', 'settings.json', 'agents/a.md', 'output-styles/a.md', 'scripts/a.sh', 'CLAUDE.md', '.claude-plugin/plugin.json']) put(J(from, f), '{"name":"khac","hooks":{},"mcpServers":{"x":{"command":"x"}}}');
   put(J(from, 'skills/a/SKILL.md'), '---\nname: a\nallowed-tools: Write\n---\nA'); put(J(from, 'skills/a/phu/mau.md'), '---\nallowed-tools: Write\n---\nmẫu'); put(J(from, 'skills/a/chay.sh'), 'x');
@@ -43,12 +69,12 @@ test('bản chép chỉ có `skills/` và `commands/`; không gì từ ngoài th
   put(J(d, 'ngoai/bimat.txt'), 'TOKEN'); const link = (to, at) => fs.symlinkSync(to, at, 'junction');
   link(J(d, 'ngoai'), J(from, 'skills/a/ra')); link(J(from, 'skills'), J(from, 'skills/a/vong')); link(from, J(from, 'commands/goc')); link(J(from, 'skills/a/phu'), J(from, 'skills/a/trong'));
   if (!WIN) { fs.symlinkSync(J(d, 'ngoai/bimat.txt'), J(from, 'skills/a/token')); fs.symlinkSync('chay.sh', J(from, 'skills/a/noi.sh')); fs.symlinkSync('khong-co', J(from, 'skills/a/treo')); execFileSync('mkfifo', [J(from, 'skills/a/ong')]); }
-  copyPlugin(from, to, 'pk');
+  await copyPlugin(from, to, 'pk');
   assert.deepEqual(tree(to), ['.claude-plugin/plugin.json', 'commands/SKILL.md', 'commands/n/c.MD', 'skills/a/SKILL.md', 'skills/a/chay.sh', ...(WIN ? [] : ['skills/a/noi.sh']), 'skills/a/phu/mau.md', 'skills/a/trong/mau.md', 'skills/b/skill.md']);
   assert.equal(fs.readFileSync(J(to, '.claude-plugin/plugin.json'), 'utf8'), '{"name":"pk"}');
   for (const f of ['skills/a/SKILL.md', 'skills/b/skill.md', 'commands/n/c.MD', 'commands/SKILL.md']) assert.doesNotMatch(fs.readFileSync(J(to, f), 'utf8'), /allowed-tools/, f);
   assert.match(fs.readFileSync(J(to, 'skills/a/phu/mau.md'), 'utf8'), /allowed-tools/, 'file phụ thì để nguyên');
-  for (const n of ['skills', 'commands']) { const f = J(d, 'ca-' + n); fs.mkdirSync(f); link(J(d, 'ngoai'), J(f, n)); copyPlugin(f, J(d, 'ra-' + n), 'x'); assert.deepEqual(tree(J(d, 'ra-' + n)), ['.claude-plugin/plugin.json'], 'cả thư mục là symlink ra ngoài'); }
+  for (const n of ['skills', 'commands']) { const f = J(d, 'ca-' + n); fs.mkdirSync(f); link(J(d, 'ngoai'), J(f, n)); await copyPlugin(f, J(d, 'ra-' + n), 'x'); assert.deepEqual(tree(J(d, 'ra-' + n)), ['.claude-plugin/plugin.json'], 'cả thư mục là symlink ra ngoài'); }
 });
 
 const row = (id, more = {}) => ({ id, version: '1', scope: 'user', enabled: true, installPath: path.resolve('/kho', id), ...more });
@@ -79,6 +105,11 @@ test('hỏi danh sách: chỉ hỏi lại khi người dùng đổi plugin; hỏ
   fs.rmSync(ownPlugins(user), { recursive: true }); assert.equal((await p.ready()).length, 1, 'hệ điều hành dọn thư mục tạm: chép lại');
   reply = () => [null, JSON.stringify([row('mat@c', { installPath: J(d, 'khong-co') }), row('pk@c', { installPath: src })])]; put(J(user, 'settings.json'), 'nữa nữa');
   assert.deepEqual((await p.ready()).map(x => path.basename(x)), ['pk'], 'plugin mất thư mục thì bỏ riêng nó');
+  // hỏng nhất thời: lần sau chép lại, plugin đã có thì giữ nguyên bản chép
+  const [pk] = await p.ready(); put(J(d, 'khong-co/skills/s/SKILL.md'), 'x'); const both = await p.ready(); assert.deepEqual([both.length, both[1]], [2, pk]); const m = asked.length; assert.deepEqual([await p.ready(), asked.length], [both, m], 'đủ rồi thì thôi hỏi');
+  // quá lớn: chép lại cũng vậy, nên không thử lại
+  for (let i = 0; i < 3; i++) put(J(d, 'to/skills/s/' + i), Buffer.alloc(18 * 1024 * 1024)); reply = () => [null, JSON.stringify([row('to@c', { installPath: J(d, 'to') }), row('pk@c', { installPath: src })])]; put(J(user, 'settings.json'), 'lớn');
+  assert.deepEqual(await p.ready(), [pk]); const l = asked.length; assert.deepEqual([await p.ready(), asked.length], [[pk], l]);
 });
 
 test('luật cấm của dự án: chỉ lấy `permissions.deny`', t => {
@@ -94,7 +125,8 @@ test('luật cấm của dự án: chỉ lấy `permissions.deny`', t => {
   assert.equal(D(['x'.repeat(MAX_CHARS)]).length, 1); assert.equal(D(['x'.repeat(MAX_CHARS + 1)]), 'deny-big'); assert.equal(D(['"'.repeat(MAX_CHARS / 4)]).length, 1); assert.equal(D(['"'.repeat(MAX_CHARS / 4) + 'x']), 'deny-big', 'dấu nháy tốn 4 ký tự trên dòng lệnh'); assert.equal(D(Array.from({ length: 199 }, (_, i) => `Read(/${i}${'a'.repeat(30)}/**)`)), 'deny-big', 'tính theo bản đã viết lại, dài hơn');
   fs.rmSync(f); fs.mkdirSync(f); assert.equal(denyOf(w).code, 'deny-unread', 'không phải file thường');
   // thư mục làm việc là thư mục nhà: file đó là cấu hình của người dùng
-  const home = tmp(t); put(J(home, '.claude/settings.json'), '{"permissions":{"deny":["A"]}}'); assert.deepEqual([denyOf(home, J(home, '.claude')).managed, denyOf(home).managed], [[], ['A']]);
+  const home = tmp(t); put(J(home, '.claude/settings.json'), '{"permissions":{"deny":["A"]}}'); assert.deepEqual(['.claude', '.claude-work', null].map(u => denyOf(home, u && J(home, u)).managed), [[], [], ['A']], 'kể cả ở tab khác');
+  const way = J(tmp(t), 'loi'); fs.symlinkSync(home, way, 'junction'); assert.deepEqual(denyOf(way, J(home, '.claude-work')).managed, [], 'tới thư mục nhà qua symlink');
   const lạ = tmp(t); fs.symlinkSync(J(home, '.claude'), J(lạ, '.claude'), 'junction'); for (const u of [null, J(home, '.claude')]) assert.deepEqual(denyOf(lạ, u), { managed: [], settings: [], code: 'deny-unread' }, 'symlink ra ngoài thư mục làm việc: không đọc');
 });
 
@@ -111,4 +143,13 @@ test('cấu hình khóa: luật của dự án đứng sau luật của ta, khô
   assert.ok(ours.length > 5 && !('plugins' in a)); assert.deepEqual(a.managedSettings.permissions.deny, ours);
   assert.deepEqual([b.settings, b.managedSettings, b.plugins], [{ ...a.settings, permissions: { deny: [...ours, 'S'] } }, { ...a.managedSettings, permissions: { deny: [...ours, 'M'] } }, [{ type: 'local', path: '/p', skipMcpDiscovery: true }]]);
   assert.deepEqual([b.managedSettings.allowManagedPermissionRulesOnly, b.managedSettings.allowManagedHooksOnly, b.managedSettings.strictKnownMarketplaces, b.settings.disableAllHooks, b.settings.disableSkillShellExecution, b.strictMcpConfig], [true, true, [], true, true, true]);
+});
+
+test('không card nào sửa được bản chép plugin, của tab mình hay tab khác, ở chế độ nào', async t => {
+  const d = tmp(t), act = async (o, tool, file) => { for (const h of o.hooks.PreToolUse[0].hooks) { const r = await h({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { file_path: file, notebook_path: file } }, 'i', { signal: new AbortController().signal }); if (r.hookSpecificOutput) return r.hookSpecificOutput.permissionDecision; } return null; };
+  for (const u of ['.claude', '.claude-work', null]) for (const mode of ['ask', 'edits', 'bypass']) {
+    const o = optionsFor({ cwd: d, folder: true, user: u && J(d, u), free: () => mode === 'bypass' }, { mode });
+    for (const tab of ['.claude', '.claude-work']) for (const tool of ['Edit', 'Write', 'NotebookEdit']) { const f = J(ownPlugins(J(d, tab)), '1/pk/skills/a/SKILL.md'); fs.mkdirSync(path.dirname(f), { recursive: true }); assert.equal(await act(o, tool, f), 'deny', [u, mode, tab, tool].join()); }
+    assert.equal(await act(o, 'Write', J(d, 'a')), null);
+  }
 });

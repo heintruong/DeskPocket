@@ -2,8 +2,9 @@
 // Luật cấm mà dự án khai cho Claude (`permissions.deny` trong `.claude/settings.json`). Chỉ lấy đúng phần này, và chỉ để siết: mọi thứ khác trong file đó vẫn không nạp.
 // Plan: docs/plans/2026-12-29-tuong-duong-claude-code.md, mục 3a.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { WIN, inside } from './paths.js';
+import { WIN, inside, under } from './paths.js';
 
 export const MAX_RULES = 200, MAX_CHARS = 8000; // luật đi vào dòng lệnh của Claude Code hai lần, mà Windows chỉ cho 32.767 ký tự
 const MAX_FILE = 1024 * 1024;
@@ -24,8 +25,8 @@ export function anchored(rule, cwd, win = WIN) {
 /**
  * Luật cấm của dự án ở `cwd`. `managed`, `settings`: cho hai chỗ đặt luật (`optionsFor`). `code`: `deny-big` là quá trần, lượt không được chạy, vì bỏ bớt luật là âm thầm
  * nới; `deny-unread` là có file mà không đọc được, lượt vẫn chạy và card nói ra, như Claude Code cũng bỏ qua file hỏng.
- * Bỏ mục không phải chuỗi, và luật bắt đầu bằng `!` (gỡ bớt luật đứng trước nó). @param {string} cwd @param {string|null} [user] thư mục cấu hình của tab: file nằm trong đó là
- * của người dùng, không phải của dự án (thư mục làm việc là thư mục nhà) @returns {{managed: string[], settings: string[], code: 'deny-big'|'deny-unread'|null}}
+ * Bỏ mục không phải chuỗi, và luật bắt đầu bằng `!` (gỡ bớt luật đứng trước nó). @param {string} cwd @param {string|null} [user] thư mục cấu hình của tab. Thư mục làm việc là
+ * thư mục nhà thì `.claude/settings.json` ở đó là của người dùng, không phải của dự án: không đọc, dù card ở tab nào @returns {{managed: string[], settings: string[], code: 'deny-big'|'deny-unread'|null}}
  */
 export function denyOf(cwd, user = null) {
   const file = path.join(cwd, '.claude', 'settings.json'), none = { managed: [], settings: [], code: null }, unread = /** @type {const} */ ({ ...none, code: 'deny-unread' });
@@ -33,7 +34,7 @@ export function denyOf(cwd, user = null) {
   /** @type {any} */ let list;
   try {
     if (!inside(file, cwd)) return unread;
-    if (user && inside(file, user)) return none;
+    if ([os.homedir(), ...(user ? [path.dirname(user)] : [])].some((h) => under(cwd, h) && under(h, cwd))) return none;
     const s = fs.statSync(file);
     if (!s.isFile() || s.size > MAX_FILE) return unread;
     list = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, ''))?.permissions?.deny;

@@ -379,6 +379,21 @@ Bài test: `daemon/test/plugins.test.mjs` (hai bảng ca), `daemon/test/plugins-
 
 Chưa thử: máy công ty thật, plugin do tài khoản đồng bộ về, Linux.
 
+**Sau review bảo mật (30/12).** Review tìm ra sáu lỗi, đều tái hiện được và đã sửa:
+
+1. Tên file: `SKILL.md` viết bằng dấu Kelvin hoặc chữ ſ không qua phép lọc, nên skill tự ghi được file. Nay hỏi hệ file "cái gì mở được bằng `SKILL.md`". Ca 8 ở bảng trên chỉ thử cách viết phần đầu, không thử tên file, nên đã không bắt được.
+2. Card ở tab khác sửa được bản chép plugin của tab này. Nay mọi bản chép ở chung một thư mục, không card nào sửa được bằng `Edit`, `Write`.
+3. Skill của plugin đổi được model và mức suy nghĩ của card. Nay bỏ `model`, `effort`.
+4. Phép lọc làm mất phần tác giả tự giới hạn khi viết kiểu lạ. Nay đọc kỹ hơn, và không chắc thì bỏ cả skill.
+5. Chép hỏng nhất thời thì mất plugin tới khi cấu hình đổi. Nay thử lại; riêng plugin quá lớn thì không.
+6. Tab khác `claude` mở thư mục nhà thì đọc `~/.claude/settings.json` như của dự án. Nay không đọc.
+
+Thêm: phép chép chạy không đồng bộ. Ở đúng trần 5.000 mục, bản cũ làm daemon đứng 0,7 giây (macOS); bản mới đứng tối đa 7 ms.
+
+#### Chờ chủ dự án
+
+- **Bỏ `model`, `effort` trong skill của plugin** (phiên điều phối chọn hướng siết khi chủ dự án vắng, đảo được). Có hai khóa này thì một skill gọi Opus ở mức cao nhất dù card đang chọn Haiku, Claude tự gọi skill được, và trên card không thấy. Bỏ thì plugin nào cố ý chọn model rẻ hơn cũng mất lựa chọn đó. Skill **của dự án và skill cá nhân** thì từ trước tới nay vẫn đổi được, chưa đụng tới: nên thống nhất một cách. Khuyến nghị: bỏ ở cả ba nguồn.
+
 ### 3b. Hook cá nhân (không làm, chốt 29/12)
 
 Cách ít nới nhất tìm được: một công tắc trong Cài đặt, **mặc định tắt**; daemon gói khối `hooks` của người dùng thành plugin tạm và đặt `strictPluginOnlyCustomization: ['hooks']`. Việc này gỡ `disableAllHooks` và `allowManagedHooksOnly`, tức là nới một lớp bảo mật, nên cần ba điều kiện:
