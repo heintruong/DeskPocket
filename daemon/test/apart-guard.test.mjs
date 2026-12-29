@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createApart } from '../apart.js';
 import { worktreeGit } from '../mcp.js';
 import { readPlain } from '../paths.js';
-import { commit, git, put, real, refs, refuses, set, tmp, trap } from './fixtures/repos.mjs';
+import { BOX, between, commit, git, put, real, refs, refuses, set, tmp, trap } from './fixtures/repos.mjs';
 
 // Bản riêng, repo không đáng tin: không chương trình nào của nó chạy, không hỏi tới máy khác (docs/ARCHITECTURE.md mục 7, điểm 22). Số ca theo docs/plans/2026-12-29-worktree.md.
 const lfs = (() => { try { return execFileSync('git', ['lfs', 'version'], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } })();
@@ -180,9 +180,9 @@ test('16k: gỡ không ghi lại file mà packed-refs là symlink tới: tên re
   const had = fs.readFileSync(rc, 'utf8'); await a.undo();
   assert.equal(fs.readFileSync(rc, 'utf8'), had); assert.deepEqual(fs.readdirSync(s.root), []);
   // Lúc chép file cũng vậy: `git reset` bên trong khóa `packed-refs` và nhánh, nên không cho nó thấy ref của kho thật
-  const s2 = set(), bin = tmp(), ok = path.join(bin, 'ok'), git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'worktree add'*) [ -L "$GIT_COMMON_DIR/refs" ] || [ -e "$GIT_COMMON_DIR/packed-refs" ] || touch '${ok}';; esac\nexec "${git0}" "$@"\n`, { mode: 0o755 });
-  assert.ok((await createApart({ home: s2.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }).create(s2.repo, 'x')).cwd); assert.ok(fs.existsSync(ok));
+  const s2 = set(), bin = tmp(), ok = path.join(bin, 'ok');
+  const opts = between(bin, `case "$*" in *'worktree add'*) [ -L "$GIT_COMMON_DIR/refs" ] || [ -e "$GIT_COMMON_DIR/packed-refs" ] || touch '${ok}';; esac\nexec "$REAL" "$@"`);
+  assert.ok((await createApart({ home: s2.home, ...opts }).create(s2.repo, 'x')).cwd); assert.ok(fs.existsSync(ok));
 });
 
 test('16l: worktree người dùng có file là FIFO: không đứng, tạo được', { skip: WIN && 'không có FIFO' }, async () => {
@@ -202,11 +202,9 @@ test('16m: ref của repo là symlink đặt sẵn: từ chối, không tạo g�
 });
 
 test('16n: cả .git bị đổi thành symlink ra ngoài giữa chừng: từ chối, không để lại gì ở ngoài', { skip: WIN && 'git giả là một script' }, async t => {
-  const git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   for (const at of ['status', 'worktree add']) await t.test('ngay sau git ' + at, async () => {
     const s = set(), g = path.join(s.repo, '.git'), out = path.join(s.box, 'ngoai'), bin = tmp(); for (const d of ['refs', 'objects']) fs.mkdirSync(path.join(out, d), { recursive: true });
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *' ${at} '*) mv '${g}' '${g}-cu'; ln -s '${out}' '${g}';; esac\nexit $rc\n`, { mode: 0o755 });
-    const r = await createApart({ home: s.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }).create(s.repo, 'x');
+    const r = await createApart({ home: s.home, ...between(bin, `"$REAL" "$@"; rc=$?\ncase "$*" in *' ${at} '*) mv '${g}' '${g}-cu'; ln -s '${out}' '${g}';; esac\nexit $rc`) }).create(s.repo, 'x');
     assert.ok(fs.lstatSync(g).isSymbolicLink(), 'đã tráo'); assert.deepEqual(r, { code: 'apart-fail' });
     assert.deepEqual(fs.readdirSync(out, { recursive: true }).sort(), ['objects', 'refs']); assert.deepEqual(fs.readdirSync(s.root), []);
   });
@@ -246,8 +244,8 @@ test('16b: repo tải một phần: không tự tải tiếp, không chạy chư
   assert.ok(!x.ran());
 });
 
-test('17: bộ lọc trong cấu hình của người dùng thì được, và có chạy', async t => {
-  const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig');
+test('17: Linux, Windows: bộ lọc trong cấu hình của người dùng thì được, và có chạy (macOS: S8)', async t => {
+  const s = set({ files: ['a.txt', '.gitattributes'], opts: { box: '' } }), file = path.join(os.homedir(), '.gitconfig');
   put(s.repo, '.gitattributes', '*.txt filter=toi\n'); commit(s.repo);
   t.after(() => fs.rmSync(file, { force: true }));
   git(s.repo, 'config', '--global', 'filter.toi.smudge', 'sed s/a/B/'); git(s.repo, 'config', '--global', 'filter.toi.clean', 'sed s/B/a/');
@@ -301,7 +299,7 @@ test('19b: Windows, repo ở máy này mà trỏ tới ổ mạng: từ chối t
 test('22: biến GIT_* có sẵn không ảnh hưởng', async () => {
   const s = set(), other = set({ name: 'khac' }), x = trap(s.box, 'env');
   const env = { ...process.env, GIT_DIR: path.join(other.repo, '.git'), GIT_INDEX_FILE: path.join(s.box, 'idx'), GIT_WORK_TREE: other.repo, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: s.box, GIT_SSH_COMMAND: x.cmd };
-  const a = await createApart({ home: s.home, env }).create(s.repo, 'x');
+  const a = await createApart({ home: s.home, env, box: BOX }).create(s.repo, 'x');
   assert.equal(a.from, s.repo);
   assert.ok(refs(s.repo).includes(a.branch) && !refs(other.repo).includes('deskpocket') && !fs.existsSync(path.join(s.box, 'idx')));
 });

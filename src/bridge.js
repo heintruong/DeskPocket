@@ -18,6 +18,8 @@ const CODES = {
   'apart-sub': 'Thư mục này chưa được commit nên bản riêng sẽ không có nó. Commit rồi thử lại, hoặc tắt Bản riêng.',
   'apart-long': 'Có file mang đường dẫn quá dài với Windows nên không tạo được bản riêng. Bật git config core.longpaths true, hoặc tắt Bản riêng.',
   'apart-program': 'Cấu hình git của repo này tự khai chương trình riêng (bộ lọc, hook) hoặc nạp thêm file cấu hình khác, nên DeskPocket không tạo bản riêng ở đây. Hãy tắt Bản riêng.',
+  'apart-filter': 'Cấu hình git của máy này (thường ở ~/.gitconfig) có hook, hoặc bộ lọc mà repo này dùng tới (như git-crypt). DeskPocket chặn chương trình chạy cùng git khi tạo bản riêng trên macOS. Hãy tắt Bản riêng.',
+  'apart-config': 'Cấu hình git của máy này (thường ở ~/.gitconfig) nạp một file ở chỗ cất bí mật, như ~/.ssh hay ~/.docker. DeskPocket không cho git đọc chỗ đó khi tạo bản riêng. Dời file ấy ra nơi khác, hoặc tắt Bản riêng.',
   'apart-volume': 'Bản riêng chưa dùng được với repo ở ổ đĩa khác với thư mục nhà. Hãy tắt Bản riêng.',
   'apart-name': 'Repo này có sẵn một nhánh tên deskpocket, nên git không tạo được nhánh deskpocket/… cho bản riêng. Đổi tên nhánh đó, hoặc tắt Bản riêng.',
   'apart-remote': 'Bản riêng chưa dùng được với repo ở ổ mạng, hay repo lấy dữ liệu từ chỗ khác. Hãy tắt Bản riêng.',

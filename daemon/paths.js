@@ -7,6 +7,8 @@ import path from 'node:path';
 
 export const HOME = os.homedir();
 export const WIN = process.platform === 'win32';
+/** Tên cất bí mật trong thư mục nhà. Hai nơi dùng chung: thẻ xin quyền đọc (`PRIVATE` của daemon/sessions.js) và sandbox của `git` (`SECRET` của daemon/apart.js). */
+export const PRIVATE_NAMES = ['.ssh', '.aws', '.gnupg', '.netrc', '.npmrc', '.pypirc', '.git-credentials'];
 /** Windows: bản `native` trả về đúng chữ hoa chữ thường và tên dài (`C:\PROGRA~1`), nên so chuỗi được; bản thường để nguyên chữ người ta gõ. @type {(p: string) => string} */
 export const realpath = WIN ? fs.realpathSync.native : fs.realpathSync;
 

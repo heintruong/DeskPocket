@@ -217,20 +217,21 @@ test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạ
 });
 
 test('SIGTERM giữa lúc tạo bản riêng: git dừng, bản dở được gỡ rồi daemon mới thoát', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM' }, async () => {
-  const repo = path.join(home, 'repo'), on = path.join(home, 'dang-chep'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { env: envOf(home, tmp), encoding: 'utf8' });
-  fs.mkdirSync(repo); git('init', '-q'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a'); fs.writeFileSync(path.join(repo, '.gitattributes'), '*.txt filter=cham\n');
-  git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x'); git('config', '--global', 'filter.cham.smudge', `echo $$ > '${on}'; sleep 60; cat`);
+  const repo = path.join(home, 'repo'), wt = path.join(home, '.deskpocket-wt'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { env: envOf(home, tmp), encoding: 'utf8' });
+  fs.mkdirSync(repo); git('init', '-q'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+  git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  const id = git('rev-parse', 'HEAD:a.txt').trim(), slow = path.join(repo, '.git', 'objects', id.slice(0, 2), id.slice(2)); fs.rmSync(slow, { force: true }); execFileSync('mkfifo', [slow]); // `git` đứng ở đây lúc chép file: bộ lọc chậm thì sandbox trên macOS chặn
   await start();
   cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
   const { res } = await req('/events', { headers: { cookie }, keep: true }); res.on('error', () => {}); await new Promise(r => res.once('data', r));
   post({ t: 'ask', req: 1, acct: 'claude', text: 'bản dở', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: repo, apart: true }, msg: crypto.randomUUID(), atts: [] }).catch(() => {});
-  for (let i = 0; i < 500 && !fs.existsSync(on); i++) await new Promise(r => setTimeout(r, 20));
-  assert.ok(fs.existsSync(on), 'đang chép ' + err);
+  const copying = () => fs.existsSync(wt) && fs.readdirSync(wt).some(d => fs.existsSync(path.join(wt, d, '.git')));
+  for (let i = 0; i < 500 && !copying(); i++) await new Promise(r => setTimeout(r, 20));
+  await new Promise(r => setTimeout(r, 300)); assert.ok(copying(), 'đang chép ' + err);
   const code = new Promise(r => child.once('exit', r)); child.kill('SIGTERM');
   assert.equal(await code, 0);
-  assert.throws(() => process.kill(Number(fs.readFileSync(on, 'utf8')), 0), { code: 'ESRCH' });
-  assert.deepEqual([git('for-each-ref', '--format=%(refname)').trim().split('\n').length, fs.readdirSync(path.join(home, '.deskpocket-wt'))], [1, []]);
-  fs.rmSync(path.join(home, '.gitconfig'));
+  assert.throws(() => fs.openSync(slow, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK), { code: 'ENXIO' }, 'không còn `git` nào đứng đọc');
+  assert.deepEqual([git('for-each-ref', '--format=%(refname)').trim().split('\n').length, fs.readdirSync(wt)], [1, []]);
 });
 
 test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ; của daemon còn sống, symlink và tên khác thì để yên', async () => {
