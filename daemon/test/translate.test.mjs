@@ -273,3 +273,76 @@ test('kết quả lỗi của công cụ luôn đứng sau ✕, bỏ phần đ�
   const lines = run([use('1', 'mcp__a__b', {}), bad('1', '⊘ x mcp__a__b'), use('2', 'Read', { file_path: '/x' }), bad('2', 'PreToolUse:Read hook error: ngoài thư mục')]).out.filter(m => m.t === 'log').map(m => m.line);
   assert.deepEqual(lines.filter(l => l[0] !== '›'), ['✕ ⊘ x mcp__a__b', '✕ ngoài thư mục']);
 });
+
+/* ===== nén ngữ cảnh: bảng trong docs/plans/2026-12-29-tuong-duong-claude-code.md. Hình dạng và thứ tự tin lấy từ Claude Code thật (2.1.355) ===== */
+{
+  const status = f => ({ type: 'system', subtype: 'status', status: null, ...f }), compacting = status({ status: 'compacting' });
+  const boundary = trigger => ({ type: 'system', subtype: 'compact_boundary', uuid: 'B', compact_metadata: { trigger, pre_tokens: 9, post_tokens: 3 } });
+  const says = (uuid, text, f) => ({ type: 'assistant', parent_tool_use_id: null, uuid, message: { content: [{ type: 'text', text }] }, ...f });
+  const result = f => ({ type: 'result', subtype: 'success', is_error: false, result: '', ...f });
+  const summary = { type: 'user', parent_tool_use_id: null, isSynthetic: true, uuid: 'T', message: { role: 'user', content: 'This session is being continued…' } };
+  const over = f => result({ local_command: 'compact', user_message_uuid: 'C', ...f });
+  const good = [compacting, status({ compact_result: 'success' }), boundary('manual'), summary];
+  const canceled = says('X', 'Compaction canceled.', { local_command_source: '<local-command-stdout>Compaction canceled.</local-command-stdout>' });
+  const bad = [compacting, status({ compact_result: 'failed', compact_error: 'API Error: Request was aborted.' }), canceled];
+  const compacts = out => out.filter(m => m.t === 'compact').map(m => [m.state, m.auto]);
+  const DONE = { status: 'done', busy: null, body: '' };
+
+  test('nén: đang nén thì busy là mã; xong thì body rỗng, nối tiếp ở câu /compact chứ không ở boundary', () => {
+    assert.deepEqual(run([compacting]).out, [{ t: 'update', card: 'c1', patch: { busy: 'compacting' } }]);
+    const { out, tr } = run([...good, over()]);
+    assert.deepEqual([compacts(out), last(out).patch, tr.lastUuid(), tr.failed()], [[['done', false]], DONE, 'C', false]);
+  });
+
+  test('nén gõ lúc đang chạy: lượt của nó bắt đầu sau khi đã nén xong, dòng "đã nén" vẫn nằm ở lượt đó; lượt trước giữ nguyên điểm nối', () => {
+    for (const [msgs, state, uuid] of [[good, 'done', 'C'], [bad, 'failed', null]]) {
+      const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+      for (const m of [says('A', 'một'), result(), ...msgs]) tr.feed(m, true);
+      assert.deepEqual([compacts(out), tr.lastUuid()], [[], 'A']);
+      const k = out.length; tr.next(); tr.feed(over());
+      assert.deepEqual([out.slice(k).map(m => m.t), compacts(out), last(out).patch, tr.lastUuid()], [['compact', 'update'], [[state, false]], DONE, uuid]);
+    }
+  });
+
+  test('nén không thành: chưa có gì để nén, hoặc hỏng; card vẫn xong, chữ tiếng Anh không ra, không thành điểm nối', () => {
+    const none = says('E', 'Error: No messages to compact');
+    for (const [msgs, state] of [[[none, over({ result: 'Error: No messages to compact' })], 'none'], [[...bad, over()], 'failed']]) {
+      const { out, tr } = run(msgs);
+      assert.deepEqual([compacts(out), last(out).patch, tr.lastUuid()], [[[state, false]], DONE, null]);
+      assert.ok(!/Error|cancel/i.test(JSON.stringify(out)));
+    }
+  });
+
+  test('nén hỏng vì chưa đăng nhập hay chạm giới hạn: là lỗi của card, như câu thường; đã nén xong thì giới hạn không che', () => {
+    const limit = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } };
+    for (const msgs of [[says('E', 'x', { error: 'authentication_failed' }), over()], [limit, ...bad, over()], [over({ is_error: true, result: 'hỏng' })]]) {
+      const { out } = run(msgs); assert.deepEqual([last(out).patch.status, compacts(out)], ['error', []]);
+    }
+    assert.deepEqual(compacts(run([limit, ...good, over()]).out), [['done', false]]);
+  });
+
+  test('Claude Code tự nén giữa lượt: báo ngay, câu trả lời và điểm nối của lượt không đổi', () => {
+    const { out, tr } = run([says('A', 'một'), compacting, status({ compact_result: 'success' }), boundary('auto'), summary, says('A2', 'hai'), result()]);
+    assert.deepEqual([compacts(out), last(out).patch.body, tr.lastUuid()], [[['done', true]], 'một\n\nhai', 'A2']);
+    assert.deepEqual(updates(out).map(m => m.patch.busy), ['compacting', 'đang nghĩ…', null], 'nén xong thì lại đang nghĩ');
+  });
+
+  test('hai lần nén trong một tiến trình: lần sau không dùng lại kết quả lần trước', () => {
+    const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+    for (const m of [...good, over()]) tr.feed(m);
+    tr.next(); for (const m of [...bad, over()]) tr.feed(m);
+    tr.next(); tr.feed(over());
+    assert.deepEqual(compacts(out), [['done', false], ['failed', false], ['none', false]]);
+  });
+
+  test('còn câu chờ sau /compact: card vẫn đang làm', () => {
+    const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+    for (const m of [...good, over()]) tr.feed(m, true);
+    assert.deepEqual(last(out).patch, { busy: 'đang nghĩ…', body: '' });
+  });
+
+  test('lệnh khác của Claude Code (/context): chữ của nó vẫn là câu trả lời', () => {
+    const { out } = run([result({ result: 'Context: 12%', local_command: 'context' })]);
+    assert.deepEqual([compacts(out), last(out).patch.body, last(out).patch.status], [[], 'Context: 12%', 'done']);
+  });
+}

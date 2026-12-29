@@ -9,7 +9,7 @@
 //   worth(card)             is there anything in it to come back to? An empty branch is not kept when you close it
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
-import { last, begin, settle, finish, putList, unqueue } from './turns.js';
+import { last, begin, settle, finish, putList, unqueue, rejoin } from './turns.js';
 import { KINDS, FILES } from './artifact.js';
 import { MAX_THUMB, SHOT_CODES } from './wire.js';
 
@@ -64,6 +64,7 @@ const APPLY = {
     note(turn, { k: 'decide', t });
     c.status = 'working';
   },
+  compact: (c, { state, auto }) => note(last(c), { k: 'compact', state, auto }), // the context was squeezed (or not): src/wire.js
 };
 const note = (t, e) => t?.events.push({ ...e, at: t.logs.length });
 export const apply = (c, m) => APPLY[m.t]?.(c, m);
@@ -76,7 +77,7 @@ const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: one('+', '-', ' '
 // What a card shows goes through these, field by field: a file on the disk is not to be trusted, and one odd value would break the drawing of the card
 const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str }), choice: shape({ question: str, options: arr(shape({ label: str }, { hint: str })) }),
   perm: shape({ command: str }, { tool: str, outside: bool, mcp: shape({ server: str, tool: str, args: arr(shape({ k: str, v: PART })) }), change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
-const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
+const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'compact' ? one('done', 'none', 'failed')(v.state) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str, kind: one(...FILES, 'other'), size: num, at: num });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
 // The small copy of a picture. It goes into an <img> as it is
@@ -160,7 +161,7 @@ export function revive(c) {
   }
   if (c.status === 'error' && l?.atts.length) c.retry = false; // its files are gone
   const back = unqueue(c).map(q => q.text);
-  if (back.length) c.draft = [...back, c.draft].filter(Boolean).join('\n');
+  if (back.length) c.draft = rejoin([...back, c.draft]);
   return c;
 }
 
@@ -194,7 +195,7 @@ export function readView(j) {
 // Text Claude never read goes in front of what you typed since: there it stays until you send it or change it
 export function hold(view, id, text) {
   const p = view.cards[id] ??= {};
-  p.draft = [text, p.draft].filter(Boolean).join('\n');
+  p.draft = rejoin([text, p.draft]);
 }
 
 /* ===== a card that got too big ===== */

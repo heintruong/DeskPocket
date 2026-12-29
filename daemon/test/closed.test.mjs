@@ -239,3 +239,13 @@ test('không cất được thì card ở lại bàn: có card không gói đư�
   s.take({ t: 'update', card: 'd2', patch: { summary: 'x'.repeat(5000) } }); assert.deepEqual([s.bar('d1'), s.bar('d2')], ['closed-big', 'closed-big']);
   const h = home(), w = await h.open({ saveOpts: { mostClosed: 10 } }); await w.ask('một'); await w.status('d1', 'done'); assert.equal((await w.close('d1')).code, 'closed-big'); await w.prompt('d1', 'hai'); await until(() => h.calls.length === 2, 'vẫn hỏi được'); await w.shut(); assert.equal(h.doc().cards.length, 1);
 });
+
+test('card đã nén: đóng, tắt, mở lại rồi hỏi tiếp vẫn resume, không fork; dòng "đã nén" còn đó', async () => {
+  const h = home(async function* (c) { if (c.text !== '/compact') return; yield init(c.sid); yield { type: 'system', subtype: 'status', status: null, compact_result: 'success' };
+    yield { ...ok, result: '', local_command: 'compact', user_message_uuid: turn }; return true; });
+  let turn, w = await h.open(); await w.ask('một'); await w.status('d1', 'done'); await w.s.idle();
+  turn = randomUUID(); await w.s.prompt({ card: 'd1', text: '/compact', cfg: CFG, msg: turn }); await until(() => w.out.some(m => m.t === 'compact'), 'nén'); await w.s.idle();
+  await w.close('d1'); await w.shut(); w = await h.open(); await w.reopen('d1');
+  const t = w.card('d1').data.turns.at(-1); assert.deepEqual([t.state, t.body, t.events], ['done', '', [{ k: 'compact', state: 'done', auto: false, at: 0 }]]);
+  await w.prompt('d1', 'hai'); await w.status('d1', 'done'); assert.deepEqual(sent(h.calls[2]), ['hai', h.calls[0].sid, undefined, undefined]); await w.shut();
+});

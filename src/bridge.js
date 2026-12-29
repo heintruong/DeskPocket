@@ -36,7 +36,7 @@ const lists = new Map();   // thư mục → danh sách file cho menu `@`
 let accts = null;          // tài khoản (mỗi tài khoản một tab, một bàn) như daemon báo; null: chưa nối lần nào
 const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó, mới nhất trước (daemon chỉ gửi lại danh sách khi tài khoản đổi)
 const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
-const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
+const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → {atts, cfg}: file đính kèm và cấu hình của nó. Lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
 const locked = new WeakMap(); // card chỉ để xem → vì sao
@@ -179,7 +179,7 @@ function effects(card, { status: s, body }) {
   last.set(card, s);
   if (s === 'working') desk.mood(card, 'type');
   else if (s === 'wait') desk.mood(card, 'wait', 'cần bạn duyệt!');
-  else if (s === 'done' && card.type === 'work' && body != null) { // `done` không kèm `body` là đã dừng, không ăn mừng
+  else if (s === 'done' && card.type === 'work' && body != null && !card.turns?.at(-1)?.events.some(x => x.k === 'compact' && !x.auto)) { // `done` không kèm `body` là đã dừng, còn lượt `/compact` thì chẳng có câu trả lời nào: không ăn mừng
     desk.celebrate(card); desk.mood(card, 'done', 'xong ✨');
     setTimeout(() => { if (last.get(card) === 'done') desk.mood(card, null); }, 2000);
   } else desk.mood(card, null);
@@ -248,11 +248,12 @@ const ON = {
     if (m.note && m.note !== boxRead.get(m.acct)) { boxNotes.set(m.acct, m.note); tell(); }
     for (const [id, on] of coming) if (on === m.acct && !m.list.some(x => x.id === id)) { coming.delete(id); const c = byId.get(id); if (c && desk.alive(c)) desk.returned(c); } // mục đã rời kho: cả nhánh đã tới trước tin này
   },
-  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id }, m.acct), d); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
+  root(m) { const d = cleanPatch(m.data), cfg = asked.get(m.msg)?.cfg; born(m.id, desk?.root({ ...d, id: m.id, ...(cfg && { cfg }) }, m.acct), d); }, // `cfg`: cái đã gửi cùng câu, có thể khác mặc định của bàn (`/clear`). Card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
   child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, { ...d, id: m.id }), d); },
   update(m) {
     const p = cleanPatch(m.patch);
     if (p.error) p.error = said(p.error);
+    if (p.busy === 'compacting') p.busy = 'đang nén ngữ cảnh…';
     if (p.status) p.retry = undefined; // Thử lại theo luật chung của giao diện
     const c = byId.get(m.card);
     apply(c, p);
@@ -261,11 +262,12 @@ const ON = {
       checked.add(c.desk); post({ t: 'acct-check', acct: c.desk }).catch(() => {});
     }
   },
-  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text, atts: asked.get(m.id) }); asked.delete(m.id); },
+  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text, atts: asked.get(m.id)?.atts }); asked.delete(m.id); },
   unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
   shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
+  compact(m) { const c = byId.get(m.card); if (c) desk.compact(c, { state: m.state, auto: m.auto }); },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },
@@ -317,7 +319,7 @@ export const backend = {
   async ask(text, d, cfg, on, atts = []) {
     desk = d;
     const msg = crypto.randomUUID();
-    asked.set(msg, atts); // `turn` có thể tới trước khi POST trả lời
+    asked.set(msg, { atts, cfg }); // `turn` có thể tới trước khi POST trả lời
     await post({ t: 'ask', acct: on, text, cfg, msg, atts: ids(atts) }).catch(e => { asked.delete(msg); throw e; });
     if (cfg.folder) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
   },
@@ -328,7 +330,7 @@ export const backend = {
   },
   prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
-  split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
+  split: (card, { turn, items }) => to(card, { t: 'split', turn, items, cfg: card.cfg }), // `cfg`: chip vừa đổi thì chưa câu nào mang nó tới daemon
   shot: shotUrl, // địa chỉ ảnh gốc của một ảnh do công cụ trả về; có thể không còn
   // địa chỉ một file card làm ra; `at` đổi là file đã đổi. `card.id` là id của daemon, có cả khi `desk.restore` đang dựng card, trước lúc trang này ghi nó vào `idOf`
   made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,

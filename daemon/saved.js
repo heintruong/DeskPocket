@@ -5,7 +5,7 @@
 // Hội thoại, lệnh, diff nằm dạng chữ thường. Không lưu nội dung file đính kèm, token, cookie, biến môi trường: chỉ các trường có tên trong
 // src/record.js được ghi. Plan: docs/plans/2026-12-24-lat-3-luu-tru.md.
 import { apply, pack, readCard, readCards, revive, trim, forPage, readView, hold, sizeOf, worth, MAX_VIEW } from '../src/record.js';
-import { last } from '../src/turns.js';
+import { last, rejoin } from '../src/turns.js';
 import { cleanPatch } from '../src/wire.js';
 import { createClosed } from './closed.js';
 
@@ -321,7 +321,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
       const x = cards.get(id);
       if (!x) return;
       const c = x.c, back = texts.filter(Boolean);
-      if (back.length) c.draft = [...back, c.draft].filter(Boolean).join('\n');
+      if (back.length) c.draft = rejoin([...back, c.draft]);
       if (!c.turns.length) c.status = 'todo'; // câu đầu chưa kịp chạy
       else if (on && c.status === 'stopped') c.halted = true;
       x.out = null;
