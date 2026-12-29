@@ -52,7 +52,7 @@ Giống macOS: liệt kê và đọc đúng khi terminal đang mở, trạng th�
 
 - Phiên của app Claude desktop và phiên chạy nền (`claude --bg`) có nằm trong danh sách không.
 - Phiên có việc hẹn giờ (`/loop`) khi tách thì việc hẹn có đi theo không.
-- Claude thật, và phiên thật tạo bởi bản Claude Code cũ hơn.
+- Phiên thật tạo bởi bản Claude Code cũ hơn. (Claude thật đã thử 30/12, kết quả ở cuối file.)
 
 ## Mục tiêu
 
@@ -212,4 +212,16 @@ Giai đoạn 1 đụng `src/controls.js`, `src/bridge.js`, `src/mock.js` và `sr
 
 **Review độc lập lần hai tìm ra, đã sửa** (ca 23 đến 25): câu gõ thêm giữa chừng làm nửa việc đang chạy theo sang card và hiện "Đã dừng"; ghi chú sai về ảnh của công cụ; trên Windows, thư mục gõ khác chữ hoa thường làm card báo mất thư mục (Claude Code ghi đúng chữ đã gõ, đo trên Dev PC).
 
-**Chưa kiểm:** Claude thật (cần chủ dự án cho đọc một phiên trong `~/.claude` thật); phiên của app Claude desktop, phiên nền `claude --bg`, phiên có việc hẹn giờ; phiên do bản Claude Code cũ tạo.
+**Thử với Claude thật (30/12, chủ dự án đồng ý; Haiku, macOS).** Dữ liệu DeskPocket nằm ở thư mục tạm (`dir` của `createAccounts`), `~/.deskpocket` thật không đổi. MCP riêng của người dùng không bật trong lần thử này. Mỗi card hỏi hai câu, không dùng công cụ nào.
+
+| Phiên | Đưa lên | Hỏi tiếp | Phiên gốc |
+|---|---|---|---|
+| Đã đóng, 36 KB, ở repo tạm từ 22/12, có một lượt bị dừng | 2 lượt, 181 ms | Chép đúng câu đầu của phiên, nhớ câu vừa hỏi | Mã băm khớp |
+| Terminal tự mở, đang rảnh | 1 lượt, `terminal-open`, 171 ms | Như trên | Mã băm khớp; terminal hỏi tiếp vẫn nhớ chuyện của nó |
+| Vẫn terminal đó, đang viết một bài dài | 2 lượt xong, câu đang làm không theo sang, `terminal-busy`, 187 ms | Như trên | Mã băm khớp lúc card trả lời xong; terminal làm xong bài của nó |
+
+Câu đầu ở card luôn fork, câu sau nối vào bản tách; bản tách không hiện lại trong danh sách. Danh sách 50 phiên trong 790 phiên thật hết khoảng 150 ms. Phiên chỉ có một `/lệnh` thì báo `term-empty`, đúng ca 8.
+
+Thấy thêm: danh sách có cả phiên của app Claude desktop (`entrypoint: claude-desktop`), và phiên có thư mục `C:\…` không có trên máy này, đưa lên thì chỉ để xem.
+
+**Chưa kiểm:** Claude thật trên Windows; card dùng công cụ hay MCP với Claude thật sau khi tách; phiên đang chạy của app Claude desktop, phiên nền `claude --bg`, phiên có việc hẹn giờ; phiên do bản Claude Code cũ hơn 2.1.355 tạo.
