@@ -2,7 +2,7 @@
 // back a template or an HTML string (stick and watchPerm tend what is already drawn): none of them changes the desk. src/app.js puts
 // them on screen (render, openModal, drawAgenda).
 import { cards, nameOf } from './state.js';
-import { stateOf } from './life.js';
+import { STATES, stateOf } from './life.js';
 import { I, esc, chip, stChip } from './ui.js';
 import { md, blocks, reveal, logText } from './md.js';
 import { last, resumable } from './turns.js';
@@ -12,6 +12,12 @@ import { label, modeTitle, risky, folderName } from './controls.js';
 import { attsTpl, shotsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
+
+/* the piles of the "Việc của bạn" strip, and of a folded frame: cards counted by the `group` their state declares (src/life.js) */
+export const PILES=[['you','Cần bạn'],['run','Đang chạy'],['done','Mới xong']];
+export const pileOf=c=>{if(c.type==='doc')return null; // what stands beside work is not work
+ const g=stateOf(c.status).group;return g==='done'&&!c.fresh?null:g};
+export const pileColor=g=>`var(--${Object.values(STATES).find(s=>s.group===g)?.color||'line'})`;
 
 // who a task is assigned to; color is a token name ('peri'), anything else gets no color
 const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(--${a.color});--ct:var(--${a.color}-t)"`:''}>${esc(a.name[0])}</span>${esc(a.name)}`;

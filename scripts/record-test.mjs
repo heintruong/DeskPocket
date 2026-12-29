@@ -148,6 +148,16 @@ for (const id of ['d', 'e1', 'd1"', 'd1 ', 'D1', 'x d1', 'd' + '9'.repeat(16), 1
   for (const bad of [null, 'x', [], {}, { cards: {} }, { notes: [] }, { cards: [], notes: [] }, { ...v, cam: { x: 1, y: 2 } }, { ...v, cam: { x: 0, y: 0, k: 0 } }, { ...v, cam: { x: NaN, y: 0, k: 1 } }, { ...v, cam: 'x' },
     ...[{ x: 'a' }, { x: 1e9 }, { w: '1px' }, { slot: 1.5 }, { slot: -1 }, { fresh: 1 }, { draft: {} }, { pins: [] }, { pins: { a: 1 } }, { pins: { a: { x: '1' } } }, 1, null].map(p => ({ ...v, cards: { d1: p } })), { ...v, notes: [{ x: 0, y: 0 }] }, { ...v, notes: {} }])
     assert.equal(readView(bad), null, JSON.stringify(bad));
+  // khung: bảng "`readView`: trường `groups`" của docs/plans/2026-12-29-tim-kiem-va-khung.md
+  const g = { id: 'g1', name: 'Lỗi tuần này', cards: ['c1', 'c2'] }, ids = n => Array.from({ length: n }, (_, i) => 'c' + i), many = n => ids(n).map(id => ({ ...g, id }));
+  assert.ok(!('groups' in readView(json(v))), '1. không có trường');
+  for (const [groups, why] of [[[], '2. rỗng'], [[g], '3. giữ nguyên'], [[{ ...g, folded: true }], '4. đang gập'], [[{ ...g, name: '' }], '7. chưa có tên'], [[{ ...g, cards: [] }], '8. hết id'], [[g, { ...g, id: 'g2' }], '14. một card ở hai khung'],
+    [[{ ...g, name: 'x'.repeat(60) }], 'tên đúng 60 ký tự'], [many(50), 'đúng 50 khung'], [[{ ...g, cards: ids(200) }], 'đúng 200 việc'], [[{ ...g, cards: ['x'.repeat(64)] }], 'id đúng 64 ký tự']])
+    assert.deepEqual(readView(json({ ...v, groups })), { ...v, groups }, why);
+  for (const [groups, why] of [[[{ ...g, folded: 'yes' }], '5. folded lạ'], [[{ ...g, name: 'x'.repeat(61) }], '6. tên 61 ký tự'], [[{ ...g, cards: ['c1', 2] }], '9. id không phải chuỗi'], [[{ ...g, cards: ['x'.repeat(65)] }], '9. id dài hơn 64'],
+    [{}, '10. không phải mảng'], ['x', '10. không phải mảng'], [many(51), '11. 51 khung'], [[{ ...g, cards: ids(201) }], '12. 201 id'], [[g, g], '15. trùng id'], [[null], 'không phải khung'], [[{ name: '', cards: [] }], 'thiếu id']])
+    assert.equal(readView(json({ ...v, groups })), null, why);
+  assert.deepEqual(readView({ ...v, groups: [{ ...g, color: 'red' }] }), { ...v, groups: [g] }, '13. khóa lạ bị bỏ');
   const h = readView(json(v)); hold(h, 'd1', 'chờ'); hold(h, 'd9', 'mới'); assert.deepEqual([h.cards.d1.draft, h.cards.d9.draft], ['chờ\nnháp', 'mới']);
 }
 

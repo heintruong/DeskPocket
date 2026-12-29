@@ -164,12 +164,16 @@ export function revive(c) {
   return c;
 }
 
-/* ===== how a desk is laid out: {cam?, cards: {[id]: place}, notes}. The page says it, the daemon keeps it (docs/ARCHITECTURE.md §6) ===== */
+/* ===== how a desk is laid out: {cam?, cards: {[id]: place}, notes, groups?}. The page says it, the daemon keeps it (docs/ARCHITECTURE.md §6) ===== */
 export const MAX_VIEW = 256 * 1024;
 const at = v => num(v) && Math.abs(v) < 1e7;
 // w, h: only when you changed the size · pins: artifact id → the place of its card, null for one you closed (it does not come out again)
 const PLACE = { must: {}, may: { x: at, y: at, w: at, h: at, moved: bool, slot: v => Number.isInteger(v) && v >= 0 && v < 100, fresh: bool, draft: str } };
 const NOTE = { must: { x: at, y: at, text: str }, may: {} }, CAM = { must: { x: at, y: at, k: v => num(v) && v >= .1 && v <= 4 }, may: {} };
+// a named frame around whole pieces of work, by the id of their first card (src/groups.js). An id may have no card: closed work remembers its frame
+export const MAX_GROUPS = 50, MAX_GROUP_CARDS = 200, MAX_GROUP_NAME = 60;
+const isKey = v => str(v) && v !== '' && v.length <= 64;
+const GROUP = { must: { id: isKey, name: v => str(v) && v.length <= MAX_GROUP_NAME, cards: v => arr(isKey)(v) && v.length <= MAX_GROUP_CARDS }, may: { folded: bool } };
 const read = (v, s) => shape(s.must, s.may)(v) ? only(v, s) : undefined;
 const all = (o, f) => { const l = obj(o) && Object.entries(o).filter(([k]) => !(k in {})).map(([k, v]) => [k, f(v)]); return l && l.every(([, v]) => v !== undefined) ? Object.fromEntries(l) : undefined; };
 function place(v) {
@@ -177,10 +181,15 @@ function place(v) {
   const pins = all(v.pins, x => x === null ? null : read(x, PLACE));
   return pins && { ...p, pins };
 }
+function groupsOf(l) {
+  if (!Array.isArray(l) || l.length > MAX_GROUPS) return undefined;
+  const out = l.map(g => read(g, GROUP));
+  return out.includes(undefined) || new Set(out.map(g => g.id)).size < out.length ? undefined : out;
+}
 export function readView(j) {
   if (!obj(j) || !Array.isArray(j.notes)) return null;
-  const cam = j.cam == null ? null : read(j.cam, CAM), cards = all(j.cards, place), notes = j.notes.map(n => read(n, NOTE));
-  return cam === undefined || !cards || notes.includes(undefined) ? null : { ...(cam && { cam }), cards, notes };
+  const cam = j.cam == null ? null : read(j.cam, CAM), cards = all(j.cards, place), notes = j.notes.map(n => read(n, NOTE)), groups = j.groups == null ? null : groupsOf(j.groups);
+  return cam === undefined || !cards || notes.includes(undefined) || groups === undefined ? null : { ...(cam && { cam }), cards, notes, ...(groups && { groups }) };
 }
 // Text Claude never read goes in front of what you typed since: there it stays until you send it or change it
 export function hold(view, id, text) {

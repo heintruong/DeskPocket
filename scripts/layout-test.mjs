@@ -18,7 +18,7 @@ globalThis.document = { documentElement: el(), createElement: el, createElementN
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.location = { search: '?mock' };
 const { cards, layer } = await import('../src/state.js');
-const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls } = await import('../src/layout.js');
+const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy } = await import('../src/layout.js');
 
 const put = (id, x, y, h, more = {}) => {
   const c = { id, type: 'work', status: 'todo', desk: 'claude', x, y, ...more, el: { offsetWidth: 300, offsetHeight: h, style: {} } };
@@ -46,6 +46,13 @@ desk(() => {
   const r = put('r', 0, 0, 100, { moved: true }), k = put('k', 420, 0, 100, { parent: 'r', moved: true });
   clearOf(r); assert.deepEqual([r.y, k.y, x.y, y.y, note.y, far.y], [350 + 100 + GAP, 350 + 100 + GAP, 50, 350, 0, 0], 'cả nhánh dời xuống, giữ dáng; card khác đứng yên');
   clearOf(r); assert.equal(r.y, 350 + 100 + GAP, 'chỗ trống thì không dời');
+});
+
+desk(() => { // mở một khung: mọi việc của nó dời cùng một quãng, giữ hình; card còn ẩn của khung khác không tính
+  const out = put('x', 400, 80, 100), hid = put('h', 0, 0, 500, { tucked: 'g' });
+  const a = put('a', 0, 0, 100), b = put('b', 400, 0, 100), k = put('k', 800, 50, 100, { parent: 'b' });
+  assert.equal(clearOf(a, b), 80 + 100 + GAP); assert.deepEqual([a.y, b.y, k.y, out.y, hid.y], [256, 256, 306, 80, 0]);
+  assert.equal(clearOf(a, b), 0, 'chỗ trống thì không dời');
 });
 
 // ---- vẽ đường nối lên bàn
@@ -89,6 +96,10 @@ desk(() => {
   put('a', 0, 0, 200); const b = put('b', 300, 100, 100), c = put('c', 0, 100, 100, { desk: 'khac' });
   settle(); assert.equal(b.y, 100, 'khác cột thì không đẩy nhau'); assert.equal(c.y, 100, 'khác bàn thì không đẩy nhau');
 });
+desk(() => { // card ẩn trong khung đang gập và card đang hiện không đẩy nhau; card ẩn của cùng một khung vẫn đẩy nhau, của hai khung thì không
+  const a = put('a', 0, 0, 200, { tucked: 'g' }), b = put('b', 0, 100, 100), c = put('c', 0, 150, 100, { tucked: 'g' }), d = put('d', 0, 160, 100, { tucked: 'h' });
+  settle(); assert.deepEqual([a.y, b.y, c.y, d.y], [0, 100, 200 + GAP, 160]);
+});
 for (const [xa, xb] of [[0, 300], [300, 0]]) { // hai cột sát mép nhau, trái phải đều vậy: card gốc và card con
   desk(() => { put('a', xa, 0, 200); const b = put('b', xb, 100, 100); settle(); assert.equal(b.y, 100, 'sát mép chưa phải chồng nhau'); });
   desk(() => { put('p', -900, 0, 90); put('a', xa, 0, 200, { parent: 'p' }); const b = put('b', xb, 100, 100, { parent: 'p' }); settle(); assert.equal(b.y, 100, 'card con sát mép'); });
@@ -108,4 +119,32 @@ desk(() => { // card con cao lên: đẩy card dưới cùng cả nhánh của n
   assert.equal(k1.y, 0); assert.equal(k2.y, 500 + GAP); assert.equal(g.y, 500 + GAP + 10, 'card cháu đi theo');
 });
 
-console.log('✓ layout: đường nối, xếp chỗ, card đã kéo, cả nhánh, vẽ và gỡ đường');
+// ---- khung: hai bảng của docs/plans/2026-12-29-tim-kiem-va-khung.md
+{
+  const a = { x: 100, y: 100, w: 300, h: 200 };
+  assert.deepEqual(boxOf([a], 28, 44), { x: 72, y: 28, w: 356, h: 300 }, '1. một card');
+  assert.deepEqual(boxOf([a, { x: 600, y: -50, w: 100, h: 500 }], 28, 44), { x: 72, y: -122, w: 656, h: 600 }, '2. hai card rời nhau: hộp bao cả hai');
+  assert.equal(boxOf([], 28, 44), null, '3. không card nào');
+}
+{
+  const f = { id: 'f', x: 0, y: 0, w: 100, h: 50 }, g = { id: 'g', x: 50, y: 0, w: 100, h: 50 };
+  assert.equal(dropFrame({ x: 10, y: 10 }, [f, g]), 'f', '1. trong một khung');
+  assert.equal(dropFrame({ x: 10, y: 60 }, [f, g]), null, '2. ngoài mọi khung');
+  assert.deepEqual([dropFrame({ x: 70, y: 10 }, [f, g]), dropFrame({ x: 70, y: 10 }, [g, f])], ['g', 'f'], '3. hai khung chồng nhau: khung vẽ sau');
+  for (const [x, y] of [[0, 0], [100, 50], [0, 50], [100, 0]]) assert.equal(dropFrame({ x, y }, [f]), 'f', '4. đúng trên mép');
+  assert.equal(dropFrame({ x: 1, y: 1 }, []), null, '5. không có khung nào');
+}
+
+{
+  const block = (name, w = 100, h = 50, id = name) => ({ id, name, w, h }), names = (...l) => tidy(l.map(n => block(n)), 10).map(b => b.id);
+  assert.deepEqual(tidy([], 10), [], '1. không khối nào');
+  assert.deepEqual(tidy([block('a')], 10), [{ id: 'a', x: 0, y: 0 }], '2. một khối');
+  assert.deepEqual(tidy(['d', 'b', 'a', 'c'].map(n => block(n)), 10), [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 110, y: 0 }, { id: 'c', x: 0, y: 60 }, { id: 'd', x: 110, y: 60 }], '3. bốn khối: 2 cột');
+  assert.deepEqual(tidy([block('a'), block('b', 300, 80), block('c')], 10), [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 110, y: 0 }, { id: 'c', x: 0, y: 90 }], '4. hàng cao theo khối cao nhất');
+  assert.deepEqual(names('Việc 10', 'Việc 2', 'việc 1'), ['việc 1', 'Việc 2', 'Việc 10'], '5. số theo giá trị, không phân biệt hoa thường');
+  assert.deepEqual(names('Ăn', 'An', 'Âm'), ['An', 'Ăn', 'Âm'], '6. bảng chữ cái tiếng Việt');
+  assert.deepEqual(tidy([block('a', 1, 1, 'x'), block('a', 1, 1, 'y')], 10).map(b => b.id), ['x', 'y'], '7. cùng tên: giữ thứ tự vào');
+  assert.deepEqual(tidy(['a', 'b', 'c', 'd', 'e'].map(n => block(n)), 10).map(b => [b.x, b.y]), [[0, 0], [110, 0], [220, 0], [0, 60], [110, 60]], '8. năm khối: 3 cột');
+}
+
+console.log('✓ layout: đường nối, xếp chỗ, card đã kéo, cả nhánh, card ẩn, vẽ và gỡ đường, hộp khung, chỗ thả, xếp theo tên');

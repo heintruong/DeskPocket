@@ -4,6 +4,7 @@
 //   node scripts/check.mjs char.json [--pack <id>]   also check a shared character file (default pack: pocket)
 // Exits 1 on the first run that finds problems, so it works in CI.
 import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -215,6 +216,12 @@ for (const [id, s] of Object.entries(fx.styles)) {
     if (!(k in life.STATES)) err(where, `states.${k}: trạng thái chưa đăng ký (defineState trong src/life.js)`);
     if (typeof f !== 'function') err(where, `states.${k} phải là hàm (el) → hàm dừng`);
   }
+}
+
+/* ---------- cú pháp của giao diện: không bài test nào nạp src/app.js, một dấu ngoặc lệch là trang trắng ---------- */
+for (const f of readdirSync(join(root, 'src')).filter(f => f.endsWith('.js'))) {
+  const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(join(root, 'src', f)), encoding: 'utf8' });
+  if (r.status) err(`src/${f}`, 'sai cú pháp: ' + (r.stderr.split('\n').find(l => /Error/.test(l)) ?? r.stderr.trim()));
 }
 
 if (errors.length) { console.error(`✕ ${errors.length} lỗi:\n  ` + errors.join('\n  ')); process.exit(1); }

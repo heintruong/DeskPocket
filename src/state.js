@@ -20,8 +20,10 @@ export function showLayer(id){layer(cur).el.classList.add('off');cur=id;cam=laye
 
 /* ===== cards: id → card. Its fields: docs/UI-SPEC.md §2; x, y, moved, el and what is on screen are the desk's own ===== */
 export const cards=new Map();
+export const onShow=c=>c.desk===cur&&!c.tucked; // you can see it: its desk is on show and its frame is not folded (`tucked`: the id of that frame, src/groups.js)
 export const here=()=>[...cards.values()].filter(c=>c.desk===cur);
 export const kids=c=>[...cards.values()].filter(k=>k.parent===c.id);
+export const branchOf=c=>[c,...kids(c).flatMap(branchOf)];
 export const alive=c=>cards.has(c.id);
 export const nameOf=c=>c.title||(c.meta?'Nhánh mới':'Việc mới');
 export const cardOf=el=>cards.get(el.closest('.card')?.dataset.id);

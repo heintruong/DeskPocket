@@ -20,6 +20,7 @@ node scripts/start.mjs        # cài nếu cần, chạy, mở trình duyệt; b
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N)
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
 node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test "daemon/test/*.test.mjs"
+node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao diện qua kịch bản tìm card và khung trên bản mock, chụp ảnh sáng và tối. Dùng để xem giao diện trên Windows qua ssh; ảnh vẫn phải có người xem
 ```
 
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.

@@ -245,7 +245,7 @@ const ON = {
     for (const t of c.turns ?? []) for (const s of t.shots ?? []) if (s.id && !s.thumb) small(c, s.id); // trang đóng trước khi làm xong bản nhỏ
   },
   closed(m) {
-    shut.set(m.acct, m.list); onClosed(m.acct, m.list);
+    shut.set(m.acct, m.list); onClosed(m.acct, m.list, m.note ?? null);
     if (m.note && m.note !== boxRead.get(m.acct)) { boxNotes.set(m.acct, m.note); tell(); }
     for (const [id, on] of coming) if (on === m.acct && !m.list.some(x => x.id === id)) { coming.delete(id); const c = byId.get(id); if (c && desk.alive(c)) desk.returned(c); } // mục đã rời kho: cả nhánh đã tới trước tin này
   },
@@ -348,7 +348,7 @@ export const backend = {
   },
   /** Kho "Đã đóng" của mỗi bàn. Lệnh bị từ chối thì Promise bị từ chối kèm lý do. */
   closed: {
-    on(fn) { onClosed = fn; for (const [on, list] of shut) fn(on, list); }, // fn(bàn, [{id, name, count, folder, at}]) mỗi khi đổi, mới nhất trước
+    on(fn) { onClosed = fn; for (const [on, list] of shut) fn(on, list, boxNotes.get(on) ?? null); }, // fn(bàn, [{id, name, count, folder, at}], mã của SAVED_CODES hoặc null) mỗi khi đổi, mới nhất trước
     reopen(on, item) { coming.set(item, on); return post({ t: 'reopen', acct: on, item }).catch(e => { coming.delete(item); throw e; }); },
     forget: (on, item) => post({ t: 'forget', acct: on, item }), // `item` null: dọn hết
   },

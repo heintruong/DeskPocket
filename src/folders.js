@@ -2,8 +2,8 @@
 // comes from the backend (folder null = home; it may reject with a message to show).
 import { render, html, nothing } from './vendor/lit-html/lit-html.js';
 import { WIN, sep, topOf, join, parent, baseName } from './path.js';
+import { plain } from './find.js';
 
-const plain = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase(); // "du an" finds "Dự án"
 /** Names that contain `q`, those starting with it first. Hidden folders only when `q` starts with a dot. */
 export function matches(list, q) {
   const k = plain(q.trim()), hit = list.filter(n => (k[0] === '.' || n[0] !== '.') && plain(n).includes(k));
