@@ -79,7 +79,10 @@ test('8, 9: HEAD tách khỏi nhánh; worktree do người dùng tự tạo', as
 
 test('12: tên việc nào cũng ra tên nhánh hợp lệ', async () => {
   const s = set();
-  await Promise.all([['🎉', 'viec'], ['../../x', 'x'], ['-rf', 'rf'], ['con', 'viec-2'], ['a'.repeat(300), 'a'.repeat(40)], ['x'.repeat(39) + ' yy', 'x'.repeat(39)], ['Sửa lỗi hàm cộng trong tinh.js, rồi cho biết b…', 'sua-loi-ham-cong-trong-tinh-js-roi-cho'], ['x'.repeat(40) + ' yy', 'x'.repeat(40)], ['Đổi `$(id)` @{1}', 'doi-id-1'], ['', 'viec-3']].map(async ([title, want]) => assert.equal((await s.apart.create(s.repo, title)).branch.replace(/^(deskpocket\/viec)-\d$/, '$1'), 'deskpocket/' + want.replace(/^viec-\d$/, 'viec'), title)));
+  const cases = [['🎉', 'viec'], ['../../x', 'x'], ['-rf', 'rf'], ['con', 'viec'], ['a'.repeat(300), 'a'.repeat(40)], ['x'.repeat(39) + ' yy', 'x'.repeat(39)], ['Sửa lỗi hàm cộng trong tinh.js, rồi cho biết b…', 'sua-loi-ham-cong-trong-tinh-js-roi-cho'], ['x'.repeat(40) + ' yy', 'x'.repeat(40)], ['Đổi `$(id)` @{1}', 'doi-id-1'], ['', 'viec']];
+  const got = await Promise.all(cases.map(async ([title]) => (await s.apart.create(s.repo, title)).branch)); // cùng lúc cho nhanh, nên ba tên `viec` chia nhau số đuôi không theo thứ tự
+  cases.forEach(([title, want], i) => want === 'viec' || assert.equal(got[i], 'deskpocket/' + want, title));
+  assert.deepEqual(got.filter((_, i) => cases[i][1] === 'viec').sort(), ['deskpocket/viec', 'deskpocket/viec-2', 'deskpocket/viec-3']);
 });
 
 test('13: năm lần tạo cùng lúc, cùng tên', async () => {
@@ -127,6 +130,30 @@ test('20: quá giờ: git dừng hẳn, không để lại gì', async t => {
     s.apart = createApart({ home: s.home, ms: 3000, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } });
     await refuses(s, 'apart-fail');
     assert.throws(() => process.kill(Number(fs.readFileSync(pid, 'utf8')), 0), { code: 'ESRCH' }, 'cả tiến trình con');
+  });
+});
+
+test('20c: bộ lọc của người dùng để lại tiến trình nền giữ ống: không chờ nó', async t => {
+  const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig'), pid = path.join(s.box, 'pid').replaceAll('\\', '/');
+  const js = put(s.box, 'nen.cjs', `const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},30000)'],{detached:true,stdio:['ignore','ignore','inherit']});require('fs').writeFileSync(${JSON.stringify(pid)},String(c.pid));c.unref()`).replaceAll('\\', '/');
+  t.after(() => { fs.rmSync(file, { force: true }); try { process.kill(Number(fs.readFileSync(pid, 'utf8'))); } catch {} });
+  put(s.repo, '.gitattributes', '*.txt filter=nen\n'); commit(s.repo);
+  git(s.repo, 'config', '--global', 'filter.nen.smudge', `'${process.execPath.replaceAll('\\', '/')}' '${js}'; cat`);
+  const at = Date.now(), a = await s.apart.create(s.repo, 'x');
+  assert.ok(a.cwd && Date.now() - at < 15000, `${a.code} ${Date.now() - at}`);
+  process.kill(Number(fs.readFileSync(pid, 'utf8')), 0); // nó còn sống thật
+});
+
+test('20d: daemon tắt đúng lúc ghi ref: không giết lệnh đó, không sót ref hay khóa', { skip: WIN && 'git giả là một script' }, async t => {
+  const git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  for (const nth of [1, 2]) await t.test(['', 'mốc', 'nhánh'][nth], async () => {
+    const s = set(), bin = tmp(), had = refs(s.repo), n = path.join(bin, 'n');
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; esac\nexit $rc\n`, { mode: 0o755 });
+    const apart = createApart({ home: s.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }), job = apart.create(s.repo, 'x');
+    while (!fs.existsSync(n) || fs.readFileSync(n, 'utf8').length < nth * 2) await new Promise(r => setTimeout(r, 5));
+    apart.stop();
+    assert.deepEqual(await job, { code: 'apart-fail' });
+    assert.equal(refs(s.repo), had); assert.deepEqual(fs.readdirSync(path.join(s.repo, '.git'), { recursive: true }).filter(f => f.endsWith('.lock')), []);
   });
 });
 

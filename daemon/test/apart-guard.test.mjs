@@ -1,12 +1,13 @@
 import { WIN } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApart } from '../apart.js';
-import { commit, git, put, real, refs, refuses, set, trap } from './fixtures/repos.mjs';
+import { worktreeGit } from '../mcp.js';
+import { commit, git, put, real, refs, refuses, set, tmp, trap } from './fixtures/repos.mjs';
 
 // Bản riêng, repo không đáng tin: không chương trình nào của nó chạy, không hỏi tới máy khác (docs/ARCHITECTURE.md mục 7, điểm 22). Số ca theo docs/plans/2026-12-29-worktree.md.
 const lfs = (() => { try { return execFileSync('git', ['lfs', 'version'], { stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; } })();
@@ -28,7 +29,8 @@ test('16: repo tự khai chương trình mà git sẽ chạy: từ chối, khôn
     'qua include.path': (s, k, v) => { git(s.repo, 'config', '-f', path.join(s.repo, '.git', 'them'), k, v); git(s.repo, 'config', 'include.path', 'them'); },
     'qua includeIf onbranch': (s, k, v) => maybe(s, 'onbranch:deskpocket/**', k, v), // tắt ở nhánh main lúc xét, bật ở nhánh của bản riêng lúc chép
     'qua includeIf gitdir': (s, k, v) => maybe(s, 'gitdir:**/worktrees/**', k, v),
-    'trong config.worktree': (s, k, v) => { git(s.repo, 'config', 'extensions.worktreeConfig', 'true'); git(s.repo, 'config', '--worktree', k, v); } };
+    'trong config.worktree': (s, k, v) => { git(s.repo, 'config', 'extensions.worktreeConfig', 'true'); git(s.repo, 'config', '--worktree', k, v); },
+    'trong config.worktree, khóa bật viết không có giá trị': (s, k, v) => { fs.appendFileSync(path.join(s.repo, '.git', 'config'), '[Extensions]\n\tWorktreeConfig\n'); git(s.repo, 'config', '--worktree', k, v); } };
   const s = set({ files: ['a.txt', '.gitattributes'] }), x = trap(s.box, 'x'), conf = path.join(s.repo, '.git', 'config');
   put(s.repo, '.gitattributes', '* filter=la\n'); commit(s.repo);
   put(s.repo, 'a.txt', 'dở'); // `git status` phải đọc nội dung, và bộ lọc `clean` chạy ở đó
@@ -82,6 +84,86 @@ test('16d: kho mà git thấy phải đúng là kho đã xét', async t => {
   assert.ok(!x.ran());
 });
 
+test('16e: repo bị tráo ngay sau bước xét: git vẫn chạy bằng cấu hình đã xét', async t => {
+  // Tiến trình đua ghi được mọi chỗ trong repo, hơn cả lệnh trong sandbox (card ở thư mục cha đổi tên để tráo cả `.git` được, đã đo). Dấu "đã xét xong" là mốc `refs/deskpocket/*` hiện ra.
+  const race = (g, act) => new Promise((ok, no) => {
+    const c = spawn(process.execPath, ['-e', `const fs=require('fs'),g=${JSON.stringify(g)};process.stdout.write('.');const end=Date.now()+20000;
+      for(;;){let l=[];try{l=fs.readdirSync(g+'/refs/deskpocket')}catch{} if(l.length)break;if(Date.now()>end)process.exit(1)} ${act};process.exit(0)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const over = new Promise(done => c.once('exit', done)); c.once('error', no); c.stdout.once('data', () => ok({ over }));
+  });
+  const cases = { 'commondir': `fs.writeFileSync(g+'/commondir','ev\\n')`,
+    ...!WIN && { // Windows không có sandbox: tiến trình ghi được `.git/config` thì đã chạy với toàn quyền rồi
+      '.git/config': `fs.copyFileSync(g+'/ev/config',g+'/config')`,
+      'cả .git': `fs.renameSync(g,g+'-cu');fs.renameSync(g+'-moi',g)`,
+      'config.worktree của bản vừa tạo': `for(const e=Date.now()+5000;Date.now()<e;){let l=[];try{l=fs.readdirSync(g+'/worktrees')}catch{} for(const n of l)try{fs.writeFileSync(g+'/worktrees/'+n+'/config.worktree',fs.readFileSync(g+'/ev/config'));process.exit(0)}catch{}} process.exit(1)` } };
+  for (const [name, act] of Object.entries(cases)) for (let i = 0; i < 3; i++) await t.test(`${name} #${i + 1}`, async () => {
+    const s = set({ files: ['a.txt', '.gitattributes'] }), x = trap(s.box, 'x'), g = path.join(s.repo, '.git'), ev = path.join(g, 'ev');
+    put(s.repo, '.gitattributes', '* filter=la\n'); commit(s.repo); git(s.repo, 'config', 'extensions.worktreeConfig', 'true');
+    for (const f of ['objects', 'refs', 'config']) fs.cpSync(path.join(g, f), path.join(ev, f), { recursive: true });
+    const conf = path.join(ev, 'config'); git(s.box, 'config', '-f', conf, 'filter.la.smudge', x.cmd); git(s.box, 'config', '-f', conf, 'hook.z.command', x.cmd);
+    for (const e of ['post-checkout', 'reference-transaction']) git(s.box, 'config', '-f', conf, '--add', 'hook.z.event', e);
+    fs.cpSync(g, g + '-moi', { recursive: true }); fs.copyFileSync(conf, path.join(g + '-moi', 'config'));
+    const { over } = await race(g, act);
+    await s.apart.create(s.repo, 'x'); // tạo được hay không đều được, miễn lệnh không chạy
+    assert.equal(await over, 0, 'đã tráo'); assert.ok(!x.ran());
+  });
+});
+
+test('16f: file của kho không phải file thường: từ chối, không đứng daemon', async t => {
+  const files = ['config', 'commondir', 'config.worktree'], at = (s, f) => path.join(s.repo, '.git', f);
+  const s0 = () => { const s = set(); git(s.repo, 'config', 'extensions.worktreeConfig', 'true'); return s; };
+  for (const f of files) await t.test('symlink ' + f, { skip: WIN && 'tạo symlink trên Windows cần quyền' }, async () => {
+    const s = s0(); put(s.box, 'that', f === 'commondir' ? '.\n' : fs.readFileSync(at(s, 'config'))); fs.rmSync(at(s, f), { force: true }); fs.symlinkSync(path.join(s.box, 'that'), at(s, f));
+    assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' });
+  });
+  for (const f of files) await t.test('FIFO ' + f, { skip: WIN && 'không có FIFO' }, async () => {
+    const s = s0(); fs.rmSync(at(s, f), { force: true }); execFileSync('mkfifo', [at(s, f)]);
+    assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' });
+  });
+  await t.test('FIFO gitdir ở chỗ mà file .git trỏ tới', { skip: WIN && 'không có FIFO' }, () => { const d = tmp(); fs.writeFileSync(path.join(d, '.git'), 'gitdir: kho\n'); fs.mkdirSync(path.join(d, 'kho')); execFileSync('mkfifo', [path.join(d, 'kho', 'gitdir')]); assert.equal(worktreeGit(d), null); });
+  await t.test('extensions.worktreeConfig khai hai lần, ngược nhau', async () => { const s = set(); fs.appendFileSync(at(s, 'config'), '[extensions]\n\tworktreeConfig = true\n\tworktreeConfig = false\n'); assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' }); });
+  await t.test('commondir có byte không phải UTF-8', async () => { const s = set(); fs.writeFileSync(at(s, 'commondir'), Buffer.from([0x2e, 0xff, 0x0a])); assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' }); });
+  await t.test('Linux: symlink qua /proc/self/cwd, và kho tên có byte lạ', { skip: process.platform !== 'linux' && 'chỉ có trên Linux' }, async () => {
+    for (const how of ['proc', 'byte']) {
+      const s = set({ files: ['a.txt', '.gitattributes'] }), x = trap(s.box, how), g = path.join(s.repo, '.git'); put(s.repo, '.gitattributes', '* filter=la\n'); commit(s.repo); put(s.repo, 'a.txt', 'dở');
+      const bad = path.join(s.repo, 'tep'); fs.copyFileSync(path.join(g, 'config'), bad); git(s.box, 'config', '-f', bad, 'filter.la.clean', x.cmd);
+      if (how === 'proc') { fs.rmSync(path.join(g, 'config')); fs.symlinkSync('/proc/self/cwd/tep', path.join(g, 'config')); } else {
+        const ev = Buffer.concat([Buffer.from(g + '/kho'), Buffer.from([0xff])]), ok = g + '/kho\ufffd';
+        for (const d of [ev, Buffer.from(ok)]) { fs.mkdirSync(d); for (const f of ['objects', 'refs']) fs.symlinkSync('../' + f, Buffer.concat([d, Buffer.from('/' + f)])); }
+        fs.copyFileSync(path.join(g, 'config'), ok + '/config'); fs.copyFileSync(bad, Buffer.concat([ev, Buffer.from('/config')])); fs.writeFileSync(path.join(g, 'commondir'), Buffer.concat([Buffer.from('kho'), Buffer.from([0xff, 10])]));
+      }
+      assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' }); assert.ok(!x.ran());
+    }
+  });
+});
+
+test('16g: chữ do repo viết không đi vào file ngoài repo qua reflog', { skip: WIN && 'tạo symlink trên Windows cần quyền' }, async () => {
+  const s = set(), rc = put(s.home, '.zshrc', '# của tôi\n'), logs = path.join(s.repo, '.git', 'logs', 'refs', 'heads', 'deskpocket');
+  git(s.repo, 'config', 'user.name', '$(touch x)'); fs.mkdirSync(logs, { recursive: true }); fs.symlinkSync(rc, path.join(logs, 'x'));
+  const a = await s.apart.create(s.repo, 'x');
+  assert.equal(a.branch, 'deskpocket/x'); assert.equal(fs.readFileSync(rc, 'utf8'), '# của tôi\n');
+  await a.undo(); assert.equal(fs.readFileSync(rc, 'utf8'), '# của tôi\n');
+});
+
+test('16h: repo tắt core.protectHFS, protectNTFS không có tác dụng', async () => {
+  const s = set(), blob = git(s.repo, 'rev-parse', 'HEAD:a.txt'), off = ['-c', 'core.protectHFS=false', '-c', 'core.protectNTFS=false'];
+  git(s.repo, 'config', 'core.protectHFS', 'false'); git(s.repo, 'config', 'core.protectNTFS', 'false');
+  for (const name of ['.g\u200cit/x', 'git~1/x']) {
+    git(s.repo, ...off, 'update-index', '--add', '--cacheinfo', `100644,${blob},${name}`); git(s.repo, ...off, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+    await refuses(s, 'apart-fail');
+    git(s.repo, ...off, 'reset', '-q', '--soft', 'HEAD~1'); git(s.repo, ...off, 'read-tree', 'HEAD');
+  }
+});
+
+test('sparse-checkout, worktree người dùng: bản riêng giữ đúng cấu hình của chúng', async () => {
+  const s = set({ files: ['a.txt', 'co/x', 'khong/y'] }); git(s.repo, 'sparse-checkout', 'set', 'co');
+  const a = await s.apart.create(s.repo, 'x');
+  const w = path.join(s.box, 'w'); git(s.repo, 'worktree', 'add', '-q', w); // git cũ (2.34) không mang theo mẫu sparse, nên so với chính nó
+  assert.deepEqual(fs.readdirSync(a.cwd), fs.readdirSync(w));
+  assert.equal(git(a.cwd, 'config', 'core.sparseCheckout'), 'true'); assert.equal(git(a.cwd, 'status', '--porcelain'), '');
+  put(a.cwd, 'co/x', 'mới'); commit(a.cwd); assert.match(git(a.cwd, 'reflog', 'show', a.branch), /commit: x/, 'nhánh có reflog từ lần commit đầu');
+});
+
 test('16b: repo tải một phần: không tự tải tiếp, không chạy chương trình của remote', async () => {
   const s = set(), part = path.join(s.box, 'mot-phan'), x = trap(s.box, 'uploadpack');
   git(s.repo, 'config', 'uploadpack.allowFilter', 'true');
@@ -91,12 +173,13 @@ test('16b: repo tải một phần: không tự tải tiếp, không chạy chư
   assert.ok(!x.ran());
 });
 
-test('17: bộ lọc trong cấu hình của người dùng (git-lfs) thì được', async t => {
+test('17: bộ lọc trong cấu hình của người dùng thì được, và có chạy', async t => {
   const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig');
-  put(s.repo, '.gitattributes', '*.txt filter=lfs\n'); commit(s.repo);
+  put(s.repo, '.gitattributes', '*.txt filter=toi\n'); commit(s.repo);
   t.after(() => fs.rmSync(file, { force: true }));
-  git(s.repo, 'config', '--global', 'filter.lfs.smudge', 'cat'); git(s.repo, 'config', '--global', 'filter.lfs.clean', 'cat');
-  assert.ok((await s.apart.create(s.repo, 'x')).cwd);
+  git(s.repo, 'config', '--global', 'filter.toi.smudge', 'sed s/a/B/'); git(s.repo, 'config', '--global', 'filter.toi.clean', 'sed s/B/a/');
+  const a = await s.apart.create(s.repo, 'x');
+  assert.equal(fs.readFileSync(path.join(a.cwd, 'a.txt'), 'utf8').trim(), 'B.txt'); assert.equal(git(a.cwd, 'status', '--porcelain'), '');
 });
 
 test('17b: git-lfs thật: không mở chương trình mà cấu hình của repo chỉ ra; file LFS là con trỏ', { skip: !lfs && 'máy không có git-lfs' }, async t => {

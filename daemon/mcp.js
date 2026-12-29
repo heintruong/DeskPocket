@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESK_TOOLS } from './desk-tools.js';
-import { HOME, WIN, inside, remote } from './paths.js';
+import { HOME, WIN, inside, readPlain, remote } from './paths.js';
 
 /** Một tham số như người dùng thấy trên thẻ xin quyền. @param {any} v */
 export const argText = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2)) ?? '';
@@ -35,8 +35,8 @@ const there = (/** @type {string} */ f) => { try { return fs.statSync(f); } catc
  */
 export function worktreeGit(d) {
   try {
-    const git = path.resolve(d, /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(d, '.git'), 'utf8'))?.[1].trim() ?? '');
-    return !(WIN && remote(git, d)) && keyOf(path.resolve(git, fs.readFileSync(path.join(git, 'gitdir'), 'utf8').trim())) === keyOf(path.join(d, '.git')) ? git : null;
+    const git = path.resolve(d, /^gitdir: (.+)$/m.exec(String(readPlain(path.join(d, '.git'))))?.[1].trim() ?? '');
+    return !(WIN && remote(git, d)) && keyOf(path.resolve(git, String(readPlain(path.join(git, 'gitdir'))).trim())) === keyOf(path.join(d, '.git')) ? git : null;
   } catch { return null; }
 }
 /**

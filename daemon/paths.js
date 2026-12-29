@@ -10,6 +10,18 @@ export const WIN = process.platform === 'win32';
 /** Windows: bản `native` trả về đúng chữ hoa chữ thường và tên dài (`C:\PROGRA~1`), nên so chuỗi được; bản thường để nguyên chữ người ta gõ. @type {(p: string) => string} */
 export const realpath = WIN ? fs.realpathSync.native : fs.realpathSync;
 
+/**
+ * Nội dung một file do repo lạ viết (trong `.git`); không có thì null, không phải file thường và nhỏ thì lỗi. Symlink thì git với daemon đọc ra hai file khác nhau được
+ * (`/proc/self/cwd/…`), FIFO thì `readFileSync` đứng cả daemon. Hai cờ cho lúc nó bị tráo ngay sau `lstat`. @param {string} p
+ */
+export function readPlain(p) {
+  const st = fs.lstatSync(p, { throwIfNoEntry: false });
+  if (!st) return null;
+  if (!st.isFile() || st.size > 1024 * 1024) throw new Error('Không phải file thường: ' + p);
+  const fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try { return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+}
+
 // Hai hàm dưới chỉ dùng trên Windows, nhưng là phép xét chữ thuần (path.win32) nên kiểm được trên mọi máy.
 const rootOf = (/** @type {string} */ p) => path.win32.parse(p).root;
 const share = (/** @type {string} */ p) => rootOf(p).replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase(); // `\\srv\share` và `\\srv\share\` là một
