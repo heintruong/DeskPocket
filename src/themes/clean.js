@@ -11,6 +11,7 @@ defineTheme({
       font: 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
       mono: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
       'grid-size': '24px',
+      'qr-ink': '#1B1820', 'qr-paper': '#FFFFFF', // dark on light in both modes: a scanner may not read the reverse
     },
     light: {
       bg: '#F7F3EC', grid: 'rgba(140,110,70,.10)', glow: 'rgba(255,236,210,.9)',

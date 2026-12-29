@@ -81,14 +81,30 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 - **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
 - **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
+- **Bàn trên điện thoại:** ở điện thoại, bàn thành một danh sách; giao việc, trả lời xin quyền và mở trọn từng card. Mặc định tắt, xem [bên dưới](#dùng-trên-điện-thoại).
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
 - **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
+
+## Dùng trên điện thoại
+
+DeskPocket chỉ mở cửa trong một mạng riêng đã mã hóa như [Tailscale](https://tailscale.com/download), không mở ra Wi-Fi thường.
+
+1. Cài Tailscale trên máy này và trên điện thoại, đăng nhập cùng một tài khoản.
+2. Trong DeskPocket, mở **Cài đặt → Kết nối** rồi bật công tắc.
+3. Bấm **Thêm thiết bị**, quét mã bằng máy ảnh của điện thoại. Mỗi mã dùng một lần, trong 5 phút.
+
+HTTPS là tùy chọn, cách thêm có ngay trong mục đó. Khi công tắc đang bật, việc đang làm chạy tiếp cả khi không còn trang nào mở.
+
+Máy không có trình duyệt thì chạy daemon với `--remote-https <địa chỉ>` và `--pair` (in đường dẫn ghép ra terminal lúc khởi động). `--remote-https` chỉ mở đường HTTPS, không mở địa chỉ mạng riêng.
+
+> [!WARNING]
+> Thiết bị đã thêm làm được mọi thứ như bạn ngồi ở máy, kể cả chạy lệnh. Chỉ thêm máy của bạn; mất máy nào thì gỡ nó ở cùng mục đó.
 
 ## Cách hoạt động
 
 ```mermaid
 flowchart TB
-  A["Trình duyệt<br>card trên canvas"] <-->|chỉ localhost| B["Daemon DeskPocket<br>Node.js"]
+  A["Trình duyệt<br>card trên canvas"] <-->|localhost, hoặc mạng riêng khi bạn bật| B["Daemon DeskPocket<br>Node.js"]
   B <-->|Claude Agent SDK| C["Claude Code<br>mỗi card một session"]
   C --> D["Dự án của bạn<br>file, lệnh, MCP"]
   B --> E[("~/.deskpocket<br>bàn đã lưu")]
@@ -98,7 +114,7 @@ flowchart TB
 
 ```bash
 node scripts/setup.mjs              # một lần, và sau mỗi lần lấy bản mới: kiểm Node, cài thư viện
-node daemon/server.js               # daemon + giao diện, tùy chọn --port N
+node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --remote-port N, --remote-https <địa chỉ>, --pair
 python3 scripts/serve.py            # chỉ giao diện với dữ liệu giả, mở ?mock
 ```
 
@@ -118,8 +134,10 @@ src/widgets/radio.js    dải radio (giao diện)
 src/state.js            mọi card và các bàn (tab): camera, vòng ngữ cảnh
 src/layout.js           tự xếp chỗ card, đường nối, hộp khung, xếp lưới
 src/groups.js           khung gom việc: gom, gập thành xấp, id nào thuộc khung nào
-src/find.js             khớp chữ khi tìm card (không dấu), thuần
+src/find.js             khớp chữ khi tìm card (không dấu), thứ tự và chia khung của danh sách điện thoại, thuần
 src/search.js           ô tìm card
+src/phone.js            chế độ điện thoại: mục lục của bàn thay cho canvas
+src/remote.js           mục Kết nối trong Cài đặt: công tắc, mạng, mã QR, thiết bị, hướng dẫn
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
@@ -135,6 +153,7 @@ src/path.js             tách, nối đường dẫn kiểu macOS và Windows
 src/md.js               markdown nhỏ cho câu trả lời (escape trước khi định dạng)
 src/radio.js            radio: 7 kênh, danh sách bài và điều khiển thẻ `<audio>`
 src/artifact.js         sản phẩm của agent: diff theo dòng, khung HTML sandbox
+src/pair.html, pair.js  trang ghép: thứ duy nhất một thiết bị chưa ghép thấy được
 src/frame.html          khung chạy HTML của agent, tách khỏi quyền của app
 src/splash.js           logo màn hình tải
 src/look.js             đăng ký theme, bộ nhân vật đang dùng, lưu cài đặt người dùng
@@ -148,6 +167,7 @@ src/panel.js            bảng Cài đặt
 src/record.js           dữ liệu của card: dựng từ tin, đổi ra JSON và ngược lại, cắt bớt (giao diện và daemon dùng chung)
 src/wire.js             hợp đồng tin trình duyệt ↔ daemon (dùng chung hai bên)
 src/vendor/lit-html/    thư viện vẽ lit-html 3.3.3 chép từ npm (BSD-3, nguồn ở README.md trong thư mục)
+src/vendor/uqr/         thư viện tạo mã QR uqr 0.1.3 chép từ npm (MIT, nguồn ở README.md trong thư mục)
 daemon/server.js        daemon local: phục vụ giao diện, SSE + POST
 daemon/security.js      kiểm tra Host, Origin, token, đường dẫn file, thư mục
 daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card
@@ -165,6 +185,8 @@ daemon/rundir.js        thư mục tạm của lần chạy, dọn thư mục da
 daemon/saved.js         bản lưu của mỗi bàn: dựng card từ tin đã phát, ghi trễ, đọc lại và phát cho trang
 daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh sách, luật dọn
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
+daemon/pages.js         các trang đang mở bàn, tin nào tới trang nào
+daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"`)
 extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khác đang điều khiển (bg.js), lệnh được phép (input.js), icon xuất từ assets/icon.svg (icons/)
@@ -184,7 +206,8 @@ scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
 scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khung, xếp lưới (src/layout.js)
 scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
-scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card (src/find.js)
+scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
+scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
 scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)

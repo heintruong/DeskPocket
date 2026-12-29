@@ -12,11 +12,12 @@
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
 //   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
 //   backend.reveal(card, path)                 show that file in the machine's file manager
+//   backend.remote                             other devices on this desk: the networks, the switch, pairing, the list
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · pictures and video · plain Q&A.
 
-import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
+import { MAX_FILE, MAX_OTHER, MAX_DEVICES, fileKind, uuid } from './wire.js';
 import { SAY, thumbOf } from './attach.js';
 import { pack, readCard, revive, worth } from './record.js';
 
@@ -211,17 +212,42 @@ function guideDesk(desk, on) {
   desk.clear(on, { cards: {}, notes: [], groups });
   const made = new Map();
   for (const { k, id, at, parent } of plan) made.set(id, desk.restore({ id, type: 'work', status: 'done', title: k.title,
-    turns: [{ id: crypto.randomUUID(), text: k.q, body: k.a, state: 'done', atts: [], logs: [], events: [], lists: [] }] }, { on, parent: made.get(parent), at: { ...at, fresh: !!k.fresh } }));
+    turns: [{ id: uuid(), text: k.q, body: k.a, state: 'done', atts: [], logs: [], events: [], lists: [] }] }, { on, parent: made.get(parent), at: { ...at, fresh: !!k.fresh } }));
   tellShut(on); // what the daemon sends after the last card: the desk now knows all of them are back
   desk.focus(...[...made.values()].filter(Boolean));
 }
+
+// Other devices: same answers as daemon/remote.js, for one made-up private network. A device joins 4 seconds after a link is made.
+let link = { on: false, addr: null, https: null, port: 5181, state: 'off', devices: [], side: 'local' }, onRemote = () => {}, joining;
+const relink = p => onRemote(link = { ...link, ...p });
+const NETS = [{ addr: '100.101.102.103', name: 'Tailscale', kind: 'private' }, { addr: '192.168.1.20', name: 'en0', kind: 'lan' }];
+const no = (code, message) => { throw Object.assign(new Error(message), { code }); };
+const remote = {
+  on(fn) { onRemote = fn; fn(link); },
+  nets: async () => NETS,
+  async set({ on, addr = null, https = null }) {
+    clearTimeout(joining);
+    if (!on) return relink({ on: false, state: 'off', devices: link.devices.map(d => ({ ...d, live: false })) });
+    const net = NETS.find(n => n.addr === addr);
+    if (addr && !net || https && !/^https:\/\/[^/?#@]+\/?$/.test(https) || !addr && !https) no('remote-bad', 'Không dùng được địa chỉ này.');
+    if (net?.kind === 'lan') no('remote-plain', 'Mạng này không mã hóa nên chưa dùng được. Hãy chọn một mạng riêng như Tailscale.');
+    relink({ on: true, addr, https: https?.replace(/\/$/, '') ?? null, state: 'on' });
+  },
+  async pair() {
+    if (!link.on) no('remote-off', 'Kết nối chưa bật.');
+    if (link.devices.length >= MAX_DEVICES) no('remote-full', `Đã đủ ${MAX_DEVICES} thiết bị. Gỡ bớt một thiết bị rồi thêm lại.`);
+    clearTimeout(joining); joining = setTimeout(() => relink({ devices: [...link.devices, { id: uuid(), name: 'iPhone', at: Date.now(), seen: Date.now(), live: true }] }), 4000);
+    return { url: `${link.https ?? `http://${link.addr}:${link.port}`}/#ma-ghep-thu`, until: Date.now() + 300000 };
+  },
+  async drop(id) { relink({ devices: link.devices.filter(d => d.id !== id) }); },
+};
 
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
   shot: id => shots.get(id), livePort, extDir: () => null, // no daemon: nobody knows where the folder is
   setAuto: async a => { auto = a; },
-  desks, closed,
+  desks, closed, remote,
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
     const ids = new Map(work.map(x => [x.id, 'd' + ++seq])), id = ids.get(c.id); table = desk; // the ids a saved card has
@@ -255,18 +281,18 @@ export const backend = {
     if (file.size > MAX_OTHER) no('att-huge');
     const k = fileKind(new Uint8Array(await file.arrayBuffer())); if (!k) no('att-empty');
     if (k.kind !== 'other' && file.size > MAX_FILE) no('att-too-big');
-    return { id: crypto.randomUUID(), kind: k.kind, size: file.size };
+    return { id: uuid(), kind: k.kind, size: file.size };
   },
   async ask(text, desk, cfg, on, atts) {
     if (/^bàn có khung/i.test(text)) return guideDesk(desk, on);
     if (/^mở lại app/i.test(text)) { // two pieces of work as they come back after the app was closed on them
-      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working' }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
+      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working' }, on); say(c, { id: uuid(), text: t, cfg, atts: [] }, desk); return c; });
       await sleep(1500);
       for (const c of cut) if (running.has(c)) { this.stop(c, desk); desk.update(c, { halted: true }); }
       return;
     }
     const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
-    say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
+    say(c, { id: uuid(), text, cfg, atts }, desk);
   },
   async prompt(card, text, desk, cfg, id, atts) {
     if (seeds.has(card)) { text = [seeds.get(card), text].filter(Boolean).join('\n\n'); seeds.delete(card); }
@@ -540,7 +566,7 @@ async function mcp(c, desk, go, { text }) {
     if (ok === 'server') all.add(server); else if (ok === 'card') all.add(`${server} ${tool}`);
     if (ok && tool === 'screenshot') {
       for (const [w, h] of [[1280, 800], [390, 844]]) {
-        const id = crypto.randomUUID(), cv = shotOf(w, h); shots.set(id, cv.toDataURL());
+        const id = uuid(), cv = shotOf(w, h); shots.set(id, cv.toDataURL());
         desk.shot(c, { id, tool: 'mcp__browser__screenshot' }); desk.shot(c, { id, thumb: await thumbOf(await new Promise(r => cv.toBlob(r)), Infinity) });
       }
       desk.shot(c, { id: null, tool: 'mcp__browser__screenshot', code: 'shot-big' });

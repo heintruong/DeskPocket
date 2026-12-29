@@ -44,7 +44,7 @@ export function notice(conn, acct) {
   const kept = [acct?.saved, acct?.savedClosed].filter(k => Object.hasOwn(SAVED, k ?? '')).map(k => SAVED[k]).join(' '); // của bàn và của Đã đóng: không che nhau
   if (kept) return { color: 'butter', text: kept, show: true, action: 'saved' };
   return { color: 'mint', show: false, action: null,
-    text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}` };
+    text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}${conn.pages > 1 ? ` · ${conn.pages} nơi đang mở bàn này` : ''}` };
 }
 
 /** Menu của nút `+`. `agent` false: không có gì để chọn, nói vì sao và dẫn tới bản mẫu. Còn lại: các instance chưa mở (`list`: tên từ backend.desks.instances()), rồi ô gõ tạo instance mới. Tên là dữ liệu ngoài: escape. */
@@ -73,12 +73,12 @@ const btn = (act, text, cls = '') => `<button class="btn${cls}" data-do="${act}"
 
 /** Trang "Tài khoản" của hộp Cài đặt, nói về tài khoản `a` của bàn đang xem. Dòng tên luôn là phần tử đầu (src/panel.js giữ nó lại khi đang gõ).
  *  list: mọi tài khoản · claude: mặc định cho card mới của bàn này · cfg: các lựa chọn {model, mode, effort} dạng [[id, nhãn]] (CFG của src/controls.js)
- *  asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
-export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' } = {}) {
+ *  login: đăng nhập được ở đây (không: trang ở thiết bị khác, hoặc ở điện thoại) · tabs: đóng được tab ở đây · asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
+export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '', login = true, tabs = true } = {}) {
   const twin = a.auth === true && a.email ? list.find(o => o.id !== a.id && o.auth === true && o.email === a.email) : null;
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
-  const [color, say, btns, tip = ''] = a.login ? ['butter', 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.', btn('cancel', 'Hủy')]
+  const [color, say, btns, tip = ''] = !login && !a.login && a.auth === false && !noAgent(a) ? ['rose', 'Chưa đăng nhập', btn('check', 'Kiểm tra lại'), 'Đăng nhập làm trên máy đang chạy DeskPocket.'] : a.login ? ['butter', login ? 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.' : 'Đang đăng nhập trên máy đang chạy DeskPocket.', login ? btn('cancel', 'Hủy') : '']
     : noAgent(a) ? ['rose', NO_AGENT, btn('check', 'Kiểm tra lại') + SAMPLE, GET_AGENT]
     : a.auth === true ? ['mint', [a.email, a.plan].filter(Boolean).map(esc).join(' · ') || 'Đã đăng nhập',
       btn('check', 'Kiểm tra lại')] // không có Đăng xuất: instance gắn với một tài khoản
@@ -101,7 +101,7 @@ export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' }
     ${btns ? `<div class="btns wrap">${btns}</div>` : ''}</div>
     <h3 class="pn-sec">Mặc định cho card mới</h3>
     ${pick('model', 'Model')}${pick('mode', 'Chế độ quyền', risk && esc(risk) + '.', claude.mode === 'bypass')}${pick('effort', 'Mức suy nghĩ')}
-    ${list.length < 2 ? '' : asking
+    ${list.length < 2 || !tabs ? '' : asking
       ? `<div class="adel"><p>Đóng tab này? Card được giữ lại, mở lại tab thì xem lại được. Đăng nhập của instance giữ nguyên.</p><div class="btns">${btn('keep', 'Thôi')}${btn('remove', 'Đóng', ' danger')}</div></div>`
       : btn('ask', 'Đóng tab này', ' quiet')}`;
 }

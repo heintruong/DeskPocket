@@ -2,7 +2,7 @@
 <html lang="vi" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>DeskPocket — prototype</title>
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -246,7 +246,7 @@ body.no-chars .chibi{display:none}
   box-shadow:2px 2px 0 var(--rose-t);user-select:none;touch-action:none}
 .btn.hold:active{transform:translate(1px,1px);box-shadow:1px 1px 0 var(--rose-t)}
 .btn.hold i{position:absolute;inset:0 auto 0 0;width:0;background:var(--rose-t);opacity:.3}
-.btn.hold span{position:relative}
+.btn.hold span{position:relative}.btn.hold,.btn.hold *{-webkit-user-select:none;-webkit-touch-callout:none} /* a long press on iOS would select the words */
 .btn.hold.keep{background:var(--accent-soft);color:var(--peri-t);border-color:var(--peri-t);box-shadow:2px 2px 0 var(--peri-t)} /* it is put away, not destroyed */
 .btn.hold.keep:active{box-shadow:1px 1px 0 var(--peri-t)}
 .btn.hold.keep i{background:var(--peri-t)}
@@ -363,6 +363,32 @@ a.btn{display:flex;align-items:center;justify-content:center;color:var(--text);t
 .colors{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:13px 0;border-top:1px solid var(--hair)}
 .sw{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted)}
 .sw input{width:28px;height:28px;border:1px solid var(--line);border-radius:8px;padding:2px;background:var(--card);cursor:pointer}
+/* Cài đặt → Kết nối (src/remote.js) */
+.link>.guide+.set{border-top:0}.link>.hint{margin-bottom:10px}.link>.astat{padding-bottom:10px}.link>.btns{margin-top:8px}
+.link .sl{display:block;font-size:13px;font-weight:500}
+.link code{font-size:11.5px;overflow-wrap:anywhere}
+.guide{margin:10px 0 4px;padding:9px 12px;border-radius:11px;background:var(--code);font-size:12.5px;line-height:1.55}
+.guide summary{cursor:pointer;color:var(--sub);user-select:none}.guide summary b{font-weight:600;color:var(--peri-t)}.guide summary:hover b{text-decoration:underline;text-underline-offset:2px}
+.guide summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:5px}
+.guide ol{margin:8px 0;padding-left:20px}.guide li+li{margin-top:5px}
+.guide h4{margin:12px 0 0;font-size:12.5px;font-weight:600}
+.cmdline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}.cmdline code{flex:1;min-width:0;padding:6px 10px;border:1px solid var(--hair);border-radius:9px;background:var(--card);user-select:all}
+.nets{display:flex;flex-direction:column;gap:6px;padding-top:4px}
+.net{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:11px;font-size:12.5px;cursor:pointer}
+.net:hover{border-color:var(--muted)}.net:has(:checked){border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.net input{flex:none;margin:0;accent-color:var(--accent)}.net span{flex:1;min-width:0;display:flex;flex-direction:column}.net b{font-weight:600}.net code{color:var(--sub)}
+.net small{flex:none;font-size:11.5px;color:var(--mint-t)}
+.net.off{border-style:dashed;cursor:default;color:var(--sub)}.net.off span{flex-flow:row wrap;gap:2px 14px}.net.off i{font-style:normal;white-space:nowrap}.net.off:hover{border-color:var(--line)}.net.off small{color:var(--sub)}
+.pairbox{display:flex;align-items:center;gap:18px;margin:6px 0 12px;padding:14px;border:1px solid var(--hair);border-radius:12px;background:var(--code)}
+.pairbox>div{flex:1;min-width:0}.pairbox .btns{margin-top:10px}
+.qr{flex:none;width:200px;height:200px;border-radius:10px;background:var(--qr-paper);fill:var(--qr-ink)}
+.purl{display:block;margin-top:8px;color:var(--sub);user-select:all}.clock{font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.devs{list-style:none;margin:0 0 8px;padding:0}
+.devs li{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;font-size:12.5px}.devs li+li{border-top:1px solid var(--hair)}
+.devs i{flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted)}.devs i.up{background:var(--mint);box-shadow:none}
+.devs div{flex:1;min-width:0;display:flex;flex-direction:column}.devs b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.devs small{font-size:11.5px;color:var(--sub)}
+.devs .btn{min-width:104px}.btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}
+@media (max-width:640px){.pairbox{flex-direction:column;align-items:stretch}.qr{align-self:center;width:min(240px,100%);height:auto}}
 /* the account page (src/desks.js settingsHtml) */
 .pn-sec{margin:18px 0 4px;font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
 .acols{display:flex;gap:8px}
@@ -461,7 +487,6 @@ body.no-chars #modal{padding:0}
 .menu.shut li small{font-size:11px;color:var(--muted)}
 .menu.shut .btn{flex:none;white-space:nowrap}
 .menu.shut .btn[data-do=forget],.menu.shut .btn[data-do=all]{min-width:104px}
-.menu.shut .btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}
 .menu.shut .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .menu.shut .mfoot{position:sticky;bottom:0;display:flex;justify-content:flex-end;margin-top:4px;padding:8px;background:var(--card);border-top:1px solid var(--hair)}
 .menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
@@ -770,6 +795,121 @@ body.no-chars #modal{padding:0}
 .card.ping{animation:ping 1.1s ease-out}
 @keyframes ping{0%,40%{outline:2px solid var(--accent);outline-offset:6px}100%{outline:2px solid transparent;outline-offset:3px}}
 @media (prefers-reduced-motion:reduce){.card.ping{animation:none;outline:2px solid var(--accent);outline-offset:3px}}
+/* ---------- phone (src/phone.js, body.phone set by src/app.js) ----------
+   The desk stays where it is, unseen: its cards are still measured. Only what lies over it is laid out anew, so nothing here touches .card on the desk.
+   --vt, --vh: the part of the screen the keyboard leaves; --ch: height of the box for a new question */
+#cchips{display:contents}
+#home{display:none}
+body.phone{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+body.phone.kb{--sab:0px}
+body.phone :is(#board,.desk){visibility:hidden}
+body.phone :is(#agenda,#toolbar,#zoom,#dock,#selbar,#empty,#findbtn,#theme,#tabadd,#ctx,.logo,.demo,#ccfg,#top>.sp){display:none}
+body.phone :is(button,input,textarea,select,label,summary){touch-action:manipulation}
+/* 16px: a smaller field makes iOS zoom into the page */
+body.phone :is(#home,#modal,#composer,#panel,.fpick,.menu) :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select){font-size:16px}
+body.phone #top{top:var(--vt,0);height:calc(52px + var(--sat));padding:var(--sat) calc(8px + var(--sar)) 0 calc(8px + var(--sal))}
+body.phone #tabs{flex:1;margin:0;padding:0 4px}
+body.phone .tab{height:44px}
+body.phone #conn{width:10px;height:10px;margin:0 6px}
+body.phone #customize{width:44px;height:44px;justify-content:center;border:0;background:none;color:var(--sub)}#customize svg{flex:none}
+body.phone #home{padding-top:var(--nh,0px);display:flex;flex-direction:column;top:calc(var(--vt,0px) + 52px + var(--sat));left:0;right:0;height:calc(var(--vh,100dvh) - 52px - var(--sat) - var(--ch,120px))}
+.hh{flex:none;display:flex;flex-direction:column;gap:8px;padding:10px calc(12px + var(--sar)) 8px calc(12px + var(--sal))}
+.hs1{display:flex;align-items:center;gap:4px}
+.hq{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--muted)}
+.hq:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.hq svg{flex:none}.hq input{flex:1;min-width:0;height:100%;border:0;padding:0;background:none;outline:none;color:var(--text);appearance:none}
+.hs1 .ico{flex:none;width:44px;height:44px;border-radius:12px}.hs1 .ico svg{width:18px;height:18px}
+.hh .seg{padding:3px;background:color-mix(in srgb,var(--edge) 22%,var(--bg))}
+.hh .seg button{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;min-height:38px;padding:0 4px;white-space:nowrap;color:var(--sub)}.hh .seg button.on{color:var(--text);box-shadow:var(--shadow),0 0 0 1px var(--line)}
+.hh .seg button::after{content:"";position:absolute;inset:-3px 0} /* 44px to the finger */
+.hh .seg b{min-width:17px;padding:0 4px;border-radius:8px;font-size:11px;line-height:17px;background:color-mix(in srgb,var(--butter) 45%,var(--card));color:var(--butter-t)}
+.hl{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:5px calc(12px + var(--sar)) 16px calc(12px + var(--sal))}
+.hl .ag-all{justify-content:space-between;margin-bottom:8px;padding:5px 5px 5px 14px}
+.hs{position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 4px;border:0;background:none;text-align:left}
+.hs b{min-width:0;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hs b.none{color:var(--sub);font-weight:500}
+.hs small{flex:none;font-size:12px;color:var(--sub)}
+.hs .you{flex:none;padding:0 8px;border-radius:8px;font-size:11.5px;font-weight:600;line-height:20px;background:color-mix(in srgb,var(--butter) 32%,transparent);color:var(--butter-t)}
+.hs .tri{flex:none;width:7px;height:7px;margin:0 3px 0 2px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);transition:transform .15s}.hs[aria-expanded=true] .tri{transform:rotate(45deg) translate(-2px,-2px)}
+/* a row is the face of a card: the same ground, the strip of its state on the left, a branch hangs under its card by the same line as on the desk */
+.hr{position:relative;margin:0 0 8px calc(var(--d,0)*20px);border-radius:14px;background:var(--card);box-shadow:var(--shadow);--st:var(--state,var(--line))}
+.hr::after{content:"";position:absolute;left:0;top:14px;bottom:14px;width:3px;border-radius:0 3px 3px 0;background:var(--st);transition:background .3s}
+.hr.sub::before{content:"";position:absolute;left:-12px;top:-9px;width:12px;height:38px;border:solid var(--edge);border-width:0 0 1.75px 1.75px;border-bottom-left-radius:9px}
+.hr.breathe{animation:alive 2.4s ease-in-out infinite}
+.hr.shut{box-shadow:none;background:none;border:1px dashed var(--line);--st:transparent}
+.hgo{display:flex;align-items:center;gap:10px;width:100%;min-height:60px;padding:8px 12px 8px 10px;border:0;border-radius:14px;background:none;text-align:left}
+.hgo:active{background:var(--code)}
+.hc{flex:none;width:36px;height:40px;display:grid;place-items:end center;color:var(--muted)}.hc>svg{width:18px;height:18px;place-self:center}
+.hc .sprite{max-width:36px;max-height:40px;object-fit:contain;object-position:50% 100%}
+body.no-chars .hr:not(.shut) .hc{display:none}
+.ht{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.ht .tt{font-size:14.5px;font-weight:600;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.hm{display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;color:var(--sub)}
+.hm i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--st)}
+.hm .sub{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hm .fold{flex:0 2 auto;min-width:48px;max-width:45%;margin:0 0 0 auto;color:var(--sub)}
+.ht .sn{font-size:12.5px;line-height:1.45;color:var(--sub);overflow-wrap:anywhere}
+.hl mark{background:var(--accent-soft);color:var(--peri-t);border-radius:3px}
+.hgo>.chip{flex:none;background:var(--accent-soft);color:var(--peri-t)}
+.hr>.ag-perm{margin:0 12px 10px}.hr>.btns{margin:0 12px 12px}.hr>[data-id]>.decide{margin:0 12px 12px}
+.hn{padding:10px 4px;font-size:12.5px;color:var(--sub)}.hn.big{padding:18vh 30px 0;text-align:center;font-size:14px}
+/* what you press with a finger */
+body.phone :is(#home,#modal,#composer,#qbar) .btn{min-height:44px;padding:0 16px;font-size:14px}
+body.phone :is(#home,#modal) .opt{min-height:44px;justify-content:center;font-size:14px}body.phone :is(#home,#modal) .opt small{font-size:12.5px}
+body.phone .btns{gap:8px}body.phone :is(#home,#modal) .btns{flex-wrap:wrap}body.phone :is(#home,#modal) .btns .pri{flex:1 0 auto}
+body.phone .other input{height:44px}
+body.phone #modal :is(.ico,.send){width:44px;height:44px;border-radius:12px}body.phone #modal .ico svg{width:18px;height:18px}
+body.phone :is(.art,.kids button,.wl .btn,.tobottom,.stop,.vers button){min-height:44px}
+body.phone #modal :is(.mchip,.stop){height:44px;margin:0;padding:0 10px;border-radius:12px;font-size:12.5px}
+body.phone .fork{opacity:1;height:44px;margin:-6px 0;padding:0 10px}body.phone .tfoot{height:auto}
+body.phone .ops summary{display:flex;align-items:center;min-height:44px}
+/* the box for a new question, always there */
+body.phone #composer{left:0;right:0;top:calc(var(--vt,0px) + var(--vh,100dvh));transform:translateY(-100%);width:auto;padding:8px calc(12px + var(--sar)) calc(8px + var(--sab)) calc(12px + var(--sal));border-radius:18px 18px 0 0;border-top:1px solid var(--hair);transition:none;display:grid;grid-template-columns:minmax(0,1fr) auto}
+body.phone #composer>*{grid-column:1/-1}
+body.phone #composer textarea{display:block;min-height:44px;max-height:30vh;padding:10px 4px;field-sizing:content;line-height:1.5}
+body.phone #composer .row{gap:4px}body.phone #composer .row>.sp{display:none}
+body.phone #cchips{display:flex;align-items:center;flex:1;gap:6px;min-width:0;height:44px;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(90deg,var(--text) calc(100% - 18px),transparent)}
+body.phone #cchips>*{flex:none}body.phone #cchips .av{display:none}
+body.phone #cfgbar{gap:6px;margin:0;padding-right:16px}
+body.phone #cchips :is(.mchip,.cfgc){position:relative;height:34px;padding:0 11px;border-radius:10px;font-size:12.5px}
+body.phone #cchips :is(.mchip,.cfgc)::after{content:"";position:absolute;inset:-5px -3px} /* 44px to the finger */
+body.phone #cchips .fchip{max-width:46vw;overflow:hidden;text-overflow:ellipsis}
+body.phone #composer :is(.ico,.send){flex:none;width:44px;height:44px;border-radius:12px}body.phone #composer .send svg{width:18px;height:18px}body.phone #composer .row .ico svg{width:18px;height:18px}
+body.phone #csamp{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 0 4px}body.phone #csamp>*{flex:none}body.phone #csamp button{height:34px}
+body.phone #qbar{left:0!important;right:0;margin:auto;width:max-content;transform:none} /* centred, whatever the words were */
+/* an open card: the whole screen */
+body.phone #modal{top:var(--vt,0);bottom:auto;height:var(--vh,100dvh);padding:0;background:var(--card);backdrop-filter:none}
+body.phone .panel{width:100%;height:100%;max-height:none;border-radius:0;box-shadow:none;transform:none;transition:none}
+body.phone .panel::before{top:var(--sat)}
+body.phone .panel>.chibi{display:none}
+body.phone .panel .ph{padding:calc(6px + var(--sat)) calc(6px + var(--sar)) 6px calc(4px + var(--sal));gap:4px;align-items:center}
+body.phone .phm{flex:1}body.phone .ph>.sp{display:none}
+.phx{display:flex;align-items:center;gap:6px;min-width:0}body.phone .ph .phx .fold{flex:0 1 auto;max-width:none;min-width:0}
+body.phone .crumbs button{position:relative}body.phone .crumbs button::after{content:"";position:absolute;inset:-12px 0 -6px}
+body.phone .panel .pb{padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar))}body.phone .panel .pb.chat{padding:0}
+body.phone .pb.chat .thread{padding:14px calc(16px + var(--sar)) 8px calc(16px + var(--sal))}body.phone .pbrief{padding:12px 16px 8px}
+body.phone .pb.chat :is(.md,.stream),body.phone .mres .md{font-size:15px}body.phone .pb.chat .ubub{font-size:14.5px}
+body.phone .panel .pf{max-height:calc(var(--vh,100dvh)*.62);padding:8px calc(12px + var(--sar)) calc(8px + var(--sab)) calc(12px + var(--sal));gap:8px}
+body.phone .panel{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
+body.phone.kb .panel .pf>:is(.todos,.arts,.kids){display:none} /* little is left of the screen: what you type, and what waits on you */
+body.phone .promptbox{padding:3px 3px 3px 10px;border-radius:14px;gap:2px}body.phone .promptbox .prompt{padding:10px 4px}body.phone .promptbox:has(.mchip){flex-wrap:wrap;padding:3px}body.phone .promptbox:has(.mchip) .prompt{order:-1;flex:1 0 100%;padding:10px 9px 4px}body.phone #modal .promptbox .mchip{margin:0 auto 0 0}
+body.phone :is(#mback,#mpin){display:none}
+body.phone .dv{grid-template-columns:minmax(0,1fr)}body.phone .dvl{position:static;flex-direction:row;overflow-x:auto}body.phone .dvl button{flex:none;height:44px}
+body.phone .confirm{position:fixed;top:auto;right:12px;left:12px;bottom:calc(12px + var(--sab));width:auto;padding:16px}
+body.phone .confirm .cq{font-size:14px;margin-bottom:14px}body.phone .confirm .btn{min-height:48px}
+/* notices, menus, dialogs */
+body.phone #notice{z-index:32;top:calc(var(--vt,0px) + 58px + var(--sat));left:12px;right:12px;transform:none;justify-content:space-between}
+body.phone #notice .btn{height:44px}
+body.phone #toast,body.phone #notice:not([hidden])~#toast{top:calc(var(--vt,0px) + 62px + var(--sat));width:max-content;max-width:calc(100vw - 32px);font-size:14px;padding:11px 16px}
+body.phone #notice:not([hidden])~#toast{top:calc(var(--vt,0px) + 128px + var(--sat))}
+body.phone #toast button{margin:-9px -12px -9px 8px;padding:0 14px;min-height:44px}
+body.phone .menu{max-width:calc(100vw - 16px)}body.phone .menu .mi{min-height:44px;justify-content:center;font-size:14.5px}body.phone .menu.sugg .mi{align-items:center;justify-content:flex-start}body.phone .menu .mi small{font-size:12px}
+body.phone #panel{width:100vw;height:var(--vh,100dvh);margin:var(--vt,0) 0 0;border-radius:0}
+body.phone #panel .fh{padding:calc(6px + var(--sat)) 6px 6px calc(16px + var(--sal))}body.phone :is(#panel,.fpick) .fh .ico{width:44px;height:44px}
+body.phone .pn-body{padding-bottom:calc(18px + var(--sab))}
+body.phone #panel :is(.btn,.pn-tab,.seg button,.set>select){min-height:44px}body.phone .set>.switch{position:relative;margin:11px 0}body.phone .set>.switch::after{content:"";position:absolute;inset:-11px -4px}
+body.phone .pn-tab{padding:0 14px}body.phone .set{flex-wrap:wrap}body.phone .set>input:not([type=checkbox],[type=range]){width:100%;height:44px}body.phone .guide>summary{padding:11px 0}body.phone .acol{width:36px;height:36px}
+body.phone .fpick{width:100vw;height:var(--vh,100dvh);margin:var(--vt,0) 0 0;border-radius:0}body.phone .fpick .fr{height:44px}body.phone .fpick .ff{padding-bottom:calc(12px + var(--sab))}body.phone .fpick .btn{min-height:44px}
+@media (prefers-reduced-motion:reduce){.hs .tri{transition:none}}
 </style>
 </head>
 <body>
@@ -801,10 +941,10 @@ body.no-chars #modal{padding:0}
 </div>
 
 <div id="composer" class="ui">
-  <textarea id="ctext" placeholder="Hỏi hay nhờ Claude làm gì đó…"></textarea>
+  <textarea id="ctext" placeholder="Hỏi hay nhờ Claude làm gì đó…" enterkeyhint="send" aria-label="Giao việc mới cho Claude"></textarea>
   <div id="csamp" class="samples"></div>
   <div id="catt"></div>
-  <div class="row"><span class="dot av" id="cdot"></span><button class="mchip fchip" id="cfold"></button><button class="mchip" id="ccfg" title="Model và chế độ cho câu hỏi này"></button><button class="ico" id="cclip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file"></button><input type="file" id="cfile" multiple hidden>
+  <div class="row"><div id="cchips"><span class="dot av" id="cdot"></span><button class="mchip fchip" id="cfold"></button><button class="mchip" id="ccfg" title="Model và chế độ cho câu hỏi này"></button></div><button class="ico" id="cclip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file"></button><input type="file" id="cfile" multiple hidden>
     <span class="sp"></span><span class="khint"><kbd>/</kbd> lệnh · <kbd>@</kbd> file</span>
     <button class="send" id="csend" aria-label="Gửi"></button></div>
 </div>

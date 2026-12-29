@@ -4,14 +4,14 @@
 // nối vào thì phát lại (`play`) để trang dựng lại bàn. `createSessions` dựng card sống từ bản ghi (`wake`) để hỏi tiếp được.
 // Hội thoại, lệnh, diff nằm dạng chữ thường. Không lưu nội dung file đính kèm, token, cookie, biến môi trường: chỉ các trường có tên trong
 // src/record.js được ghi. Plan: docs/plans/2026-12-24-lat-3-luu-tru.md.
-import { apply, pack, readCard, readCards, revive, trim, forPage, readView, hold, sizeOf, worth, MAX_VIEW } from '../src/record.js';
+import { apply, pack, readCard, readCards, revive, trim, forPage, readView, readPart, mergeView, hold, sizeOf, worth, MAX_VIEW } from '../src/record.js';
 import { last } from '../src/turns.js';
 import { cleanPatch } from '../src/wire.js';
 import { createClosed } from './closed.js';
 
 const MAX_CARDS = 5000; // card trong một file; quá thì coi như không đọc được
 const MAX_N = 1e14; // số đếm lớn hơn là file bị sửa tay: theo nó thì `n + 1` không còn đúng, mọi card mới trùng id
-const MAX_NOTE = 4000; // ký tự của một lời ghi quyết định
+export const MAX_NOTE = 4000; // ký tự của một lời ghi quyết định
 const TRIES = 3; // số lần tự ghi lại sau lỗi, tới khi có một lần ghi được; thay đổi mới thì luôn thử
 const MAX_CARD_DOC = 2 * 1024 * 1024; // mỗi card trong file; quá thì cắt lịch sử cũ (`trim`)
 
@@ -20,8 +20,6 @@ const MAX_CARD_DOC = 2 * 1024 * 1024; // mỗi card trong file; quá thì cắt 
 const names = (atts) => atts.map(({ name, kind }) => ({ name, kind }));
 /** @param {string} id */
 const num = (id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
-/** @param {Card} e */
-const cfgOf = (e) => ({ model: e.model, effort: e.effort, mode: e.mode, folder: e.folder ? e.cwd : null });
 
 /**
  * @param {{store: {read: (key: string) => Promise<any>, write: (key: string, doc: object) => Promise<void>}, key: string, delay?: number, most?: number, max?: number, now?: () => number, maxClosed?: number, mostClosed?: number}} o
@@ -72,10 +70,9 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
 
   /** Chép vào bản ghi những gì chỉ daemon biết. @param {any} c @param {Card} e */
   function facts(c, e) {
-    if (e.model) c.cfg = cfgOf(e); // chưa chạy lần nào thì giữ cấu hình lấy từ card cha lúc tách
     c.from = e.from;
     c.base = e.base;
-    c.queue = [...e.pending.values(), ...e.waiting].map(({ id, text, atts }) => ({ id, text, atts: names(atts) }));
+    c.queue = [...e.pending.values(), ...e.waiting].map(({ id, text, atts, auto }) => ({ id, text, atts: names(atts), ...(auto && { auto }) }));
     for (const t of c.turns) {
       const x = e.turns.find((y) => y.id === t.id);
       if (x) Object.assign(t, { sid: x.sid, lastUuid: x.lastUuid, cut: x.cut, lost: x.lost, tasks: x.tasks, atts: x.atts });
@@ -138,23 +135,22 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
   /** Card mới. @param {any} m tin `root` hoặc `child` @param {Card} e */
   function born(m, e) {
     n = Math.max(n, num(m.id));
-    const c = { id: m.id, parent: m.parent, status: 'todo', turns: [], queue: [], ...cleanPatch(m.data) };
+    const c = { id: m.id, parent: m.parent, status: 'todo', turns: [], queue: [], ...cleanPatch(m.data), ...(m.cfg && { cfg: { ...m.cfg } }) };
     cards.set(m.id, { c, e, out: null });
     const p = m.parent && cards.get(m.parent);
-    if (p?.e) c.cfg = { ...cfgOf(p.e), folder: e.folder ? e.cwd : null }; // chỉ trong bản lưu: daemon chạy card này bằng cấu hình mà câu đầu mang theo
     // dòng danh sách đã thành card này, đúng dòng bạn bấm; so tên để không nối nhầm khi danh sách vừa bị thay
     const { turn, list, row } = e.from ?? {};
     const i = p && list !== undefined && p.c.turns.find((/** @type {any} */ x) => x.id === turn)?.lists.find((/** @type {any} */ l) => l.id === list)?.items[row ?? -1];
     if (p && i && i.title === c.title) { i.card = m.id; p.out = null; }
   }
 
-  /** Tin `restore` của một card, null khi không gói được; câu chưa đọc vào nháp ở bố cục `v`. @param {string} id @param {any} x @param {any} v @param {(id: string) => string|null} codeOf */
+  /** Tin `restore` của một card, null khi không gói được. Card đang sống thì chụp đúng như lúc này, không sửa bản ghi; câu mà lần dừng trước trả lại vào nháp ở bố cục `v`. @param {string} id @param {any} x @param {any} v @param {(id: string) => string|null} codeOf */
   function shown(id, x, v, codeOf) {
-    const c = revive(x.c), code = codeOf(id);
+    if (!x.e) { revive(x.c); x.out = null; }
+    const c = x.c, code = codeOf(id), data = packed(x);
     if (c.draft) hold(v, id, c.draft);
-    x.out = null;
-    const data = packed(x);
-    return data && { t: 'restore', id, parent: cards.has(c.parent) ? c.parent : null, data: forPage(data), ...(code && { code }) };
+    const lost = c.status === 'error' && last(c)?.atts.length; // file của câu lỗi chỉ nằm ở trang đã gửi nó
+    return data && { t: 'restore', id, parent: cards.has(c.parent) ? c.parent : null, data: { ...forPage(data), ...(lost && { retry: false }) }, ...(code && { code }) };
   }
 
   /** Id của cả nhánh `id`, cha trước con; rỗng khi không có card đó. @param {string} id */
@@ -272,12 +268,14 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
         later();
       }
     },
-    /** Bố cục trang vừa báo → null, hoặc mã lỗi và bản cũ còn nguyên. Card mà trang không nhắc tới thì giữ chỗ cũ. @param {any} v */
+    /** Các phần bố cục trang vừa đổi → null, hoặc mã lỗi và bản cũ còn nguyên. Phần không gửi, card không nhắc tới: như cũ. @param {any} v */
     look(v) {
       if (sizeOf(v) > MAX_VIEW) return 'view-too-big';
-      const now = readView(v);
+      const now = readPart(v);
       if (!now) return 'view-bad';
-      view = kept({ ...now, cards: { ...view.cards, ...now.cards } });
+      const next = kept(mergeView(view, now));
+      if (sizeOf(next) > MAX_VIEW) return 'view-too-big'; // từng phần thì vừa, cả bàn thì không: ghi ra là lần sau không đọc lại được
+      view = next;
       for (const k in now.cards) { const x = cards.get(k); if (x?.c.draft) { delete x.c.draft; x.out = null; } } // ô gõ trên trang đã nhận câu chưa đọc
       later();
       return null;
@@ -291,18 +289,22 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     folders: () => [...new Set([...[...cards.values()].map(({ c }) => ({ id: c.id, folder: c.cfg?.folder })), ...shut.list()].sort((a, b) => num(b.id) - num(a.id)).map((x) => x.folder).filter((f) => typeof f === 'string'))],
     /** Số lớn nhất đã dùng làm id card. */
     top: () => n,
-    /** Mọi tin để trang dựng lại bàn, sau `ready`; gọi khi không card nào đang chạy. `codeOf(id)`: mã vì sao card chỉ để xem, hoặc null. Không gì đang chạy: việc còn dở thành "Đã dừng", câu chưa đọc thành nháp,
-     * và ở lại trong bản ghi tới khi trang báo bố cục có card đó: bố cục bị từ chối thì chữ không mất.
+    /** Bản chụp để một trang dựng bàn, sau `ready`: `desk`, mỗi card một `restore` (kèm `update` cho chữ bận và máy chủ MCP không nối được, vốn không lưu), rồi `closed`. `codeOf(id)`: mã vì sao card chỉ để xem, hoặc null.
+     * Câu mà lần dừng trước trả lại thành nháp, và ở lại trong bản ghi tới khi trang báo bố cục có card đó: bố cục bị từ chối thì chữ không mất. `desk.held`: riêng các câu đó, cho trang đang giữ bố cục mới hơn.
      * @param {(id: string) => string|null} [codeOf] */
     play(codeOf = () => null) {
       /** @type {any[]} */ const out = [], v = structuredClone(view), say = note;
+      /** @type {Record<string, string>} */ const held = {};
       if (!closed) note = null; // mỗi sự cố báo một lần; không ghi được thì là chuyện đang diễn ra, trang nào cũng cần biết
       for (const [id, x] of cards) {
         v.cards[id] ??= {}; // trang biết ngay bàn có card, không hiện màn trống
         const m = shown(id, x, v, codeOf);
         if (m) out.push(m);
+        const { busy, noMcp, draft } = x.c;
+        if (draft) held[id] = draft;
+        if (m && (busy || noMcp)) out.push({ t: 'update', card: id, patch: { ...(busy && { busy }), ...(noMcp && { noMcp }) } });
       }
-      return [{ t: 'desk', view: v, note: say }, ...out, { t: 'closed', list: shut.list(), note: shut.note() }];
+      return [{ t: 'desk', view: v, note: say, ...(Object.keys(held).length && { held }) }, ...out, { t: 'closed', list: shut.list(), note: shut.note() }];
     },
     /**
      * Dựng card sống cho mỗi card đọc từ file, cha trước con, đúng một lần sau `ready`. `make` nhận bản ghi (việc còn dở đã thành "Đã dừng")

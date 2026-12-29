@@ -1,10 +1,14 @@
-// Settings (gear icon): a <dialog> with a list of pages: the account of the desk on show, look, permissions, browser, notifications, characters.
+// Settings (gear icon): a <dialog> with a list of pages: the account of the desk on show, look, permissions, browser, notifications, connection
+// (src/remote.js), characters. On a phone, and on another device, some are left out (`has`).
 import { settings, set, onChange, themes, theme, styles, packs, PACKS, pack, roster, setRoster } from './look.js';
 import { settingsHtml, row } from './desks.js';
 import { CFG, RISK } from './controls.js';
 import { mount } from './sprite.js';
 import { characterProblems } from './validate.js';
 import { permission, askPermission } from './notify.js';
+import { createRemotePage } from './remote.js';
+import { phone } from './state.js';
+import { copy } from './ui.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const opt = (v, l, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`;
@@ -22,8 +26,10 @@ const clips = () => { const page = (/Edg\//.test(navigator.userAgent) ? 'edge' :
   return `<div class="btns wrap"><button class="btn" data-clip="${page}">Sao chép ${page}</button>${dir ? `<button class="btn" data-clip="${esc(dir)}" title="${esc(dir)}">Sao chép đường dẫn thư mục extension</button>` : ''}</div>`; };
 let liveIs = null; // what probe said, null while it is asking
 let refused = false; // you switched it on and closed the browser's question
-const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', chars: 'Nhân vật' };
-let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
+const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', link: 'Kết nối', chars: 'Nhân vật' };
+// only the machine itself opens the door to others; a phone has no desk to watch a browser on, and no characters to dress
+const has = id => id === 'link' ? link?.side() === 'local' : !(phone.on && ['browser', 'chars'].includes(id));
+let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks, link;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, asking = false, busy = false;
 
@@ -35,10 +41,11 @@ const SWITCH = { // the switches, by data-sw
 
 export function initPanel(h) {
   hooks = h; el = document.getElementById('panel'); toggleBtn = h.button;
+  link = createRemotePage({ remote: h.remote, toast: h.toast, changed: s => { drawNav(); h.side?.(s); } });
   el.innerHTML = `<div class="fh"><h2 id="pn-title">Cài đặt</h2><button class="ico" data-close aria-label="Đóng">✕</button></div>
     <nav class="pn-nav" aria-label="Mục cài đặt">${Object.entries(PAGES).map(([id, l]) => `<button class="pn-tab" data-tab="${id}">${l}</button>`).join('')}</nav>
     <div class="pn-body" role="region" tabindex="-1"></div>`;
-  pane = el.querySelector('.pn-body');
+  pane = el.querySelector('.pn-body'); drawNav();
   el.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
@@ -51,8 +58,8 @@ export function initPanel(h) {
     else if (d.sel) { sel = +d.sel; render(); }
     else if (d.pose) { pose = d.pose; big?.set(pose); el.querySelectorAll('[data-pose]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); }
     else if ('reset' in d) { setRoster(undefined); render(); }
-    else if ('copy' in d) navigator.clipboard?.writeText(JSON.stringify(roster()[sel], null, 2)).then(() => hooks.toast('Đã sao chép JSON nhân vật'));
-    else if (d.clip) navigator.clipboard?.writeText(d.clip).then(() => hooks.toast('Đã sao chép'));
+    else if ('copy' in d) copied(JSON.stringify(roster()[sel], null, 2), 'Đã sao chép JSON nhân vật');
+    else if (d.clip) copied(d.clip, 'Đã sao chép');
     else if ('import' in d) importChar();
   });
   el.addEventListener('input', e => {
@@ -85,6 +92,11 @@ export function initPanel(h) {
 }
 
 const open = () => !!el?.open;
+const copied = async (text, say) => hooks.toast(await copy(text) ? say : 'Trình duyệt không cho sao chép ở đây');
+// which pages there are: when the layout or the side changes, the page you are on may be gone
+function drawNav() { if (!pane) return; for (const b of el.querySelectorAll('[data-tab]')) b.hidden = !has(b.dataset.tab); if (!has(tab)) open() ? show('acct') : tab = 'look'; }
+/** The layout changed between phone and desk (src/app.js). */
+export const syncPanel = () => { if (!pane) return; drawNav(); rest = null; render(); };
 /** The accounts or the desk on show changed (src/app.js): the account page follows. */
 export const drawAccount = () => { if (tab === 'acct') render(); };
 
@@ -118,7 +130,7 @@ function renderAcct() {
     shown = a.id; rest = inp = null; pane.innerHTML = '';
   }
   const t = document.createElement('template');
-  t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode] });
+  t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode], login: !phone.on && link.side() !== 'remote', tabs: !phone.on });
   const first = t.content.firstElementChild; // the row of the name
   if (!inp) pane.append(first); else { first.remove(); if (inp !== document.activeElement) inp.value = a.name; }
   if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); }
@@ -160,7 +172,7 @@ export function togglePanel(on, t) {
   on ??= !(open() && (!t || tab === t));
   if (!on) { if (el.contains(document.activeElement)) document.activeElement.blur(); if (open()) { el.close(); closed(); } return; } // a name being typed is saved
   if (!open()) { el.showModal(); el.append(document.getElementById('toast')); } // what is outside a modal dialog lies under it and takes no click
-  show(t ?? tab);
+  show(has(t ?? tab) ? t ?? tab : 'acct');
   el.querySelector('[aria-current]').focus();
 }
 // at once: the `close` event may come a good while later
@@ -169,6 +181,7 @@ function show(t) {
   tab = t; pane.setAttribute('aria-label', PAGES[t]);
   for (const b of el.querySelectorAll('[data-tab]')) b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   if (t === 'browser') askLive(); else render();
+  if (t === 'link') link.enter();
   pane.scrollTop = 0; el.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -177,7 +190,7 @@ const focusOn = (k, v) => (pane.querySelector(`[data-${k}=${JSON.stringify(v)}]`
 function render() {
   if (!open()) return;
   const was = pane.contains(document.activeElement) && document.activeElement;
-  if (tab === 'acct') renderAcct(); else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); }
+  if (tab === 'acct') renderAcct(); else if (tab === 'link') { if (link.el.parentNode !== pane) pane.replaceChildren(link.el); link.draw(); } else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); }
   if (was && !was.isConnected) focusOn(...Object.entries(was.dataset)[0] ?? ['none', '']);
 }
 
@@ -187,13 +200,15 @@ const select = (id, name, desc, options, attr = 'set') => row(id, name, desc, at
 const toggle = (id, name, desc, on, warn) => row(id, name, desc, at => `<input type="checkbox" role="switch" class="switch" ${at} data-sw="${id}"${on ? ' checked' : ''}>`, warn);
 const seg = (attr, items, cur, at = '') => `<div class="seg" role="group" ${at}>${items.map(([v, l]) => `<button data-${attr}="${v}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${l}</button>`).join('')}</div>`;
 
+const MODE = () => row('mode', 'Chế độ', '', at => seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode, at));
+const SOUND = () => select('sound', 'Âm thanh', '', choices('sound', packs))
+  + row('volume', 'Âm lượng', '', at => `<input type="range" ${at} min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume">`);
 const PAGE = {
-  look: () => select('theme', 'Theme', '', Object.values(themes).map(x => opt(x.id, x.name, settings.theme)).join(''))
-    + row('mode', 'Chế độ', '', at => seg('mode', [['light', 'Sáng'], ['dark', 'Tối']], document.documentElement.dataset.mode, at))
+  look: () => phone.on ? MODE() + SOUND() : select('theme', 'Theme', '', Object.values(themes).map(x => opt(x.id, x.name, settings.theme)).join(''))
+    + MODE()
     + toggle('pin', 'Tự đưa ra bàn', 'Tài liệu, trang HTML và Thành quả (các file đã đổi) tự ra bàn cạnh card đã làm ra nó, tối đa 3 tài liệu mỗi lượt. Đóng một cái thì nó không tự ra lại.', settings.autoPin)
     + select('fx', 'Hiệu ứng', 'Cách card xuất hiện, ăn mừng và rời bàn.', choices('fx', styles))
-    + select('sound', 'Âm thanh', '', choices('sound', packs))
-    + row('volume', 'Âm lượng', '', at => `<input type="range" ${at} min="0" max="1" step="0.05" value="${settings.volume}" data-set="volume">`)
+    + SOUND()
     + row('try', 'Xem thử hiệu ứng', 'Một card mẫu diễn trên bàn từ lúc xuất hiện tới lúc biến mất.', at => `<button class="btn" ${at} data-try>Xem thử</button>`)
     + '<p class="hint">Cách viết theme: <code>docs/THEMES.md</code>.</p>',
   perm: () => { const { cmd, mcp } = settings.auto; return '<p class="hint">Claude dùng được mọi lệnh và công cụ đã cài trên máy mà không hỏi. Nó chỉ hỏi trước khi sửa file, đọc file có tên riêng tư (như <code>.env</code>, khóa SSH), chạy lệnh nguy hiểm (xóa dữ liệu, đọc mật khẩu hay khóa) hoặc gọi công cụ ngoài có tên xóa. Hai công tắc dưới đây bỏ phần hỏi về lệnh và về công cụ ngoài; sửa file và đọc file riêng tư thì vẫn theo chế độ quyền.</p>'
@@ -210,6 +225,7 @@ const PAGE = {
     const why = p === 'none' || p === 'denied' || p === 'default' && (on || refused) ? BLOCKED[p] : ''; // on, but the permission was taken back since
     return toggle('notify', 'Thông báo khi tôi ở chỗ khác', 'Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác. Thông báo chỉ ghi trạng thái và tên việc.', ok)
       + (why ? `<p class="hint" role="status">${why}</p>` : '')
+      + (phone.on ? '<p class="hint">Trình duyệt trên điện thoại thường không cho trang web tự hiện thông báo.</p>' : '') // src/notify.js: tell()
       + (ok ? row('kinds', 'Báo khi', '', at => `<div class="kinds" role="group" ${at}>${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>`) : '');
   },
   chars: () => {

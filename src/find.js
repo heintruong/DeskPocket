@@ -36,3 +36,22 @@ export function find(q, rows) {
   }
   return [...byName, ...byText];
 }
+
+/** Thứ tự tên trên bàn: theo tiếng Việt, "Việc 2" đứng trước "Việc 10". */
+export const names = new Intl.Collator('vi', { numeric: true });
+
+/** Mục lục của bàn trên điện thoại (docs/UI-SPEC.md §4): các việc chia theo khung, card nhánh dưới card cha.
+ *  rows: [{id, up: id các card cha, gần nhất trước, frame: id khung hoặc null, name, need: cần bạn, n: số thứ tự tạo}] · frames: id khung theo thứ tự trên bàn · by: 'made' (mới nhất trước) hoặc 'name'
+ *  → [{frame, need: số dòng cần bạn, rows: [{id, depth}]}], đoạn không có dòng nào thì bỏ, ngoài khung (null) đứng cuối.
+ *  Việc nào có card cần bạn, dù ở nhánh, thì lên đầu. Card cha không có trong `rows` (đã lọc bỏ) thì treo vào tổ tiên gần nhất còn đó. */
+export function shelves(rows, frames, by) {
+  const at = new Map(rows.map(r => [r.id, { ...r, kids: [] }])), tops = [];
+  for (const r of at.values()) { const p = r.up.find(id => at.has(id)); (p === undefined ? tops : at.get(p).kids).push(r); }
+  const urgent = r => (r.top = r.need | r.kids.reduce((any, k) => urgent(k) | any, 0));
+  tops.forEach(urgent);
+  const order = l => l.sort((a, b) => b.top - a.top || (by === 'name' ? names.compare(a.name, b.name) : b.n - a.n) || 0);
+  const out = new Map([...frames, null].map(f => [f, { frame: f, need: 0, rows: [] }]));
+  const put = (s, l, depth) => { for (const r of order(l)) { s.rows.push({ id: r.id, depth }); s.need += r.need ? 1 : 0; put(s, r.kids, depth + 1); } };
+  for (const f of out.keys()) put(out.get(f), tops.filter(r => (out.has(r.frame) ? r.frame : null) === f), 0);
+  return [...out.values()].filter(s => s.rows.length);
+}

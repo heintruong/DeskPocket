@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { png, pad } from './fixtures/files.mjs';
 
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
-let home, tmp, port, child, cookie, err = '';
+let home, tmp, port, child, cookie, page = '', err = '';
 const kids = []; // mọi daemon đã chạy: một bài hỏng giữa chừng cũng không để lại tiến trình nào
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -36,7 +36,16 @@ const req = (p, { method = 'GET', headers = {}, body, keep } = {}) => new Promis
 const raw = text => new Promise(r => { const s = net.connect(port, '127.0.0.1', () => { s.write(text); setTimeout(() => s.destroy(), 50); }); s.on('error', () => {}).on('close', r); });
 const alive = async () => { assert.equal((await req('/')).code, 200, 'daemon vẫn trả lời'); assert.equal(child.exitCode, null, err); };
 const origin = () => `http://localhost:${port}`;
-const post = (m, h = {}) => req('/msg', { method: 'POST', body: typeof m === 'string' ? m : JSON.stringify(m), headers: { cookie, origin: origin(), ...h } });
+const post = (m, h = {}) => req('/msg', { method: 'POST', body: typeof m === 'string' ? m : JSON.stringify(m), headers: { cookie, origin: origin(), 'dp-page': page, ...h } });
+/** Mở một trang, chờ `welcome`; từ đó `post` là của trang này. `msgs()`: các tin nó đã nhận. */
+async function enter(headers = {}) {
+  const { code, res } = await req('/events', { headers: { cookie, ...headers }, keep: true });
+  assert.equal(code, 200);
+  let got = ''; const msgs = () => got.split('\n\n').slice(0, -1).filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+  res.on('error', () => {}); await new Promise(r => res.on('data', c => { got += c; if (msgs().length) r(); }));
+  assert.equal(msgs()[0].t, 'welcome');
+  return { res, msgs, page: page = msgs()[0].page };
+}
 
 before(async () => {
   home = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-test-')), 'home'); // cấp ngoài cũng của bài này: tên thoát ra (`../x`) là thấy, và không lẫn với file có sẵn trong thư mục tạm chung
@@ -83,15 +92,15 @@ test('413 khi tin quá lớn; tin bị bỏ dở; tin hỏng', async () => {
 
 test('/blob: đủ các lớp của /msg, trần 5 MB và 50 MB, loại theo byte đầu, không trang nào nối thì không nhận', async () => {
   const PNG = Buffer.from('89504e470d0a1a0a00', 'hex'), h = { cookie, origin: origin(), 'dp-acct': 'claude', 'dp-name': encodeURIComponent('ảnh.txt') };
-  const up = (body, over = {}) => { const headers = { ...h, ...over }; for (const k in headers) if (headers[k] === undefined) delete headers[k]; return req('/blob', { method: 'POST', body, headers }); };
+  const up = (body, over = {}) => { const headers = { ...h, 'dp-page': page, ...over }; for (const k in headers) if (headers[k] === undefined) delete headers[k]; return req('/blob', { method: 'POST', body, headers }); };
   assert.equal((await up(PNG, { cookie: undefined })).code, 401);
   assert.equal((await up(PNG, { cookie: 'dp=sai' })).code, 401);
   assert.equal((await up(PNG, { host: 'evil.com' })).code, 403);
   for (const o of [undefined, 'null', 'http://evil.com', `http://localhost:${port + 1}`]) assert.equal((await up(PNG, { origin: o })).code, 403, String(o));
   assert.equal((await req('/blob', { headers: { cookie } })).code, 404, 'chỉ POST');
   const off = await up(PNG); assert.deepEqual([off.code, JSON.parse(off.text).code], [409, 'att-offline']);
-  const sse = await req('/events', { headers: { cookie }, keep: true });
-  await new Promise(r => sse.res.once('data', r));
+  const sse = await enter();
+  for (const p of [undefined, '', 'sai']) { const r = await up(PNG, { 'dp-page': p }); assert.deepEqual([r.code, JSON.parse(r.text).code], [409, 'att-offline'], 'dp-page: ' + p); }
   const good = await up(PNG, { 'content-type': 'text/html' });
   assert.equal(good.code, 200);
   assert.match(good.text, /^\{"id":"[0-9a-f-]{36}","kind":"image","size":9\}$/, 'không tin tên hay Content-Type');
@@ -114,11 +123,11 @@ test('/blob: đủ các lớp của /msg, trần 5 MB và 50 MB, loại theo byt
   assert.deepEqual([disk().length, modeOf(on), modeOf(dir)], [1, mode(0o600), mode(0o700)]);
   const big = await up(Buffer.alloc(50 * 1024 * 1024 + 1), { 'transfer-encoding': 'chunked' });
   assert.deepEqual([big.code, JSON.parse(big.text).code, disk().length], [413, 'att-huge', 1]);
-  const none = await req('/msg', { method: 'POST', headers: { cookie, origin: origin() }, body: JSON.stringify({ t: 'ask', acct: 'claude', text: 'x', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [JSON.parse(zip.text).id], req: 9 }) });
+  const none = await post({ t: 'ask', acct: 'claude', text: 'x', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [JSON.parse(zip.text).id], req: 9 });
   assert.equal(JSON.parse(none.text).code, 'att-folder', 'không thư mục: daemon cũng từ chối');
   await new Promise(r => { // bỏ dở khi đã ghi ra đĩa
     const s = net.connect(port, '127.0.0.1', () => {
-      s.write(`POST /blob HTTP/1.1\r\nHost: localhost:${port}\r\nCookie: ${cookie}\r\nOrigin: ${origin()}\r\ndp-acct: claude\r\nContent-Length: 20000000\r\n\r\n`);
+      s.write(`POST /blob HTTP/1.1\r\nHost: localhost:${port}\r\nCookie: ${cookie}\r\nOrigin: ${origin()}\r\ndp-page: ${page}\r\ndp-acct: claude\r\nContent-Length: 20000000\r\n\r\n`);
       s.write(Buffer.alloc(8 * 1024 * 1024));
     });
     const t = setInterval(() => { if (disk().length === 2) { clearInterval(t); s.destroy(); r(); } }, 5);
@@ -131,7 +140,7 @@ test('/blob: đủ các lớp của /msg, trần 5 MB và 50 MB, loại theo byt
   // file lạ trong câu hỏi: từ chối bằng mã, không card nào ra đời
   const m = { t: 'ask', acct: 'claude', text: 'x', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: ['khong-co'], req: 1 };
   assert.deepEqual(JSON.parse((await post(m)).text), { t: 'err', req: 1, message: 'att-gone', code: 'att-gone' });
-  await raw(`POST /blob HTTP/1.1\r\nHost: localhost:${port}\r\nCookie: ${cookie}\r\nOrigin: ${origin()}\r\nContent-Length: 999\r\n\r\nabc`); // bỏ dở
+  await raw(`POST /blob HTTP/1.1\r\nHost: localhost:${port}\r\nCookie: ${cookie}\r\nOrigin: ${origin()}\r\ndp-page: ${page}\r\nContent-Length: 999\r\n\r\nabc`); // bỏ dở
   sse.res.destroy();
   await new Promise(r => setTimeout(r, 50));
   await alive();
@@ -140,9 +149,9 @@ test('/blob: đủ các lớp của /msg, trần 5 MB và 50 MB, loại theo byt
 test('không có trang nào đang nối thì không nhận tin; nối rồi thì nhận; tin hỏng trả 400', async () => {
   const m = { t: 'close', acct: 'claude', card: 'x', req: 1 };
   assert.equal((await post(m)).code, 409);
-  const sse = await req('/events', { headers: { cookie, 'sec-fetch-site': 'same-origin' }, keep: true });
-  assert.equal(sse.code, 200);
-  assert.match(String(await new Promise(r => sse.res.once('data', r))), /"t":"welcome"/);
+  const sse = await enter({ 'sec-fetch-site': 'same-origin' });
+  for (const p of ['', 'sai', crypto.randomUUID(), page + 'x']) { const r = await post(m, { 'dp-page': p }); assert.deepEqual([r.code, JSON.parse(r.text)], [409, { t: 'err', req: null, message: 'page-gone', code: 'page-gone' }], 'dp-page: ' + p); }
+  assert.equal((await req('/msg', { method: 'POST', body: JSON.stringify(m), headers: { cookie, origin: origin() } })).code, 409, 'thiếu dp-page');
   assert.equal((await post(m)).code, 200);
   for (const bad of ['{', 'null', '[]', '{"t":"constructor","req":1}', '{"t":"folders","req":1}', '{"t":"busy","req":1}', '{"t":"close","card":"x","req":1}']) assert.equal((await post(bad)).code, 400, bad);
   for (const acct of ['lạ', 'main', '__proto__', 'constructor', ['claude'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
@@ -167,12 +176,37 @@ test('không có trang nào đang nối thì không nhận tin; nối rồi thì
   await alive();
 });
 
+test('nhiều trang: mỗi trang một `page`; tin về bàn tới mọi trang, trả lời của `files`, `dirs` chỉ về trang đã hỏi; `by` lấy từ header; trang thứ 9 bị từ chối, có chỗ thì vào được', async () => {
+  const until = async (f, what) => { for (let i = 0; !f(); i++) { assert.ok(i < 400, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 5)); } };
+  const a = await enter(), b = await enter(), has = (p, t) => p.msgs().filter(m => m.t === t), say = async (p, m) => JSON.parse((await post({ acct: 'claude', req: 1, ...m }, { 'dp-page': p.page })).text);
+  assert.notEqual(a.page, b.page);
+  for (const p of [a, b]) await until(() => has(p, 'closed').length === 1, 'bản chụp');
+  assert.equal((await say(b, { t: 'files', folder: home, by: a.page })).t, 'ok'); assert.equal((await say(a, { t: 'dirs', folder: home })).t, 'ok');
+  assert.equal((await say(a, { t: 'acct-set', name: 'Nhà', color: 'mint' })).t, 'ok');
+  for (const p of [a, b]) await until(() => has(p, 'accounts').some(m => m.list[0].name === 'Nhà'), 'tin chung');
+  assert.deepEqual([a, b].map(p => [has(p, 'files').length, has(p, 'dirs').length]), [[0, 1], [1, 0]], 'trường `by` trong thân không đổi được nơi nhận');
+  assert.ok(![...a.msgs(), ...b.msgs()].some(m => 'to' in m));
+  const seats = p => has(p, 'pages').at(-1)?.n; assert.deepEqual([seats(a), seats(b)], [2, 2], 'mọi trang biết có mấy nơi đang mở');
+  // một trang rời, trang kia vẫn nối và vẫn gửi được; mã của trang đã rời thì thôi
+  a.res.destroy(); for (let i = 0; i < 100 && (await post({ t: 'acct-list', req: 1 }, { 'dp-page': a.page })).code !== 409; i++) await new Promise(r => setTimeout(r, 5));
+  assert.equal((await post({ t: 'acct-list', req: 1 }, { 'dp-page': a.page })).code, 409); assert.equal((await say(b, { t: 'acct-set', name: 'Cá nhân', color: 'peri' })).t, 'ok');
+  assert.equal(seats(b), 1);
+  const more = []; for (let i = 0; i < 7; i++) more.push(await enter());
+  const ninth = await req('/events', { headers: { cookie } }); assert.equal(ninth.code, 503);
+  const why = await post({}, { 'dp-page': '' }); assert.deepEqual([why.code, JSON.parse(why.text).code], [409, 'pages-full'], 'trang bị từ chối hỏi được vì sao');
+  assert.equal((await say(b, { t: 'acct-list' })).t, 'ok', 'tám trang đang mở không bị đụng tới');
+  more[0].res.destroy(); let in9; for (let i = 0; i < 100 && in9?.code !== 200; i++) { in9 = await req('/events', { headers: { cookie }, keep: true }); if (in9.code !== 200) { in9.res.resume(); await new Promise(r => setTimeout(r, 5)); } }
+  assert.equal(in9.code, 200); for (const p of [b, in9, ...more]) p.res.destroy();
+  for (let i = 0; i < 100 && (await post({ t: 'acct-list', req: 1 }, { 'dp-page': b.page })).code !== 409; i++) await new Promise(r => setTimeout(r, 5));
+  await alive();
+});
+
 test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đăng nhập ngay hoặc trong tin `accounts` theo sau; dữ liệu nằm trong HOME, chỉ chủ đọc được', { timeout: 30000 }, async () => {
   const { res } = await req('/events', { headers: { cookie }, keep: true });
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 16, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 18, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
   res.destroy();
   await new Promise(r => setTimeout(r, 50));
@@ -202,8 +236,7 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
 test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạm', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM, không handler nào chạy: xem bài "chết đột ngột"' }, async () => {
   const mine = () => fs.readdirSync(tmp).filter(d => d.startsWith(`dp-${child.pid}-`));
   assert.equal(mine().length, 1);
-  const { res } = await req('/events', { headers: { cookie }, keep: true }), desk = path.join(home, '.deskpocket'); // chưa đăng nhập và API là cổng chết: lượt này không tới được Claude
-  res.on('error', () => {}); await new Promise(r => res.once('data', r));
+  const desk = path.join(home, '.deskpocket'); await enter(); // chưa đăng nhập và API là cổng chết: lượt này không tới được Claude
   assert.equal(JSON.parse((await post({ t: 'ask', req: 1, acct: 'claude', text: 'giữ câu này', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [] })).text).t, 'ok');
   const code = new Promise(r => child.once('exit', r));
   child.kill('SIGTERM');
@@ -217,15 +250,14 @@ test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ
   await start();
   const dead = child.pid, had = () => fs.readdirSync(tmp).filter(d => d.startsWith(`dp-${dead}-`));
   cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
-  const sse = await req('/events', { headers: { cookie }, keep: true });
-  await new Promise(r => sse.res.once('data', r));
+  await enter();
   const saved = () => { try { return fs.readFileSync(path.join(home, '.deskpocket', 'desk-claude.json'), 'utf8').includes('còn sau khi chết'); } catch { return false; } };
   assert.equal(JSON.parse((await post({ t: 'ask', req: 1, acct: 'claude', text: 'còn sau khi chết', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: null }, msg: crypto.randomUUID(), atts: [] })).text).t, 'ok');
   for (let i = 0; i < 400 && !saved(); i++) await new Promise(r => setTimeout(r, 20));
   assert.ok(saved(), 'bàn nằm trên đĩa mà không cần tắt êm');
-  await req('/blob', { method: 'POST', body: Buffer.from([0, 1]), headers: { cookie, origin: origin(), 'dp-acct': 'claude' } });
+  await req('/blob', { method: 'POST', body: Buffer.from([0, 1]), headers: { cookie, origin: origin(), 'dp-page': page, 'dp-acct': 'claude' } });
   assert.equal(had().length, 1);
-  const gone = new Promise(r => child.once('exit', r)); sse.res.on('error', () => {});
+  const gone = new Promise(r => child.once('exit', r));
   child.kill('SIGKILL'); await gone;
   assert.equal(had().length, 1, 'chết đột ngột nên còn rác');
   const live = `dp-${process.pid}-abcdef`, out = path.join(home, 'ngoai'), link = `dp-${dead}-zzzzzz`;
@@ -254,8 +286,8 @@ test('/made: chỉ file của card đang trên bàn, chỉ loại xem được, 
     artifacts: [{ id: 'nhac.mp3', kind: 'audio', title: 'nhac.mp3', path: 'nhac.mp3', size: 32, at: 1, versions: [{ content: '' }] }] });
   fs.writeFileSync(path.join(home, '.deskpocket', 'desk-claude.json'), JSON.stringify({ version: 1, n: 3, view: { cards: {}, notes: [] }, cards: [card('d1', work), card('d2', path.join(home, 'không còn')), card('d3', null)] }));
   await start(); cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
-  const sse = await req('/events', { headers: { cookie }, keep: true }); let seen = ''; sse.res.on('error', () => {});
-  await new Promise(r => sse.res.on('data', c => { seen += c; if (seen.includes('"t":"closed"')) r(); }));
+  const sse = await enter();
+  for (let i = 0; i < 400 && !sse.msgs().some(m => m.t === 'closed'); i++) await new Promise(r => setTimeout(r, 5));
   const url = (f, id = 'd1') => `/made/${id}/${f.split('/').map(encodeURIComponent).join('/')}`;
   const get = (f, headers = {}, id) => new Promise((ok, no) => http.get({ host: '127.0.0.1', port, path: f.startsWith('/made') ? f : url(f, id), headers: { host: `localhost:${port}`, cookie, 'sec-fetch-site': 'same-origin', ...headers } }, r => { const l = []; r.on('data', c => l.push(c)).on('end', () => ok({ code: r.statusCode, headers: r.headers, body: Buffer.concat(l) })).on('error', no); }).on('error', no));
   const SAFE = "default-src 'none'; sandbox";

@@ -14,7 +14,7 @@ export function begin(c, t) {
   c.turns ??= [];
   const l = last(c), mine = c.queue?.find(q => q.id === t.id) ?? (l?.id === t.id ? l : null);
   c.queue = (c.queue ?? []).filter(q => q.id !== t.id);
-  t = { ...t, atts: t.atts ?? mine?.atts }; // the backend need not repeat the files of a text the card already has
+  t = { ...t, atts: mine?.atts ?? t.atts }; // the files as this page has them: the backend only knows their names
   if (l?.id === t.id) return void (c.turns[c.turns.length - 1] = fresh(t));
   if (l?.state === 'running') finish(c, 'done');
   c.turns.push(fresh(t));

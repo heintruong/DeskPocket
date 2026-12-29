@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Checks the browser <-> daemon contract (src/wire.js): node scripts/wire-test.mjs
 import assert from 'node:assert/strict';
-import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, check, cleanPatch } from '../src/wire.js';
+import { readdirSync, readFileSync } from 'node:fs';
+import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, check, cleanPatch, uuid } from '../src/wire.js';
 
 assert.equal(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', text: 'hi', cfg: {}, msg: 'm', atts: [] }), null);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /atts/);
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 16);
+assert.equal(VERSION, 18);
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);
 assert.equal(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't', items: [] }), null);
 assert.match(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't' }), /items/);
@@ -18,7 +19,7 @@ assert.equal(check(FROM_UI, { t: 'acct-list', req: 1 }), null);
 assert.notEqual(check(FROM_UI, { t: 'acct-logout', req: 1, acct: 'claude' }), null, 'không còn đăng xuất');
 assert.match(check(FROM_UI, { t: 'acct-login', req: 1, acct: 'a' }), /kind/);
 assert.match(check(FROM_UI, { t: 'answer', req: 1, ask: 'a1', value: true }), /acct/);
-assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 10, accounts: [] }), null);
+assert.equal(check(FROM_DAEMON, { t: 'welcome', version: 10, accounts: [] }), null, 'daemon bản cũ: tin vẫn tới chỗ so `version`');
 assert.match(check(FROM_DAEMON, { t: 'accounts' }), /list/);
 assert.equal(check(FROM_UI, { t: 'view', req: 1, acct: 'claude', view: {} }), null);
 assert.match(check(FROM_UI, { t: 'view', req: 1, acct: 'claude' }), /view/);
@@ -35,7 +36,21 @@ assert.match(check(FROM_DAEMON, { t: 'desk', acct: 'claude', view: {} }), /note/
 assert.equal(check(FROM_DAEMON, { t: 'restore', acct: 'claude', id: 'd1', parent: null, data: {} }), null);
 assert.match(check(FROM_DAEMON, { t: 'restore', acct: 'claude', id: 'd1', data: {} }), /parent/);
 for (const m of [{ t: 'root', id: 'd1', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }, { t: 'status', auth: null, limits: null, queue: null }]) assert.match(check(FROM_DAEMON, m), /acct/);
-assert.equal(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x' }), null);
+assert.equal(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x', atts: [] }), null);
+// Kết nối: `addr`, `https` của `remote-set` là tùy chọn, daemon tự xét
+for (const m of [{ t: 'remote-nets' }, { t: 'remote-pair' }, { t: 'remote-set', on: false }, { t: 'remote-drop', device: 'x' }]) assert.equal(check(FROM_UI, { req: 1, ...m }), null);
+assert.match(check(FROM_UI, { t: 'remote-set', req: 1 }), /on/); assert.match(check(FROM_UI, { t: 'remote-drop', req: 1 }), /device/);
+{ const m = { t: 'remote', on: false, addr: null, https: null, port: 5181, state: 'off', devices: [], side: 'local' }; assert.equal(check(FROM_DAEMON, m), null); assert.match(check(FROM_DAEMON, { ...m, side: undefined }), /side/); }
+// trang mở qua http ở địa chỉ khác localhost không có `crypto.randomUUID`: `uuid` không được cần nó, và không chỗ nào trong src/ gọi nó
+{ const was = crypto.randomUUID; Object.defineProperty(crypto, 'randomUUID', { value: undefined, configurable: true, writable: true });
+  const ids = Array.from({ length: 500 }, uuid); crypto.randomUUID = was;
+  for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/); assert.equal(new Set(ids).size, 500); }
+{ const src = new URL('../src/', import.meta.url); for (const f of readdirSync(src, { recursive: true })) if (f.endsWith('.js')) assert.doesNotMatch(readFileSync(new URL(f.replaceAll('\\', '/'), src), 'utf8'), /randomUUID\(/, `src/${f}: dùng uuid() của src/wire.js`); }
+assert.match(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x' }), /atts/);
+// việc một trang vừa làm, cho các trang khác: đủ trường thì nhận, thiếu trường cuối thì không
+for (const m of [{ t: 'root', acct: 'claude', id: 'd1', data: {}, cfg: {} }, { t: 'child', id: 'd2', parent: 'd1', data: {}, cfg: {} }, { t: 'cfg', card: 'a', cfg: {} }, { t: 'queued', card: 'a', id: 't', text: 'x', atts: [] }, { t: 'answered', card: 'a', ask: 'a1', value: false, note: '' }, { t: 'gone', cards: ['d1'] }, { t: 'thumb', card: 'a', shot: 's', data: 'data:' }, { t: 'auto', cmd: true, mcp: false }, { t: 'view', acct: 'claude' }]) {
+  assert.equal(check(FROM_DAEMON, m), null); const { [Object.keys(m).at(-1)]: _, ...less } = m; assert.match(check(FROM_DAEMON, less), /thiếu/);
+}
 assert.equal(check(FROM_DAEMON, { t: 'unsent', card: 'a' }), null);
 assert.match(check(FROM_DAEMON, { t: 'list', card: 'a', id: 'l', title: 'x' }), /items/);
 assert.match(check(FROM_DAEMON, { t: 'mark', card: 'a', text: 'x' }), /lạ/); // bỏ từ bản 8
@@ -47,7 +62,7 @@ assert.notEqual(check(FROM_UI, null), null);
 assert.notEqual(check(FROM_UI, 'x'), null);
 assert.match(check(FROM_UI, { t: 'close', acct: 'claude', card: 'a' }), /req/);
 assert.match(check(FROM_UI, { t: 'close', acct: 'claude', card: 'a', req: 1.5 }), /req/);
-assert.equal(check(FROM_DAEMON, { t: 'bye', reason: 'tab khác' }), null);
+assert.match(check(FROM_DAEMON, { t: 'bye', reason: 'tab khác' }), /lạ/);
 assert.equal(check(FROM_DAEMON, { t: 'ok', req: 3 }), null);
 assert.match(check(FROM_DAEMON, { t: 'err', req: 3 }), /message/);
 

@@ -107,7 +107,7 @@ export function tidyMenu(anchor, by, onGo) {
 // What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Deleting takes two presses; a double click is not two (AGAIN).
 // ↑ ↓ Home End move between rows, Tab between buttons and out. → update(list): the list changed; does nothing once the menu is gone
 const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
-export const ago = (at, now = Date.now()) => { const m = Math.floor((now - at) / 60000); return m < 1 ? 'vừa cất' : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
+export const ago = (at, now = Date.now(), fresh = 'vừa cất') => { const m = Math.floor((now - at) / 60000); return m < 1 ? fresh : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
 const AGAIN = 300; // ms the confirm words must have been there before a press counts as the second one
 export function closedMenu(anchor, list, { reopen, forget }) {
   if (opener === anchor) { closeMenu(); return () => {}; }

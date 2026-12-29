@@ -33,6 +33,7 @@ assert.equal(notice(on, { ...me, limits: { status: 'rejected' } }).text, 'Đã n
 assert.deepEqual(notice(on, { auth: false, agent: false }), { color: 'rose', text: 'DeskPocket thiếu bản Claude Code đi kèm.', show: true, action: 'agent' }, 'không có agent thì nói điều đó trước, đăng nhập chưa làm được');
 assert.equal(notice(on, { auth: false, agent: true }).action, 'login');
 assert.equal(notice(on, { auth: null, email: null }).show, false, 'đang hỏi Claude Code: chưa báo gì');
+assert.equal(notice({ ...on, pages: 2 }, me).text, 'Đã nối với DeskPocket · a@b.c · 2 nơi đang mở bàn này'); assert.equal(notice({ ...on, pages: 1 }, me).text, 'Đã nối với DeskPocket · a@b.c', 'chỉ có trang này: không nói');
 assert.equal(notice({ connected: true }, undefined).text, 'Đã nối với DeskPocket', 'mock: không có onStatus, danh sách chưa về');
 
 for (const [saved, say] of [['corrupt', /bị hỏng/], ['newer', /mới hơn/], ['unread', /sẽ không được lưu/], ['view-too-big', /quá dài/], ['view-bad', /chưa lưu được/]]) {

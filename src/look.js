@@ -9,8 +9,8 @@ import { styles } from './fx.js';
 import { packs, play } from './sfx.js';
 import { PACKS } from '../assets/characters/index.js';
 
-const KEY = 'deskpocket.settings';
-export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, tidy: 'name', characters: {}, notify: { on: false, need: true, error: true, done: false }, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
+export const KEY = 'deskpocket.settings';
+export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, tidy: 'name', phone: { by: 'made', fold: {} }, characters: {}, notify: { on: false, need: true, error: true, done: false }, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
   claude: { model: 'opus', mode: 'ask', effort: 'high' }, // defaults for cards made by hand (top bar, src/controls.js)
   auto: { cmd: false, mcp: false }, // allowed without asking on every card: commands, tools of MCP servers (the daemon is told by src/app.js)
   live: true, // show the browser tab an agent is testing (src/live.js); it only does something once the extension is installed, and installing that is the yes
@@ -41,6 +41,17 @@ export function set(patch) {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {}
   apply();
   subs.forEach(f => f(settings, patch));
+}
+
+/** Another tab of this browser wrote its settings (`text`: as stored): they count here too, or the next change here would write the old ones over them.
+ *  The desk on show stays the one of this tab. Nothing is written back. */
+export function follow(text) {
+  let s; try { s = JSON.parse(text); } catch {}
+  if (!s || typeof s !== 'object') return;
+  const { desk, claude } = settings, desks = { ...s.desks, [s.desk]: s.claude };
+  Object.assign(settings, s, { desk, desks, claude: { ...claude, ...desks[desk] } });
+  apply();
+  subs.forEach(f => f(settings, { elsewhere: true }));
 }
 
 export function apply() {

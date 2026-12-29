@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks notifications and the page title (src/notify.js) with a fake Notification: node scripts/notify-test.mjs
 import assert from 'node:assert/strict';
+const { locks } = navigator; Object.defineProperty(globalThis, 'navigator', { value: {}, writable: true }); // không có Web Locks: báo ngay. Hai tab thì ở cuối bài
 import { shouldNotify, lostNews, tabTitle, away, permission, askPermission, show, drop, clear } from '../src/notify.js';
 
 const ALL = { need: true, error: true, done: true }, HERE = { away: false, on: true, kinds: ALL }, GONE = { away: true, on: true, kinds: ALL };
@@ -28,12 +29,11 @@ for (const [what, states, o, want] of [
 
 /* ---- bảng mất kết nối ---- */
 for (const [what, n, o, want] of [
-  ['ba card dừng: một thông báo', 3, GONE, '3 việc đang làm đã dừng'],
+  ['ba card đang dở: một thông báo', 3, GONE, '3 việc đang làm dở'],
   ['không card nào chạy', 0, GONE, ''],
   ['đang nhìn app', 3, HERE, null],
   ['công tắc tắt hoặc chưa có quyền', 3, { ...GONE, on: false }, null],
   ['loại Lỗi tắt', 3, { ...GONE, kinds: { ...ALL, error: false } }, null],
-  ['đang mở ở tab khác', 3, { ...GONE, silent: true }, null],
 ]) assert.equal(lostNews(n, o), want, what);
 
 /* ---- bảng 2 của plan ---- */
@@ -103,5 +103,15 @@ show('lost', 'lost', ''); const l = made.at(-1);
 assert.deepEqual([l.title, l.body, l.tag], ['Mất kết nối với DeskPocket', '', 'deskpocket-lost']);
 l.onclick(); // không có việc gì để mở: chỉ đưa cửa sổ ra trước
 assert.equal(focused, 2);
+
+/* ---- hai tab cùng trình duyệt: một việc một thông báo, và không tab nào báo khi bạn đang nhìn một trong hai ---- */
+globalThis.navigator = { locks }; const other = await import('../src/notify.js?tab=2'), wait = ms => new Promise(r => setTimeout(r, ms)), titles = () => made.splice(0).map(n => [n.title, n.body]);
+const at = seen => { globalThis.document = seen ? { hidden: false, hasFocus: () => true } : { hidden: true, hasFocus: () => false }; };
+at(false); made.length = 0; show('need', 'd1', 'việc'); other.show('need', 'd1', 'việc'); await wait(20); assert.deepEqual(titles(), [['Cần bạn duyệt', 'việc']]);
+other.show('done', 'd1', 'việc'); show('need', 'd2', 'khác'); await wait(20); assert.deepEqual(titles(), [['Xong', 'việc'], ['Cần bạn duyệt', 'khác']], 'tin khác, card khác: vẫn báo');
+show('need', 'd1', 'lần nữa'); await wait(20); assert.deepEqual(titles(), [['Cần bạn duyệt', 'lần nữa']], 'cùng tab báo tiếp được ngay');
+at(true); other.look(); other.look(); await wait(20); at(false); show('need', 'd3', 'x'); await wait(20); assert.deepEqual(titles(), [], 'đang nhìn tab kia');
+other.look(); await wait(20); show('need', 'd3', 'x'); await wait(20); assert.deepEqual(titles(), [['Cần bạn duyệt', 'x']], 'rời cả hai tab rồi');
+await wait(3100); other.show('need', 'd1', 'lần sau'); await wait(20); assert.deepEqual(titles(), [['Cần bạn duyệt', 'lần sau']], 'chuyện của lần sau: tab nào cũng báo được');
 
 console.log('OK: thông báo');

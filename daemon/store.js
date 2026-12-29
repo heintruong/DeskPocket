@@ -13,8 +13,8 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 /** @param {string} dir thư mục gốc; chưa có thì tạo lúc ghi, thư mục chứa nó phải có sẵn @param {number} [max] */
 export function createStore(dir, max = MAX_FILE) {
-  /** Khóa thành tên file nên chỉ nhận đúng ba dạng, tên tab đúng dạng instance. @param {string} key */
-  const good = (key) => key === 'trust' || goodId(/^(?:desk|closed)-(.+)$/s.exec(key)?.[1]);
+  /** Khóa thành tên file nên chỉ nhận đúng các dạng này, tên tab đúng dạng instance. @param {string} key */
+  const good = (key) => key === 'trust' || key === 'remote' || goodId(/^(?:desk|closed)-(.+)$/s.exec(key)?.[1]);
   /** @param {string} key */
   function fileOf(key) {
     if (!good(key)) throw new Error('Khóa của kho không hợp lệ.');

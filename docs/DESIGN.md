@@ -39,6 +39,24 @@ Viết từ giao diện hiện có (`index.html`, `src/`), ngày 2026-12-22. Nh�
 - **Bàn trống:** nút `+` lớn giữa màn hình, một câu mời, hàng "Thử nhanh". Không để màn hình trắng.
 - **Chỉ báo kết nối:** chấm `●` ngay trước vòng ngữ cảnh, `mint` / `butter` / `rose`. Mất kết nối hoặc chưa đăng nhập thì thêm một viên thuốc giữa phía trên, ngay dưới dải "Việc của bạn": chấm `rose`, một câu, tối đa một nút.
 - **Viên thuốc nổi** (dải, báo mất kết nối, thanh công cụ, radio) cùng một kiểu: nền `card`, bo tròn, bóng `shadow-hi`.
+- **Điện thoại** (dưới 640px, `body.phone`): không có canvas, một cột kín màn hình. Trên là tab và chấm kết nối, giữa là mục lục của bàn, dưới là ô giao việc luôn thấy; card và Cài đặt mở kín màn hình.
+
+  ```
+  ┌ tab tài khoản          ● ⚙ ┐
+  │ [ Tìm…                ] ⇅  │
+  │ Tất cả·Cần bạn 1·Đang chạy…│
+  │ ⌄ Tên khung  3   1 cần bạn │
+  │ ▌card (xin quyền trả lời   │
+  │ ▌ngay trên dòng)           │
+  │   └▌card nhánh             │
+  │ ⌄ Ngoài khung  2           │
+  ├────────────────────────────┤
+  │ Hỏi hay nhờ Claude làm gì… │
+  │ thư mục · model · chế độ 📎 ↑│
+  └────────────────────────────┘
+  ```
+
+  Một dòng là khuôn mặt của card: cùng nền, cùng bóng, vạch màu trạng thái ở mép trái (qua `life.state`), nhân vật mini theo tư thế của card. Cỡ chạm tối thiểu 44px (chip nhỏ hơn thì vùng chạm vẫn 44px), ô gõ chữ 16px để iOS không tự phóng to. Bố cục đứng trong phần màn hình mà bàn phím chừa lại (`--vt`, `--vh`) và tránh tai thỏ, thanh dưới (`env(safe-area-inset-*)`).
 - Card đặt từ trái sang phải theo cây: card con nằm bên phải card cha, anh em xếp dọc, giao diện tự đẩy để không chồng nhau.
 
 ## 3. Card
@@ -159,7 +177,7 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 - **Nhãn nút** 1–3 chữ. Nhãn trạng thái dùng đúng bộ: Todo, Đang làm, Chờ bạn, Xong, Đã dừng, Lỗi.
 - **Báo lỗi** nói chuyện gì đã xảy ra và làm gì được tiếp: "Không dời được file: bạn đã từ chối lệnh." kèm nút **Thử lại**.
 - **Tính năng chưa có** báo thật thà bằng thông báo nhanh ("có ở bản thật"), không giả vờ chạy.
-- **Thông báo hệ thống:** tiêu đề là trạng thái ("Cần bạn duyệt", "Có lỗi", "Xong"), thân là tên việc, không gì khác. Mất kết nối: "Mất kết nối với DeskPocket", thân là số việc đã dừng. Nó hiện cả ở màn hình khóa nên không ghi lệnh, đường dẫn hay câu trả lời. Giọng nghiêm túc, không emoji.
+- **Thông báo hệ thống:** tiêu đề là trạng thái ("Cần bạn duyệt", "Có lỗi", "Xong"), thân là tên việc, không gì khác. Mất kết nối: "Mất kết nối với DeskPocket", thân là số việc đang làm dở. Nó hiện cả ở màn hình khóa nên không ghi lệnh, đường dẫn hay câu trả lời. Giọng nghiêm túc, không emoji.
 - **Bong bóng nhân vật** được phép tinh nghịch, rất ngắn, viết thường: "đọc nè…", "cần bạn duyệt!", "xong ✨", "cất mình đi hả?". Chỉ ở bong bóng; nút, nhãn và lỗi giữ giọng nghiêm túc.
 - **Cất, bỏ, xóa hẳn** là ba việc khác nhau: "cất" thì mở lại được trong Đã đóng; "bỏ" là mất (ghi chú, card trống), phải ghi "Không mở lại được"; "xóa hẳn" là bỏ khỏi Đã đóng. Không dùng "hủy" hay "xóa" cho việc cất.
 - Giữ thuật ngữ quen thuộc của Claude Code khi người dùng đã biết (Plan mode, `/compact`, `@file`), không dịch gượng.
@@ -185,4 +203,4 @@ Các chỗ code đang lệch khỏi tài liệu. Sửa dần khi chạm tới, k
 | Chưa có kiểu `:focus-visible` cho nút | Đi bằng phím Tab khó thấy đang ở nút nào; mới có kiểu focus cho ô gõ và trong hộp Cài đặt | Thêm vòng focus dùng `accent-soft` cho mọi nút và chip bấm được |
 | Còn màu cứng | Một dòng: `html,body{background:var(--bg,#F7F3EC)}`, để không nháy trắng trước khi nạp theme (màn chờ `#splash` lấy theo bằng `inherit`). Chế độ tối vẫn thấy nền kem trước khi theme nạp | Giữ; là ngoại lệ duy nhất trong `scripts/check.mjs`. Máy kiểm chỉ bắt các dạng màu cứng thường gặp, tên màu ngoài danh sách của nó vẫn lọt |
 | Style viết thẳng trong template JS | Khoảng 10 chỗ `style="margin…"` trong `src/app.js`, `src/card-view.js` | Chuyển sang lớp CSS khi sửa tới card đó |
-| Chưa thiết kế cho màn hình cảm ứng và màn hình nhỏ | Canvas, kéo, rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |
+| Canvas chưa thiết kế cho cảm ứng | Màn hình hẹp có chế độ điện thoại (mục 2); máy tính bảng thì vẫn là canvas, mà kéo và rê chuột đều giả định có chuột | Để sau, chưa có trong lộ trình |

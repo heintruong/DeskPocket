@@ -81,14 +81,28 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 - **A tidy desk:** gather related work into a named frame, fold it into a small pile when you don't need it, sort it by name. One button puts the whole desk in a grid, by name or by creation time, with undo. Find any card by typing a few words (`/` or `⌘/Ctrl + F`), accents optional.
 - **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them. Installed tools just work: only tools whose name says they delete something ask first.
 - **Several accounts:** each tab is a separate Claude Code login with its own desk.
+- **Your desk on your phone:** on a phone the desk becomes a list; start work, answer permission requests and open any card in full. Off by default, see [below](#use-it-from-your-phone).
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
 - **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
+
+## Use it from your phone
+
+DeskPocket opens itself only inside a private, encrypted network such as [Tailscale](https://tailscale.com/download), never on plain Wi-Fi.
+
+1. Install Tailscale on this computer and on the phone, signed in to the same account.
+2. In DeskPocket, open **Cài đặt → Kết nối** (Settings → Connection) and turn on the switch.
+3. Press **Thêm thiết bị** (Add device) and scan the code with the phone's camera. A code works once, for 5 minutes.
+
+HTTPS is optional; the same page explains how to add it. While the switch is on, running work continues even with no page open.
+
+> [!WARNING]
+> A device you add can do everything you can do at this computer, including running commands. Add only your own devices, and remove a lost one on the same page.
 
 ## How it works
 
 ```mermaid
 flowchart TB
-  A["Browser<br>cards on a canvas"] <-->|localhost only| B["DeskPocket daemon<br>Node.js"]
+  A["Browser<br>cards on a canvas"] <-->|localhost, or your private network if you turn it on| B["DeskPocket daemon<br>Node.js"]
   B <-->|Claude Agent SDK| C["Claude Code<br>one session per card"]
   C --> D["Your project<br>files, commands, MCP"]
   B --> E[("~/.deskpocket<br>saved desks")]

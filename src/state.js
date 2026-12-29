@@ -5,6 +5,7 @@ import { $, NS } from './ui.js';
 
 export const MOCK=new URLSearchParams(location.search).has('mock');
 export const world=$('#world');
+export const phone={on:false}; // the narrow layout (src/phone.js) covers the desk: cards are still drawn and measured, but nobody sees them there
 
 /* ===== desks: one per account (tab). Each is a layer of #world with its own cards, edges, camera and context ring ===== */
 export const layers=new Map();
@@ -20,7 +21,7 @@ export function showLayer(id){layer(cur).el.classList.add('off');cur=id;cam=laye
 
 /* ===== cards: id → card. Its fields: docs/UI-SPEC.md §2; x, y, moved, el and what is on screen are the desk's own ===== */
 export const cards=new Map();
-export const onShow=c=>c.desk===cur&&!c.tucked; // you can see it: its desk is on show and its frame is not folded (`tucked`: the id of that frame, src/groups.js)
+export const onShow=c=>!phone.on&&c.desk===cur&&!c.tucked; // you can see it: the desk is on screen, it is the one on show, and the card's frame is not folded (`tucked`: the id of that frame, src/groups.js)
 export const here=()=>[...cards.values()].filter(c=>c.desk===cur);
 export const kids=c=>[...cards.values()].filter(k=>k.parent===c.id);
 export const branchOf=c=>[c,...kids(c).flatMap(branchOf)];

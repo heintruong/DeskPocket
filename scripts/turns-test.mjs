@@ -65,7 +65,7 @@ const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', bo
   const c = card(), A = [{ name: 'a.png' }], B = [{ name: 'b.md' }];
   begin(c, { id: 'x', text: 'x', atts: A }); assert.equal(last(c).atts, A);
   enqueue(c, { id: 'y', text: 'y', atts: B }); enqueue(c, { id: 'z', text: 'z', atts: A });
-  begin(c, { id: 'y', text: 'y' }); assert.equal(last(c).atts, B);
+  begin(c, { id: 'y', text: 'y', atts: [{ name: 'chỉ tên' }] }); assert.equal(last(c).atts, B); // the daemon says their names only: what this card has is better
   finish(c, 'error', { error: 'x' }); begin(c, { id: 'y', text: 'y' }); assert.equal(last(c).atts, B);
   assert.deepEqual(unqueue(c), [{ id: 'z', text: 'z', atts: A }]);
 }

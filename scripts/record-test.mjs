@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the data of a card (src/record.js), one case per row of the tables in docs/plans/2026-12-24-lat-3-luu-tru.md: node scripts/record-test.mjs
 import assert from 'node:assert/strict';
-import { apply, pack, readCard, readCards, revive, trim, sizeOf, forPage, readView, isId, hold, worth } from '../src/record.js';
+import { apply, pack, readCard, readCards, revive, trim, sizeOf, forPage, readView, isId, hold, worth, readPart, mergeView, diffView, rebase, MAX_VIEW } from '../src/record.js';
 import { last, enqueue, resumable } from '../src/turns.js';
 
 const card = (f = {}) => ({ id: 'd1', type: 'work', status: 'working', turns: [], queue: [], ...f });
@@ -138,6 +138,44 @@ for (const id of ['d', 'e1', 'd1"', 'd1 ', 'D1', 'x d1', 'd' + '9'.repeat(16), 1
   const p = json(forPage(pack(c)));
   assert.deepEqual([p.from, p.cfg, ...['sid', 'lastUuid', 'cut', 'lost', 'tasks'].map(k => p.turns[0][k])], [undefined, c.cfg, undefined, undefined, undefined, undefined, undefined]);
   assert.ok(readCard(p));
+}
+
+/* ---------- bố cục từng phần: bảng "Bố cục, hai trang" của docs/plans/2026-12-29-dien-thoai.md ---------- */
+{
+  const g = (name, cards = ['d1']) => ({ id: 'g', name, cards }), base = { cam: { x: 0, y: 0, k: 1 }, cards: { d1: { x: 1, y: 1 }, d2: { x: 2, y: 2 } }, notes: [{ x: 0, y: 0, text: 'n' }], groups: [g('Cũ')] };
+  // `a`, `b`: trang đổi gì so với `base`; hai trang gửi lần lượt, mỗi trang chỉ phần của mình → bố cục ở daemon
+  const part = f => { const v = structuredClone(base); f(v); return [v, diffView(base, v)]; };
+  const both = (a, b) => [a, b].reduce((v, f) => mergeView(v, part(f)[1]), base);
+  // trang `b` chưa gửi mà phần của `a` tới: bàn của `b` sau đó
+  const seen = (a, b) => rebase(base, part(b)[0], mergeView(base, part(a)[1]));
+  const move = (id, x) => v => { v.cards[id].x = x; };
+  for (const [why, a, b, want] of [
+    ['hai card khác nhau', move('d1', 9), move('d2', 8), v => [v.cards.d1.x, v.cards.d2.x, 9, 8]],
+    ['dời card, đổi tên khung', move('d1', 9), v => { v.groups[0].name = 'Mới'; }, v => [v.cards.d1.x, v.groups[0].name, 9, 'Mới']],
+    ['cùng một card: người sau', move('d1', 9), move('d1', 8), v => [v.cards.d1.x, 8]],
+    ['cùng sửa ghi chú: bản sau', v => { v.notes[0].text = 'A'; }, v => { v.notes.push({ x: 1, y: 1, text: 'B' }); }, v => [v.notes.map(n => n.text), ['n', 'B']]],
+    ['bỏ khung cuối', v => { delete v.groups; }, move('d1', 9), v => [v.groups, v.cards.d1.x, [], 9]],
+  ]) for (const v of [both(a, b), seen(a, b)]) { const l = want(v), n = l.length / 2; assert.deepEqual(l.slice(0, n), l.slice(n), why); }
+  // chỉ gửi phần đổi; không đổi gì thì không gửi; trường undefined như không có; thứ tự khóa không tính
+  assert.deepEqual(part(move('d1', 9))[1], { cards: { d1: { x: 9, y: 1 } } }); assert.equal(diffView(base, structuredClone(base)), null);
+  assert.equal(diffView({ cards: { d1: { x: 1, y: 2 } }, notes: [] }, { cards: { d1: { y: 2, x: 1, draft: undefined } }, notes: [], groups: [] }), null);
+  assert.deepEqual(diffView(base, { ...base, cam: { x: 5, y: 0, k: 1 } }), { cam: { x: 5, y: 0, k: 1 } }); assert.deepEqual(diffView({ cards: {}, notes: [] }, { cards: { d1: { pins: { a: null } } }, notes: [] }), { cards: { d1: { pins: { a: null } } } });
+  // gửi thiếu `groups`, `notes`: giữ nguyên
+  assert.deepEqual(mergeView(base, { cards: { d1: { x: 9 } } }), { ...base, cards: { d1: { x: 9 }, d2: { x: 2, y: 2 } } });
+  // cùng một card: một bên dời, một bên gõ nháp, cả hai đều giữ; camera là của trang này; card trang kia đã đóng thì thôi
+  assert.deepEqual(seen(move('d1', 9), v => { v.cards.d1.draft = 'chữ'; }).cards.d1, { x: 9, y: 1, draft: 'chữ' });
+  assert.deepEqual(rebase(base, { ...base, cam: { x: 7, y: 7, k: 2 }, cards: { d1: base.cards.d1, d3: { x: 3 } } }, base), { ...base, cam: { x: 7, y: 7, k: 2 } });
+  // readPart: từng phần, một phần sai thì bỏ cả tin
+  for (const v of [{}, { cam: base.cam }, { cards: {} }, { notes: [] }, { groups: [] }, base]) assert.deepEqual(readPart(json(v)), v);
+  assert.deepEqual(readPart({ t: 'view', acct: 'claude', by: 'x', notes: [], lạ: 1 }), { notes: [] }, 'khóa lạ bị bỏ'); assert.deepEqual(readPart({ cards: null, notes: undefined }), {});
+  for (const v of [null, 'x', [], 5, { cards: 'x' }, { cards: [] }, { cards: { d1: { x: '1' } } }, { cards: { d1: null } }, { notes: {} }, { notes: [{ x: 1, y: 1 }] }, { groups: 'x' }, { groups: [g(5)] }, { cam: { x: 1 } }, { cards: { d1: { x: 1 } }, notes: 'x' }]) assert.equal(readPart(v), null, JSON.stringify(v));
+}
+
+/* ---------- cfg: chế độ mới là bạn vừa chọn nên dòng "về Hỏi từng lần" mất; đổi thứ khác thì dòng đó còn ---------- */
+{
+  const c = { lowered: true, cfg: { model: 'opus', effort: 'low', mode: 'ask', folder: '/x' } };
+  apply(c, { t: 'cfg', cfg: { model: 'haiku', mode: 'ask' } }); assert.deepEqual([c.lowered, c.cfg], [true, { model: 'haiku', effort: 'low', mode: 'ask', folder: '/x' }]);
+  apply(c, { t: 'cfg', cfg: { mode: 'edits' } }); assert.deepEqual([c.lowered, c.cfg.mode], [undefined, 'edits']);
 }
 
 /* ---------- readView, hold ---------- */

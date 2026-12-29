@@ -87,6 +87,7 @@ const FRESH = 9 * 60_000; // the daemon keeps an unused file for 10 minutes
 /** Uploads again what the daemon no longer has for the desk `on`; null when there is nothing to wait for. */
 export function fresh(atts, on, upload) {
   const old = atts.filter(a => !a.id || a.on !== on || Date.now() - a.at > FRESH);
+  if (old.some(a => !a.file)) return Promise.reject(fail('att-gone')); // sent from another page: only that one has the file
   return old.length ? Promise.all(old.map(async a => Object.assign(a, { id: (await upload(a.file, on)).id, on, at: Date.now() }))) : null;
 }
 export const forget = atts => atts.forEach(a => { a.at = 0; }); // the daemon has used or dropped them: `fresh` uploads them again

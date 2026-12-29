@@ -118,7 +118,7 @@ for (const f of args.filter((_, i) => pi < 0 || (i !== pi && i !== pi + 1))) {
 export const REQUIRED_TOKENS = ['radius', 'font', 'mono', 'grid-size',
   'bg', 'grid', 'glow', 'card', 'text', 'muted', 'line', 'hair', 'edge', 'accent', 'accent-soft', 'on-accent', 'code',
   'peach', 'peri', 'mint', 'butter', 'rose', 'wait-line', 'peach-t', 'peri-t', 'mint-t', 'butter-t', 'rose-t',
-  'note', 'note-text', 'disc', 'shadow', 'shadow-hi'];
+  'note', 'note-text', 'disc', 'shadow', 'shadow-hi', 'qr-ink', 'qr-paper'];
 const themes = [];
 globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} } }; // look.js touches the DOM only in apply()
 globalThis.localStorage = { getItem: () => null, setItem() {} };

@@ -192,13 +192,13 @@ test('bộ nhớ có trần: thứ đã cắt lúc ghi thì bản ghi cũng bỏ
   const c = wrote.at(-1).cards[0]; assert.deepEqual([c.turns[0].state, c.turns[0].body, c.turns[0].logs, c.artifacts[0].versions.length], ['running', 'tiếp', ['l'], 6]);
 });
 
-test('hai dòng trùng chữ: đúng dòng bạn bấm thành card, danh sách đã bị thay thì không nối; card con mang cấu hình của cha trong file, card của daemon không đổi', async () => {
-  const { saved, wrote, e, root } = bare(), p = root('d1'), kid = e({ from: { card: 'd1', turn: 'a', list: 'l', row: 1 }, model: '', effort: '' });
+test('hai dòng trùng chữ: đúng dòng bạn bấm thành card, danh sách đã bị thay thì không nối; card con mang trong file cấu hình mà daemon phát', async () => {
+  const { saved, wrote, e, root } = bare(), p = root('d1'), kid = e({ from: { card: 'd1', turn: 'a', list: 'l', row: 1 }, model: '', effort: '' }), cfg = CFG;
   saved.take({ t: 'list', card: 'd1', id: 'l', title: 'L', items: [{ title: 'Hai' }, { title: 'Hai' }, { title: 'Ba' }] }, p);
-  saved.take({ t: 'child', id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Hai' } }, kid);
-  saved.take({ t: 'child', id: 'd3', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Ba' } }, kid); await saved.flush();
+  saved.take({ t: 'child', id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Hai' }, cfg }, kid);
+  saved.take({ t: 'child', id: 'd3', parent: 'd1', data: { type: 'work', status: 'todo', title: 'Ba' }, cfg }, kid); await saved.flush();
   const [c, k] = wrote[0].cards; assert.deepEqual(c.turns[0].lists[0].items.map(i => i.card), [null, 'd2', null]);
-  assert.deepEqual([k.cfg, kid.model], [CFG, '']);
+  assert.deepEqual(k.cfg, CFG);
 });
 
 /** Đóng daemon rồi mở lại trên cùng thư mục nhà. */
@@ -341,6 +341,12 @@ test('`view`: quá 256 KB hoặc sai hình dạng thì từ chối và giữ b�
   for (const v of [null, 'x', [], { cards: { d1: { x: '1' } }, notes: [] }]) assert.equal(saved.look(v), 'view-bad');
   assert.equal(JSON.stringify(view()), was);
   saved.look({ cards: { d1: { x: 9 } }, notes: [] }); assert.deepEqual(view().cards, { d1: { x: 9 }, d2: { x: 2, y: 2 } });
+  // từng phần: phần không gửi thì giữ nguyên, kể cả khung; mảng rỗng mới là bỏ hết
+  const groups = [{ id: 'g', name: 'Khung', cards: ['d1'] }], notes = [{ x: 1, y: 1, text: 'n' }], cam = { x: 1, y: 2, k: 1 };
+  for (const part of [{ groups }, { notes }, { cam }, { cards: { d2: { x: 5 } } }, {}]) assert.equal(saved.look(part), null);
+  assert.deepEqual(view(), { cards: { d1: { x: 9 }, d2: { x: 5 } }, notes, cam, groups }); saved.look({ groups: [] }); assert.deepEqual(view().groups, []);
+  // từng phần đều vừa mà cả bàn quá cỡ thì từ chối: ghi ra là lần sau không đọc lại được
+  const half = 'x'.repeat(150 * 1024); assert.equal(saved.look({ notes: [{ x: 0, y: 0, text: half }] }), null); assert.equal(saved.look({ cards: { d1: { x: 9, draft: half } } }), 'view-too-big'); assert.deepEqual(view().cards.d1, { x: 9 });
 });
 
 test('mỗi tab phát bàn của mình; đóng tab rồi mở lại thì card về ngay; trang rời đi khi đang đọc thì không hỏng', async () => {

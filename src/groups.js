@@ -8,6 +8,7 @@ import { pickMenu } from './controls.js';
 import { PILES, pileOf, pileColor } from './card-view.js';
 import { I, toast } from './ui.js';
 import { MAX_GROUPS, MAX_GROUP_CARDS, MAX_GROUP_NAME } from './record.js';
+import { uuid } from './wire.js';
 
 const PAD = 24, HEAD = 88;  // trên card là PAD + HEAD = 112px: hàng tên 40px, rồi 72px cho nhân vật ngồi trên card (cao nhất 60px, nhảy 9px)
 export const LIFT = PAD + HEAD - GAP + 12; // một khung dời xuống dưới card khác: GAP chưa đủ cho hàng tên của nó
@@ -26,6 +27,8 @@ export const around = list => boxOf(rects(list), 0, 0);
 const rects = list => list.map(c => ({ x: c.x, y: c.y, w: c.el.offsetWidth, h: c.el.offsetHeight }));
 /** Hộp của các khung đang hiện trên bàn `on`; khung đang gập thì là hộp của xấp. */
 export const groupBoxes = on => of(on).filter(g => g.box).map(g => ({ id: g.id, folded: !!g.folded, ...g.box }));
+/** Tên và trạng thái gập của các khung trên bàn `on`, theo thứ tự vẽ. */
+export const groupNames = on => of(on).map(({ id, name, folded }) => ({ id, name, folded: !!folded }));
 /** Khung đang chứa việc của card `c`. */
 export const groupOf = c => of(c.desk).find(g => g.cards.includes(topOf(c).id)) ?? null;
 /** Khung ở một điểm của bàn, hoặc khung mà phần tử này vẽ. */
@@ -47,14 +50,15 @@ export const onGroup = f => { act = f; };
 /* ===== ghi, dựng lại ===== */
 /** Kể cả id chưa có card: bố cục có thể được ghi khi card còn đang về. */
 export const saveGroups = on => of(on).map(({ id, name, cards, folded }) => ({ id, name, cards: [...cards], ...(folded && { folded }) }));
-export function loadGroups(on, list = []) {
+/** `now`: bàn vẫn đứng đó, chỉ khung vừa đổi ở trang khác; không có nó là bàn đang dựng lại, card còn đang về. */
+export function loadGroups(on, list = [], now = false) {
   const old = new Map(of(on).map(g => [g.id, g])), seen = new Set();
   all.set(on, list.map(({ id, name, cards, folded }) => {
     const g = old.get(id) ?? {}; old.delete(id); // giữ phần tử: nối lại lúc đang gõ tên thì ô gõ còn nguyên
     return Object.assign(g, { id, name, folded, cards: cards.filter(c => !seen.has(c) && seen.add(c)) }); // một việc ở hai khung: khung đứng trước giữ
   }));
   for (const g of old.values()) g.el?.remove();
-  waiting.add(on);
+  if (!now) waiting.add(on);
   cut(on, () => false);
 }
 export function dropGroups(on) { for (const g of of(on)) g.el?.remove(); all.delete(on); waiting.delete(on); }
@@ -82,7 +86,7 @@ export function heardClosed(on, list, was, sure = true) {
 /** Khung mới chứa mọi việc có card trong `list` → khung, hoặc null khi quá trần. */
 export function gather(on, list) {
   if (of(on).length >= MAX_GROUPS) { toast(`Mỗi bàn có tối đa ${MAX_GROUPS} khung. Bỏ bớt một khung rồi gom lại.`); return null; }
-  const g = { id: crypto.randomUUID(), name: '', cards: [] };
+  const g = { id: uuid(), name: '', cards: [] };
   all.set(on, [...of(on), g]);
   join(on, list, g);
   if (g.cards.length) return g;

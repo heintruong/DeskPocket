@@ -61,7 +61,7 @@ test('daemon thật (cờ --allow-bypass của bản cũ bị bỏ qua, không l
     if (on) { res.on('data', on).on('error', () => {}); return ok(res); }
     const all = []; res.on('data', c => all.push(c)).on('end', () => ok({ code: res.statusCode, headers: res.headers, body: Buffer.concat(all) }));
   }).on('error', no).end(body));
-  const cookie = (await req('/')).headers['set-cookie'][0].split(';')[0], post = async m => JSON.parse((await req('/msg', { method: 'POST', headers: { cookie, origin }, body: JSON.stringify({ req: 1, acct: 'claude', ...m }) })).body);
+  const cookie = (await req('/')).headers['set-cookie'][0].split(';')[0], post = async m => JSON.parse((await req('/msg', { method: 'POST', headers: { cookie, origin, 'dp-page': msgs()[0].page }, body: JSON.stringify({ req: 1, acct: 'claude', ...m }) })).body);
   const sse = await req('/events', { headers: { cookie }, on: c => { got += c; } }); t.after(() => sse.destroy());
   const msgs = () => got.split('\n').filter(l => l.startsWith('data: ')).flatMap(l => { try { return [JSON.parse(l.slice(6))]; } catch { return []; } });
   await until(() => msgs().some(m => m.t === 'desk'), 'bàn');

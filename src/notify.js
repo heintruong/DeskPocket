@@ -8,9 +8,9 @@ const SAY = { need: 'Cần bạn duyệt', error: 'Có lỗi', done: 'Xong', los
 /** A card went from `prev` (none: it was just made, no news) to `next`: the kind of notification, or null. on: switched on and allowed by the browser; kinds: {need, error, done}. */
 export const shouldNotify = (prev, next, { away, on, kinds }) => away && on && prev && prev !== next && kinds[KIND[next]] ? KIND[next] : null;
 
-/** The connection went, and stopped `stopped` cards: one piece of news, not one per card. → the text under the title, or null for no notification.
- *  It goes with the kind "Lỗi". silent: you know already (DeskPocket was opened in another tab). */
-export const lostNews = (stopped, { away, on, kinds, silent }) => away && on && kinds.error && !silent ? (stopped ? `${stopped} việc đang làm đã dừng` : '') : null;
+/** The connection went, with `open` cards at work or waiting for you: one piece of news, not one per card. → the text under the title, or null for no notification.
+ *  It goes with the kind "Lỗi". */
+export const lostNews = (open, { away, on, kinds }) => away && on && kinds.error ? (open ? `${open} việc đang làm dở` : '') : null;
 
 /** need: cards that need you; fresh: finished ones you have not looked at (not those you stopped). One number for both, the way other sites count what waits for you. */
 export const tabTitle = (base, need, fresh) => (need + fresh ? `(${need + fresh}) ` : '') + base;
@@ -33,9 +33,27 @@ export async function askPermission() {
   return permission();
 }
 
+// Two tabs of one browser hear the same news: the first to take the lock tells you, and none while you are looking at one of them
+const LOOKING = 'deskpocket-looking', HOLD = 3000, mine = new Set();
+let leave = null;
+/** You came to this tab, or left it: the other tabs have to know. */
+export function look() {
+  const locks = globalThis.navigator?.locks; if (!locks) return;
+  if (away()) { leave?.(); leave = null; }
+  else if (!leave) { const gone = new Promise(r => { leave = r; }); locks.request(LOOKING, { mode: 'shared' }, () => gone); }
+}
+export function show(kind, id, text, open) {
+  const locks = globalThis.navigator?.locks, key = `deskpocket-${kind}-${id}`;
+  if (!locks || mine.has(key)) return tell(kind, id, text, open);
+  locks.request(key, { ifAvailable: true }, async got => {
+    if (!got || (await locks.query()).held.some(l => l.name === LOOKING)) return;
+    mine.add(key); tell(kind, id, text, open);
+    await new Promise(r => setTimeout(r, HOLD)); mine.delete(key); // until the slowest tab has heard it
+  }).catch(() => {});
+}
 const shown = new Map(); // card id (or 'lost') → its notification, while it is there
 /** One per id: a new one takes the place of the one before (`tag`) and still alerts (`renotify`). open: runs when you click it. */
-export function show(kind, id, text, open) {
+function tell(kind, id, text, open) {
   let n;
   try { n = new Notification(SAY[kind], { body: short(text), tag: 'deskpocket-' + id, renotify: true, icon: 'assets/icon.svg' }); }
   catch { return; } // Chrome on Android has the class but refuses to make one

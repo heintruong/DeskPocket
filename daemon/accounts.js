@@ -71,7 +71,9 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
   /** @type {Map<string, Promise<void>>} */ const closing = new Map(); // tab vừa đóng còn đang ghi: mở lại thì chờ, để đọc đúng bản cuối
   let sent = '';
-  let auto = { cmd: false, mcp: false }; // công tắc tự cho phép, chung mọi tab: chỉ ở RAM, trang gửi lại mỗi lần nối vào
+  const OFF = { cmd: false, mcp: false };
+  /** @type {null|{cmd: boolean, mcp: boolean}} */ let auto = null; // công tắc tự cho phép, chung mọi tab, mọi trang: chỉ ở RAM. null: chưa trang nào nói từ lúc bàn không có ai, nghĩa là tắt, và trang vừa vào sẽ nói
+  let linked = false; // công tắc "Kết nối": bật thì việc chạy tiếp cả khi không còn trang nào. ponytail: chỉ là một giá trị trong RAM, phần C của plan điện thoại mới cho người dùng bật
 
   /** @param {{id: string, name: string, color: string}} row @returns {Acct} */
   function open({ id, name, color }) {
@@ -79,7 +81,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto ?? OFF, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
     accts.set(id, a);
     return a;
   }
@@ -132,8 +134,11 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     emit({ t: 'accounts', list: l });
   }
 
-  /** Phát bàn đã lưu của `a` cho trang đang nối. @param {Acct} a */
-  const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play(a.sessions.codeOf)) emit({ ...m, acct: a.id }); publish(); }); // bản lưu đọc xong thì mới biết các thư mục gần đây
+  /** Bản chụp bàn của `a` cho trang `to` (không nói: mọi trang). Chụp và phát trong một nhịp, nên tin tới sau nối đúng vào nó. @param {Acct} a @param {string} [to] */
+  const play = (a, to) => a.saved.ready.then(() => {
+    if (accts.get(a.id) === a) for (const m of [...a.saved.play(a.sessions.codeOf), ...a.sessions.now()]) emit({ ...m, acct: a.id, ...(to && { to }) });
+    publish(); // bản lưu đọc xong thì mới biết các thư mục gần đây
+  });
 
   /** Hỏi Claude Code về tài khoản này. Lần hỏi sau thắng lần trước; không hỏi được thì giữ điều đã biết. @param {Acct} a */
   function probe(a) {
@@ -174,7 +179,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
 
   const handle = {
     /** Tự cho phép lệnh (`cmd`), công cụ MCP (`mcp`); chỉ đúng `true` mới là bật. */
-    auto: async (/** @type {any} */ { cmd, mcp }) => { auto = { cmd: cmd === true, mcp: mcp === true }; for (const a of accts.values()) a.sessions.recheck(); return OK; },
+    auto: async (/** @type {any} */ { cmd, mcp, by }) => { auto = { cmd: cmd === true, mcp: mcp === true }; emit({ t: 'auto', ...auto, ...(by && { by }) }); for (const a of accts.values()) a.sessions.recheck(); return OK; },
     /** Mở tab cho instance `inst`; chưa có trên đĩa thì tạo thư mục của nó. */
     'acct-add': async (/** @type {any} */ { inst: id }) => {
       if (!goodId(id)) return fail('Tên instance chỉ gồm chữ thường không dấu, số và dấu gạch nối, tối đa 40 ký tự.');
@@ -269,9 +274,16 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     made(card, path) { for (const a of accts.values()) { const f = a.sessions.made(card, path); if (f) return f; } return null; },
     /** Hỏi lại các tài khoản có lần hỏi gần nhất cũ hơn `maxAgeMs`, hoặc đang chưa đăng nhập (có thể vừa đăng nhập ở terminal). */
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
-    /** Một trang vừa nối: phát lại mọi bàn. Gọi trước khi trang gửi được câu nào. */
-    play: () => Promise.all([...accts.values()].map(play)),
-    disconnectAll() { auto = { cmd: false, mcp: false }; for (const a of accts.values()) a.sessions.disconnectAll(); },
+    /** Trang `to` vừa vào: bản chụp mọi bàn, chỉ cho nó. @param {string} [to] */
+    play: (to) => Promise.all([...accts.values()].map((a) => play(a, to))),
+    /** Công tắc tự cho phép, null khi chưa trang nào nói. */
+    auto: () => auto,
+    /** @param {boolean} on */
+    link(on) { linked = on; },
+    /** Trang cuối cùng vừa rời. Tự cho phép luôn về tắt; việc đang chạy thì theo công tắc Kết nối: bật thì chạy tiếp và quyết định chờ, không có trần giờ. */
+    left() { if (linked) auto = null; else this.disconnectAll(); },
+    /** Dừng và giữ mọi thứ: không còn ai xem, hoặc daemon sắp tắt. */
+    disconnectAll() { auto = null; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
     idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },

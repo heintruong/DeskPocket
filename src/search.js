@@ -6,10 +6,10 @@ import { life, stateOf } from './life.js';
 import { find, marks } from './find.js';
 
 const MAX = 50, WAIT = 120; // số dòng vẽ ra · ms chờ sau phím cuối
-const FILTERS = [['all', 'Tất cả'], ['you', 'Cần bạn'], ['run', 'Đang chạy'], ['done', 'Xong'], ['closed', 'Đã đóng']];
+export const FILTERS = [['all', 'Tất cả'], ['you', 'Cần bạn'], ['run', 'Đang chạy'], ['done', 'Xong'], ['closed', 'Đã đóng']];
 
 // chữ khớp được tô; `q` rỗng thì nguyên văn
-function lit(text, q) {
+export function lit(text, q) {
   const s = text.normalize('NFC'), out = []; let at = 0;
   for (const [a, b] of marks(s, q)) { out.push(s.slice(at, a), html`<mark>${s.slice(a, b)}</mark>`); at = b; }
   return [...out, s.slice(at)];

@@ -119,7 +119,7 @@ test('ask: một card, một lượt, không có card con; done, usage; options 
   const [root, turn] = out;
   assert.equal(root.t, 'root');
   assert.deepEqual([root.data.type, root.data.status, root.data.busy, root.data.title], ['work', 'working', 'đang nghĩ…', 'Thủ đô Pháp là thành phố nào vậy bạn ơi, nói n…']);
-  assert.deepEqual(turn, { t: 'turn', card: root.id, id: msg, text: 'thủ đô Pháp là thành phố nào vậy bạn ơi, nói ngắn thôi' });
+  assert.deepEqual(turn, { t: 'turn', card: root.id, id: msg, text: 'thủ đô Pháp là thành phố nào vậy bạn ơi, nói ngắn thôi', atts: [] });
   await until(() => out.some(m => m.t === 'usage'), 'usage');
   assert.ok(doneOf(out, root.id));
   assert.ok(out.some(m => m.t === 'stream' && m.card === root.id));
@@ -394,7 +394,7 @@ test('Thử lại: cùng id lượt, uuid gửi đi là số mới, đúng một
   assert.deepEqual(await c.s.retry({ card: a, cfg: CFG }), { ok: true });
   await until(() => c.out.slice(k).some(m => m.patch?.status === 'done'));
   assert.deepEqual(c.sent(2), ['b', 'S1', true, 'U1']);
-  assert.deepEqual(turnsOf(c.out.slice(k), a), [{ t: 'turn', card: a, id: b, text: 'b' }]);
+  assert.deepEqual(turnsOf(c.out.slice(k), a), [{ t: 'turn', card: a, id: b, text: 'b', atts: [] }]);
   assert.match(c.calls[2].got[0].uuid, /^[0-9a-f-]{36}$/);
   assert.notEqual(c.calls[2].got[0].uuid, b);
   await c.say(a, 'c');
@@ -432,7 +432,7 @@ test('Thử lại trên card đã có nhánh: chạy được, nhánh kia không
 test('rẽ nhánh từ lượt một của card ba lượt: lượt đầu của card mới fork tại lastUuid của lượt một; card gốc đi tiếp như thường', async () => {
   const c = chat(), a = await c.ask('câu một'); await c.say(a, 'b'); await c.say(a, 'c');
   const [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
-  assert.deepEqual(c.out.at(-1), { t: 'child', id: n, parent: a, data: { type: 'work', status: 'todo', meta: 'Nhánh từ: Câu một' } });
+  assert.deepEqual(c.out.at(-1), { t: 'child', id: n, parent: a, data: { type: 'work', status: 'todo', meta: 'Nhánh từ: Câu một' }, cfg: CFG });
   await some(); assert.equal(c.calls.length, 3, 'chưa gõ thì chưa chạy');
   await c.say(n, 'x');
   assert.deepEqual(c.sent(3), ['x', 'S1', true, 'U1']);

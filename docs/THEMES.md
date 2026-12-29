@@ -72,6 +72,7 @@ CSS của tiện ích trên bàn nằm trong module của nó (`src/widgets/<id>
 | `code` | Nền ô log, ô gõ, ô code bên trong card |
 | `note`, `note-text` | Nền và chữ của card ghi chú |
 | `disc` | Màu đĩa nhạc của radio (rãnh đĩa tự pha từ `disc` và `muted`, nhãn giữa đĩa dùng `peach`) |
+| `qr-ink`, `qr-paper` | Mực và giấy của mã QR ở Cài đặt → Kết nối. Đặt trong `base`: mực phải tối, giấy phải sáng ở cả hai chế độ, vì nhiều máy quét không đọc được mã âm bản |
 | `shadow`, `shadow-hi` | Bóng của card khi bình thường và khi nổi lên (hover, kéo, panel) |
 
 ### Chữ và đường kẻ

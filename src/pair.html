@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<!-- Trang duy nhất mà một thiết bị chưa ghép thấy được ở cổng từ xa (lobby trong daemon/server.js). Không nạp được gì khác của app, nên màu lấy từ hệ thống thay vì token. -->
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeskPocket</title>
+<style>
+  :root { color-scheme: light dark; font: 17px/1.5 system-ui, sans-serif; background: Canvas; color: CanvasText; }
+  body { min-height: 90vh; margin: 0 auto; padding: 24px; max-width: 26em; display: grid; align-content: center; text-align: center; }
+  h1 { font-size: 1.3em; margin: 0 0 .4em; }
+  p { margin: 0; }
+  button { font: inherit; padding: .7em 1.4em; margin: 1.2em auto 0; }
+</style>
+<main>
+  <h1>DeskPocket</h1>
+  <p id="say" role="status">Đang kết nối…</p>
+  <button id="again" hidden>Thử lại</button>
+</main>
+<script type="module" src="/src/pair.js"></script>
+</html>

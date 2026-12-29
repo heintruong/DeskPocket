@@ -1,11 +1,26 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 16; // 16: bố cục bàn có `groups` (khung). Trang và daemon lệch bản thì bên cũ làm rơi khung, nên trang cũ phải tải lại
+export const VERSION = 18; // 17: nhiều trang cùng lúc, mọi `POST` mang header `dp-page` · 18: bố cục gửi từng phần, việc làm ở một trang tới mọi trang, Kết nối
+
+// Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
+// Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
+export const MAX_PAGES = 8, PAGE_CODES = ['pages-full', 'page-gone'];
+
+// Thiết bị ghép được cùng lúc. Từ chối các tin `remote-…`: địa chỉ không nhận · mạng không mã hóa · cổng từ xa đang bận · tin tới từ cổng từ xa · đủ thiết bị · chưa bật, hoặc cửa chưa mở được
+// nên chưa có đường dẫn ghép · đã áp dụng nhưng không ghi được file, nên khởi động lại là mất.
+export const MAX_DEVICES = 5, REMOTE_CODES = ['remote-bad', 'remote-plain', 'remote-port', 'remote-local', 'remote-full', 'remote-off', 'remote-save'];
+
+// UUID v4 cho mọi trang: `crypto.randomUUID` không có khi trang mở qua http ở địa chỉ khác localhost.
+export function uuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128;
+  return Array.from(b, x => x.toString(16).padStart(2, '0')).join('').replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
+}
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
 // `close`: cất cả nhánh vào kho "Đã đóng"; `ok` có thêm `id` là mục vừa cất, không có khi nhánh trống nên bỏ hẳn.
-// `answer.value` của xin quyền: true, false, 'card' (cho phép công cụ này trong cả card) hoặc 'server' (mọi công cụ của máy chủ này trong cả card); với lệnh, 'card' là mọi lệnh của card; với Read, Glob, Grep, 'card' là mọi lần đọc file có tên riêng tư trong card; với công cụ dựng sẵn khác (tìm web…), 'card' là công cụ đó; daemon chỉ nhận hai giá trị sau khi thẻ có `forCard`. `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
+// `answer.value` của xin quyền: true, false, 'card' (cho phép công cụ này trong cả card) hoặc 'server' (mọi công cụ của máy chủ này trong cả card); với lệnh, 'card' là mọi lệnh của card; với Read, Glob, Grep, 'card' là mọi lần đọc file có tên riêng tư trong card; với công cụ dựng sẵn khác (tìm web…), 'card' là công cụ đó; daemon chỉ nhận hai giá trị sau khi thẻ có `forCard`. `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: các phần bố cục vừa đổi, hình dạng ở `readPart` (src/record.js), tối đa MAX_VIEW byte: `cards` chỉ các card vừa đổi, mỗi card cả chỗ của nó; `notes`, `groups` thì cả cụm; phần không gửi thì giữ nguyên. `prompt.auto` (tùy chọn): true khi một nút viết câu đó chứ không phải người dùng gõ. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
 // Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
 // `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
 export const FROM_UI = {
@@ -16,27 +31,45 @@ export const FROM_UI = {
   thumb: ['acct', 'card', 'shot', 'data'], // bản nhỏ của một ảnh, do trang làm từ bản gốc ở `GET /shot/<id>`; `data`: data URL, dạng ở `isThumb` (src/record.js)
   auto: ['cmd', 'mcp'], // công tắc tự cho phép lệnh, công cụ MCP: trang gửi mỗi khi nối vào và mỗi khi đổi; daemon không lưu
   reveal: ['acct', 'card', 'path'], // chỉ ra một file của card trong trình quản lý file của máy, không mở nó; `path`: đúng như ở `changes` hoặc `artifacts` của card. Từ chối: MADE_CODES
+  // Kết nối từ thiết bị khác, chỉ nhận ở cổng chính. `remote-nets`: `ok.list` là [{addr, name, kind: 'private'|'lan'}] · `remote-set`: có thêm `addr`, `https`, mỗi cái có thể null, bật thì phải có ít nhất một
+  // · `remote-pair`: `ok` có thêm `url` để đưa cho thiết bị và `until` (ms) lúc nó hết hạn · `remote-drop`: gỡ thiết bị `device`, nó mất kết nối ngay
+  'remote-nets': [], 'remote-set': ['on'], 'remote-pair': [], 'remote-drop': ['device'],
   reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
 };
 
 // Một phần tử của `accounts`: {id, name, color, main, agent: máy có Claude Code để chạy không, auth: true|false|null (đang hỏi lần đầu), email, plan, models: [{id, name}],
 // folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
 // Mỗi lần trang nối vào, và khi một tab vừa mở: mỗi tab một `desk` rồi một `restore` cho mỗi card đã lưu, cha trước con. Trang gỡ card cũ của bàn khi có
-// `desk`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu; `code` (tùy chọn): 'folder-gone', 'folder-own' khi card chỉ còn để xem.
+// `desk`. `desk.held` (tùy chọn): {[id card]: câu Claude chưa đọc mà lần dừng trước trả lại}, đã nằm trong nháp ở `view`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu; `code` (tùy chọn): 'folder-gone', 'folder-own' khi card chỉ còn để xem.
 // `restore.at` (tùy chọn): chỗ của card, khi nó vừa được mở lại từ kho "Đã đóng" (lúc dựng cả bàn thì chỗ nằm trong `desk.view`).
 // `closed.list`: cả kho "Đã đóng" của tab, mới nhất trước: [{id, name, count, folder: string|null, at: ms}]; gửi sau loạt `restore` và mỗi khi kho đổi. `closed.note` chỉ có ở tin đi sau loạt `restore`: null hoặc mã `closed-…` của SAVED_CODES.
 export const FROM_DAEMON = {
+  // `welcome` có thêm `page` (ở trên) và `auto`: hai công tắc {cmd, mcp} đang áp dụng, null khi chưa trang nào nói từ lúc bàn không có ai: trang này nói của nó (tin `auto`).
+  // Hai trường đó không nằm trong bảng: gặp daemon bản cũ thì tin vẫn phải tới chỗ so `version`, để trang nói ra là lệch bản
   welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
+  // Kết nối, trong bản chụp và mỗi khi đổi. `state`: 'off' · 'on' · 'net-gone' (địa chỉ mạng không còn trên máy) · 'port-busy' (cổng từ xa bị chiếm); hai trạng thái sau thì daemon tự thử lại.
+  // `devices`: [{id, name, at, seen, live}], `at` lúc ghép, `seen` lần cuối thấy (ms), `live` đang mở bàn. `side`: 'local' hoặc 'remote', trang này vào bằng cổng nào
+  remote: ['on', 'addr', 'https', 'port', 'state', 'devices', 'side'],
+  pages: ['n'], // số trang đang mở, cả ở máy lẫn từ thiết bị khác; mỗi khi một trang vào hay rời
   ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
-  root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
-  turn: ['card', 'id', 'text'], unsent: ['card'],
+  // `root`, `child`, `restore` có thể mang `by`: trang đã yêu cầu. Chỉ nó xếp chỗ cho card mới và trượt camera tới
+  // Việc một trang vừa làm, cho các trang khác; `by`: trang đó, nó đã làm rồi nên không làm lần nữa:
+  queued: ['card', 'id', 'text', 'atts'], // câu vừa gõ, Claude chưa đọc tới; `auto` như ở `prompt`
+  answered: ['card', 'ask', 'value', 'note'], // quyết định đã được trả lời; `note`: lời ghi do trang đó viết, có thể trống
+  gone: ['cards'], // đã đóng: cả nhánh, gốc đứng đầu
+  thumb: ['card', 'shot', 'data'], auto: ['cmd', 'mcp'], // bản nhỏ đầu tiên của một ảnh · hai công tắc vừa đổi
+  view: ['acct'], // các phần bố cục daemon vừa nhận (`cards`, `notes`, `groups`), không có camera. Trang đã gửi cũng nhận: từ đó nó biết phần nào của mình đã tới, theo đúng thứ tự daemon nhận
+  root: ['acct', 'id', 'data', 'cfg'], child: ['id', 'parent', 'data', 'cfg'], // `cfg`: {model, effort, mode, folder} mà daemon giữ cho card; trang theo nó, không theo mặc định của mình
+  cfg: ['card', 'cfg'], // `cfg` của card vừa đổi: có trang gửi điều người dùng chọn (`by`), hoặc kế hoạch vừa được duyệt (không có `by`)
+  turn: ['card', 'id', 'text', 'atts'], unsent: ['card'], // `atts`: [{name, kind}] file đi kèm, ở `queued` cũng vậy
   shot: ['card', 'id', 'tool'], // một ảnh do công cụ MCP `tool` trả về, tải ở `GET /shot/<id>`; `id` null kèm `code` (SHOT_CODES) là ảnh không hiện được
   // `attach.kind` md, html: `content` là nội dung. image, pdf, video, audio (FILES của src/artifact.js): file card tạo ra, `content` rỗng, `id` là `path`, có thêm `size` (byte)
   // và `at` (lúc sửa, ms); lấy ở `GET /made/<id card>/<path>`, mỗi đoạn của `path` qua encodeURIComponent. Cùng `id` là file đó vừa đổi
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
-  ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
-  status: ['acct', 'auth', 'limits', 'queue'], desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],
+  ask: ['acct', 'ask', 'card', 'kind', 'data'], // `again`: đang mở từ trước lúc trang này vào, lịch sử của card đã có nó
+  usage: ['card', 'context'],
+  status: ['acct', 'auth', 'limits', 'queue'], desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'],
 };
 
 // File đính kèm: `POST /blob`, thân là byte thô, header `dp-acct` (id tab) và `dp-name` (tên file, encodeURIComponent) → {id, kind, size}.

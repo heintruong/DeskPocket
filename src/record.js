@@ -5,7 +5,9 @@
 //   readCard(json)          the card again, or null when the JSON is not one; readCards(list) does a whole desk
 //   revive(card)            a card that was at work when it was saved is a stopped one
 //   forPage(packed)         what of a packed card the page gets: not the session ids, nor the rest that only the daemon needs
-//   readView(json)          how a desk is laid out (what the page tells the daemon), or null; hold(view, id, text) keeps unread text as a draft
+//   readView(json)          how a desk is laid out, or null; hold(view, id, text) keeps unread text as a draft
+//   readPart(json)          some parts of a layout (what a page tells the daemon, what the daemon tells the other pages), or null; mergeView,
+//                           diffView, rebase put parts together, find what changed, and keep what you did here over what another page did
 //   worth(card)             is there anything in it to come back to? An empty branch is not kept when you close it
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
@@ -25,6 +27,8 @@ const APPLY = {
     if (patch.changes) { c.changed = t; if (c.recount) c.recount = 'new'; } // the turn that last changed the files
     settle(c, patch);
   },
+  // what you chose for this card, on whichever page. A new mode is your own choice: the line about the old one going back to asking is done with
+  cfg(c, { cfg }) { if (cfg.mode && cfg.mode !== c.cfg?.mode) delete c.lowered; Object.assign(c.cfg ??= {}, cfg); },
   usage(c, { context }) { c.context = context; },
   stream(c, { text }) { const t = last(c); if (t) t.stream += text; },
   log(c, { line }) { last(c)?.logs.push(line); },
@@ -186,10 +190,38 @@ function groupsOf(l) {
   const out = l.map(g => read(g, GROUP));
   return out.includes(undefined) || new Set(out.map(g => g.id)).size < out.length ? undefined : out;
 }
-export function readView(j) {
-  if (!obj(j) || !Array.isArray(j.notes)) return null;
-  const cam = j.cam == null ? null : read(j.cam, CAM), cards = all(j.cards, place), notes = j.notes.map(n => read(n, NOTE)), groups = j.groups == null ? null : groupsOf(j.groups);
-  return cam === undefined || !cards || notes.includes(undefined) || groups === undefined ? null : { ...(cam && { cam }), cards, notes, ...(groups && { groups }) };
+const notesOf = l => { const out = Array.isArray(l) ? l.map(n => read(n, NOTE)) : [undefined]; return out.includes(undefined) ? undefined : out; };
+const PARTS = { cam: v => read(v, CAM), cards: v => all(v, place), notes: notesOf, groups: groupsOf };
+// Some parts of a layout: what is missing stays as it is. One odd part and none of it counts
+export function readPart(j) {
+  if (!obj(j)) return null;
+  const out = {};
+  for (const k in PARTS) if (j[k] != null && (out[k] = PARTS[k](j[k])) === undefined) return null;
+  return out;
+}
+export function readView(j) { const v = readPart(j); return v?.cards && v.notes ? v : null; }
+
+// ponytail: a place, all notes, all frames: each is taken whole and the last page to send wins. Notes one by one need an id for each
+export const mergeView = (view, part) => ({ ...view, ...part, cards: { ...view.cards, ...part.cards } });
+const alike = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)
+  && Object.keys({ ...a, ...b }).every(k => alike(a[k], b[k])); // a field that is undefined is one that is not there
+/** The parts of `now` that are not in `base`, or null when there are none. No `groups` in a layout: no frames. */
+export function diffView(base, now) {
+  const cards = Object.entries(now.cards).filter(([id, p]) => !alike(p, base.cards[id])), out = cards.length ? { cards: Object.fromEntries(cards) } : {};
+  for (const k of ['cam', 'notes']) if (now[k] && !alike(now[k], base[k])) out[k] = now[k];
+  if (!alike(now.groups ?? [], base.groups ?? [])) out.groups = now.groups ?? [];
+  return Object.keys(out).length ? out : null;
+}
+/** The desk was `base`, here it became `now`, elsewhere `to`: what you did here stays, the rest is as in `to`. A place goes field by field, so
+ *  one page can move a card while another writes in it. The camera is the one here. */
+export function rebase(base, now, to) {
+  const mine = k => now[k] && !alike(now[k], base[k]) ? now[k] : to[k];
+  const cards = Object.entries(to.cards).map(([id, p]) => {
+    const was = base.cards[id] ?? {}, cur = now.cards[id]; if (!cur) return [id, p];
+    return [id, Object.fromEntries([...Object.keys(PLACE.may), 'pins'].map(k => [k, alike(cur[k], was[k]) ? p[k] : cur[k]]).filter(([, v]) => v !== undefined))];
+  });
+  const groups = alike(now.groups ?? [], base.groups ?? []) ? to.groups : now.groups ?? [], cam = now.cam ?? to.cam;
+  return { ...(cam && { cam }), cards: Object.fromEntries(cards), notes: mine('notes') ?? [], ...(groups && { groups }) };
 }
 // Text Claude never read goes in front of what you typed since: there it stays until you send it or change it
 export function hold(view, id, text) {
