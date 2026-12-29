@@ -111,7 +111,7 @@ Chỉ ở giao diện. `desk` API, daemon và backend không đổi, không thê
 
 ## Kết quả (29/12)
 
-Làm đúng plan, thêm một luật: khi dải "Việc của bạn" đang mở danh sách, hoặc đang hiện nút "Tiếp tục N việc", lời gợi ý tạm ẩn rồi hiện lại. Không có luật này thì nó đè lên danh sách, đúng lúc người dùng muốn bấm vào đó.
+Làm đúng plan, thêm một luật: khi dải "Việc của bạn" đang mở danh sách, đang hiện nút "Tiếp tục N việc", hoặc ô tìm card đang mở, lời gợi ý tạm ẩn rồi hiện lại. Không có luật này thì chúng đè lên nhau.
 
 **Đã kiểm:**
 
@@ -120,10 +120,10 @@ Làm đúng plan, thêm một luật: khi dải "Việc của bạn" đang mở 
   - Quyền thật của trình duyệt này là bị chặn: không gợi ý.
   - Với `Notification` giả và giả lập mất focus: cả ba câu (Cần bạn, Lỗi, Xong); cho phép, chặn, đóng bảng hỏi; "Không cần"; trả lời rồi thì tải lại trang và lỡ việc khác cũng không hỏi lại; chưa trả lời thì tải lại trang không hiện cho tới lần lỡ sau.
   - Bật từ lời gợi ý thì cả ba loại có tick; bật bằng công tắc lúc lời gợi ý đang hiện thì nó biến mất và Xong không có tick.
-  - Nhường chỗ cho viên mất kết nối (hiện viên đó bằng tay) và danh sách của dải; thông báo nhanh nằm ngay dưới; đang gõ thì con trỏ ở nguyên; cửa sổ 600px không tràn; sáng và tối.
+  - Nhường chỗ cho viên mất kết nối (hiện viên đó bằng tay), danh sách của dải và ô tìm card; thông báo nhanh nằm ngay dưới; đang gõ thì con trỏ ở nguyên; cửa sổ 600px không tràn; sáng và tối.
 
 **Chưa kiểm:**
 
 - Bảng hỏi quyền và thông báo thật trên Chrome: chờ chủ dự án đồng ý.
 - Windows, và lời gợi ý với daemon thật (mới thử trên mock; hai bên đi cùng một chỗ đổi trạng thái).
-- Mở ô tìm card và bật giảm chuyển động lúc lời gợi ý đang hiện.
+- Chế độ giảm chuyển động (có luật CSS, chưa bật lên xem).
