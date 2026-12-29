@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createApart } from './apart.js';
 import { createSessions, probeAccount, cleanEnv, FALLBACK } from './sessions.js';
 import { FolderLock, Limiter } from './queue.js';
 import { createBlobs } from './blobs.js';
@@ -67,7 +68,7 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
  */
 export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, gapMs = 60000, blobOpts, saveOpts, termOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
-  const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
+  const lock = new FolderLock(), limiter = new Limiter(3), apart = createApart({ home }), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
@@ -81,7 +82,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, limits: null, asked: 0, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), rated: (/** @type {any} */ info) => heard(a, rated(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id),
+      sessions: createSessions({ apart, ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), rated: (/** @type {any} */ info) => heard(a, rated(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id),
         terminal: createTerminal({ env: { ...envFor(id, home, cleanEnv(process.env)), HOME: home, USERPROFILE: home }, claude, ...termOpts }) }) };
     accts.set(id, a);
     return a;
@@ -293,6 +294,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     disconnectAll() { auto = { cmd: false, mcp: false }; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
     idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); },
+    /** Bản riêng đang tạo dở thì dừng và gỡ; `idle` chờ nó. */
+    stopCopies() { apart.stop(); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },
   };
 }

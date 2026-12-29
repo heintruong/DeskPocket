@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 18; // 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
+export const VERSION = 20; // 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `split.cfg` (tùy chọn): cấu hình đang hiện trên card nguồn, để card con lưu đúng nó; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
@@ -68,10 +68,16 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 // Từ chối `reopen`: `closed-gone`: mục không còn trong kho · `closed-busy`: tiến trình cũ của nhánh chưa thoát · `closed-stay`: dựng lại hỏng, mục còn trong kho.
 // Từ chối `close`, card ở lại bàn: `closed-shut`: kho không ghi được trong lần chạy này · `closed-big`: nhánh lớn hơn file kho · `closed-stuck`: có card không gói được.
 // `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
+// `apart-gone`: như `folder-gone`, của card ở bản riêng.
+// Bản riêng (git worktree, daemon/apart.js): `ask` có `cfg.apart: true` thì card chạy ở một bản sao của repo. `root` có thêm `folder` là chỗ của bản sao, và `data.apart`:
+// {from: thư mục người dùng chọn, branch, dirty: số file chưa commit ở đó, không có trong bản sao}; `child` của nó cũng mang `data.apart`. Không tạo được thì từ chối câu:
+// tin hỏi sai (`apart` không phải true, hay không có thư mục) · máy không có git đủ mới · không phải repo git · repo chưa có commit · thư mục con chưa từng commit · đường dẫn quá dài (Windows) · repo tự khai chương trình cho git chạy hay nạp thêm file cấu hình · ở ổ mạng, hay trỏ tới đó (Windows) · lỗi khác.
+export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-empty', 'apart-sub', 'apart-long', 'apart-program', 'apart-remote', 'apart-volume', 'apart-name', 'apart-fail'];
+
 // Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
 // `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
-export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command'];
+export const CARD_CODES = ['folder-gone', 'apart-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command'];
 // Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
 export const COMPACT = /^\/compact(\s|$)/;
 
@@ -98,7 +104,7 @@ export function check(table, msg) {
 }
 
 // Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp'];
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'apart'];
 
 export function cleanPatch(patch) {
   const out = {};

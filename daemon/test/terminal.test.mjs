@@ -1,5 +1,6 @@
 // Đưa phiên ở terminal lên bàn: hai bảng trong docs/plans/2026-12-29-phien-terminal-len-ban.md. Phần cuối chạy Claude Code thật đi kèm SDK với API giả.
 // Thư mục nhà tạm: không đụng ~/.claude* hay ~/.deskpocket, không gọi Claude thật.
+import { commit, git } from './fixtures/repos.mjs';
 import { WIN, envOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -169,6 +170,14 @@ test('đưa lên: card đủ lịch sử, hai lần là hai card; quyền về h
   assert.ok(!JSON.stringify(c).includes(s.id), 'mã phiên không tới trang'); await w.shut();
   const v = await desk({ home: w.home }); assert.deepEqual(v.cards().map(m => [m.id, m.data.origin.from]), [['d1', 'terminal'], ['d2', 'terminal']]); assert.equal((await v.open(s.id)).id, 'd3'); await v.shut();
   assert.equal(fs.readFileSync(s.file, 'utf8'), was, 'phiên gốc không đổi');
+});
+
+test('31c (bản riêng): phiên mở ngay trong một bản riêng có card trên bàn thì card cũng là của bản riêng đó', async t => {
+  quiet(t); const w = await desk(); git(w.work, 'init', '-q', '-b', 'main'); commit(w.work);
+  assert.deepEqual(await w.a.of('claude').ask({ text: 'việc', cfg: { model: 'haiku', effort: 'low', mode: 'ask', folder: w.work, apart: true }, msg: randomUUID() }), { ok: true });
+  const { folder, data: { apart } } = w.out.find(m => m.t === 'root'), s = session(w.home, folder);
+  assert.equal((await w.open(s.id)).ok, true); const [c] = w.cards();
+  assert.deepEqual([c.code, c.data.cfg.folder, c.data.apart, w.a.of('claude').folders()], [undefined, folder, apart, [w.work]]); await w.shut();
 });
 
 test('từ chối: mã sai không chạm đĩa, phiên không có, cấu hình sai, không có câu nào, tiến trình đọc hỏng hoặc quá lâu', async t => {

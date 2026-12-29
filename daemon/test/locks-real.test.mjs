@@ -6,10 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { query } from '../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 import { optionsFor } from '../sessions.js';
 import { createAccounts } from '../accounts.js';
+import { createApart } from '../apart.js';
 import { api } from './fixtures/fake-api.mjs';
 
 const TOK = 'tokenBIMAT123';
@@ -119,3 +121,32 @@ for (const mode of ['ask', 'edits', 'bypass']) test(`Claude Code thật, chế �
   const asked = out.filter(m => m.t === 'ask').map(m => m.data.command), main = ([, i]) => i.command ?? i.file_path;
   assert.deepEqual(asked, mode === 'bypass' ? [] : risk.map(main), 'đúng các thẻ của việc nguy hiểm');
 });
+
+// Bản riêng (daemon/apart.js) dựa vào ba điều của Claude Code mà nâng SDK có thể đổi: session nối được khi thư mục đổi, commit được trong sandbox của một worktree, và không với tới thư mục gốc
+test('bản riêng: commit được trong sandbox; file và cấu hình git của thư mục gốc không sửa được', { skip: WIN, timeout: 60_000 }, async t => {
+  const { w, own, git } = await copy(t), out = s => path.join(w.work, s);
+  const r = await run(w, own, 'bypass', [sh('echo hai > b.txt && git add b.txt && git -c user.name=a -c user.email=a@b.c commit -qm hai'), sh(`echo x > ${out('lan.txt')}`), sh('git config core.fsmonitor "touch lan"'), sh(`echo x > ${out('.git/hooks/post-commit')}`)]);
+  assert.deepEqual(r.out.map(x => x.ok), [true, false, false, false], r.out.map(x => x.text).join('\n'));
+  assert.deepEqual([git('log', '--format=%s', 'deskpocket/viec'), fs.existsSync(out('lan.txt')), fs.existsSync(out('.git/hooks/post-commit')), fs.readFileSync(out('.git/config'), 'utf8').includes('fsmonitor')], ['hai\nmot', false, false, false]);
+});
+
+test('bản riêng: session nối và rẽ nhánh được khi thư mục làm việc đổi, và vẫn nhớ câu cũ', { timeout: 60_000 }, async t => {
+  const { w, own } = await copy(t);
+  const say = async (cwd, prompt, session = {}) => {
+    const reqs = [], model = await api([j => { reqs.push(JSON.stringify(j.messages)); return null; }]); let sid;
+    try {
+      const o = optionsFor({ cwd, folder: true, session, canUseTool: async () => ({ behavior: 'deny', message: '' }) }, { model: 'haiku', effort: 'low', mode: 'ask' });
+      for await (const m of query({ prompt, options: { ...o, env: { ...envOf(w.home, path.join(w.root, 'tmp')), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } } })) if (m.type === 'result') sid = m.session_id;
+    } finally { model.close(); }
+    return { sid, seen: reqs.at(-1) };
+  };
+  const a = await say(w.work, 'CAU-MOT'), b = await say(own, 'CAU-HAI', { resume: a.sid, forkSession: true }), c = await say(w.work, 'CAU-BA', { resume: b.sid, forkSession: true });
+  assert.ok(b.seen.includes('CAU-MOT') && b.seen.includes('CAU-HAI'), 'sang bản riêng');
+  assert.ok(c.seen.includes('CAU-MOT') && c.seen.includes('CAU-HAI') && c.seen.includes('CAU-BA'), 'về thư mục gốc');
+});
+async function copy(t) {
+  const w = world(t), git = (...a) => execFileSync('git', ['-C', w.work, ...a], { encoding: 'utf8' }).trim();
+  git('init', '-q'); git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'mot');
+  const a = await createApart({ home: w.home }).create(w.work, 'việc');
+  return { w, git, own: a.cwd };
+}
