@@ -54,10 +54,10 @@ test('tên file: cái gì mở được bằng `SKILL.md` thì được lọc, d
   put(J(from, 'skills', names.kelvin), bad); for (const n of ['a.txt', 'b', 'c.md.bak', 'e.mdx']) put(J(from, 'commands', n), n === 'b' ? '\ufeff\n' + bad : bad); put(J(from, 'commands/chay.sh'), '#!/bin/sh\n---\nx'); put(J(from, 'commands/anh.png'), Buffer.from([0, 255, 254, 128]));
   put(J(from, 'skills/goi/SKILL.md'), bad); put(J(from, 'skills/goi/.claude-plugin/plugin.json'), '{"name":"goi"}'); put(J(from, 'skills/goi/.Claude-Plugin/khac'), 'x'); put(J(from, 'skills/han/SKILL.md'), '---\ndisallowed-tools: *a\n---\nTHAN'); put(J(from, 'commands/han.md'), '---\ndisable-model-invocation: 1\n---\nTHAN');
   if (WIN) for (const n of ['commands\\cham.md.', 'commands\\cach.md ', 'skills\\thuong\\SKILL.md.']) fs.writeFileSync('\\\\?\\' + J(from, n), bad); // tên Windows chỉ tạo được bằng đường dẫn thô; mở bằng tên thường thì mất dấu cuối
-  put(J(from, 'commands/con/han.md'), '---\ndisallowed-tools: *a\n---\nx'); const cut = await copyPlugin(from, to, 'pk'), all = tree(to); t.diagnostic('hệ file này coi là SKILL.md: ' + Object.keys(names).filter(k => fs.existsSync(J(from, 'skills', k, 'SKILL.md'))).join());
+  put(J(from, 'commands/nhom/han.md'), '---\ndisallowed-tools: *a\n---\nx'); const cut = await copyPlugin(from, to, 'pk'), all = tree(to); t.diagnostic('hệ file này coi là SKILL.md: ' + Object.keys(names).filter(k => fs.existsSync(J(from, 'skills', k, 'SKILL.md'))).join());
   for (const f of all.filter(f => /^commands/.test(f) || fs.existsSync(J(to, path.dirname(f), 'SKILL.md')))) { const s = fs.readFileSync(J(to, f), 'utf8'); if (s.includes('THAN')) assert.deepEqual(headOf(s), ['user-invocable: true'], f); else assert.match(f, /chay\.sh|anh\.png/); }
   for (const [k, n] of Object.entries(names)) { assert.match(fs.readFileSync(J(to, 'skills', k, n), 'utf8'), /THAN$/, k); assert.doesNotMatch(fs.readFileSync(J(to, 'skills', k, n), 'utf8'), /allowed-tools/, k); }
-  assert.ok(!all.some(f => /goi\/\.claude-plugin/i.test(f) || /\/han/.test(f) || /cham|cach/.test(f)), all.join()); assert.deepEqual(cut.sort(), ['pk:con:han', 'pk:han', 'pk:han'], 'trả tên thứ bị bỏ');
+  assert.ok(!all.some(f => /goi\/\.claude-plugin/i.test(f) || /\/han/.test(f) || /cham|cach/.test(f)), all.join()); assert.deepEqual(cut.sort(), ['pk:han', 'pk:han', 'pk:nhom:han'], 'trả tên thứ bị bỏ');
   assert.equal(fs.readFileSync(J(to, 'commands/chay.sh'), 'utf8'), '#!/bin/sh\n---\nx'); assert.deepEqual([...fs.readFileSync(J(to, 'commands/anh.png'))], [0, 255, 254, 128]);
 });
 

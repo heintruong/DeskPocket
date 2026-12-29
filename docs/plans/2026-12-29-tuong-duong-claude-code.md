@@ -401,7 +401,9 @@ Giới hạn còn lại: liên kết cứng trong thư mục plugin tới một 
 1. Ở bản riêng, luật cấm không chặn ở thư mục gốc: bản neo vào đó chỉ nằm trong `settings`, mà máy thường chỉ tính luật ở `managedSettings`. Bài test cũ chỉ so mảng nên không thấy. Nay có bài chạy thật, so từng kiểu luật ở hai thư mục.
 2. Trần đếm trên luật dự án khai, không đếm bản đã nhân. Ở bản riêng còn trần cho cả dòng lệnh (khoảng 70 tới 90 luật, tùy độ dài đường dẫn), có lời báo riêng.
 3. Đọc thêm `disallowed-tools: [` xuống dòng với `]` ở đầu dòng, và dạng khối `>`, `|`. Danh sách `[…]` có `{a,b}` vẫn bỏ skill. Skill bị bỏ thì card nói tên, một lần.
-4. Bản chép plugin bị lệnh ngoài sandbox sửa thì lượt kế chép lại: daemon giữ mã băm và so trước mỗi lần tiến trình khởi động.
+4. Bản chép plugin bị lệnh ngoài sandbox sửa thì lượt kế chép lại: daemon giữ mã băm và so trước mỗi lần tiến trình khởi động. So lại 1.000 file mất 12 ms trên macOS, 70 tới 110 ms trên Windows; 4.900 file mất 57 và 470 ms.
+
+Cách viết lại luật cho thư mục gốc đã so với Claude Code thật ở 40 kiểu luật, trên cả hai hệ: hai thư mục bị chặn như nhau.
 
 #### Chờ chủ dự án
 
