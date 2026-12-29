@@ -37,6 +37,8 @@ const CODES = {
   'made-none': 'Card này không còn giữ file đó nữa.',
   'made-gone': 'File không còn ở chỗ cũ.',
   'made-open': 'Máy không mở được trình quản lý file.',
+  'deny-big': 'Dự án này khai quá nhiều luật cấm trong .claude/settings.json (tối đa 200 luật, 8.000 ký tự) nên Claude chưa chạy. Gộp bớt luật rồi thử lại.',
+  'deny-big-apart': 'Dự án này khai nhiều luật cấm hơn mức một bản riêng chứa được, vì mỗi luật phải chặn ở cả bản riêng lẫn thư mục chính, nên Claude chưa chạy. Gộp bớt luật trong .claude/settings.json, hoặc hỏi lại mà không bật bản riêng.',
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
