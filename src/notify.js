@@ -15,6 +15,9 @@ export const lostNews = (stopped, { away, on, kinds, silent }) => away && on && 
 /** May the page offer to switch notifications on? tip: the offer was not answered yet; on: the switch. Not when the browser has none or blocks them: the button could do nothing. */
 export const canTip = ({ tip, on, permission }) => tip && !on && (permission === 'default' || permission === 'granted');
 
+/** You missed one more of `kind` while you were away → the kinds missed (a new Set). back: you have been back since the last one, so what you saw then is over. */
+export const addMissed = (kinds, kind, back) => new Set([...(back ? [] : kinds), kind]);
+
 /** Of the kinds you missed while you were away (a Set), the one worth naming, or null. */
 export const topNews = kinds => ['need', 'error', 'done'].find(k => kinds.has(k)) ?? null;
 

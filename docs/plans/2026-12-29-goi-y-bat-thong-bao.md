@@ -127,3 +127,18 @@ Làm đúng plan, thêm một luật: khi dải "Việc của bạn" đang mở 
 - Bảng hỏi quyền và thông báo thật trên Chrome: chờ chủ dự án đồng ý.
 - Windows, và lời gợi ý với daemon thật (mới thử trên mock; hai bên đi cùng một chỗ đổi trạng thái).
 - Chế độ giảm chuyển động (có luật CSS, chưa bật lên xem).
+
+### Sau review độc lập (29/12)
+
+Sáu phát hiện đều đúng với code và đã sửa:
+
+| Phát hiện | Sửa |
+|---|---|
+| Dòng "Tiếp tục N việc" không tự tắt nên giấu lời gợi ý mãi. Đoạn "tạm ẩn khi đang hiện nút Tiếp tục N việc" ở trên không còn đúng | Lời gợi ý đứng dưới dòng đó, thông báo nhanh lùi xuống theo; chỉ còn nhường chỗ cho danh sách của dải, ô tìm card và viên mất kết nối |
+| Để yên lời gợi ý rồi đi vắng đợt nữa thì vẫn nói chuyện của đợt cũ | `addMissed` (thuần, 4 ca test): lần lỡ đầu của đợt mới bỏ chuyện cũ |
+| Bấm nút bằng `Enter` thì focus rơi về `body` | Focus về nút ⚙; giữ `Enter` không mở luôn Cài đặt |
+| Icon chuông dùng `accent`, trái DESIGN mục 4 | Dùng `--sub` |
+| Trả lời ở tab này, tab kia vẫn hỏi và có thể ghi đè | `src/look.js` nghe sự kiện `storage`, nạp lại `notify` và `notifyTip`. Các cài đặt khác vẫn theo tab ghi sau cùng, như trước nay |
+| Trình đọc màn hình có thể không đọc câu gợi ý | Hiện khung trước, đặt chữ ở khung hình sau; chữ không đổi thì không đặt lại |
+
+Đã thử lại trên `?mock`: hai dòng cùng hiện ở sáng và tối, đợt đi vắng mới, `Enter` thật, hai tab thật (bật ở tab này, tab kia ẩn lời gợi ý, công tắc đổi theo và không ghi đè). **Chưa kiểm:** VoiceOver hay trình đọc màn hình khác.

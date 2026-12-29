@@ -471,7 +471,7 @@ function act(c,b,e){
  ACT[a]?.(c,b);
  if(d&&c.decide!==d)answered=performance.now();
 }
-document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act],.grp button'))e.preventDefault()},true); // Enter held down is one click
+document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act],.grp button,#customize'))e.preventDefault()},true); // Enter held down is one click
 world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)act(c,b,e)});
 function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that ends a Vietnamese syllable does neither
  if(e.key!=='Enter'||e.isComposing||e.shiftKey||!c)return;const t=e.target,v=t.value?.trim();
@@ -879,17 +879,22 @@ let cutting=false; // inside desk.lost
 const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
 function tellAway(c,was){
  const k=!cutting&&notify.shouldNotify(was,c.status,notifyNow());
- const m=!cutting&&tipOn()&&notify.shouldNotify(was,c.status,{away:notify.away(),on:true,kinds:EVERY});if(m)missed.add(m);
+ const m=!cutting&&tipOn()&&notify.shouldNotify(was,c.status,{away:notify.away(),on:true,kinds:EVERY});if(m){missed=notify.addMissed(missed,m,back);back=false}
  // a dialog is open (picking a folder…): changing desk under it would send what you are writing to another desk
  if(k)notify.show(k,c.id,nameOf(c),()=>{if(!alive(c)||$('dialog[open]:not(#panel)'))return;togglePanel(false);closeModal();showDesk(c.desk);goTo(c);select([c.id])});
 }
 // back at the app: what still hangs there goes. A little later, because a click on a notification also brings the window back and must land first
-for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>{if(!notify.away()){notify.clear();drawTip()}},300));
+for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>{if(!notify.away()){back=true;notify.clear();drawTip()}},300));
 // notifications are off and something happened while you were away: once you are back, offer to switch them on. Until you answer, then never again
-const EVERY={need:true,error:true,done:true},missed=new Set(); // the kinds you would have been told about
+const EVERY={need:true,error:true,done:true};let missed=new Set(),back=true; // the kinds you would have been told about · you have been here since the last of them
 const MISSED={need:'Có việc chờ bạn duyệt',error:'Có việc gặp lỗi',done:'Có việc đã xong'};
 const tipOn=()=>notify.canTip({tip:settings.notifyTip,on:settings.notify.on,permission:notify.permission()});
-function drawTip(){const k=tipOn()&&notify.topNews(missed);if(k)$('#tip span').textContent=`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`;$('#tip').hidden=!k}
+function drawTip(){
+ const k=tipOn()&&notify.topNews(missed),el=$('#tip'),say=$('span',el),t=k?`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`:'';
+ if(!k&&el.contains(document.activeElement))$('#customize').focus({preventScroll:true}); // where the switch is; else the keyboard would be sent back to the top
+ el.hidden=!k;
+ if(!t)say.textContent='';else if(say.textContent!==t)requestAnimationFrame(()=>{if(!el.hidden)say.textContent=t}); // text that comes once the box is there is read out; the same text is not read again
+}
 onChange((_,p)=>('notify' in p||'notifyTip' in p)&&drawTip());
 $('#tip i').innerHTML=I.bell;
 {const [no,yes]=$('#tip').querySelectorAll('button');

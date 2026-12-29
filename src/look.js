@@ -44,6 +44,17 @@ export function set(patch) {
   subs.forEach(f => f(settings, patch));
 }
 
+// Another tab of this browser answered about notifications: this one must not ask again, nor write the old answer back with its next `set`.
+// ponytail: only these two; the other settings still go to whichever tab writes last
+globalThis.addEventListener?.('storage', e => {
+  if (e.key !== KEY || !e.newValue) return;
+  let s; try { s = JSON.parse(e.newValue); } catch { return; }
+  const now = { notify: { ...DEFAULTS.notify, ...s?.notify }, notifyTip: s?.notifyTip ?? DEFAULTS.notifyTip };
+  if (JSON.stringify(now) === JSON.stringify({ notify: settings.notify, notifyTip: settings.notifyTip })) return;
+  Object.assign(settings, now);
+  subs.forEach(f => f(settings, { notify: now.notify }));
+});
+
 export function apply() {
   const t = theme(), modes = Object.keys(t.tokens).filter(m => m !== 'base');
   const mode = modes.includes(settings.mode) ? settings.mode : modes[0], root = document.documentElement;
