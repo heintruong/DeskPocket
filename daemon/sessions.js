@@ -9,7 +9,7 @@ import { createApart } from './apart.js';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder, ownFolder, unfitFolder, trueCase } from './security.js';
-import { HOME, PRIVATE_NAMES, WIN, idOf, inside, listDirs, listDrives, listFiles, loginFiles, oddName, real, realpath, remote, store, target, under, unquote } from './paths.js';
+import { HOME, WIN, idOf, inside, listDirs, listDrives, listFiles, loginFiles, oddName, real, realpath, remote, secret, store, target, under, unquote } from './paths.js';
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
@@ -24,7 +24,7 @@ import { isThumb } from '../src/record.js';
 import { runDir } from './rundir.js';
 import { denyOf } from './deny.js';
 import { ownPlugins } from './plugins.js';
-import { builtFrom, configRoot, hasSkill, ownSkills, skillNotes } from './skills.js';
+import { builtFrom, configRoot, hasSkill, ownSkills, skillNotes, throughSkill } from './skills.js';
 
 const TOOLS = ['AskUserQuestion', 'ExitPlanMode', 'Read', 'Write', 'Edit', 'NotebookEdit', 'Bash', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'Skill',
   'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch']; // có ToolSearch thì công cụ MCP chỉ được nạp khi Claude cần; thiếu nó thì nạp hết vào mọi card
@@ -165,14 +165,6 @@ export function outsideCwd(tool, input, cwd) {
     return tokens.size > MAX_WORK || [...tokens].some((t) => psFar(t, cwd)) ? 'ask' : null;
   }
   return null;
-}
-
-const PRIVATE = new RegExp(`^(\\.env([.*?].*)?|${PRIVATE_NAMES.map((n) => n.replace('.', '\\.')).join('|')})$`, 'i');
-const PRIVATE_FILE = /^id_(rsa|ed25519)|\.(pem|key|pfx|p12|keystore)$|credential|secret|token|password|passwd/i;
-/** Đường dẫn có tên riêng tư: bảng "Tên riêng tư" trong docs/plans/2026-12-28-bot-hoi-quyen.md. Dấu `\` và `/` như nhau trên mọi máy. @param {string} p */
-export function secret(p) {
-  const parts = p.split(/[\\/:]+/).filter(Boolean);
-  return PRIVATE_FILE.test(parts.at(-1) ?? '') || parts.some((n, i) => n.split(/[()|]/).some((x) => PRIVATE.test(x)) || /^\.docker config\.json$|^\.kube config$/i.test(`${n} ${parts[i + 1]}`));
 }
 
 const WIPES = ['rm', 'rmdir', 'unlink', 'shred', 'del', 'erase', 'rd', 'remove-item', 'ri', 'clear-content', 'clc', 'clear-recyclebin', 'rimraf', 'format-volume', 'mkfs', 'dd', 'diskpart', 'truncate', 'printenv', 'cmdkey'];
@@ -343,6 +335,17 @@ const within = (p, ms) => {
 const decide = (d, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d, permissionDecisionReason: reason } });
 
 /**
+ * Chạy `hook` trên đường dẫn thật của file phụ trong skill của dự án (`throughSkill`), rồi bảo Claude Code dùng đúng đường dẫn đó. Mọi phép xét của `hook`, thẻ xin quyền và luật cấm
+ * của Claude Code đều xét đường dẫn đã đổi, nên ở đây không cho phép thêm gì. @param {string} cwd @param {(input: any, id: any, o: {signal: AbortSignal}) => Promise<any>} hook
+ */
+const onSkill = (cwd, hook) => async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ o) => {
+  const { input: updatedInput, note } = throughSkill(input.tool_name, input.tool_input, cwd);
+  const r = await hook(updatedInput ? { ...input, tool_input: updatedInput } : input, id, o), out = r.hookSpecificOutput;
+  if (out?.permissionDecision === 'deny' || !updatedInput && !note) return r;
+  return { ...r, hookSpecificOutput: { hookEventName: 'PreToolUse', ...out, ...(updatedInput ? { updatedInput } : {}), ...(note ? { additionalContext: note } : {}) } };
+};
+
+/**
  * Phần khóa chung của **mọi** `query()` thật: chỉ nạp CLAUDE.md và skill của dự án, cộng skill riêng của người dùng khi có `user`. Đổi gì ở đây thì chạy lại các kịch bản trong
  * docs/plans/2026-12-22-lat-1-claude-that.md, mục "Kết quả spike".
  * @param {string} cwd @param {boolean} [fixed] `cwd` là ~/.deskpocket/empty: không đọc hướng dẫn nằm ở thư mục cha của nó @param {string} [os] @param {string|null} [user]
@@ -410,7 +413,7 @@ export function optionsFor(t, cfg, os = process.platform) {
         matcher: 'Read|Glob|Grep|Bash|Edit|Write|NotebookEdit' + (os === 'win32' ? '|PowerShell|Monitor' : ''),
         onFailure: 'block', // không lấy được khóa thư mục thì không sửa
         timeout: 86400, // chờ khóa thư mục có thể lâu (nhánh khác đang chờ người dùng duyệt)
-        hooks: [async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ { signal }) => {
+        hooks: [onSkill(t.cwd, async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ { signal }) => {
           if (os === 'win32' && COMMANDS.includes(input.tool_name) && !(t.folder && input.tool_name === 'PowerShell')) return decide('deny', 'This command tool is not available here.');
           const file = input.tool_input?.file_path ?? input.tool_input?.notebook_path;
           // trước mọi phép hỏi đĩa. Cũng chặn lối vòng vào file đính kèm: `\\?\C:\…`, `\\localhost\C$\…` là ổ đĩa của chính máy này
@@ -445,7 +448,7 @@ export function optionsFor(t, cfg, os = process.platform) {
           // Plan mode: Claude Code tự quyết, trừ lệnh ngoài sandbox, lệnh chạm ra ngoài thư mục, và git trên Windows (`.git/config` của một repo lạ chạy được chương trình ngay khi `git status`, đã đo 25/12)
           return input.tool_input?.dangerouslyDisableSandbox || outsideCwd(input.tool_name, input.tool_input, t.cwd) || (input.tool_name === 'PowerShell' && /\bgit\b/i.test(unquote(input.tool_input?.command)))
             ? decide('ask', 'Plan mode: this command reaches outside the working directory or can run other programs.') : {};
-        }],
+        })],
       }, {
         // quyết ở đây chứ không chỉ ở canUseTool: "Bỏ qua hỏi quyền" không gọi canUseTool, còn hook trả `ask` thì thẻ vẫn hiện (đã đo)
         matcher: 'mcp__.*',

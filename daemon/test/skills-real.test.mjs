@@ -90,12 +90,23 @@ test('skill có `paths`: chỉ hiện khi Claude đụng một file khớp, như
   for (const [s, change] of Object.entries(STATES)) assert.deepEqual(await seen(change), want, s);
 });
 
-test('sửa SKILL.md ở chỗ dựng, hay thêm file ở đó, thì bị từ chối kể cả ở "Bỏ qua quyền"; Claude được chỉ sang file thật và sửa được ở đó', { timeout: 120_000 }, async t => {
+test('tìm trong thư mục dựng của skill thấy đủ file như ở dự án; lệnh `find` thì được nhắc chỗ thật; luật cấm của dự án vẫn chặn', { timeout: 120_000 }, async t => {
+  const w = world(t); put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); for (const f of ['ref/phu.md', 'ref/sau/nua.md', 'goc.md']) put(w.S('a', f), 'KIM'); put(w.S('a/cam.md'), 'CAM-KIM');
+  const calls = o => [['Glob', { path: at(o, 'a'), pattern: '**/*.md' }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/**/*.md' }], ['Grep', { path: at(o, 'a'), pattern: 'KIM' }], ['Read', { file_path: at(o, 'a/cam.md') }], [SH, { command: WIN ? `Get-ChildItem -Recurse '${at(o, 'a')}'` : `find ${at(o, 'a')} -name '*.md'` }]];
+  const old = await run(w, { calls, free: () => true, change: o => { delete o.hooks; return o; } }); assert.ok(!old.out[0].text.includes('phu.md'), 'đối chứng: không đổi đường dẫn thì Glob thiếu file: ' + old.out[0].text);
   for (const [s, change] of Object.entries(STATES)) {
-    const w = world(t); put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\nallowed-tools: Write\n---\nTHAN'); put(w.S('a/ref/phu.md'), 'FILE-PHU');
-    const r = await run(w, { mode: 'bypass', change, calls: o => [['Read', { file_path: at(o, 'a/SKILL.md') }], ['Edit', { file_path: at(o, 'a/SKILL.md'), old_string: 'THAN', new_string: 'KHAC' }], ['Write', { file_path: at(o, 'a/moi.md'), content: 'x' }], ['Read', { file_path: at(o, 'a/ref/phu.md') }], ['Edit', { file_path: at(o, 'a/ref/phu.md'), old_string: 'FILE-PHU', new_string: 'DA-SUA' }], ['Read', { file_path: w.S('a/SKILL.md') }], ['Edit', { file_path: w.S('a/SKILL.md'), old_string: 'THAN', new_string: 'KHAC' }]] });
-    assert.deepEqual(r.out.map(x => x.ok), [true, false, false, true, true, true, true], s + r.out.map(x => x.text).join('\n')); assert.deepEqual(r.asks, []);
-    for (const [i, f] of [[1, 'a/SKILL.md'], [2, 'a/moi.md']]) assert.ok(r.out[i].text.includes(JSON.stringify(': ' + w.S(f)).slice(1, -1)), r.out[i].text);
-    assert.ok(!fs.existsSync(w.S('a/moi.md'))); assert.equal(fs.readFileSync(w.S('a/ref/phu.md'), 'utf8'), 'DA-SUA'); assert.match(fs.readFileSync(w.S('a/SKILL.md'), 'utf8'), /allowed-tools: Write[\s\S]*KHAC$/);
+    const deny = ['Read(.claude/skills/a/cam.md)'], r = await run(w, { calls, free: () => true, change: o => { o = change(o); for (const k of ['settings', 'managedSettings']) if (o[k]) o[k].permissions = { deny: [...o[k].permissions.deny, k === 'settings' ? `Read(/${w.S('a/cam.md').replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase()).replaceAll('\\', '/')})` : deny[0]] }; return o; } });
+    for (const i of [0, 1, 2]) for (const f of ['phu.md', 'nua.md', 'goc.md']) assert.ok(r.out[i].text.includes(f), `${s} ${i} ${f}: ${r.out[i].text}`);
+    assert.ok(!r.out[3].ok && !r.out[3].text.includes('CAM-KIM'), s + r.out[3].text); assert.ok(r.reqs.at(-1).includes('Search the real folder instead'), s + ': lời nhắc tới được Claude'); assert.deepEqual(r.asks, [], s);
+  }
+});
+
+test('sửa SKILL.md ở chỗ dựng thì bị từ chối kể cả ở "Bỏ qua quyền"; Claude được chỉ sang file thật và sửa được ở đó', { timeout: 120_000 }, async t => {
+  for (const [s, change] of Object.entries(STATES)) {
+    const w = world(t); put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\nallowed-tools: Write\n---\nTHAN'); put(w.S('a/ref/phu.md'), 'FILE-PHU'); put(w.S('a/goc.md'), 'FILE-GOC');
+    const r = await run(w, { mode: 'bypass', change, calls: o => [['Read', { file_path: at(o, 'a/SKILL.md') }], ['Edit', { file_path: at(o, 'a/SKILL.md'), old_string: 'THAN', new_string: 'KHAC' }], ['Write', { file_path: at(o, 'a/moi.md'), content: 'x' }], ['Read', { file_path: at(o, 'a/ref/phu.md') }], ['Edit', { file_path: at(o, 'a/ref/phu.md'), old_string: 'FILE-PHU', new_string: 'DA-SUA' }], ['Read', { file_path: at(o, 'a/goc.md') }], ['Edit', { file_path: at(o, 'a/goc.md'), old_string: 'FILE-GOC', new_string: 'DA-SUA' }], ['Read', { file_path: w.S('a/SKILL.md') }], ['Edit', { file_path: w.S('a/SKILL.md'), old_string: 'THAN', new_string: 'KHAC' }]] });
+    assert.deepEqual(r.out.map(x => x.ok), [true, false, true, true, true, true, true, true, true], s + r.out.map(x => x.text).join('\n')); assert.deepEqual(r.asks, []);
+    assert.ok(r.out[1].text.includes(JSON.stringify(': ' + w.S('a/SKILL.md')).slice(1, -1)), r.out[1].text);
+    assert.equal(fs.readFileSync(w.S('a/moi.md'), 'utf8'), 'x'); assert.equal(fs.readFileSync(w.S('a/goc.md'), 'utf8'), 'DA-SUA'); assert.equal(fs.readFileSync(w.S('a/ref/phu.md'), 'utf8'), 'DA-SUA'); assert.match(fs.readFileSync(w.S('a/SKILL.md'), 'utf8'), /allowed-tools: Write[\s\S]*KHAC$/);
   }
 });

@@ -1,12 +1,13 @@
 // Skill của dự án và skill riêng qua phép lọc: phần xét chữ và file, không chạy Claude Code (phần chạy thật: skills-real.test.mjs).
 // Bảng đầu vào → đầu ra: docs/plans/2026-12-30-loc-skill.md. Skill riêng bị trỏ ra ngoài, bị tráo giữa chừng: sessions.test.mjs.
 import { WIN } from '../../scripts/fake-home.mjs';
+import { spawn } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { OWN, builtFrom, cleanHead, configRoot, copyTree, hasSkill, inSteps, skillNotes } from '../skills.js';
+import { OWN, builtFrom, cleanHead, configRoot, copyTree, hasSkill, inSteps, skillNotes, throughSkill } from '../skills.js';
 import { copyPlugin, ownPlugins } from '../plugins.js';
 import { optionsFor } from '../sessions.js';
 import { HEADS } from './fixtures/heads.mjs';
@@ -101,10 +102,69 @@ test('skill dự án bị tráo thành symlink tới chỗ cất token đúng l�
 test('không sửa được bản dựng nào, của tab hay thư mục nào, ở chế độ nào; lời từ chối chỉ ra file thật. File phụ nối bằng symlink thì sửa như file của dự án', async t => {
   const a = world(t), b = world(t); for (const w of [a, b]) { put(w.S('s/SKILL.md'), bad); put(w.S('s/ref/phu.md'), 'PHU'); put(w.S('s/goc.md'), 'GOC'); put(w.U('r/SKILL.md'), bad); w.at(); } put(J(ownPlugins(a.user), '1/pk/skills/s/SKILL.md'));
   const edit = async (file, tool = 'Edit') => { const o = optionsFor({ cwd: a.work, folder: true, user: a.user, free: () => true }, { model: 'haiku', effort: 'low', mode: 'bypass' }), r = await o.hooks.PreToolUse[0].hooks[0]({ tool_name: tool, tool_input: { [tool === 'NotebookEdit' ? 'notebook_path' : 'file_path']: file } }, 'x', { signal: new AbortController().signal }); return r.hookSpecificOutput?.permissionDecision === 'deny' ? r.hookSpecificOutput.permissionDecisionReason : null; };
-  for (const [f, src] of [[a.at('s/SKILL.md'), a.S('s/SKILL.md')], [a.at('s/moi.md'), a.S('s/moi.md')], [a.at('s/moi/sau.md'), a.S('s/moi/sau.md')], [b.at('s/SKILL.md'), b.S('s/SKILL.md')], [a.at('r/SKILL.md'), a.U('r/SKILL.md')], [J(fs.realpathSync(b.at('r')), 'x.md'), b.U('r/x.md')], ...(WIN ? [[a.at('s/goc.md'), a.S('s/goc.md')]] : [])])
+  for (const [f, src] of [[a.at('s/SKILL.md'), a.S('s/SKILL.md')], [b.at('s/SKILL.md'), b.S('s/SKILL.md')], [a.at('r/SKILL.md'), a.U('r/SKILL.md')], [J(fs.realpathSync(b.at('r')), 'x.md'), b.U('r/x.md')]])
     for (const tool of ['Edit', 'Write', 'NotebookEdit']) { const why = await edit(f, tool); assert.ok(why?.includes(': ' + src + '. '), `${f} → ${why}`); }
   for (const f of [J(ownPlugins(a.user), '1/pk/skills/s/SKILL.md'), J(a.at(), 'moi/SKILL.md'), J(a.at(), '../settings.json'), a.at('s/SKILL.md').replace('/cfg-', '/./CFG-')]) if (!/CFG-/.test(f) || fs.existsSync(f)) assert.match(await edit(f) ?? '', /read-only copy/, f);
-  for (const f of [a.at('s/ref/phu.md'), a.at('s/ref/moi.md'), a.S('s/SKILL.md'), J(a.work, 'x'), ...(WIN ? [] : [a.at('s/goc.md')])]) { assert.equal(await edit(f), null, f); assert.equal(builtFrom(f), null, f); }
+  for (const f of [a.at('s/ref/phu.md'), a.at('s/ref/moi.md'), a.S('s/SKILL.md'), J(a.work, 'x'), a.at('s/goc.md'), a.at('s/moi.md')]) assert.equal(await edit(f), null, f);
+  for (const f of [a.at('s/ref/phu.md'), a.S('s/SKILL.md')]) assert.equal(builtFrom(f), null, f);
+});
+
+test('công cụ file trỏ vào skill dự án thì chạy trên thư mục thật, và mọi phép xét của hook cũng vậy; SKILL.md, skill riêng, plugin thì để nguyên', async t => {
+  const w = world(t), { S, U, at, work, user } = w; put(S('s/SKILL.md')); put(S('s/ref/phu.md')); put(S('s/.env'), 'BIMAT'); put(U('r/SKILL.md')); put(U('r/ref/x.md')); const d = at(), go = (tool, input) => throughSkill(tool, input, work).input;
+  for (const [tool, input, want] of [
+    ['Glob', { path: J(d, 's'), pattern: '**/*.md' }, { path: S('s'), pattern: '**/*.md' }], ['Grep', { path: J(d, 's/ref'), pattern: 'x', glob: '*.md' }, { path: S('s/ref'), pattern: 'x', glob: '*.md' }], ['Glob', { pattern: J(d, 's/ref') + '/**/*.md' }, { path: S('s'), pattern: 'ref/**/*.md' }],
+    ['Edit', { file_path: J(d, 's/goc.md'), old_string: 'a', new_string: 'b' }, { file_path: S('s/goc.md'), old_string: 'a', new_string: 'b' }], ['Write', { file_path: J(d, 's/moi/a.md') }, { file_path: S('s/moi/a.md') }], ['NotebookEdit', { notebook_path: J(d, 's/a.ipynb') }, { notebook_path: S('s/a.ipynb') }], ['Read', { file_path: J(d, 's/sub/SKILL.md') }, { file_path: S('s/sub/SKILL.md') }],
+    ['Read', { file_path: J(d, 's/SKILL.md') }], ['Edit', { file_path: J(d, 's/skill.md') }], ['Glob', { path: J(d, 'r'), pattern: '*' }], ['Glob', { path: d, pattern: '*' }], ['Glob', { pattern: '**/*.md' }], ['Glob', { path: J(d, 'khong-co'), pattern: '*' }], ['Read', { file_path: J(d, 's/../r/SKILL.md') }], ['Read', { file_path: J(d + '-khac', 's/goc.md') }], ['Read', {}], ['Glob', { path: 5, pattern: null }], ['Grep', undefined],
+  ]) assert.deepEqual(go(tool, input), want, tool + JSON.stringify(input));
+  for (const [c, yes] of [[`find '${J(d, 's')}' -name '*.md'`, true], [`cd ${J(d, 's')} && grep -rn x .`, true], [`cat ${J(d, 's/ref/phu.md')}`, false], [`find ${work}`, false], [`find ${J(d, 'r')}`, false]]) assert.equal(!!throughSkill(WIN ? 'PowerShell' : 'Bash', { command: c }, work).note?.includes(S('s')), yes, c);
+  const o = optionsFor({ cwd: work, folder: true, user, free: (n, i) => !/\.env/.test(JSON.stringify(i)) }, { model: 'haiku', effort: 'low', mode: 'ask' }), hook = async (tool_name, tool_input) => (await o.hooks.PreToolUse[0].hooks[0]({ tool_name, tool_input }, 'x', { signal: new AbortController().signal })).hookSpecificOutput;
+  const r = await hook('Read', { file_path: J(d, 's/.env') }); assert.deepEqual([r.permissionDecision, r.updatedInput], ['ask', { file_path: S('s/.env') }]);
+  const e = await hook('Edit', { file_path: J(d, 's/goc.md') }); assert.deepEqual([e.hookEventName, e.permissionDecision, e.updatedInput], ['PreToolUse', undefined, { file_path: S('s/goc.md') }]);
+  const n = await hook('Edit', { file_path: J(d, 's/SKILL.md') }); assert.deepEqual([n.permissionDecision, n.updatedInput], ['deny', undefined]);
+});
+
+test('phần đầu xấu nhất cũng lọc xong ngay: một dòng trong skill của repo lạ không làm daemon đứng', t => {
+  let worst = 0, count = 0; const run = s => { const a = performance.now(); cleanHead(s, OWN, () => {}); return performance.now() - a; };
+  for (const N of [2000, 65000]) { // cỡ nhỏ trước: regex bậc ba thì bài đỏ ngay, không treo
+  const fill = (a, x, z = '') => a + x.repeat(Math.floor((N - a.length - z.length) / x.length)) + z, bads = [];
+  for (const k of ['paths', 'arguments', 'disallowed-tools', 'description', 'background']) for (const v of [fill('[', ' ', '{'), fill('[', '\t', ','), fill('[a', ' ', 'b"'), fill('["a"', ' ', '"'), fill('[', 'a,'), fill('[', '"a" ,', 'x'), fill("['", "'", 'x'), fill("'", "''"), fill('"', '\\"'), fill('"a"', ' ', 'x'), fill('a', ' #'), fill('a', ' ', ':'), fill('[', '[', ']'), fill('>', ' ', 'x'), fill('\n', '- a\n'), fill('\n', "- '\n"), fill('\n', ' \n'), fill('|\n', ' x\n'), fill('[\n', '  a,\n', ' ]')]) bads.push(k + ': ' + v);
+  bads.push(fill('', '-'), fill('', ' '), fill('"', 'a'), fill('a', ' ', 'x'), fill('a', '-', ' x'), fill('', '---x\n'), fill('', '--- \t'), fill('', '\r'), fill('', 'a:\n'), Array.from({ length: 6500 }, (_, i) => `k${i}: 1`).join('\n').slice(0, N));
+  for (const b of bads) for (const s of [`---\n${b}\n---\nx`, `---\n${b}`]) { assert.ok(b.length <= 65536); const ms = Math.min(run(s), run(s)); worst = Math.max(worst, ms); count++; assert.ok(ms < 100, `${ms.toFixed(0)} ms: ${JSON.stringify(b.slice(0, 40))}…`); }
+  }
+  t.diagnostic(`${count} mẫu, lâu nhất ${worst.toFixed(1)} ms`);
+  assert.match(cleanHead(`---\npaths: [ a ,"b, c" ,${' '.repeat(60000)}'d' , e f]\n---\nx`, OWN), /^---\npaths: \["a","b, c","d","e f"\]\n/);
+});
+
+test('file SKILL.md không đổi thì không đọc và lọc lại ở lượt sau', t => {
+  const { S, at } = world(t); put(S('a/SKILL.md'), bad); put(S('b/SKILL.md'), '---\ndisallowed-tools: *a\n---\nx'); t.mock.method(console, 'error', () => {}); at();
+  const open = fs.openSync, seen = []; fs.openSync = (p, ...a) => { seen.push(String(p)); return open(p, ...a); }; let one, two; try { at(); one = seen.filter(p => /SKILL\.md$/.test(p)).length; put(S('a/SKILL.md'), bad + '2'); seen.length = 0; at(); two = seen.filter(p => /SKILL\.md$/.test(p)).length; } finally { fs.openSync = open; }
+  assert.deepEqual([one, two > 0], [0, true]); assert.match(read(at('a/SKILL.md')), /THAN2$/);
+});
+
+/** Giữ thư mục dựng để không thay, không xóa được gì trong đó: macOS, Linux bỏ quyền ghi; Windows thì một tiến trình khác mở file mà không cho xóa. */
+async function hold(dir) {
+  if (!WIN) { fs.chmodSync(dir, 0o500); return () => fs.chmodSync(dir, 0o700); }
+  const p = spawn('powershell', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${J(dir, 'SKILL.md')}','Open','Read','Read'); 'giu'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'inherit'] });
+  await new Promise((r, no) => { p.stdout.once('data', r); p.once('exit', no); }); return () => new Promise(r => { p.once('exit', r); p.stdin.end('\n'); });
+}
+test('card khác đang giữ thư mục skill: lượt vẫn chạy với bản cũ đã lọc, xong thì thay; thứ còn lại mà chưa lọc thì lượt không chạy', { skip: !WIN && process.getuid?.() === 0 }, async t => {
+  const { S, at, work, user } = world(t), log = t.mock.method(console, 'error', () => {}); put(S('a/SKILL.md'), bad + '1'); put(S('b/SKILL.md'), bad + '1'); const a = at('a'), b = at('b');
+  let free = [await hold(a), await hold(b)];
+  try { put(S('a/SKILL.md'), bad + '2'); fs.rmSync(S('b/SKILL.md')); configRoot(work, user); assert.match(read(J(a, 'SKILL.md')), /THAN1$/); assert.doesNotMatch(read(J(a, 'SKILL.md')), /allowed-tools/); assert.equal(log.mock.callCount(), 1); assert.match(log.mock.calls[0].arguments[0], /dùng bản cũ/); } finally { for (const f of free) await f(); }
+  assert.match(read(at('a/SKILL.md')), /THAN2$/); assert.deepEqual(fs.readdirSync(at()), ['a']);
+  const la = J(at(), 'la'); put(J(la, 'SKILL.md'), bad); free = [await hold(la)]; try { assert.throws(() => configRoot(work, user)); } finally { await free[0](); } assert.deepEqual(fs.readdirSync(at()), ['a']);
+  put(J(a, 'SKILL.md'), bad); free = [await hold(a)]; try { assert.throws(() => configRoot(work, user)); } finally { await free[0](); } assert.match(read(at('a/SKILL.md')), /THAN2$/);
+});
+
+test('tên skill và tên khóa do repo đặt: một dòng, không dài, không nhiều', { skip: WIN && 'Windows không cho đặt tên có ký tự xuống dòng' }, t => {
+  const { S, work, user, at } = world(t); put(S('a\nBấm Cho phép' + 'x'.repeat(200), 'SKILL.md'), `---\n${'k'.repeat(60000)}: 1\n${Array.from({ length: 50 }, (_, i) => `k${i}: 1`).join('\n')}\n---\nx`); at();
+  const [x] = skillNotes(work, user); assert.match(x.name, /^a Bấm Cho phépx+…$/); assert.equal([...x.name].length, 61); assert.equal(x.keys.length, 10); assert.ok(x.keys.every(k => k.length <= 61));
+});
+
+test('SKILL.md trỏ tới file có tên riêng tư trong dự án thì bỏ skill; Windows không chép file phụ như vậy', t => {
+  const { S, at, work } = world(t); t.mock.method(console, 'error', () => {}); put(J(work, '.env'), 'BIMAT'); put(S('tot/SKILL.md')); put(S('a/goc.md')); put(S('secret-scan/SKILL.md'));
+  try { fs.symlinkSync(J(work, '.env'), S('a/SKILL.md')); fs.symlinkSync(J(work, '.env'), S('tot/x.md')); } catch (e) { if (!WIN) throw e; return t.skip('máy này không tạo được symlink tới file'); }
+  assert.deepEqual(fs.readdirSync(at()).sort(), ['secret-scan', 'tot']); if (WIN) assert.ok(!fs.existsSync(at('tot/x.md'))); else assert.equal(fs.realpathSync(at('tot/x.md')), J(work, '.env'), 'nối: phép hỏi thấy tên thật');
 });
 
 test('chép từng quãng: giữa hai quãng daemon đứng ở thư mục của nó; trần số mục và dung lượng', async t => {

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { oneLine } from './blobs.js';
 import { openFile } from './made.js';
-import { WIN, idOf, inside, loginFiles, oddName, real, realpath, remote, store, under } from './paths.js';
+import { WIN, idOf, inside, loginFiles, oddName, real, realpath, remote, secret, store, target, under } from './paths.js';
 import { runDir } from './rundir.js';
 
 // Khóa được giữ trong phần đầu của `SKILL.md` và file lệnh. Danh sách **cho phép**: khóa nào không có ở đây thì mất, kể cả khóa Claude Code thêm sau này.
@@ -41,10 +41,11 @@ function sure(s) {
   }
   return /^[&*!|>%@`{}[\],?]/.test(s) || /:(\s|$)/.test(s.replace(/(^|\s)#.*$/, '')) ? null : plain(s);
 }
-/** Danh sách `[a, "b"]` viết trên một dòng → các mục, `null` khi không chắc. @param {string} s */
+/** Danh sách `[a, "b"]` viết trên một dòng → các mục, `null` khi không chắc. Mỗi khoảng trắng chỉ một chỗ trong regex nhận được: hai chỗ cùng nhận thì một dòng toàn khoảng
+ * trắng trong skill của repo lạ làm daemon đứng hàng giờ. @param {string} s */
 function flow(s) {
   /** @type {string[]} */ const out = [];
-  const part = new RegExp(`\\s*(${Q2}|${Q1}|[^,[\\]{}"'#]*)\\s*([,\\]])`, 'y');
+  const part = new RegExp(`(\\s*(?:${Q2}|${Q1})\\s*|[^,[\\]{}"'#]*)([,\\]])`, 'y');
   for (part.lastIndex = 1; ;) {
     const m = part.exec(s), v = m && sure(m[1].trim());
     if (!m || v === null) return null;
@@ -231,11 +232,14 @@ export async function inSteps(g, ms = 10) {
  * Điều phép lọc đã làm với một skill, để báo cho người dùng. `id`: đổi khi nội dung đổi · `cut`: bỏ cả skill, vì không đọc chắc được phần nó tự giới hạn · `keys`: khóa bị mất
  * @typedef {{id: string, name: string, cut: boolean, keys: string[]}} Note
  */
+const MAX_NAME = 60, MAX_KEYS = 10;
+/** Tên do repo hay plugin đặt, để hiện trong câu của DeskPocket: một dòng, không dài. @param {string} s */
+export const short = (s) => { const l = [...oneLine(s.slice(0, 1000))]; return l.length > MAX_NAME ? l.slice(0, MAX_NAME).join('') + '…' : l.join(''); };
 /** Lọc phần đầu của một `SKILL.md` của dự án hay của người dùng. @param {string} raw @param {string} name @param {string} src @returns {{text: string|null, note: Note}} */
 function filter(raw, name, src) {
   /** @type {Set<string>} */ const keys = new Set();
-  const text = cleanHead(raw, OWN, (k) => keys.add(k));
-  return { text, note: { id: hashOf(src + '\0' + raw), name, cut: text === null, keys: [...keys] } };
+  const text = cleanHead(raw, OWN, (k) => { if (keys.size < MAX_KEYS) keys.add(short(k)); });
+  return { text, note: { id: hashOf(src + '\0' + raw), name: short(name), cut: text === null, keys: [...keys] } };
 }
 /** Chép một skill ở `root` (đường dẫn thật) sang `to`. `note.cut`: SKILL.md đã bị bỏ, đừng dùng bản chép. @param {string} root @param {string} to @param {() => Set<string>} [login] @param {string} [name] */
 export function copySkill(root, to, login, name = path.basename(root)) {
@@ -258,6 +262,7 @@ function skillsOf(src, root = null, drop = () => {}, login = () => new Set()) {
       if (!st.isFile()) continue;
       if (root && (!inside(dir, root) || store(realpath(md)) || st.nlink > 1n && login().has(idOf(st)))) drop(n, 'nằm ngoài dự án');
       else if (!inside(md, root ?? dir)) drop(n, 'SKILL.md là symlink trỏ ra ngoài thư mục của skill');
+      else if (secret(path.relative(native(root ?? dir), native(md)))) drop(n, 'SKILL.md trỏ tới một file có tên riêng tư'); // ở bản dựng nó mang tên khác, đọc thì không còn hỏi
       else out.set(n, native(dir));
     } catch {}
   }
@@ -330,6 +335,17 @@ function put(at, data, mtime) {
     fs.renameSync(tmp, at);
   } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
 }
+/** @type {Map<string, {key: string, md: string|null, note: Note, text?: string|null}>} */ const filtered = new Map(); // chỗ dựng → SKILL.md nguồn lúc lọc lần gần nhất, mã băm bản đã lọc
+/** Thư mục skill dựng dở hay chưa xóa được ở `to` vẫn an toàn để Claude Code nạp: không có SKILL.md, hoặc nó là bản đã lọc (lọc lại không đổi gì); không có `.claude-plugin`. @param {string} to */
+const clean = (to) => {
+  try {
+    if (!look(to)?.isDirectory() || look(path.join(to, '.claude-plugin'))) return false;
+    const md = path.join(to, 'SKILL.md'), st = look(md);
+    if (!st) return true;
+    const s = st.isFile() && st.size <= MAX_MD ? fs.readFileSync(md, 'utf8') : null;
+    return s !== null && cleanHead(s, OWN) === s;
+  } catch { return false; }
+};
 const linkOf = (/** @type {string} */ p) => { try { return path.resolve(path.dirname(p), fs.readlinkSync(p)); } catch { return null; } };
 
 /**
@@ -351,15 +367,27 @@ function build(src, to, name, root, disk) {
       return { data: b.subarray(0, fs.readSync(f.fd, b, 0, b.length, 0)), at: f.st.mtimeMs };
     } finally { fs.closeSync(f.fd); }
   };
-  const { text, note } = filter(read(md, MAX_MD).data.toString('utf8'), name, src);
-  if (text === null) return note;
-  const all = disk.list(src), mine = path.join(to, 'SKILL.md');
+  const mine = path.join(to, 'SKILL.md'), st = fs.statSync(md, { bigint: true }), key = [md, idOf(st), st.size, st.mtimeNs, st.ctimeNs].join('\0');
+  let old = null, was = filtered.get(to);
+  try { if (look(to)?.isDirectory() && look(mine)?.isFile()) old = fs.readFileSync(mine, 'utf8'); } catch {}
+  if (was?.key !== key || !was.note.cut && (old === null || hashOf(old) !== was.md)) { // file nguồn và bản dựng còn nguyên thì khỏi đọc và lọc lại
+    const { text, note } = filter(read(md, MAX_MD).data.toString('utf8'), name, src);
+    was = { key, md: text === null ? null : hashOf(text), note, text };
+  }
+  const { text, note } = was;
+  filtered.set(to, { ...was, text: undefined });
+  if (note.cut) return note;
+  const all = disk.list(src);
   if (all.length > MAX_ITEMS) throw new TooBig('quá nhiều mục');
   if (!look(to)?.isDirectory()) { gone(to); fs.mkdirSync(to, { mode: 0o700 }); }
-  let old = null;
-  try { if (look(mine)?.isFile()) old = fs.readFileSync(mine, 'utf8'); } catch {}
-  if (old !== text) put(mine, text);
-  const idAt = (/** @type {string} */ p) => { try { return idOf(fs.lstatSync(p, { bigint: true })); } catch { return null; } }, size = Buffer.byteLength(text), kept = new Set(['SKILL.md']);
+  if (typeof text === 'string' && old !== text) {
+    try { put(mine, text); } catch (e) {
+      filtered.delete(to); // lượt sau thử lại
+      if (!clean(to)) throw e;
+      console.error(`Skill "${oneLine(name)}" của dự án: chưa thay được bản cũ (${/** @type {any} */ (e)?.code}), lượt này dùng bản cũ.`);
+    }
+  }
+  const idAt = (/** @type {string} */ p) => { try { return idOf(fs.lstatSync(p, { bigint: true })); } catch { return null; } }, size = look(mine)?.size, kept = new Set(['SKILL.md']);
   let room = MAX_SKILL;
   for (const d of all) { // mỗi mục hỏi đĩa ít nhất có thể: Windows trả lời chậm, và việc này chạy ở mỗi lượt
     const n = d.name, from = path.join(src, n), at = path.join(to, n), had = look(at);
@@ -373,13 +401,13 @@ function build(src, to, name, root, disk) {
       }
       if (copy) {
         const abs = d.isSymbolicLink() ? native(from) : from, st = fs.statSync(abs); // `read` hỏi lại đường dẫn thật khi mở
-        if (!abs.startsWith(lead(root)) || (room -= st.size) < 0) continue;
+        if (!abs.startsWith(lead(root)) || abs !== from && secret(path.relative(root, abs)) || (room -= st.size) < 0) continue; // symlink tới `.env`: bản chép sẽ mang tên khác
         if (!(had?.isFile() && had.size === st.size && Math.abs(had.mtimeMs - st.mtimeMs) < 2)) { const f = read(abs, st.size); put(at, f.data, f.at); }
       } else if (linkOf(at) !== from) { if (had) gone(at); fs.symlinkSync(from, at, 'junction'); }
       kept.add(n);
     } catch {}
   }
-  for (const n of fs.readdirSync(to)) if (!kept.has(n)) gone(path.join(to, n));
+  for (const n of fs.readdirSync(to)) if (!kept.has(n)) try { gone(path.join(to, n)); } catch {} // Windows: đang có tiến trình mở nó, lượt sau dọn
   gone(path.join(to, '.claude-plugin')); // tên khác mà đĩa đích coi là nó
   return note;
 }
@@ -407,6 +435,7 @@ export function configRoot(cwd, user = null) {
   for (const d of [root, dir, skills]) if (!look(d)?.isDirectory()) { gone(d); fs.mkdirSync(d, { mode: 0o700 }); }
   keep(root, (n) => n === '.claude');
   keep(dir, (n) => n === 'skills');
+  linked.set(root, skills);
   /** @type {Set<string>} */ const built = new Set();
   /** @type {Note[]} */ const all = [];
   if (mine.size) stay(() => {
@@ -421,10 +450,16 @@ export function configRoot(cwd, user = null) {
     }
   });
   const tied = (/** @type {string} */ n) => own.dirs.has(n) && linkOf(path.join(skills, n)) === own.dirs.get(n);
-  keep(skills, (n) => built.has(n) || tied(n));
+  // Windows: thư mục mà tiến trình của card khác đang mở thì không xóa được. Thứ còn lại chỉ được để đó khi nó đã qua phép lọc; không thì lượt không chạy
+  keep(skills, (n) => {
+    if (built.has(n) || tied(n)) return true;
+    try { gone(path.join(skills, n)); } catch (e) { if (!clean(path.join(skills, n))) throw e; }
+    return true;
+  });
   // Windows: symlink cần quyền quản trị, junction thì không. Junction không trỏ được tới ổ mạng: khi đó thiếu skill, lượt vẫn chạy
   for (const [n, to] of own.dirs) if (!built.has(n) && !tied(n)) try { fs.symlinkSync(to, path.join(skills, n), 'junction'); } catch {}
-  notes.set(root, [...all, ...own.notes.filter((x) => !built.has(x.name))].filter((x) => x.cut || x.keys.length));
+  const taken = new Set([...built].map(short));
+  notes.set(root, [...all, ...own.notes.filter((x) => !taken.has(x.name))].filter((x) => x.cut || x.keys.length));
   return root;
 }
 
@@ -437,4 +472,37 @@ export function builtFrom(p) {
   if (!fs.readdirSync(runDir()).some((n) => /^(cfg-|skills-|plug$)/i.test(n) && under(p, path.join(runDir(), n)))) return null;
   for (const [to, src] of origin) if (inside(p, to)) return path.join(src, path.relative(real(to), real(p)));
   return '';
+}
+
+/** @type {Map<string, string>} */ const linked = new Map(); // `rootOf` → thư mục `skills` đã dựng ở đó
+const SEEK = /\b(find|[ef]?grep|rg|fd|tree|ls\s+-\w*r|dir|gci|get-childitem|select-string)\b/i;
+/**
+ * Mục con của skill dự án trong bản dựng là symlink, mà Glob, Grep, `find`, `grep -r` không đi theo symlink nằm bên trong: tìm ở đó thì thiếu file, và Claude tưởng skill không có tài
+ * liệu. Nên đổi đường dẫn công cụ file sang thư mục thật của skill. Trừ `SKILL.md`: đọc thì đọc bản đã lọc, sửa thì bị từ chối kèm chỗ sửa. Người gọi phải xét quyền trên `input` trả về.
+ * `note`: lệnh shell thì không sửa chữ của lệnh, chỉ nhắc Claude. Skill riêng và plugin là bản chép thật nên không cần.
+ * @param {string} tool @param {any} input @param {string} cwd @returns {{input?: any, note?: string}}
+ */
+export function throughSkill(tool, input, cwd) {
+  const low = (/** @type {string} */ s) => (WIN ? s.toLowerCase() : s);
+  /** Skill dự án chứa `p`, xét theo chữ. @param {any} p */
+  const find = (p) => {
+    if (typeof p !== 'string' || !p) return null;
+    const abs = target(p, cwd);
+    for (const dir of linked.values()) {
+      if (!low(abs).startsWith(low(lead(dir)))) continue;
+      const [n, ...rest] = abs.slice(lead(dir).length).split(path.sep), src = origin.get(path.join(dir, n));
+      return src && look(path.join(dir, n))?.isDirectory() && !(rest.length === 1 && SKILL_MD.test(rest[0])) ? { src, rest: rest.join(path.sep) } : null;
+    }
+    return null;
+  };
+  if (['Bash', 'PowerShell'].includes(tool)) {
+    const s = String(input?.command ?? '');
+    if (!SEEK.test(s)) return {};
+    for (const dir of linked.values()) for (const [to, src] of origin) if (path.dirname(to) === dir && s.includes(to)) return { note: `Folders inside ${to} are links, and recursive searches (find, grep -r, ls -R) skip them. Search the real folder instead: ${src}` };
+    return {};
+  }
+  const k = ['Glob', 'Grep'].includes(tool) ? 'path' : tool === 'NotebookEdit' ? 'notebook_path' : 'file_path', at = find(input?.[k]);
+  if (at) return { input: { ...input, [k]: path.join(at.src, at.rest) } };
+  const pat = tool === 'Glob' && path.isAbsolute(String(input.pattern ?? '')) ? find(input.pattern) : null; // mẫu viết cả đường dẫn; `find` nối `..` theo chữ, như khi Claude Code tách phần đầu của mẫu
+  return pat?.rest ? { input: { ...input, path: pat.src, pattern: pat.rest.split(path.sep).join('/') } } : {};
 }

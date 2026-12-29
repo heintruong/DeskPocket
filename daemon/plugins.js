@@ -9,7 +9,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { inside, loginFiles, oddName, realpath } from './paths.js';
 import { runDir } from './rundir.js';
-import { cleanHead, copyTree, inSteps } from './skills.js';
+import { cleanHead, copyTree, inSteps, short } from './skills.js';
 
 const MAX_ITEMS = 5000, MAX_BYTES = 50 * 1024 * 1024; // mỗi plugin; plugin lớn nhất đã đo có 1.030 mục
 /**
@@ -29,7 +29,7 @@ export async function copyPlugin(from, to, name, login) {
   await fsp.mkdir(path.join(to, '.claude-plugin'), { recursive: true, mode: 0o700 });
   await inSteps(copyTree(fs.realpathSync.native(from), to, { subs: ['skills', 'commands'], login, head, items: MAX_ITEMS, bytes: MAX_BYTES }));
   await fsp.writeFile(path.join(to, '.claude-plugin', 'plugin.json'), JSON.stringify({ name }), { mode: 0o600 });
-  return { cut, less: [...less].map(([name, keys]) => ({ name, keys: [...keys] })) };
+  return { cut: cut.map(short), less: [...less].map(([name, keys]) => ({ name: short(name), keys: [...keys].slice(0, 10).map(short) })) };
 }
 
 /**
