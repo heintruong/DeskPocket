@@ -86,6 +86,8 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 |---|---|---|
 | `src/state.js` | Mọi card (`cards`), các bàn (`layers`: camera, vòng ngữ cảnh), bàn đang mở (`cur`, `cam`), `layer(id)` lấy bàn theo id và tạo nếu chưa có, `showLayer(id)` đổi bàn, `world` (khung chứa mọi bàn), `MOCK` (đang mở `?mock`), hàm tra card (`here`, `onShow` có đang thấy card không, `kids`, `branchOf`, `alive`, `nameOf`, `cardOf`) | Không vẽ card |
 | `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`), phép tính của khung (`boxOf`, `dropFrame`, `tidy`) | Không biết nội dung card |
+| `src/find.js` | Khớp chữ khi tìm card, thuần: bỏ dấu (`plain`, hộp chọn thư mục dùng chung), mọi từ phải có mặt, khớp ở tên đứng trước, đoạn trích, chỗ tô chữ khớp |
+| `src/search.js` | Ô tìm card: ô gõ, nút lọc, danh sách kết quả, phím. `src/app.js` đưa các dòng vào (`findRows`), khớp chữ là việc của `src/find.js` |
 | `src/groups.js` | Khung có tên gom việc: danh sách khung của từng bàn, ghi và dựng lại, id nào vào và rời khung, card nào đang ẩn trong khung gập (`tuck`), vẽ khung và xấp | Không bắt kéo thả, không dời card: `app.js` làm, kể cả khi bấm nút gập, mở, xếp theo tên (`onGroup`). Backend không biết khung |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
 | `src/record.js` | Dữ liệu của card: áp một tin vào card (`apply`), đổi ra JSON và ngược lại (`pack`, `readCard`, `revive`), cắt bớt (`trim`). Daemon dùng chung | Không DOM, không vẽ, không chứa lời cho người dùng: lời ghi quyết định, tên mặc định do `app.js` đưa vào |
@@ -107,6 +109,8 @@ app.js → card-view.js → beside.js → state.js → ui.js → life.js, desks.
 bridge.js, mock.js → attach.js → wire.js
 app.js → layout.js   → state.js
 app.js → groups.js   → layout.js, controls.js, card-view.js, record.js
+app.js → search.js   → find.js, life.js
+folders.js → find.js
 app.js → live.js     ⇢ extension/ (tin nhắn, không import)
 app.js, daemon/saved.js → record.js → turns.js, artifact.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js

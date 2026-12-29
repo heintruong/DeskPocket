@@ -563,8 +563,14 @@ function fold(g,on){
 const unfoldFor=c=>{const g=groupOf(c);if(g?.folded)fold(g,false)};
 const redraw=()=>{drawGroups();drawEdges();relayout()};
 function giveRoom(g){ // where other cards stand now, all of it moves down to a free place, and the camera goes along
- const l=groupTops(g);let far=0;
- for(let dy;l.length&&(dy=clearOf(...l))>0;far+=dy)l.forEach(c=>shift(c,LIFT));
+ const l=groupTops(g);let far=0;if(!l.length)return redraw();
+ // the pile of another folded frame is no card, but it is in the way all the same: it would lie on top of what comes out
+ const piles=()=>{drawGroups();const a=g.box;for(const p of groupBoxes(l[0].desk))if(p.folded&&p.id!==g.id&&a.x<p.x+p.w&&p.x<a.x+a.w&&a.y<p.y+p.h&&p.y<a.y+a.h)return p.y+p.h+GAP-a.y;return 0};
+ for(let dy,n=0;n<100;n++,far+=dy){
+  if((dy=clearOf(...l))>0)l.forEach(c=>shift(c,LIFT));
+  else if((dy=piles())>0)l.forEach(c=>shift(c,dy));
+  else break;
+ }
  redraw();if(far&&l[0].desk===cur)showHead(g);
 }
 function showHead(g){ // the name of a frame, or its pile, on screen
@@ -573,7 +579,7 @@ function showHead(g){ // the name of a frame, or its pile, on screen
 }
 function tidyUp(g){
  const l=groupTops(g),at=around(groupCards(g));
- for(const {id,x,y} of tidy(l.map(c=>({id:c.id,name:nameOf(c),...around(branchOf(c))})),GAP)){const c=cards.get(id);moveTo(c,at.x+x,at.y+y);c.moved=true}
+ for(const {id,x,y} of tidy(l.map(c=>({id:c.id,name:nameOf(c),...around(branchOf(c))})),GAP)){const c=cards.get(id);moveTo(c,at.x+x,at.y+y);c.moved=false} // a gap apart: they keep out of each other's way again
  giveRoom(g);
 }
 onGroup((g,what)=>what==='tidy'?tidyUp(g):fold(g,what==='fold'));
@@ -588,16 +594,19 @@ function tidyDesk(by){
   else if(g.box&&!blocks.has(g.id))blocks.set(g.id,{id:g.id,name:g.name,n:Math.min(...groupTops(g).map(t=>madeOf(t.id))),l:groupCards(g),tops:groupTops(g),...g.box});
  }
  if(blocks.size<2)return;
- const all=[...blocks.values()],was=[...cards.values()].filter(c=>c.desk===on).map(c=>({c,x:c.x,y:c.y,moved:c.moved})),view={...layer(on).cam};
+ const all=[...blocks.values()],was=new Map([...cards.values()].filter(c=>c.desk===on).map(c=>[c.id,{x:c.x,y:c.y,moved:c.moved}])),view={...layer(on).cam};
  const x0=Math.min(...all.map(b=>b.x)),y0=Math.min(...all.map(b=>b.y));
  for(const {id,x,y} of tidy(all,GAP,by)){
   const b=blocks.get(id),dx=x0+x-b.x,dy=y0+y-b.y;
   for(const c of b.l){c.x+=dx;c.y+=dy;place(c)}
-  for(const c of b.tops)c.moved=true;
+  if(b.tops.length===1&&!groupOf(b.tops[0]))b.tops[0].moved=false; // loose work stands a gap apart now: it keeps out of the way of the others again when one grows. A frame keeps what you dragged in it
  }
  redraw();fitView();
  toast('Đã sắp xếp lại bàn',{label:'Hoàn tác',run(){
-  for(const {c,x,y,moved} of was)if(alive(c)){c.x=x;c.y=y;c.moved=moved;place(c)}
+  // by id: the cards may be new objects by now (the desk came back after a reconnect). A card that came after the tidying goes back with the card it hangs on
+  const by=new Map(),back=c=>by.get(c.id)??(cards.has(c.parent)?back(cards.get(c.parent)):{dx:0,dy:0});
+  for(const [id,o] of was){const c=cards.get(id);if(c)by.set(id,{dx:o.x-c.x,dy:o.y-c.y,moved:o.moved})}
+  for(const c of [...cards.values()].filter(c=>c.desk===on)){const d=back(c);c.x+=d.dx;c.y+=d.dy;if(by.has(c.id))c.moved=d.moved;place(c)}
   Object.assign(layer(on).cam,view);redraw();if(on===cur)applyCam(true)}});
 }
 $('#tb-tidy').innerHTML=I.grid;$('#tb-tidy').onclick=e=>tidyMenu(e.currentTarget,settings.tidy,by=>{set({tidy:by});tidyDesk(by)});
@@ -819,7 +828,8 @@ function findRows(filter){
 const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed});
 function openFind(toggle){
  if($('dialog[open]'))return false; // hộp thoại đang đè lên bàn
- closeModal();closeComposer();closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();return true;
+ closeModal();if(!ctext.value.trim()&&!cbox.atts.length)closeComposer(); // a question you are writing stays, with its files: the next time the composer opens it starts empty
+ closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();return true;
 }
 $('#findbtn').innerHTML=I.search;$('#findbtn').onclick=()=>openFind(true);
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'&&openFind())e.preventDefault()},true);

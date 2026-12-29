@@ -31,11 +31,11 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 15, accounts: two });
+const welcome = () => got('welcome', { version: 16, accounts: two });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
-got('welcome', { version: 15, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
+got('welcome', { version: 16, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 // công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
@@ -371,6 +371,8 @@ bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(
   // kho và bàn mỗi bên một mã, không che nhau; đã đọc thì nối lại không nhắc
   const me = () => dl.find(a => a.id === 'claude'), codes = () => [me().saved, me().savedClosed]; got('desk', { acct: 'claude', view: kept, note: 'unread' }); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), ['unread', 'closed-unread']);
   got('closed', { acct: 'claude', list: [] }); assert.equal(me().savedClosed, 'closed-unread'); backend.desks.seen('claude'); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), [null, null]);
+  // mã về file kho đi kèm danh sách, kể cả khi lời báo đã đọc: khung cần nó để không coi việc đã cất là mất (src/groups.js)
+  { let n = 0; backend.closed.on((on, l, note) => { n = note; }); got('closed', { acct: B, list: [], note: 'closed-unread' }); assert.equal(n, 'closed-unread'); got('closed', { acct: B, list: [] }); assert.equal(n, null); }
   // không cất được thì từ chối: card ở lại bàn
   bring(); reply = m => ({ t: 'err', req: m.req, message: 'closed-shut', code: 'closed-shut' }); await assert.rejects(backend.close(back.at(-2)[0]), /vẫn ở trên bàn/); reply = ok;
   await backend.closed.forget('claude', null); assert.deepEqual([sent.at(-1).t, sent.at(-1).item], ['forget', null]);

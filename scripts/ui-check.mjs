@@ -21,7 +21,7 @@ const browser = arg('--browser') ?? [
   '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   '/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/chromium',
 ].find(p => p && existsSync(p));
-if (!browser) { console.error('Không thấy Edge hay Chrome. Chỉ đường bằng --browser <đường dẫn>.'); process.exit(2); }
+if (!browser || !existsSync(browser)) { console.error(`Không thấy ${browser ?? 'Edge hay Chrome'}. Chỉ đường bằng --browser <đường dẫn>.`); process.exit(2); }
 
 const out = arg('--out') ?? mkdtempSync(join(tmpdir(), 'deskpocket-ui-'));
 mkdirSync(out, { recursive: true });
@@ -45,7 +45,9 @@ const check = (name, ok, note = '') => { checks.push({ name, ok: !!ok, note: Str
 let send = async () => {};
 try {
   const appPort = await freePort(), bugPort = await freePort();
-  run(process.execPath, ['daemon/server.js', '--port', String(appPort)], { ...E, HOME: home, USERPROFILE: home });
+  // như daemon/test/server.test.mjs: env tối thiểu, thư mục nhà tạm, API trỏ vào cổng chết. Khóa và đăng nhập của máy không tới được daemon, và nó không gọi được Claude thật
+  run(process.execPath, ['daemon/server.js', '--port', String(appPort)], { PATH: E.PATH, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, TMP: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+    ...(process.platform === 'win32' && { SystemRoot: E.SystemRoot, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }) });
   await up(`http://localhost:${appPort}/`, 'daemon');
   run(browser, ['--headless=new', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', 'about:blank']);
   const tab = (await (await up(`http://127.0.0.1:${bugPort}/json/list`, 'trình duyệt')).json()).find(t => t.type === 'page');

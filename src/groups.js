@@ -148,7 +148,15 @@ function make(on, g) {
   fold.onclick = () => act(g, 'fold');
   el.querySelector('.pl').onclick = e => { if (!e.detail) act(g, 'open'); }; // bằng bàn phím, như tên khung
   more.onclick = () => pickMenu(more, 'Khung', [{ id: 'tidy', name: 'Xếp theo tên', note: 'Thành lưới, từ A tới Z' }, { id: 'drop', name: 'Bỏ khung', note: 'Card ở nguyên chỗ' }], null,
-    id => { if (id === 'tidy') return act(g, 'tidy'); g.cards = []; cut(on, () => false); });
+    id => {
+      if (id === 'tidy') return act(g, 'tidy');
+      const was = { id: g.id, name: g.name, cards: [...g.cards] }; // gone with the frame: its name, and the frame that closed work remembers
+      g.cards = []; cut(on, () => false); relayout();
+      toast('Đã bỏ khung', { label: 'Hoàn tác', run() {
+        const taken = new Set(of(on).flatMap(x => x.cards)), back = { ...was, cards: was.cards.filter(c => !taken.has(c)) }; // work that went into another frame since stays there
+        if (back.cards.length && of(on).length < MAX_GROUPS) { all.set(on, [...of(on), back]); relayout(); }
+      } });
+    });
   input.oninput = () => { g.name = input.value.slice(0, MAX_GROUP_NAME); }; // ghi ngay từng chữ: đóng trang lúc đang gõ không mất tên
   input.onkeydown = e => {
     e.stopPropagation();

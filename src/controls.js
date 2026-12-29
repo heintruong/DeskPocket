@@ -96,7 +96,7 @@ export function tidyMenu(anchor, by, onGo) {
     if (!b.dataset.by) { closeMenu(); if (b.dataset.do === 'go') onGo(by); return; }
     by = b.dataset.by; for (const x of m.querySelectorAll('[data-by]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }
   };
-  m.onkeydown = e => e.stopPropagation(); // the desk's own shortcuts wait
+  m.onkeydown = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); e.stopPropagation(); }; // Enter held down on the desk's button opens this and no more; the desk's own shortcuts wait
   show(m, anchor, false); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
   m.querySelector('.pri').focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });

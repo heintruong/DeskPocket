@@ -116,7 +116,10 @@ src/ui.js               icon, hàm DOM nhỏ, chip, thông báo nhanh
 src/widgets.js          khuôn và danh sách tiện ích trên bàn; mỗi tiện ích một file trong src/widgets/
 src/widgets/radio.js    dải radio (giao diện)
 src/state.js            mọi card và các bàn (tab): camera, vòng ngữ cảnh
-src/layout.js           tự xếp chỗ card, đường nối
+src/layout.js           tự xếp chỗ card, đường nối, hộp khung, xếp lưới
+src/groups.js           khung gom việc: gom, gập thành xấp, id nào thuộc khung nào
+src/find.js             khớp chữ khi tìm card (không dấu), thuần
+src/search.js           ô tìm card
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
@@ -179,7 +182,10 @@ scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/wire-test.mjs   kiểm tra src/wire.js
 scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
-scripts/layout-test.mjs  kiểm tra xếp chỗ card và đường nối (src/layout.js)
+scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khung, xếp lưới (src/layout.js)
+scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
+scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card (src/find.js)
+scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)

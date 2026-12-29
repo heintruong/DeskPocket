@@ -231,3 +231,29 @@ Tài liệu sửa trong cùng giai đoạn: [UI-SPEC](../UI-SPEC.md) mục 3 (lu
 - Camera đưa cả tên khung vào màn hình khi tới card nằm ngay dưới tên khung.
 
 **Còn biết mà chưa làm:** đóng riêng card con, rồi đóng card đầu, rồi chỉ mở lại card con thì nó thành card đầu mới và không thuộc khung nào.
+
+## Sau review (29/12)
+
+Hai lượt review độc lập trên PR #8, đọc `AGENTS.md` và `docs/` ở bản `main`. Mọi phát hiện đã được đối chiếu với code; các điểm dưới đây là **xác nhận** và đã sửa trong cùng PR.
+
+| Phát hiện | Sửa |
+|---|---|
+| Mở ô tìm làm mất câu đang soạn trong "Hỏi Claude" (chữ và file đính kèm) | Đang soạn dở thì ô soạn ở lại |
+| Giữ `Enter` ở nút sắp xếp lại bàn thì tự xác nhận, và lần thứ hai ghi đè mốc Hoàn tác | Ô sắp xếp bỏ qua `Enter` lặp |
+| Trang và daemon lệch bản thì bên cũ làm rơi `groups`: tab cũ còn mở ghi đè mất khung đã lưu | `VERSION` của `src/wire.js` lên 16, trang cũ buộc tải lại. Plan từng ghi "không đổi `VERSION`": lý do đó chưa tính ca này |
+| Sau khi sắp xếp, card dài ra đè lên card hàng dưới, vì mọi card đầu bị tính là đã kéo | Việc rời sau khi xếp tính là chưa kéo (cả "Xếp theo tên" trong khung) |
+| Hoàn tác sắp xếp bỏ rơi card sinh ra sau đó; sau khi nối lại thì card đứng yên, chỉ camera nhảy | Hoàn tác theo id; card sinh sau đi theo card nó gắn vào |
+| Mở một khung thì xấp của khung gập khác nằm đè lên card | Xấp của khung khác cũng là vật cản khi dời khung xuống chỗ trống |
+| "Bỏ khung" làm mất tên khung và việc card đã cất nhớ khung, không lấy lại được | Thông báo "Đã bỏ khung" kèm Hoàn tác 8 giây |
+| `scripts/ui-check.mjs` chạy daemon với biến môi trường thật; `--browser` sai thì để lại daemon | Env tối thiểu, API trỏ cổng chết như `daemon/test/server.test.mjs`; kiểm đường dẫn trước khi bật gì |
+| Chữ khớp trong ô tìm tô bằng `butter`, một màu trạng thái | Nền `accent-soft`, chữ `peri-t` |
+| Phần quyết định id nào rời khung không có test | `scripts/groups-test.mjs`; `scripts/bridge-test.mjs` kiểm mã đi kèm danh sách "Đã đóng" |
+| ARCHITECTURE, DESIGN, UI-SPEC, cây file của README.vi thiếu module và thành phần mới | Đã bổ sung |
+
+**Test bị sửa, không bị nới:** ba chỗ ghi cứng số bản 15 (`scripts/wire-test.mjs`, `scripts/bridge-test.mjs`, `daemon/test/server.test.mjs`) đổi thành 16 theo `VERSION`.
+
+**Chưa xử lý:** `desk.returned` (mở lại từ "Đã đóng") chưa coi xấp của khung gập là vật cản; đóng riêng card con, rồi card đầu, rồi chỉ mở lại card con thì nó không thuộc khung nào.
+
+**Chờ chủ dự án duyệt riêng:** `AGENTS.md` mục 2 thêm dòng `node scripts/ui-check.mjs`, lái Edge hoặc Chrome không giao diện với hồ sơ tạm. Luật ở `main` là không dùng Chrome để thử DeskPocket trừ khi được yêu cầu.
+
+Đã kiểm sau khi sửa: `node scripts/test.mjs` qua hết 20 bài trên macOS và Windows; `scripts/ui-check.mjs` qua 15 bước trên Dev PC; trên mock đã thử ô soạn ở lại khi mở ô tìm, Bỏ khung rồi Hoàn tác, sắp xếp rồi Hoàn tác.
