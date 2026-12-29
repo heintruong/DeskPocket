@@ -136,6 +136,7 @@ const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', bo
     ['xong', { status: 'done', turns: t('stopped', 'done') }, false],
     ['lỗi: đã có Thử lại', { status: 'error', turns: t('error') }, false],
     ['phiên đã mất', { retry: false }, false],
+    ['dừng lúc nén ngữ cảnh: không có việc nào dở', { turns: [{ state: 'stopped', text: '/compact giữ mã' }] }, false],
     ['chưa có lượt nào (xem thử hiệu ứng)', { turns: [] }, false],
     ['card không có lượt (ghi chú, tài liệu)', { turns: undefined }, false],
   ]) assert.equal(resumable({ ...R, ...patch }), want, name);

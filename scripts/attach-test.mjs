@@ -31,7 +31,7 @@ const MB = 1024 * 1024, bytes = (...b) => Uint8Array.from(b), text = s => new Te
   const clip = (files, t = '') => ({ files, getData: () => t }), a = { name: 'a.png' }, b = { name: 'b.md' };
   assert.deepEqual([pasted(clip([a])), pasted(clip([a, b], 'a.png\nb.md')), pasted(clip([a], 'Doanh thu\t12')), pasted(clip([], 'chữ')), pasted(null)], [[a], [a, b], [], [], []]);
 }
-for (const c of ATT_CODES) assert.ok(SAY[c], `thiếu lời cho ${c}`);
+for (const c of [...ATT_CODES, 'compact-none', 'compact-files']) assert.ok(SAY[c], `thiếu lời cho ${c}`);
 
 const file = (name, data) => new File([data], name);
 { // đính: mờ khi đang tải, file hỏng rời ô kèm một lời báo, gỡ giữa chừng thì không quay lại

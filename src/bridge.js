@@ -179,7 +179,7 @@ function effects(card, { status: s, body }) {
   last.set(card, s);
   if (s === 'working') desk.mood(card, 'type');
   else if (s === 'wait') desk.mood(card, 'wait', 'cần bạn duyệt!');
-  else if (s === 'done' && card.type === 'work' && body != null) { // `done` không kèm `body` là đã dừng, không ăn mừng
+  else if (s === 'done' && card.type === 'work' && body) { // `done` không kèm `body` là đã dừng, `body` trống là `/compact`: không ăn mừng
     desk.celebrate(card); desk.mood(card, 'done', 'xong ✨');
     setTimeout(() => { if (last.get(card) === 'done') desk.mood(card, null); }, 2000);
   } else desk.mood(card, null);
@@ -254,6 +254,7 @@ const ON = {
   update(m) {
     const p = cleanPatch(m.patch);
     if (p.error) p.error = said(p.error);
+    if (p.busy === 'compacting') p.busy = 'đang nén ngữ cảnh…';
     if (p.status) p.retry = undefined; // Thử lại theo luật chung của giao diện
     const c = byId.get(m.card);
     apply(c, p);
@@ -267,6 +268,7 @@ const ON = {
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
   shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
+  compact(m) { const c = byId.get(m.card); if (c) desk.compact(c, { state: m.state, auto: m.auto }); },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },

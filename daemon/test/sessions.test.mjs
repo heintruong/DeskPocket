@@ -1707,3 +1707,98 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   assert.deepEqual([fs.readdirSync(skills), fs.readFileSync(path.join(skills, 'web/SKILL.md'), 'utf8')], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
   assert.notEqual(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, o.projectConfigRoot, 'tab khác, cùng thư mục: chỗ khác');
 });
+
+/* ===== /compact: bảng trong docs/plans/2026-12-29-tuong-duong-claude-code.md ===== */
+const COMPACTED = [{ type: 'system', subtype: 'status', status: 'compacting' }, { type: 'system', subtype: 'status', status: null, compact_result: 'success' }, { type: 'system', subtype: 'compact_boundary', uuid: 'B', compact_metadata: { trigger: 'manual' } }];
+const NOT_COMPACTED = [COMPACTED[0], { type: 'system', subtype: 'status', status: null, compact_result: 'failed' }, said('X', text('Compaction canceled.'))];
+/** `/compact` như Claude Code thật: `msgs`, rồi tin phát lại câu, rồi result. */
+const squeeze = (msgs = COMPACTED) => async function* (call, o, sid) {
+  yield init(sid); yield* msgs; yield replay(call.got[0]); yield { ...ok, local_command: 'compact', user_message_uuid: call.got[0].uuid };
+};
+const compactsOf = (out, id) => out.filter(m => m.t === 'compact' && m.card === id).map(m => m.state);
+const refused = async (c, card, f = {}) => { const r = await c.s.prompt({ card, text: '/compact', cfg: CFG, ...f }); return [r.ok, r.code]; };
+
+test('/compact: nối đúng session, chữ gửi đi giữ nguyên cả lời dặn; câu sau resume bình thường', async () => {
+  const c = chat({ '/compact': squeeze(), '/compact giữ mã': squeeze() }), a = await c.ask('a');
+  const m = await c.say(a, '/compact'); await c.say(a, 'b');
+  await c.say(a, '/compact giữ mã'); await c.say(a, 'd');
+  assert.deepEqual([1, 2, 3, 4].map(c.sent), [['/compact', 'S1', undefined, undefined], ['b', 'S1', undefined, undefined], ['/compact giữ mã', 'S1', undefined, undefined], ['d', 'S1', undefined, undefined]]);
+  assert.deepEqual([compactsOf(c.out, a), statuses(c.out, a).at(-1)], [['done', 'done'], 'done']);
+  const [n] = await c.fork(a, m); await c.say(n, 'x');
+  assert.deepEqual(c.sent(5), ['x', 'S1', true, m], 'rẽ nhánh từ lượt /compact: ngay sau câu đó, không phải ở boundary');
+  const [o] = await c.fork(a, turnsOf(c.out, a)[0].id); await c.say(o, 'y');
+  assert.deepEqual(c.sent(6), ['y', 'S1', true, 'U1'], 'rẽ nhánh từ lượt trước khi nén');
+});
+
+test('/compact hỏng hoặc bị dừng: câu sau nối từ lượt trả lời gần nhất, không kể lại /compact', async () => {
+  const stopped = async function* (call, o, sid) { yield init(sid); yield COMPACTED[0]; await interrupted(call); yield* squeeze(NOT_COMPACTED.slice(1))(call, o, sid); };
+  for (const how of ['hỏng', 'dừng']) {
+    const c = chat({ '/compact': how === 'dừng' ? stopped : squeeze(NOT_COMPACTED) }), a = await c.ask('a');
+    if (how === 'dừng') { await c.begin(a, '/compact'); await c.s.stop({ card: a }); } else await c.say(a, '/compact');
+    await c.say(a, 'b');
+    assert.deepEqual([c.sent(2), compactsOf(c.out, a)], [['b', 'S1', true, 'U1'], how === 'dừng' ? [] : ['failed']]);
+  }
+});
+
+test('/compact sau một lượt bị dừng: lệnh đứng đầu, câu bị dừng thành lời dặn', async () => {
+  const c = chat({ b: async function* (call, o, sid) { yield init(sid); await interrupted(call); yield cut; } }), a = await c.ask('a');
+  await c.begin(a, 'b'); await c.s.stop({ card: a }); await c.say(a, '/compact giữ mã');
+  const [t, ...rest] = c.sent(2);
+  assert.ok(t.startsWith('/compact giữ mã\n\n') && t.includes('\n\n> b') && !t.includes('[Tin nhắn mới'), t);
+  assert.deepEqual(rest, ['S1', true, 'U1']);
+});
+
+test('/compact khi chưa có cuộc trò chuyện nào: từ chối, không chạy gì, việc đang chờ còn nguyên', async () => {
+  const c = chat(), r = await c.s.ask({ text: '/compact', cfg: CFG });
+  assert.deepEqual([r.ok, r.code, c.out.length], [false, 'compact-none', 0]);
+  const a = await c.ask('a'), [todo] = await c.fork(a, turnsOf(c.out, a)[0].id, [{ title: 'Sửa lỗi', detail: 'ở a.js' }]), k = c.out.length;
+  assert.deepEqual([await refused(c, todo), c.calls.length, c.out.length], [[false, 'compact-none'], 1, k], 'card vẫn là việc chưa bắt đầu');
+  await c.say(todo, 'làm đi'); assert.match(c.calls[1].text, /^Việc: Sửa lỗi\nở a\.js\n\nlàm đi$/);
+});
+
+test('/compact ở nhánh chưa hỏi gì: fork từ lượt nguồn rồi nén; nhánh không mang tên lệnh, câu sau mới đặt tên', async () => {
+  const c = chat({ '/compact': squeeze() }), a = await c.ask('a'), [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.say(n, '/compact'); await c.say(n, 'b');
+  assert.deepEqual([c.sent(1), c.sent(2)], [['/compact', 'S1', true, 'U1'], ['b', 'S2', undefined, undefined]]);
+  assert.deepEqual(c.out.filter(m => m.card === n && m.patch?.title).map(m => m.patch.title), ['B']);
+});
+
+test('/compact kèm file: từ chối, file còn trong kho', async () => {
+  const blobs = createBlobs().of('main'), c = chat({}, { blobs }), a = await c.ask('a'), { id } = blobs.put('a.png', png(2, 2));
+  assert.deepEqual([await refused(c, a, { atts: [id] }), c.calls.length], [[false, 'compact-files'], 1]);
+  const r = await c.s.prompt({ card: a, text: 'xem', cfg: CFG, atts: [id] }); assert.equal(r.ok, true, 'file vẫn gửi được');
+});
+
+test('/compact khi Claude Code đã dọn session: lần đầu báo như câu thường, sau đó từ chối cả gõ lại lẫn Thử lại; không mở session mới', async () => {
+  const gone = async function* () { yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: S1'] }; };
+  const c = chat({ '/compact': gone }), a = await c.ask('a');
+  await c.say(a, '/compact');
+  assert.equal(c.out.findLast(m => m.patch?.error).patch.error, 'session-gone');
+  const r = await c.s.retry({ card: a, cfg: CFG });
+  assert.deepEqual([await refused(c, a), r.code, c.calls.length], [[false, 'compact-none'], 'compact-none', 2]);
+  await c.say(a, 'b'); assert.ok(!c.calls[2].text.includes('/compact') && c.calls[2].text.includes('> a'), c.calls[2].text);
+});
+
+test('/compact gõ lúc tiến trình cũ chưa thoát: chờ rồi mới xét; không có gì để nén thì card về như cũ, gõ lại được', async () => {
+  const c = chat({ a: async function* (call, o, sid) { yield init(sid); await interrupted(call); yield cut; } }), a = await c.askNow('a');
+  await c.s.stop({ card: a });
+  assert.deepEqual([await refused(c, a), statuses(c.out, a).at(-1), c.calls.length], [[false, 'compact-none'], 'done', 1]);
+});
+
+test('/compact gõ lúc đang chạy: vào hàng, lượt trước giữ điểm nối của nó', async () => {
+  const c = chat({ a: async function* (call, o, sid) {
+    yield init(sid); yield said('UA', text('một')); const m = await call.read(); yield ok;
+    yield* COMPACTED; yield replay(m); yield { ...ok, local_command: 'compact', user_message_uuid: m.uuid };
+  } });
+  const a = await c.askNow('a'), m = await c.post(a, '/compact');
+  await until(() => doneOf(c.out, a));
+  const at = f => c.out.findIndex(f);
+  assert.ok(at(x => x.t === 'turn' && x.id === m) < at(x => x.t === 'compact'), 'dòng "đã nén" nằm ở lượt /compact');
+  const [n] = await c.fork(a, turnsOf(c.out, a)[0].id); await c.say(n, 'x'); await c.say(a, 'b');
+  assert.deepEqual([c.sent(1), c.sent(2)], [['x', 'S1', true, 'UA'], ['b', 'S1', undefined, undefined]]);
+});
+
+test('chỉ `/compact` đứng đầu mới là lệnh: `/compacted là gì`, `nói về /compact` là câu thường', async () => {
+  const c = chat(), a = await c.ask('/compacted là gì'); await c.ask('nói về /compact');
+  assert.equal(c.calls.length, 2); assert.ok(doneOf(c.out, a));
+});

@@ -4,6 +4,8 @@
 //   card.queue: [{id, text, atts, auto?}] said while Claude was still busy, not read yet; auto: a button wrote it (Tiếp tục), not you
 //   atts: the files that went along ([{name, kind, thumb?}], src/attach.js); these functions only carry them
 
+import { COMPACT } from './wire.js';
+
 const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null });
 
 export const last = c => c.turns?.at(-1);
@@ -37,7 +39,8 @@ export function settle(c, { status, body, error }) {
 }
 
 // You pressed Stop on the last turn and nothing was said since: the card offers Tiếp tục. `retry: false`: its session is gone.
-export const resumable = c => c.status === 'stopped' && last(c)?.state === 'stopped' && !c.queue?.length && c.retry !== false;
+// A stopped /compact left no work half done.
+export const resumable = c => c.status === 'stopped' && last(c)?.state === 'stopped' && !c.queue?.length && c.retry !== false && !COMPACT.test(last(c).text);
 
 // Claude's list of steps, [{t, done, now?}] (now: at work on it), lives on across turns: this is the turn that
 // holds its latest version, an empty one too. A question in between does not hide it.

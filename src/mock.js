@@ -16,7 +16,7 @@
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · pictures and video · plain Q&A.
 
-import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
+import { MAX_FILE, MAX_OTHER, fileKind, COMPACT } from './wire.js';
 import { SAY, thumbOf } from './attach.js';
 import { pack, readCard, revive, worth } from './record.js';
 
@@ -73,7 +73,7 @@ const ACTIONS = {
 };
 const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] };
 
-const pick = (text, cfg) =>
+const pick = (text, cfg) => COMPACT.test(text) ? 'compact' :
   /dịch vụ khác/i.test(text) ? 'outside' : /trình duyệt/i.test(text) ? 'browser' : /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
   : /\bmcp\b/i.test(text) ? 'mcp'
@@ -270,7 +270,7 @@ export const backend = {
   },
   async prompt(card, text, desk, cfg, id, atts) {
     if (seeds.has(card)) { text = [seeds.get(card), text].filter(Boolean).join('\n\n'); seeds.delete(card); }
-    if (!card.title) desk.update(card, { title: short(text) }); // a branch is named after its first question
+    if (!card.title && !COMPACT.test(text)) desk.update(card, { title: short(text) }); // a branch is named after its first question
     say(card, { id, text, cfg, atts }, desk);
   },
   async split(card, { turn, items }, desk) {
@@ -328,6 +328,14 @@ async function finish(c, desk, go, body, patch = {}, bubble = 'xong ✨') {
 }
 const failed = (c, desk, error) => { running.delete(c); desk.unsent(c); queues.set(c, []); desk.update(c, { status: 'error', busy: null, error }); desk.mood(c, null); };
 const read = async (c, desk, go, ...lines) => { for (const l of lines) { await go.step(700); desk.log(c, l); } };
+
+async function compact(c, desk, go) {
+  desk.update(c, { busy: 'đang nén ngữ cảnh…' });
+  await go.step(1500);
+  desk.compact(c, { state: 'done', auto: false });
+  if (go.more()) return desk.update(c, { body: '', busy: 'đang nghĩ…', context: 12 });
+  running.delete(c); desk.update(c, { status: 'done', busy: null, body: '', context: 12 }); desk.mood(c, null);
+}
 
 async function chat(c, desk, go, { text }) {
   desk.mood(c, 'think', 'đọc nè…');
@@ -620,4 +628,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };
+const SCENES = { chat, compact, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };

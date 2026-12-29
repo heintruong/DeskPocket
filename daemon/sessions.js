@@ -15,7 +15,7 @@ import { GUIDE } from './guide.js';
 import { mcpRule, argText, hider, standIn, serverAsk, serverId } from './mcp.js';
 import { createBlobs, blocks, oneLine } from './blobs.js';
 import { createShots } from './shots.js';
-import { fileKind, MAX_MADE } from '../src/wire.js';
+import { fileKind, MAX_MADE, COMPACT } from '../src/wire.js';
 import { FILES } from '../src/artifact.js';
 import { openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
@@ -342,12 +342,16 @@ function questions(input) {
  * `state`, `body`: trạng thái và câu trả lời của lượt theo bản ghi, chỉ `lostContext` dùng
  * @param {(string|Said)[]} old @param {string} text
  */
-export const withContext = (old, text) => !old.length ? text : [
+export const withContext = (old, text) => !old.length ? text : [...before(old), '[Tin nhắn mới của người dùng:]', text].join('\n\n');
+const before = (/** @type {(string|Said)[]} */ old) => [
   '[Trước đó trong cuộc trò chuyện này người dùng đã nói (lượt bị dừng hoặc lỗi trước khi bạn trả lời; việc được nhờ đã hủy, chỉ làm nếu tin nhắn mới yêu cầu):]',
   ...old.map((q) => typeof q === 'string' ? quoted(q) : quoted(q.text) + filesOf(q)),
-  '[Tin nhắn mới của người dùng:]',
-  text,
-].join('\n\n');
+];
+/**
+ * Câu `/compact` kèm các câu cũ chưa được trả lời. Claude Code chỉ nhận ra lệnh ở đầu tin, nên các câu đó đứng sau, thành lời dặn cho bản tóm tắt.
+ * Đổi chữ nào thì đo lại: mã nằm ở lượt bị dừng phải còn sau khi nén. @param {Said[]} old @param {string} text @param {boolean} gone như trong `route`
+ */
+const compactWith = (old, text, gone) => !old.length ? text : [text, 'Giữ cả phần dưới đây trong bản tóm tắt:', ...(gone ? lostBefore(old) : before(old))].join('\n\n');
 const quoted = (/** @type {string} */ t, mark = '> ') => t.replace(/^/gm, mark);
 const filesOf = (/** @type {Said} */ { files, saved = [] }) => (files ? `\n[That message had ${files} attached file${files > 1 ? 's' : ''}, no longer available to you. If you need ${files > 1 ? 'them' : 'it'}, ask the user to attach ${files > 1 ? 'them' : 'it'} again.]` : '')
   + saved.map((f) => `\n[Attached file: ${f.name}, saved at ${f.file}]`).join('');
@@ -360,7 +364,9 @@ const head = (s, max) => s.length <= max ? s : s.slice(0, max).replace(/[\ud800-
  * bị dừng hay lỗi mới nói là đã hủy. Kèm phần đầu câu trả lời gần nhất còn trong bản ghi. Có trần: giữ các lượt cuối. Đổi chữ nào thì đo lại.
  * @param {Said[]} old @param {string} text
  */
-export function lostContext(old, text) {
+export const lostContext = (old, text) => [...lostBefore(old), "[The user's new message:]", text].join('\n\n');
+/** @param {Said[]} old */
+function lostBefore(old) {
   const reply = old.findLastIndex((q) => q.body?.trim());
   /** @type {string[]} */ const out = [];
   for (let i = old.length - 1, left = LOST_CHARS; i >= 0 && out.length < LOST_TURNS; i--) {
@@ -375,9 +381,7 @@ export function lostContext(old, text) {
     '[Claude Code no longer has this part of the conversation, so you cannot see your earlier replies. These are the messages the user sent in it, oldest first. Most of them were already answered: do not redo that work, use them only as background for the new message.]',
     ...(more ? [`[${more} earlier message${more > 1 ? 's' : ''} left out.]`] : []),
     ...out,
-    "[The user's new message:]",
-    text,
-  ].join('\n\n');
+  ];
 }
 
 const str = (/** @type {any} */ v, /** @type {number} */ max) => typeof v === 'string' && v.length <= max;
@@ -879,7 +883,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     /** @type {Said[]} */ const said = [];
     /** @type {{resume?: string, forkSession?: boolean, resumeSessionAt?: string}} */ let session = {};
     let gone = false; // có câu nằm trong session không nối lại được
-    const context = () => gone ? lostContext(said, text) : withContext(said, text);
+    const context = () => COMPACT.test(text) ? compactWith(said, text, gone) : gone ? lostContext(said, text) : withContext(said, text);
     for (const { c, t, tip, open } of path(e)) {
       if (open) continue; // lượt nguồn còn đang chạy: chưa trả lời, cũng chưa bị hủy
       const shunned = !!t.sid && e.shun.has(t.sid);
@@ -892,11 +896,14 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const saved = c === e ? t.saved.flatMap((b) => b.file ? { name: b.name, file: b.file } : []) : [];
       const kept = recorded(c.id, t.id);
       gone ||= !!t.lost || shunned;
-      if (!t.id) continue; // `base`: không có câu nào để kèm
+      if (!t.id || COMPACT.test(t.text)) continue; // `base`: không có câu nào để kèm · nén không thành: không phải việc được nhờ
       said.unshift({ text: t.text, files: t.files - saved.length, saved, state: kept?.state, body: kept?.body });
     }
     return { session, tasks: undefined, text: context() };
   }
+
+  /** Câu `/compact` ở card chưa có cuộc trò chuyện nào để nén (`seed`: việc chưa bắt đầu). Gọi khi `e` không chạy. @param {Card} e @param {string} text @param {boolean} [again] */
+  const nothing = (e, text, again = false) => COMPACT.test(text) && (!!e.seed || !route(e, text, again).session.resume);
 
   /**
    * Đưa câu chờ kế tiếp cho Claude Code, mỗi lần một câu: đưa hai câu thì nó gộp thành một lượt và có thể bỏ sót câu trước (đã đo
@@ -998,7 +1005,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (tr.todos().some((d) => !d.done)) update({ todos: tr.todos() }); // còn việc dở thì lượt mới mang theo; xong hết thì chờ Claude đụng tới
     };
     begin(first);
-    if (!e.title) update({ title: e.title = short(first.text) });
+    if (!e.title && !COMPACT.test(first.text)) update({ title: e.title = short(first.text) });
     /** @type {any} */ const opening = session.resume ? session : { title: nameFor(e.title) }; // nối lại hay rẽ nhánh thì Claude Code giữ tên cũ
     input.push(first.uuid ?? first.id, text, first.atts);
     let waited = false;
@@ -1132,7 +1139,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     if (cards.get(e.id) !== e) return fail(GONE);
     if (!items.length) return OK; // bấm Dừng trong lúc chờ: đã trả lại câu
     if (live(e)) { for (const x of items) queue(e, x); return OK; } // Thử lại đã mở lần chạy mới
-    const no = stuck(e); // chờ tiến trình cũ tới cả chục giây: thư mục có thể vừa đổi
+    const no = stuck(e) ?? (!e.running && nothing(e, items[0].text) ? 'compact-none' : null); // chờ tiến trình cũ tới cả chục giây: thư mục có thể vừa đổi, session có thể vừa mất
     if (e.running || no) {
       for (const x of items) { e.ids.delete(x.id); blobs.back(x.atts); }
       emit({ t: 'update', card: e.id, patch: { status: 'done', busy: null } });
@@ -1183,6 +1190,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     async ask({ text, cfg, msg, atts = [] }) {
       const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID), g = gen;
       if (no) return fail(no);
+      if (COMPACT.test(text)) return failCode('compact-none');
       await saved?.ready; // bàn cũ được phát lại trước, card mới đứng sau và mang id mới
       const r = await resolveFolder(cfg.folder);
       if (g !== gen) return fail(LEFT);
@@ -1208,6 +1216,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (no || !e) return fail(no ?? GONE);
       const why = live(e) ? null : stuck(e);
       if (why) return failCode(why);
+      if (COMPACT.test(text) && atts?.length) return failCode('compact-files');
+      if (!e.running && !e.waiting.length && nothing(e, text)) return failCode('compact-none'); // đang thoát thì `start` xét lại, khi đã biết lượt cuối trả lời tới đâu
       const h = blobs.hold(atts, e.box);
       if (!h.list) return failCode(h.code);
       e.ids.add(msg);
@@ -1265,6 +1275,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (why) return failCode(why);
       const t = e.turns.at(-1);
       if (!t) return fail('Không có gì để thử lại.');
+      if (nothing(e, t.text, true)) return failCode('compact-none');
       if (!Array.isArray(atts) || atts.length !== t.files) return failCode('att-gone');
       const { list, code } = blobs.hold(atts, e.box, t.saved);
       if (!list) return failCode(code);
