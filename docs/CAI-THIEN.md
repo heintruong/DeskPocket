@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12. Đã gộp vào `main`: N1, N2, L3, L4 giai đoạn 1 và 2, L2 giai đoạn 1 (`VERSION` 18). L1 giai đoạn 1 qua review bảo mật lần bốn (gộp được để dùng nội bộ), đang sửa năm điểm thấp và gộp `main` vào nhánh. L4 giai đoạn 3a đã được duyệt, đang code. Các việc lặt vặt đang sửa ở một phiên riêng.
+**Cập nhật lần cuối:** 30/12, 02:45. Đã gộp vào `main`: N1, N2, L3, L4 giai đoạn 1 và 2, L2 giai đoạn 1, V7, L1 giai đoạn 1 (`VERSION` 20; test qua hết trên macOS). Đang làm: L1 bước sandbox macOS; L4 giai đoạn 3a (sửa theo review); các việc lặt vặt (V9 sửa theo review); N3 đang đo.
 
 ## Cách dùng file này
 
@@ -38,10 +38,10 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
-| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1: review lần bốn cho gộp nội bộ, đang sửa điểm thấp (30/12) |
+| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 xong 30/12; đang làm bước sandbox macOS, rồi giai đoạn 2 |
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
-| L4 | Lấp khoảng trống so với Claude Code | Lớn | Giai đoạn 1 và 2 xong 30/12; 3a đang code |
+| L4 | Lấp khoảng trống so với Claude Code | Lớn | Giai đoạn 1 và 2 xong 30/12; 3a đang sửa theo review |
 | L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
@@ -97,7 +97,10 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 ### L1. Việc song song trong cùng một repo
 
 - **Vì sao:** thông điệp chính là "nhiều việc cùng lúc", nhưng hai việc sửa file trong cùng thư mục hiện phải xếp hàng. Các công cụ cùng loại coi git worktree là thứ phải có.
-- **Trạng thái:** giai đoạn 1 code xong nhưng review bảo mật chưa cho gộp (29/12): repo lạ có `includeIf` trong cấu hình git chạy được mã ngoài sandbox khi tạo bản riêng (đã tái hiện). Đã sửa lượt một. Review lần hai (29/12) còn tìm ra một lỗi đua: tiến trình đang chạy trong sandbox ở cùng repo đổi `.git/commondir` ngay sau bước xét thì lệnh của nó chạy ngoài sandbox (đã tái hiện 8/8). Đã sửa lượt hai (30/12): trên macOS và Linux `git` chạy bằng bản cấu hình đã xét; các script tấn công của hai lượt review không còn chạy được lệnh. Review lần ba (30/12) xác nhận phần cấu hình đã đóng trên macOS, nhưng tìm ra ba lỗi nặng qua symlink trong `.git`: ghi ra file ngoài repo (dẫn tới chạy lệnh), xóa một thư mục ngoài repo, và chép file bị cấm đọc vào chỗ agent đọc được. Đã sửa lượt ba (30/12): `git` tạo bản riêng ở chỗ dựng của daemon rồi mới đổi tên sang repo; đổi lại, repo nằm ở ổ đĩa khác thư mục nhà bị từ chối trên macOS và Linux. Review lần bốn (30/12) xác nhận các lỗi trên đã đóng và không tìm ra đường mới nào chạy lệnh, xóa dữ liệu hay đọc bí mật ngoài repo; kết luận gộp được giai đoạn 1 để dùng nội bộ, còn năm điểm mức thấp đang sửa. Chưa đủ để phát hành: cần bước sandbox trên macOS, và chủ dự án đã chấp nhận 30/12 ("Bật cả Windows") rằng Windows không có lớp sandbox, chỉ có lớp xét rồi từ chối, giống mức quyền mà lệnh thường trên Windows vốn đã có. Chưa sang giai đoạn 2, chưa gộp cho tới khi một lượt review bảo mật không còn phát hiện nặng. Chủ dự án đồng ý 30/12 cho `git` của bản riêng chạy trong sandbox trên macOS; làm thành bước riêng sau khi sửa xong lượt ba, là điều kiện để phát hành tính năng. Chủ dự án duyệt giai đoạn 1 và 2 ("L1 chỉ giai đoạn 1 và 2, chưa nới MCP"), nhánh `worktree-l1-worktree`, plan `plans/2026-12-29-worktree.md`. Chốt: người dùng chọn chạy ở bản riêng, không tự động; bản riêng bắt đầu từ commit gần nhất; "Đưa về" đưa thay đổi vào thư mục chính ở dạng chưa commit; chỉ tự xóa bản chưa ai đụng.
+- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-worktree.md)): ô soạn có nút "Bản riêng", việc được hỏi trong một git worktree do daemon tạo ở `~/.deskpocket-wt` nên không phải chờ thư mục. Người dùng chọn, không bao giờ tự động; bản riêng bắt đầu từ commit gần nhất. Đang làm bước sandbox cho `git` của bản riêng trên macOS, rồi giai đoạn 2 (nút "Đưa về").
+- **Bảo mật:** qua bốn lượt review độc lập; ba lượt đầu tìm ra các đường chạy lệnh, xóa và đọc ngoài repo, đều đã đóng (script tấn công của cả bốn lượt không còn tái hiện). Daemon xét cấu hình của repo trước mọi lệnh `git`, từ chối repo có `include`, chương trình tự khai hay symlink ở chỗ nhạy cảm, và chạy `git` ở một chỗ dựng riêng rồi mới chuyển vào repo.
+- **Giới hạn đã chấp nhận:** Windows không có lớp sandbox, chỉ có lớp xét rồi từ chối (chủ dự án chốt 30/12: "Bật cả Windows"). Trên macOS và Linux, repo ở ổ đĩa khác thư mục nhà bị từ chối tạo bản riêng. Chưa đủ để phát hành cho người khác cho tới khi có bước sandbox trên macOS.
+- **Chờ chủ dự án xem:** `/clear` ở card bản riêng giữ câu mới trong chính bản riêng đó (chưa ai chốt); hạn mỗi bài trong `scripts/test.mjs` nới từ 120 lên 240 giây vì các bài của bản riêng chạy `git` thật.
 - **Chưa duyệt:** giai đoạn 3 và 4. Hai điểm chờ quyết sau khi dùng thử: card con có bản riêng không (đổi một luật ở UI-SPEC mục 3), và máy chủ `.mcp.json` đã đồng ý ở repo gốc có dùng luôn ở bản riêng không (nới một lớp bảo mật). [ARCHITECTURE.md](ARCHITECTURE.md) mục 2 ghi "Git worktree để sau".
 
 ### L2. Đưa phiên đang chạy ở terminal lên bàn
