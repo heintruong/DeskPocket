@@ -10,7 +10,7 @@
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
-//   backend.terminal.list(on) / open(on, session, cfg, desk)   sessions of the terminal, and one of them split off into a card
+//   backend.terminal.list(on) / open(on, session, cfg, desk)   Claude Code sessions, and one of them split off into a card
 //   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
 //   backend.reveal(card, path)                 show that file in the machine's file manager
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
@@ -170,7 +170,7 @@ const closed = {
   texts: async on => boxOf(on).map(({ id, cards }) => ({ id, texts: branchTexts(cards.map(x => x.data)) })),
 };
 
-// sessions of the terminal, for the first tab only (the other one shows the empty list)
+// Claude Code sessions, for the first tab only (the other one shows the empty list)
 const MIN = 60000, TERM = [
   ['Sửa lỗi đăng nhập bị lặp trên Safari', '~/Projects/website', 4, 'idle', [['Trang đăng nhập cứ quay lại chính nó trên Safari, tìm giúp nguyên nhân', 'Cookie `session` thiếu `SameSite=None`, nên Safari bỏ nó khi quay về từ trang OAuth.\n\n- Chỗ đặt cookie: `auth/callback.ts`\n- Chrome vẫn chạy vì còn cookie cũ'], ['Sửa đi, nhớ thêm test', 'Đã sửa và thêm một ca test cho đường quay về. Cả bộ test **qua hết**.']]],
   ['Viết lại README cho người mới', '~/Projects/deskpocket', 12, 'busy', [['Đọc README rồi nói chỗ nào người mới dễ vướng', 'Có ba chỗ: thiếu bước cài Node, lệnh chạy nằm quá xa phía dưới, và chưa nói cổng mặc định.']]],
@@ -181,7 +181,7 @@ const MIN = 60000, TERM = [
 const terminal = {
   async list(on) { await sleep(250); return on === 'claude' ? TERM.map(({ turns, ...x }) => x) : []; },
   async open(on, session, cfg, desk) {
-    await sleep(300); const x = TERM.find(x => x.id === session); if (!x) throw new Error('Phiên này không còn ở terminal nữa.');
+    await sleep(300); const x = TERM.find(x => x.id === session); if (!x) throw new Error('Phiên này không còn nữa.');
     desk.returned(desk.restore({ id: 'd' + ++seq, type: 'work', status: 'done', title: x.name, origin: { from: x.status === 'busy' ? 'terminal-busy' : x.status ? 'terminal-open' : 'terminal', turn: `${x.id}-${x.turns.length - 1}` }, cfg: { ...cfg, mode: 'ask', folder: x.folder },
       turns: x.turns.map(([text, body], i) => ({ id: `${x.id}-${i}`, text, body, state: 'done', atts: [], logs: [], events: [], lists: [] })) }, { on }));
   },

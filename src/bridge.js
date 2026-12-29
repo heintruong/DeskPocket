@@ -29,9 +29,9 @@ const CODES = {
   'closed-shut': 'Không ghi được file Đã đóng nên chưa cất card này. Card vẫn ở trên bàn.',
   'closed-big': 'Nhánh này quá lớn nên không cất một lần được. Hãy đóng từng card con trước.',
   'closed-stuck': 'Không lưu được một card của nhánh này nên chưa cất. Card vẫn ở trên bàn.',
-  'term-gone': 'Phiên này không còn ở terminal nữa.',
-  'term-empty': 'Phiên này chưa có câu nào làm xong nên chưa đưa lên bàn được. Hãy thử lại khi Claude ở terminal trả lời xong.',
-  'term-fail': 'Không đọc được phiên ở terminal. Hãy thử lại.',
+  'term-gone': 'Phiên này không còn nữa.',
+  'term-empty': 'Phiên này chưa có câu nào làm xong nên chưa đưa lên bàn được. Hãy thử lại khi Claude trả lời xong ở bên đó.',
+  'term-fail': 'Không đọc được phiên Claude Code. Hãy thử lại.',
   'made-none': 'Card này không còn giữ file đó nữa.',
   'made-gone': 'File không còn ở chỗ cũ.',
   'made-open': 'Máy không mở được trình quản lý file.',
@@ -62,7 +62,7 @@ const flying = new Map();  // id tài khoản → bố cục đang gửi
 const read = new Map();    // id tài khoản → mã về bản lưu mà người dùng đã bấm "Đã hiểu"
 const shut = new Map();    // id tài khoản → kho "Đã đóng" của bàn đó, như daemon báo
 const coming = new Map();  // mục đang nhờ mở lại ở trang này → bàn của nó: nhánh về đủ thì đưa vào tầm nhìn
-const landing = new Set(); // card đưa lên từ terminal mà `restore` tới sau `ok`: về thì đưa vào tầm nhìn
+const landing = new Set(); // card tách từ một phiên Claude Code mà `restore` tới sau `ok`: về thì đưa vào tầm nhìn
 const boxNotes = new Map(), boxRead = new Map(); // như `notes`, `read`, cho file kho "Đã đóng"
 const notes = new Map();   // id tài khoản → mã về bản lưu mà người dùng cần biết (src/desks.js, `notice`)
 
@@ -371,7 +371,7 @@ export const backend = {
     forget: (on, item) => post({ t: 'forget', acct: on, item }), // `item` null: dọn hết
     texts: on => post({ t: 'closed-texts', acct: on }).then(m => m.list ?? []), // chữ để tìm: [{id, texts}]
   },
-  /** Phiên Claude Code ở terminal của tab: chọn một phiên thì một card tách ra từ nó lên bàn, terminal dùng tiếp được. */
+  /** Phiên Claude Code của tab, ở terminal hay app Claude: chọn một phiên thì một card tách ra từ nó lên bàn, phiên gốc dùng tiếp được. */
   terminal: {
     list: async on => (await post({ t: 'term-list', acct: on })).list ?? [], // [{id, name, folder, at, status}], mới nhất trước; `status` có: phiên đang mở
     async open(on, session, cfg) {

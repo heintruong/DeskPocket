@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm trong "Đã đóng", phiên ở terminal, bản riêng (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm trong "Đã đóng", phiên Claude Code, bản riêng (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -211,20 +211,20 @@ try {
   await clickOn(`document.querySelector('.menu.shut [data-do=reopen]')`); await sleep(1200);
   check('Mở lại đưa cả nhánh về bàn', await ev(`document.querySelectorAll('.card.work').length>=2&&document.querySelector('#tb-closed').hidden`));
 
-  /* phiên ở terminal: chọn bằng bàn phím, card lên bàn kèm ghi chú chỗ tách */
+  /* phiên Claude Code: chọn bằng bàn phím, card lên bàn kèm ghi chú chỗ tách */
   const cards = await ev(`document.querySelectorAll('.card.work').length`);
   await clickOn(`document.querySelector('#tb-new')`); await sleep(400);
   await clickOn(`document.querySelector('#cterm')`);
-  await until(`!!document.querySelector('.menu.term .mi')`, 'danh sách phiên ở terminal'); await sleep(400);
-  await shot('12-terminal-sang');
+  await until(`!!document.querySelector('.menu.term .mi')`, 'danh sách phiên Claude Code'); await sleep(400);
+  await shot('12-phien-sang');
   await type('readme'); await sleep(200);
   check('Lọc phiên theo tên', (await ev(`document.querySelectorAll('.menu.term .mi').length`)) === 1);
   await key('Enter', 'Enter', 13);
-  await until(`document.querySelectorAll('.card.work').length===${cards + 1}`, 'card từ terminal'); await sleep(900);
+  await until(`document.querySelectorAll('.card.work').length===${cards + 1}`, 'card từ phiên Claude Code'); await sleep(900);
   check('Đưa phiên lên bàn: ô soạn đóng, card có ghi chú chỗ tách', await ev(`!document.querySelector('#composer').classList.contains('on')&&!!document.querySelector('.card .split')`));
-  await shot('13-card-terminal-sang');
+  await shot('13-card-phien-sang');
   await clickOn(`document.querySelector('#theme')`); await sleep(700);
-  await shot('14-card-terminal-toi');
+  await shot('14-card-phien-toi');
 
   /* bản riêng: đang ở chế độ tối, xong thì chụp lại ở chế độ sáng */
   const n = await ev(`document.querySelectorAll('.card.work').length`), chip = `document.querySelector('.card.work .fold span~span')`;
