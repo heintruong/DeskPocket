@@ -11,7 +11,7 @@ import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, is
 import { createLive, connect, probe, wireInput } from './live.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
-import { initPanel, togglePanel, drawAccount } from './panel.js';
+import { initPanel, togglePanel, drawAccount, setNotify } from './panel.js';
 import { md } from './md.js';
 import { last, enqueue, claim, resumable } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
@@ -879,11 +879,25 @@ let cutting=false; // inside desk.lost
 const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
 function tellAway(c,was){
  const k=!cutting&&notify.shouldNotify(was,c.status,notifyNow());
+ const m=!cutting&&tipOn()&&notify.shouldNotify(was,c.status,{away:notify.away(),on:true,kinds:EVERY});if(m)missed.add(m);
  // a dialog is open (picking a folder…): changing desk under it would send what you are writing to another desk
  if(k)notify.show(k,c.id,nameOf(c),()=>{if(!alive(c)||$('dialog[open]:not(#panel)'))return;togglePanel(false);closeModal();showDesk(c.desk);goTo(c);select([c.id])});
 }
 // back at the app: what still hangs there goes. A little later, because a click on a notification also brings the window back and must land first
-for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>notify.away()||notify.clear(),300));
+for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>{if(!notify.away()){notify.clear();drawTip()}},300));
+// notifications are off and something happened while you were away: once you are back, offer to switch them on. Until you answer, then never again
+const EVERY={need:true,error:true,done:true},missed=new Set(); // the kinds you would have been told about
+const MISSED={need:'Có việc chờ bạn duyệt',error:'Có việc gặp lỗi',done:'Có việc đã xong'};
+const tipOn=()=>notify.canTip({tip:settings.notifyTip,on:settings.notify.on,permission:notify.permission()});
+function drawTip(){const k=tipOn()&&notify.topNews(missed);if(k)$('#tip span').textContent=`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`;$('#tip').hidden=!k}
+onChange((_,p)=>('notify' in p||'notifyTip' in p)&&drawTip());
+$('#tip i').innerHTML=I.bell;
+{const [no,yes]=$('#tip').querySelectorAll('button');
+ no.onclick=()=>{set({notifyTip:false});toast('Muốn bật sau thì vào Cài đặt → Thông báo.')};
+ yes.onclick=async()=>{const p=await setNotify(true,EVERY); // the browser asks now
+  if(p==='granted')toast('Đã bật thông báo. Chọn loại muốn nhận trong Cài đặt.');
+  else if(p==='denied')toast('Trình duyệt đang chặn thông báo.',{label:'Xem cách mở',run:()=>togglePanel(true,'notify')});
+  else toast('Chưa bật thông báo. Muốn bật thì vào Cài đặt → Thông báo.')}}
 function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
 function goTo(c){ // every way to a card ends here: the search, G, the strip, a notification
  if(!alive(c))return;unfoldFor(c);agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);

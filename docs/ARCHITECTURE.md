@@ -95,7 +95,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | `src/attach.js` | File đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên, lời cho mã lỗi (`SAY`) | Không biết card, không import lit-html (cầu nối và test Node cũng dùng) |
 | `src/att-view.js` | Thẻ của file đính kèm và hộp xem ảnh lớn | Chỉ vẽ |
 | `src/live.js` | Card Trình duyệt: tab nào thuộc card nào, mức hình, nối với tiện ích (`extension/`), đổi chuột và phím thành tin | Không import gì, không vẽ, không biết tên công cụ nào. `app.js` đưa hàm vào qua `createLive` |
-| `src/notify.js` | Khi nào báo (`shouldNotify`, `lostNews`), tiêu đề tab (`tabTitle`), lớp mỏng bọc `Notification` của trình duyệt | Không biết card hay cài đặt, không import gì. Trong `app.js`, thông báo của card chỉ bắn từ `render`, thông báo mất kết nối chỉ từ `desk.lost` |
+| `src/notify.js` | Khi nào báo (`shouldNotify`, `lostNews`), khi nào gợi ý bật (`canTip`, `topNews`), tiêu đề tab (`tabTitle`), lớp mỏng bọc `Notification` của trình duyệt | Không biết card hay cài đặt, không import gì. Trong `app.js`, thông báo của card chỉ bắn từ `render`, thông báo mất kết nối chỉ từ `desk.lost` |
 | `src/ui.js` | Icon, `$`, `esc`, `chip`, `toast` | |
 | `src/widgets.js`, `src/widgets/` | Tiện ích trên bàn (mục dưới) | Không đụng card |
 | `src/app.js` | Phần nối tất cả: `desk` API, `render`, thêm và đóng card, ghim (`attach`, `autoPin`, `pin`), bảng nút `ACT`, kéo và camera, thu phóng, ô soạn, dải "Việc của bạn", khung chi tiết, tab | |

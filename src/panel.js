@@ -80,8 +80,8 @@ export function initPanel(h) {
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); togglePanel(false); }
   }, true);
   el.addEventListener('close', () => { if (!open() && el.contains(document.getElementById('toast'))) closed(); }); // the browser closed it by itself
-  // redrawn when a setting changed, here or elsewhere; not while you drag the volume or type a character's name, nor for what a widget stores
-  onChange((_, patch) => { if (!('volume' in patch || 'characters' in patch || 'widgets' in patch)) render(); });
+  // redrawn when a setting changed, here or elsewhere; not while you drag the volume or type a character's name, nor for what a widget stores, nor under the browser's question (notifyTip)
+  onChange((_, patch) => { if (!('volume' in patch || 'characters' in patch || 'widgets' in patch || 'notifyTip' in patch)) render(); });
 }
 
 const open = () => !!el?.open;
@@ -124,10 +124,13 @@ function renderAcct() {
   if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); }
   lock();
 }
-// The switch is on only when the browser agrees; it is asked here, on your click, and nowhere else.
-async function setNotify(on) {
+/** The switch is on only when the browser agrees; it is asked here, on your click, and nowhere else: from the switch, or from the offer on the desk
+ *  (drawTip in src/app.js), which brings the `kinds` to switch on with it. Either one answers the offer for good. → the permission afterwards */
+export async function setNotify(on, kinds) {
+  set({ notifyTip: false });
   if (on) on = await askPermission() === 'granted', refused = !on;
-  set({ notify: { ...settings.notify, on } });
+  set({ notify: { ...settings.notify, ...(on && kinds), on } });
+  return permission();
 }
 function askLive() {
   liveIs = null; render();

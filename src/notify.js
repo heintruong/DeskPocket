@@ -12,6 +12,12 @@ export const shouldNotify = (prev, next, { away, on, kinds }) => away && on && p
  *  It goes with the kind "Lỗi". silent: you know already (DeskPocket was opened in another tab). */
 export const lostNews = (stopped, { away, on, kinds, silent }) => away && on && kinds.error && !silent ? (stopped ? `${stopped} việc đang làm đã dừng` : '') : null;
 
+/** May the page offer to switch notifications on? tip: the offer was not answered yet; on: the switch. Not when the browser has none or blocks them: the button could do nothing. */
+export const canTip = ({ tip, on, permission }) => tip && !on && (permission === 'default' || permission === 'granted');
+
+/** Of the kinds you missed while you were away (a Set), the one worth naming, or null. */
+export const topNews = kinds => ['need', 'error', 'done'].find(k => kinds.has(k)) ?? null;
+
 /** need: cards that need you; fresh: finished ones you have not looked at (not those you stopped). One number for both, the way other sites count what waits for you. */
 export const tabTitle = (base, need, fresh) => (need + fresh ? `(${need + fresh}) ` : '') + base;
 
