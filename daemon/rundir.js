@@ -56,13 +56,13 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 
 /**
  * Xóa thư mục tạm của những daemon đã chết mà chưa kịp dọn. Chỉ đụng thư mục thật, của chính người dùng này, đúng tên `dp-<pid>-<6 ký tự>`,
- * và `pid` không còn chạy: daemon khác đang mở thì để yên. @param {string} [tmp]
+ * và `pid` không còn chạy: daemon khác đang mở thì để yên. @param {string} [tmp] @param {string} [head] chữ đầu của tên; `.git` cho `stand` của daemon/apart.js
  */
-export function sweep(tmp = os.tmpdir()) {
+export function sweep(tmp = os.tmpdir(), head = 'dp') {
   /** @type {string[]} */ let names = [];
   try { names = fs.readdirSync(tmp); } catch {}
   for (const n of names) {
-    const pid = /^dp-(\d+)-[A-Za-z0-9]{6}$/.exec(n)?.[1], p = path.join(tmp, n);
+    const pid = n.startsWith(head + '-') && /^(\d+)-[A-Za-z0-9]{6}$/.exec(n.slice(head.length + 1))?.[1], p = path.join(tmp, n);
     if (!pid || alive(Number(pid))) continue;
     remove(p);
   }

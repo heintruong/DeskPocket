@@ -8,7 +8,7 @@ import { md, blocks, reveal, logText } from './md.js';
 import { last, resumable } from './turns.js';
 import { lineDiff } from './artifact.js';
 import { artChips, worked, todoRows, progOut } from './beside.js';
-import { label, modeTitle, risky, folderName } from './controls.js';
+import { label, modeTitle, risky, folderName, homeOf, branchName, copyTitle } from './controls.js';
 import { attsTpl, shotsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -45,7 +45,9 @@ export function foot(c){
   <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}${risky('mode',c.cfg.mode)}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${c.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
-export const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
+export const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.apart?copyTitle(c.apart,c.cfg.folder):c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(homeOf(c)))}</span>${c.apart?`${I.branch}<span>${esc(branchName(c.apart))}</span>`:''}</div>`;
+// only on the card you asked for, until its second turn: after that you know
+const notHere=c=>c.apart?.dirty&&!c.parent&&c.turns.length<2?`<div class="sum">Bản riêng lấy từ commit gần nhất, không có ${c.apart.dirty} file chưa commit.</div>`:'';
 const headBtns=c=>`${c.type==='work'?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Đóng">${I.close}</button>`;
 // what a line says: logText (src/md.js)
 const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':'✕⊘'.includes(l[0])?'bad':''}">${reveal(logText(l))}</div>`;
@@ -179,6 +181,6 @@ export const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
 // Is its Tiến độ card on the desk? Only once there is something to see there. A lit part, so the box keeps the keyboard focus
 const progTick=c=>worked(c)?html`<label class="tick" title="Hiện card Tiến độ trên bàn"><input type="checkbox" data-act="prog" .checked=${cards.has(c.pins?.progress)}>Tiến độ</label>`:nothing;
 export const workTpl=c=>html`<div class="head">${unsafeHTML(stChip(c.status)+(c.ref?chip('id',reveal(c.ref)):'')+folderChip(c)+'<span class="sp"></span>')}${progTick(c)}${unsafeHTML(headBtns(c))}</div>
-  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
+  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${notHere(c)}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
 export const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span><span class="sp"></span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
 export const diffRows=(ls,out=esc)=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${out(l.t)}</div>`).join('');
