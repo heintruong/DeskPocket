@@ -104,7 +104,8 @@ function json(res, code, body) {
 
 /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {string} who xem `createPages` @param {(page: string) => void} live gửi tin `remote` cho trang vừa vào */
 function events(req, res, door, who, live) {
-  const page = pages.join((m) => send(res, m.t === 'remote' ? { ...m, side: door.side } : m), who);
+  const page = pages.join((m) => send(res, m.t !== 'remote' ? m : door.side === 'local' ? { ...m, side: 'local' }
+    : { ...m, side: 'remote', devices: m.devices.map((/** @type {any} */ { from, ...d }) => d) }), who);
   if (!page) return json(res, 503); // `EventSource` không cho trang thấy mã này: trang hỏi lại bằng `POST /msg` và nhận `pages-full`
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   send(res, { t: 'welcome', version: VERSION, page, accounts: accounts.list(), auto: accounts.auto(), ext: path.join(ROOT, 'extension') }); // `ext`: chỗ của tiện ích trên máy này, để trang đưa cho người dùng chép

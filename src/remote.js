@@ -33,6 +33,8 @@ export function wish(link, nets, pick, typed, p) {
 export const canPair = link => link.state === 'on' || link.state === 'net-gone' && !!link.https;
 /** Điện thoại phải ở đâu thì mở được đường dẫn của mã. Địa chỉ HTTPS của `tailscale serve` cũng chỉ có trong mạng Tailscale. */
 export const reach = url => { const u = new URL(url); return u.protocol === 'https:' && !u.hostname.endsWith('.ts.net') ? 'Điện thoại phải vào được địa chỉ dưới đây.' : 'Điện thoại phải đang ở trong cùng mạng Tailscale.'; };
+/** Hai máy cùng tên thì phân biệt bằng lúc ghép và chỗ ghép. */
+export const origin = d => `Ghép ${new Date(d.at).toLocaleString('vi', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })} · ${d.from ? `từ ${d.from}` : 'qua HTTPS'}`;
 /** Thời gian còn lại của mã, "4:59". */
 export const clock = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -110,8 +112,8 @@ export function createRemotePage({ remote, toast, changed }) {
     </div></div>`;
   };
   const devRows = () => link.devices.length ? html`<ul class="devs">${link.devices.map(d => { const sure = armed?.id === d.id; return html`<li><i class=${d.live ? 'up' : ''}></i>
-      <div><b>${d.name}</b><small>${d.live ? 'Đang mở bàn này' : `Thấy lần cuối ${ago(d.seen, Date.now(), 'vừa xong')}`}</small></div>
-      <button class=${'btn' + (sure ? ' sure' : '')} ?disabled=${busy} aria-label=${sure ? `Bấm lần nữa để gỡ ${d.name}` : `Gỡ ${d.name}`} @click=${() => drop(d)}>${sure ? 'Bấm lần nữa' : 'Gỡ'}</button></li>`; })}</ul>
+      <div><b>${d.name}</b><small>${d.live ? 'Đang mở bàn này' : `Thấy lần cuối ${ago(d.seen, Date.now(), 'vừa xong')}`}</small><small>${origin(d)}</small></div>
+      <button class=${'btn' + (sure ? ' sure' : '')} ?disabled=${busy} aria-label=${`${sure ? 'Bấm lần nữa để gỡ' : 'Gỡ'} ${d.name}. ${origin(d)}`} @click=${() => drop(d)}>${sure ? 'Bấm lần nữa' : 'Gỡ'}</button></li>`; })}</ul>
       <p class="hint">Gỡ thì thiết bị rời bàn ngay. Muốn vào lại phải quét mã mới. Tắt Kết nối thì danh sách này vẫn được giữ.</p>` : html`<p class="hint">Chưa có thiết bị nào.</p>`;
 
   function draw() {

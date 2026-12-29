@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 globalThis.document ??= { createTreeWalker() {}, createComment() {}, querySelector() {}, addEventListener() {} }; // lit-html và src/controls.js đụng tới lúc nạp
 globalThis.addEventListener ??= () => {};
-const { httpsOf, netOf, clock, wish, canPair, reach } = await import('../src/remote.js');
+const { httpsOf, netOf, clock, wish, canPair, reach, origin } = await import('../src/remote.js');
 
 for (const [typed, https] of [['', null], ['  ', null], ['https://mac.tail1234.ts.net', 'https://mac.tail1234.ts.net'], [' https://desk.example.com/ ', 'https://desk.example.com'], ['https://desk.example.com:8443', 'https://desk.example.com:8443']])
   assert.deepEqual(httpsOf(typed), { https }, typed);
@@ -32,4 +32,7 @@ for (const [state, https, ok] of [['on', null, true], ['on', 'https://a.b', true
 assert.match(reach('http://100.101.102.103:5181/#x'), /Tailscale/);
 assert.match(reach('https://mac.tail1234.ts.net/#x'), /Tailscale/);
 assert.doesNotMatch(reach('https://desk.example.com/#x'), /Tailscale/);
+const at = new Date(2026, 11, 30, 2, 5).getTime(); // giờ của máy này
+assert.match(origin({ at, from: '100.64.0.9' }), /^Ghép (?=.*02:05)(?=.*30).* · từ 100\.64\.0\.9$/);
+assert.match(origin({ at, from: null }), / · qua HTTPS$/);
 console.log('remote-test: ok');

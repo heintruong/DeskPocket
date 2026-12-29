@@ -28,7 +28,7 @@ export function createHome({ rows, frames, tail, sprite, shifted, resume, known 
   const input = () => head.querySelector('input');
 
   const drawHead = need => render(html`
-    <div class="hs1"><label class="hq">${unsafeHTML(I.search)}<input type="search" placeholder="Tìm theo tên, thư mục, nội dung" aria-label="Tìm card" enterkeyhint="search" spellcheck="false" autocomplete="off"
+    <div class="hs1"><label class="hq">${unsafeHTML(I.search)}<input type="search" placeholder="Tìm theo tên, nội dung" aria-label="Tìm card" enterkeyhint="search" spellcheck="false" autocomplete="off"
         @input=${e => { clearTimeout(timer); timer = setTimeout(() => { q = e.target.value.trim(); draw(); list.scrollTop = 0; }, WAIT); }} @keydown=${e => { if (e.key === 'Enter' && !e.isComposing) e.target.blur(); }}></label>
       <button class="ico" aria-label="Thứ tự của danh sách" aria-haspopup="true" aria-expanded="false" @click=${e => pickMenu(e.currentTarget, 'Thứ tự', ORDER, mine().by, by => keep({ by }))}>${unsafeHTML(I.sort)}</button></div>
     <div class="seg" role="group" aria-label="Lọc">${FILTERS.map(([k, label]) => html`<button class=${k === filter ? 'on' : ''} aria-pressed=${k === filter}

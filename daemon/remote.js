@@ -71,7 +71,7 @@ export function createRemote({ store, port, main, emit, link, listen, nets = () 
 
   const direct = () => addr && `http://${addr}:${port}`;
   const live = (/** @type {string} */ id) => [...held.values()].some((h) => h.id === id && h.live);
-  const view = () => ({ t: 'remote', on, addr, https, port, state, devices: devices.map(({ hash, from, ...d }) => ({ ...d, live: live(d.id) })) });
+  const view = () => ({ t: 'remote', on, addr, https, port, state, devices: devices.map(({ hash, ...d }) => ({ ...d, live: live(d.id) })) });
   const tell = () => emit(view());
   /** Quá 90 ngày thì thôi: `Max-Age` của cookie chỉ là lời dặn cho trình duyệt. */
   const fresh = () => (devices = devices.filter((d) => now() - d.at < DEVICE_LIFE));

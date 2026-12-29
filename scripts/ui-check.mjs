@@ -236,6 +236,10 @@ try {
   await until(`document.querySelectorAll('#home .hs').length>=2&&!!document.querySelector('#home .hr')`, 'danh sách chia theo khung'); await sleep(1200);
   check('Điện thoại: danh sách chia theo khung, không tràn ngang', await ev(`document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('#home .hr')].every(r=>r.getBoundingClientRect().right<=innerWidth+1)`), await ev(`[...document.querySelectorAll('#home .hs')].map(s=>s.innerText.replace(/\\s+/g,' ')).join(' · ')`));
   await both('10-dt-danh-sach');
+  await size(360, 740, true); await sleep(400);
+  const room = await ev(`(()=>{const i=document.querySelector('.hq input'),c=document.createElement('canvas').getContext('2d'),s=getComputedStyle(i);c.font=s.fontWeight+' '+s.fontSize+' '+s.fontFamily;return [Math.ceil(c.measureText(i.placeholder).width),i.clientWidth]})()`);
+  check('Điện thoại 360px: chữ gợi ý ô tìm không bị cắt', room[0] + 24 < room[1], room.join(' trong ') + 'px'); // chừa chỗ cho nút xóa và phông khác của Windows
+  await both('23-dt-360'); await size(375, 812, true); await sleep(400);
 
   const job = 'chạy lệnh cần dịch vụ khác trên máy';
   await clickOn(`document.querySelector('#ctext')`); await type(job); await sleep(400);
@@ -317,6 +321,9 @@ try {
   await ev(`document.documentElement.dataset.mode==='light'||document.querySelector('#theme').click()`); await sleep(500);
   await clickOn(add); await until(`!!document.querySelector('.pairbox .qr path')`, 'mã QR lần hai'); await shot('15-ma-qr-sang');
   await until(`document.querySelectorAll('.devs li').length===2`, 'thiết bị thứ hai');
+  const devs = await ev(`[...document.querySelectorAll('.devs li')].map(l=>l.innerText.replace(/\\s+/g,' '))`);
+  check('Kết nối: hai thiết bị cùng tên vẫn phân biệt được', devs[0] !== devs[1] && devs.every(t => /Ghép .*từ 100\./.test(t)), devs.join(' | '));
+  await ev(`document.querySelector('.devs').scrollIntoView({block:'center'})`); await sleep(300); await both('22-thiet-bi');
   await ev(`[...document.querySelectorAll('.link .guide')].forEach(d=>{d.open=true});document.querySelector('.link .guide').scrollIntoView()`); await sleep(400); await both('16-huong-dan');
   await ev(`[...document.querySelectorAll('.link .guide')].at(-1).scrollIntoView({block:'end'})`); await sleep(300);
   check('Kết nối: hướng dẫn HTTPS nói không trỏ proxy vào cổng chính', await ev(`[...document.querySelectorAll('.link .guide')].at(-1).innerText.includes('Không bao giờ trỏ proxy vào cổng chính')`));

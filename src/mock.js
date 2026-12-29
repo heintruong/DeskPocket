@@ -236,7 +236,7 @@ const remote = {
   async pair() {
     if (!link.on) no('remote-off', 'Kết nối chưa bật.');
     if (link.devices.length >= MAX_DEVICES) no('remote-full', `Đã đủ ${MAX_DEVICES} thiết bị. Gỡ bớt một thiết bị rồi thêm lại.`);
-    clearTimeout(joining); joining = setTimeout(() => relink({ devices: [...link.devices, { id: uuid(), name: 'iPhone', at: Date.now(), seen: Date.now(), live: true }] }), 4000);
+    clearTimeout(joining); joining = setTimeout(() => relink({ devices: [...link.devices, { id: uuid(), name: 'iPhone', from: link.https ? null : `100.101.102.${110 + link.devices.length}`, at: Date.now(), seen: Date.now(), live: true }] }), 4000);
     return { url: `${link.https ?? `http://${link.addr}:${link.port}`}/#ma-ghep-thu`, until: Date.now() + 300000 };
   },
   async drop(id) { relink({ devices: link.devices.filter(d => d.id !== id) }); },
