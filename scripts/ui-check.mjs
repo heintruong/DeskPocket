@@ -49,7 +49,8 @@ try {
   run(process.execPath, ['daemon/server.js', '--port', String(appPort)], { PATH: E.PATH, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, TMP: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
     ...(process.platform === 'win32' && { SystemRoot: E.SystemRoot, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }) });
   await up(`http://localhost:${appPort}/`, 'daemon');
-  run(browser, ['--headless=new', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', 'about:blank']);
+  // Edge tự đăng nhập tài khoản của máy vào hồ sơ trống rồi đồng bộ tiện ích về; một tiện ích mở tab riêng, tab thử bị ẩn và thôi vẽ khung hình (30/12)
+  run(browser, ['--headless=new', '--disable-sync', '--disable-extensions', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', 'about:blank']);
   const tab = (await (await up(`http://127.0.0.1:${bugPort}/json/list`, 'trình duyệt')).json()).find(t => t.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('không nối được cổng gỡ lỗi')); });
@@ -81,10 +82,10 @@ try {
   // Xét từng khung hình ngay trong trang rồi trả luôn tọa độ: đo xong mới hỏi lại vị trí thì nó đã dời, và cú bấm rơi vào nút bên cạnh
   const STILL = 250;
   const still = async sel => {
-    const p = await ev(`new Promise((ok,no)=>{const t0=performance.now();let e0,k0,at;(function look(){try{
+    const p = await ev(`new Promise((ok,no)=>{setTimeout(ok,20000);let e0,k0,at;(function look(){try{
       const e=${sel},r=e?.getBoundingClientRect(),x=r&&r.left+r.width/2,y=r&&r.top+r.height/2,t=e&&document.elementFromPoint(x,y),k=t&&e.contains(t)?[r.left,r.top,r.width,r.height].join():'',now=performance.now();
       if(!k||e!==e0||k!==k0){e0=e;k0=k;at=now}else if(now-at>=${STILL})return ok([x,y]);
-      if(now-t0>20000)return ok(null);requestAnimationFrame(look)}catch(e){no(e)}})()})`);
+      requestAnimationFrame(look)}catch(e){no(e)}})()})`);
     if (!p) throw new Error('chờ quá lâu: bấm được: ' + sel);
     return p;
   };
