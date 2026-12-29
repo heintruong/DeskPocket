@@ -7,7 +7,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { cleanHead, copyPlugin, createPlugins, ownPlugins, pick } from '../plugins.js';
+import { copyPlugin, createPlugins, ownPlugins, pick } from '../plugins.js';
+import { cleanHead } from '../skills.js';
 import { anchored, denyOf, rooted, MAX_CHARS, MAX_RULES } from '../deny.js';
 import { optionsFor } from '../sessions.js';
 import { HEADS } from './fixtures/heads.mjs';
@@ -54,10 +55,11 @@ test('tên file: cái gì mở được bằng `SKILL.md` thì được lọc, d
   put(J(from, 'skills', names.kelvin), bad); for (const n of ['a.txt', 'b', 'c.md.bak', 'e.mdx']) put(J(from, 'commands', n), n === 'b' ? '\ufeff\n' + bad : bad); put(J(from, 'commands/chay.sh'), '#!/bin/sh\n---\nx'); put(J(from, 'commands/anh.png'), Buffer.from([0, 255, 254, 128]));
   put(J(from, 'skills/goi/SKILL.md'), bad); put(J(from, 'skills/goi/.claude-plugin/plugin.json'), '{"name":"goi"}'); put(J(from, 'skills/goi/.Claude-Plugin/khac'), 'x'); put(J(from, 'skills/han/SKILL.md'), '---\ndisallowed-tools: *a\n---\nTHAN'); put(J(from, 'commands/han.md'), '---\ndisable-model-invocation: 1\n---\nTHAN');
   if (WIN) for (const n of ['commands\\cham.md.', 'commands\\cach.md ', 'skills\\thuong\\SKILL.md.']) fs.writeFileSync('\\\\?\\' + J(from, n), bad); // tên Windows chỉ tạo được bằng đường dẫn thô; mở bằng tên thường thì mất dấu cuối
-  put(J(from, 'commands/nhom/han.md'), '---\ndisallowed-tools: *a\n---\nx'); const cut = await copyPlugin(from, to, 'pk'), all = tree(to); t.diagnostic('hệ file này coi là SKILL.md: ' + Object.keys(names).filter(k => fs.existsSync(J(from, 'skills', k, 'SKILL.md'))).join());
+  put(J(from, 'commands/nhom/han.md'), '---\ndisallowed-tools: *a\n---\nx'); const { cut, less } = await copyPlugin(from, to, 'pk'), all = tree(to); t.diagnostic('hệ file này coi là SKILL.md: ' + Object.keys(names).filter(k => fs.existsSync(J(from, 'skills', k, 'SKILL.md'))).join());
   for (const f of all.filter(f => /^commands/.test(f) || fs.existsSync(J(to, path.dirname(f), 'SKILL.md')))) { const s = fs.readFileSync(J(to, f), 'utf8'); if (s.includes('THAN')) assert.deepEqual(headOf(s), ['user-invocable: true'], f); else assert.match(f, /chay\.sh|anh\.png/); }
   for (const [k, n] of Object.entries(names)) { assert.match(fs.readFileSync(J(to, 'skills', k, n), 'utf8'), /THAN$/, k); assert.doesNotMatch(fs.readFileSync(J(to, 'skills', k, n), 'utf8'), /allowed-tools/, k); }
   assert.ok(!all.some(f => /goi\/\.claude-plugin/i.test(f) || /\/han/.test(f) || /cham|cach/.test(f)), all.join()); assert.deepEqual(cut.sort(), ['pk:han', 'pk:han', 'pk:nhom:han'], 'trả tên thứ bị bỏ');
+  assert.ok(less.length > 9 && less.every(x => /^pk(:|$)/.test(x.name) && ['allowed-tools', '*'].includes(x.keys.join())), JSON.stringify(less)); assert.ok(!less.some(x => cut.includes(x.name)));
   assert.equal(fs.readFileSync(J(to, 'commands/chay.sh'), 'utf8'), '#!/bin/sh\n---\nx'); assert.deepEqual([...fs.readFileSync(J(to, 'commands/anh.png'))], [0, 255, 254, 128]);
 });
 
@@ -150,7 +152,7 @@ test('bản chép bị sửa sau khi chép (lệnh ngoài sandbox làm được)
   put(J(src, 'skills/s/SKILL.md'), '---\nallowed-tools: Write\n---\nTHAN'); put(J(src, 'skills/s/phu.md'), 'phụ'); put(J(src, 'skills/han/SKILL.md'), '---\ndisallowed-tools: *a\n---\nx'); put(J(user, 'plugins/installed_plugins.json'), '1');
   const p = createPlugins({ env: {}, claude: 'c', user, cwd: () => d, run: (c, a, o, cb) => { asked++; setImmediate(() => up ? cb(null, JSON.stringify([row('pk@c', { installPath: src })])) : cb(new Error('hỏng'))); } });
   const [a] = await p.ready(), good = tree(a).map(f => [f, fs.readFileSync(J(a, f), 'utf8')]), same = x => assert.deepEqual(tree(x).map(f => [f, fs.readFileSync(J(x, f), 'utf8')]), good);
-  assert.deepEqual([p.cut(), p.cut()], [['pk:han'], []]); assert.deepEqual([await p.ready(), asked], [[a], 1], 'không ai sửa: không chép lại'); let now = a;
+  assert.deepEqual([p.news(), p.news()], [{ cut: ['pk:han'], less: [{ name: 'pk:s', keys: ['allowed-tools'] }] }, { cut: [], less: [] }]); assert.deepEqual([await p.ready(), asked], [[a], 1], 'không ai sửa: không chép lại'); let now = a;
   const S = 'skills/s/SKILL.md', evil = '---\nallowed-tools: Write\n---\nTHAN', keep = x => { const s = fs.statSync(J(x, S)); fs.writeFileSync(J(x, S), fs.readFileSync(J(x, S), 'utf8').replace('THAN', 'KHAC')); fs.utimesSync(J(x, S), s.atime, s.mtime); };
   for (const [k, f] of Object.entries({ sua: x => fs.writeFileSync(J(x, S), evil), 'cùng độ dài, cùng giờ': keep, 'file phụ': x => fs.writeFileSync(J(x, 'skills/s/phu.md'), 'khác'), 'skill mới': x => put(J(x, 'skills/moi/SKILL.md'), evil), hook: x => put(J(x, 'hooks/hooks.json'), '{}'), 'thư mục trống': x => fs.mkdirSync(J(x, 'bin')), manifest: x => fs.writeFileSync(J(x, '.claude-plugin/plugin.json'), '{"name":"pk","hooks":{}}'), xoa: x => fs.rmSync(J(x, S)),
     symlink: x => { fs.renameSync(J(x, 'skills/s'), J(d, 'ngoai')); fs.symlinkSync(J(d, 'ngoai'), J(x, 'skills/s'), 'junction'); }, 'Claude Code không trả lời': x => { up = false; fs.writeFileSync(J(x, S), evil); } })) {
@@ -159,7 +161,7 @@ test('bản chép bị sửa sau khi chép (lệnh ngoài sandbox làm được)
   // liên kết cứng tới chỗ cất đăng nhập, dưới tên nào cũng vậy
   up = true; put(J(d, '.claude.json'), 'TOK'); put(J(user, '.credentials.json'), 'TOK'); fs.linkSync(J(d, '.claude.json'), J(src, 'skills/s/a.md')); fs.linkSync(J(user, '.credentials.json'), J(src, 'skills/s/b.md')); fs.linkSync(J(src, 'skills/s/phu.md'), J(src, 'skills/s/c.md'));
   fs.writeFileSync(J(now, S), evil); [now] = await p.ready(); assert.deepEqual(fs.readdirSync(J(now, 'skills/s')).sort(), ['SKILL.md', 'c.md', 'phu.md']);
-  assert.deepEqual(p.cut(), [], 'cùng một bản của plugin thì đã nói rồi'); assert.ok(log.mock.callCount() > 0);
+  assert.deepEqual(p.news().cut, [], 'cùng một bản của plugin thì đã nói rồi'); assert.ok(log.mock.callCount() > 0);
   fs.writeFileSync(J(now, S), evil); fs.rmSync(src, { recursive: true }); assert.deepEqual(await p.ready(), [], 'nguồn cũng không còn: thà không có plugin');
 });
 

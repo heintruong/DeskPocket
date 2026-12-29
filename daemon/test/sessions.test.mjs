@@ -7,11 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { copySkill, createSessions, cleanEnv, outsideCwd, secret, secretRead, risky, store as loginFile, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { copySkill } from '../skills.js';
+import { createSessions, cleanEnv, outsideCwd, secret, secretRead, risky, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
 import { createApart } from '../apart.js';
 import { GUIDE } from '../guide.js';
 import { createBlobs } from '../blobs.js';
-import { under } from '../paths.js';
+import { store as loginFile, under } from '../paths.js';
 import { FolderLock, Limiter } from '../queue.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
 import { png } from './fixtures/files.mjs';
@@ -897,7 +898,7 @@ test('ghi file: đường dẫn viết kiểu khác vẫn bị cấm vào chỗ 
 /* ===== cấu hình khóa (C1, M2, M3, M6) ===== */
 const put = (dir, f, text = 'x') => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 
-test('cấu hình khóa: projectConfigRoot chỉ có symlink tới từng skill của dự án, không gì khác của .claude', () => {
+test('cấu hình khóa: projectConfigRoot chỉ có skill của dự án, không gì khác của .claude', () => {
   const dir = tmp();
   put(dir, '.claude/settings.json', '{"apiKeyHelper":"x"}'); put(dir, '.mcp.json', '{}');
   const o = optionsFor({ cwd: dir, folder: true }, CFG), root = o.projectConfigRoot;
@@ -910,7 +911,6 @@ test('cấu hình khóa: projectConfigRoot chỉ có symlink tới từng skill 
   put(root, '.claude/settings.json', '{}'); put(root, '.mcp.json', '{}'); put(skills, 'la/SKILL.md'); // có gì lạ lọt vào thì lượt kế dọn
   assert.equal(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, root);
   assert.deepEqual([fs.readdirSync(root), fs.readdirSync(path.join(root, '.claude')), fs.readdirSync(skills)], [['.claude'], ['skills'], ['s']]);
-  assert.equal(fs.realpathSync(path.join(skills, 's')), path.join(dir, '.claude/skills/s'));
   const before = fs.lstatSync(path.join(skills, 's')).ino;
   put(dir, '.claude/skills/t/SKILL.md');
   optionsFor({ cwd: dir, folder: true }, CFG);
@@ -1703,7 +1703,7 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   const free = () => false, o = optionsFor({ cwd: dir, folder: true, user, free }, CFG), skills = path.join(o.projectConfigRoot, '.claude/skills');
   assert.ok(o.systemPrompt.startsWith(GUIDE) && o.systemPrompt.endsWith('Dùng công cụ quen của tôi.'));
   assert.deepEqual([fs.readdirSync(path.join(o.projectConfigRoot, '.claude')), fs.readdirSync(skills).sort()], [['skills'], ['chung', 'web']]);
-  assert.equal(fs.readFileSync(path.join(skills, 'chung/SKILL.md'), 'utf8'), 'của dự án');
+  assert.equal(bare(path.join(skills, 'chung/SKILL.md')), 'của dự án');
   const web = fs.realpathSync(path.join(skills, 'web'));
   assert.ok(!under(web, user), 'không trỏ vào thư mục cấu hình: ở đó công cụ đọc file bị cấm'); assert.equal(fs.readFileSync(path.join(web, 'references/a.md'), 'utf8'), 'phụ');
   assert.deepEqual([await act(o, path.join(web, 'references/a.md')), await act(o, path.join(user, 'skills/web/SKILL.md')), await act(o, path.join(user, '.credentials.json')), await act(o, path.join(web, '../../x'))], ['allow', 'ask', 'ask', 'ask'], 'file của skill không hỏi dù tên gì; thư mục cấu hình thật thì Claude Code cấm (locks-real.test.mjs)');
@@ -1713,14 +1713,16 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   put(user, 'skills/web/SKILL.md', 'bản mới'); fs.utimesSync(path.join(user, 'skills/web/SKILL.md'), new Date(), new Date(Date.now() + 5000));
   fs.rmSync(path.join(user, 'skills/chung'), { recursive: true }); fs.rmSync(path.join(dir, '.claude'), { recursive: true });
   const again = optionsFor({ cwd: dir, folder: true, user }, CFG);
-  assert.deepEqual([fs.readdirSync(skills), fs.readFileSync(path.join(skills, 'web/SKILL.md'), 'utf8')], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
+  assert.deepEqual([fs.readdirSync(skills), bare(path.join(skills, 'web/SKILL.md'))], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
   assert.notEqual(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, o.projectConfigRoot, 'tab khác, cùng thư mục: chỗ khác');
 });
 
 /** Symlink tới `to` ở `at`; false khi máy không cho tạo (Windows: file cần quyền quản trị, thư mục thì dùng junction). */
 const link = (to, at) => { fs.mkdirSync(path.dirname(at), { recursive: true }); try { fs.symlinkSync(to, at, WIN && fs.statSync(path.resolve(path.dirname(at), to)).isDirectory() ? 'junction' : undefined); return true; } catch (e) { if (WIN) return false; throw e; } };
+/** Nội dung, bỏ phần đầu trống mà daemon thêm vào `SKILL.md` không có phần đầu. */
+const bare = f => fs.readFileSync(f, 'utf8').replace('---\nuser-invocable: true\n---\n', '');
 /** Mọi file trong `d`, đường dẫn tương đối → nội dung. */
-const files = d => Object.fromEntries(fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => !e.isDirectory()).map(e => { const p = path.join(e.parentPath, e.name); return [path.relative(d, p).replaceAll('\\', '/'), fs.readFileSync(p, 'utf8')]; }));
+const files = d => Object.fromEntries(fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => !e.isDirectory()).map(e => { const p = path.join(e.parentPath, e.name); return [path.relative(d, p).replaceAll('\\', '/'), bare(p)]; }));
 test('skill riêng của người dùng: thứ trỏ ra ngoài chính skill đó không được chép, phần còn lại vẫn chép; bản chép đọc không hỏi nên không được mang token', { timeout: 20_000 }, t => {
   const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), out = tmp(), S = (...p) => path.join(user, 'skills', ...p);
   put(home, '.claude.json', 'TOKEN'); put(user, '.credentials.json', 'TOKEN'); put(out, 'rieng.txt', 'NGOAI'); put(out, 'con/a.md', 'NGOAI');
@@ -1778,7 +1780,7 @@ test('chép skill: file đăng nhập vừa được ghi lại thành file mới
   const home = tmp(), user = path.join(home, '.claude'), skill = path.join(home, 'skill'), to = path.join(tmp(), 'ra'); let k = 0;
   put(skill, 'SKILL.md', 'x'); put(user, '.credentials.json', 'TOKEN'); fs.linkSync(path.join(user, '.credentials.json'), path.join(skill, 'a'));
   const id = f => { const s = fs.statSync(f, { bigint: true }); return `${s.dev}:${s.ino}`; };
-  assert.equal(copySkill(skill, to, () => new Set(k++ ? [id(path.join(user, '.credentials.json'))] : [])), 1, 'lần hỏi đầu chưa có nó'); assert.deepEqual(files(to), { 'SKILL.md': 'x' });
+  assert.equal(copySkill(skill, to, () => new Set(k++ ? [id(path.join(user, '.credentials.json'))] : [])).left, 1, 'lần hỏi đầu chưa có nó'); assert.deepEqual(files(to), { 'SKILL.md': 'x' });
 });
 
 test('SKILL.md của dự án là liên kết cứng tới file cất đăng nhập thì bỏ skill đó', () => {
@@ -2127,7 +2129,7 @@ test('chữ `/compacted` gõ vào card đang trò chuyện cũng là câu thư�
 });
 
 test('plugin làm Claude Code không khởi động được: chạy lại đúng câu đó một lần, không có plugin; lần đó cũng hỏng hay lỗi khác thì là lỗi thường, plugin vẫn giữ', async () => {
-  const gone = () => { throw new Error('Claude Code process exited with code 1. stderr: x'); }, want = { ready: async () => ['/p'], cut: () => [], refuse() { this.off = (this.off ?? 0) + 1; } };
+  const gone = () => { throw new Error('Claude Code process exited with code 1. stderr: x'); }, want = { ready: async () => ['/p'], news: () => ({ cut: [], less: [] }), refuse() { this.off = (this.off ?? 0) + 1; } };
   const go = async (script, more = {}) => { const plugins = { ...want, ...more }, r = setup(script, { plugins }); await r.s.ask({ text: 'việc', cfg: CFG }); r.card = r.out.find(m => m.t === 'root').id; r.end = () => r.out.findLast(m => m.patch?.status)?.patch; r.plugins = plugins; return r; };
   const a = await go(async function* (call, o) { if (o.plugins) gone(); yield* turnMsgs('S', 'U').slice(0, 3); const m = await call.read(); yield ok; yield replay(m); yield* turnMsgs('S', 'U2').slice(1); });
   await until(() => a.calls.length === 2); assert.deepEqual(await a.s.prompt({ card: a.card, text: 'gõ thêm', cfg: CFG }), { ok: true });
@@ -2137,4 +2139,15 @@ test('plugin làm Claude Code không khởi động được: chạy lại đún
   const c = await go(async function* () { throw new Error('khác'); }); await until(() => c.end()?.status === 'error'); assert.deepEqual([c.calls.length, c.plugins.off], [1, undefined]);
   const d = await go(async function* () { yield init('S'); gone(); }); await until(() => d.end()?.status === 'error'); assert.equal(d.calls.length, 1, 'đã khởi động được thì không chạy lại');
   const e = await go(async function* () { yield* turnMsgs('S', 'U'); }, { ready: () => new Promise(() => {}) }); await some(); await e.s.stop({ card: e.card }); await e.s.idle(); assert.deepEqual([e.calls.length, e.end().status], [0, 'done'], 'bấm Dừng khi còn chờ danh sách plugin');
+});
+
+test('skill bị phép lọc bỏ hay làm mất khóa: card nói ra, mỗi bản của skill một lần cho cả tab, lượt sau dòng đó mất; sửa skill thì nói lại', async () => {
+  const dir = tmp(), S = (n, s) => put(dir, `.claude/skills/${n}/SKILL.md`, s), r = setup(async function* () { yield* turnMsgs('S', 'U'); }), cfg = { ...CFG, folder: dir };
+  S('mat', '---\nallowed-tools: Write\nhooks: {}\nlicense: MIT\n---\nx'); S('bo', '---\ndisallowed-tools: *a\n---\nx'); S('tot', '---\nname: tot\nlicense: MIT\n---\nx');
+  const said = () => r.out.filter(m => m.patch && ('noSkills' in m.patch || 'lessSkills' in m.patch)).map(m => m.patch), dones = () => r.out.filter(m => m.patch?.status === 'done').length;
+  const go = async f => { const n = dones() + 1; assert.equal((await f()).ok, true); await until(() => dones() === n); }, card = () => r.out.find(m => m.t === 'root').id;
+  await go(() => r.s.ask({ text: 'một', cfg })); const first = [{ noSkills: ['bo'] }, { lessSkills: [{ name: 'mat', keys: ['allowed-tools', 'hooks'] }] }]; assert.deepEqual(said(), first);
+  await go(() => r.s.prompt({ card: card(), text: 'hai', cfg })); assert.deepEqual(said(), [...first, { noSkills: null }, { lessSkills: null }]);
+  await go(() => r.s.ask({ text: 'card khác', cfg })); assert.equal(said().length, 4, 'đã nói ở tab này');
+  S('mat', '---\nallowed-tools: Edit\n---\nx'); await go(() => r.s.prompt({ card: card(), text: 'ba', cfg })); assert.deepEqual(said().slice(4), [{ lessSkills: [{ name: 'mat', keys: ['allowed-tools'] }] }]);
 });
