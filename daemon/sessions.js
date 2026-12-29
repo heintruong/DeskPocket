@@ -18,7 +18,7 @@ import { createShots } from './shots.js';
 import { fileKind, MAX_MADE, COMPACT } from '../src/wire.js';
 import { ownCommand } from '../src/turns.js';
 import { FILES } from '../src/artifact.js';
-import { openMade, placeOf, keyOf, revealCommand } from './made.js';
+import { openFile, openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
 import { runDir } from './rundir.js';
 
@@ -76,14 +76,15 @@ const emptyDir = () => path.join(runDir(), 'empty');
 /** Tên session, để nhận ra trong `claude --resume`. Nó thành tham số dòng lệnh và hiện ở terminal nên là một dòng, không ký tự điều khiển hay đảo chiều. @param {string} t */
 const nameFor = (t) => 'DeskPocket · ' + short(oneLine(t));
 
-/** Skill trong thư mục `src`: tên → thư mục thật. Có `root` (skill của dự án) thì thư mục hay SKILL.md nằm ngoài `root` (qua symlink) bị bỏ riêng skill đó. @param {string} src @param {string} [root] */
+/** Skill trong thư mục `src`: tên → thư mục thật. Có `root` (skill của dự án) thì thư mục hay SKILL.md nằm ngoài `root` (qua symlink) bị bỏ riêng skill đó;
+ * không có (skill riêng của người dùng) thì SKILL.md phải nằm trong chính thư mục của skill. @param {string} src @param {string} [root] */
 function skillsOf(src, root) {
   /** @type {Map<string, string>} */ const out = new Map();
   /** @type {string[]} */ let names = [];
   try { names = fs.readdirSync(src); } catch {} // chưa có, hoặc không phải thư mục
   for (const n of names) {
     const dir = path.join(src, n), md = path.join(dir, 'SKILL.md');
-    try { if (fs.statSync(md).isFile() && (!root || (inside(dir, root) && inside(md, root)))) out.set(n, realpath(dir)); } catch {}
+    try { if (fs.statSync(md).isFile() && (!root || inside(dir, root)) && inside(md, root ?? dir)) out.set(n, realpath(dir)); } catch {}
   }
   return out;
 }
@@ -92,8 +93,32 @@ const hashOf = (/** @type {string} */ s) => crypto.createHash('sha256').update(s
 /** Chỗ chép skill riêng của người dùng có thư mục cấu hình `user`. @param {string} user */
 const ownSkills = (user) => path.join(runDir(), 'skills-' + hashOf(user));
 /**
+ * Chép thư mục `dir` của skill gốc ở `root` sang `to`, symlink thành nội dung. Bản chép được đọc mà không hỏi, còn luật cấm đọc chỗ cất token xét theo
+ * đường dẫn nên không theo tới đó: thứ gì trỏ ra ngoài `root` thì bỏ, và chỉ nhận file thường với thư mục. Hai đường dẫn đều là đường dẫn thật.
+ * ponytail: liên kết cứng tới một file ở ngoài thì không phân biệt được. @param {string} dir @param {string} to @param {string} root @param {string[]} [up] các thư mục đang chép dở: symlink trỏ ngược lên chúng là một vòng
+ */
+function copySkill(dir, to, root, up = []) {
+  fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+  for (const n of fs.readdirSync(dir)) {
+    const at = path.join(dir, n), into = path.join(to, n);
+    let abs, st;
+    try { if (!inside(at, root)) continue; abs = realpath(at); st = fs.statSync(abs); } catch { continue; } // symlink gãy
+    if (st.isDirectory()) { if (abs !== dir && !up.includes(abs)) copySkill(abs, into, root, [...up, dir]); continue; }
+    const f = openFile(abs);
+    if (!f) continue;
+    try {
+      // skill có thể là symlink tới một dự án mà lệnh của card đang ghi: xét lại sau khi mở, đường dẫn bị đổi giữa chừng thì bỏ
+      const now = inside(at, root) && realpath(at) === abs && fs.statSync(abs);
+      if (!now || now.ino !== f.st.ino || now.dev !== f.st.dev) continue;
+      const w = fs.openSync(into, 'wx', f.st.mode & 0o777); // đặt giờ khi còn mở: Windows không cho đổi giờ của file chỉ đọc
+      try { fs.writeFileSync(w, fs.readFileSync(f.fd)); fs.futimesSync(w, f.st.atime, f.st.mtime); } finally { fs.closeSync(w); }
+    } catch (e) { if (/** @type {any} */ (e).code !== 'ENOENT') throw e; } finally { fs.closeSync(f.fd); }
+  }
+}
+/**
  * Skill riêng của người dùng (`<user>/skills`, thứ Claude Code ở terminal vẫn thấy): tên → bản chép. Chép ra khỏi thư mục cấu hình vì ở đó công cụ đọc
- * file và sandbox đều bị cấm (NO_READ), mà skill cần đọc file phụ của chính nó. Skill nào chép hỏng thì thiếu skill đó, lượt vẫn chạy.
+ * file và sandbox đều bị cấm (NO_READ), mà skill cần đọc file phụ của chính nó. Skill nào chép hỏng thì thiếu skill đó, lượt vẫn chạy. Thư mục của skill nằm ở
+ * chỗ bị cấm (ngoài `skills/`), hoặc chứa cả thư mục cấu hình, thì bỏ.
  * ponytail: chỉ chép lại khi SKILL.md đổi; sửa file phụ mà không đụng SKILL.md thì khởi động lại daemon mới thấy.
  * @param {string} user
  */
@@ -102,8 +127,9 @@ function userSkills(user) {
   const at = (/** @type {string} */ d) => { try { return Math.trunc(fs.statSync(path.join(d, 'SKILL.md')).mtimeMs / 1000); } catch { return null; } };
   for (const [n, real] of skillsOf(path.join(user, 'skills'))) {
     const to = path.join(ownSkills(user), n);
+    if (store(real) || under(user, real)) continue;
     try {
-      if (at(to) !== at(real)) { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(real, to, { recursive: true, dereference: true, preserveTimestamps: true }); }
+      if (at(to) !== at(real)) { fs.rmSync(to, { recursive: true, force: true }); copySkill(real, to, real); }
       out.set(n, realpath(to));
     } catch {}
   }
@@ -111,11 +137,14 @@ function userSkills(user) {
 }
 /**
  * CLAUDE.md riêng của người dùng, thứ Claude Code ở terminal đọc cho mọi dự án (duyệt 27/12: thiếu nó thì card không biết người dùng quen dùng công cụ nào).
- * Chỉ là chữ: cấu hình còn lại của người dùng (settings.json, hook, plugin) vẫn không nạp. ponytail: không theo `@file` trong đó; quá 40.000 ký tự thì cắt.
+ * Chỉ là chữ: cấu hình còn lại của người dùng (settings.json, hook, plugin) vẫn không nạp. Là symlink thì phải tới một file `.md`: không thì nó đưa được cả
+ * `~/.claude.json` vào lời gửi cho model. ponytail: không theo `@file` trong đó; quá 40.000 ký tự thì cắt.
  * @param {string|null|undefined} user
  */
 const ownGuide = (user) => {
-  try { const s = user ? fs.readFileSync(path.join(user, 'CLAUDE.md'), 'utf8').slice(0, 40000).trim() : ''; return s ? `\n\nThe user's own instructions for every project, from their CLAUDE.md:\n\n${s}` : ''; } catch { return ''; }
+  if (!user) return '';
+  let f;
+  try { const abs = realpath(path.join(user, 'CLAUDE.md')); f = /\.md$/i.test(abs) && openFile(abs); const s = f ? fs.readFileSync(f.fd, 'utf8').slice(0, 40000).trim() : ''; return s ? `\n\nThe user's own instructions for every project, from their CLAUDE.md:\n\n${s}` : ''; } catch { return ''; } finally { if (f) fs.closeSync(f.fd); }
 };
 
 /**

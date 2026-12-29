@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createSessions, cleanEnv, outsideCwd, secret, secretRead, risky, store as loginFile, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
 import { GUIDE } from '../guide.js';
 import { createBlobs } from '../blobs.js';
@@ -1713,6 +1714,46 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   const again = optionsFor({ cwd: dir, folder: true, user }, CFG);
   assert.deepEqual([fs.readdirSync(skills), fs.readFileSync(path.join(skills, 'web/SKILL.md'), 'utf8')], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
   assert.notEqual(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, o.projectConfigRoot, 'tab khác, cùng thư mục: chỗ khác');
+});
+
+/** Symlink tới `to` ở `at`; false khi máy không cho tạo (Windows: file cần quyền quản trị, thư mục thì dùng junction). */
+const link = (to, at) => { fs.mkdirSync(path.dirname(at), { recursive: true }); try { fs.symlinkSync(to, at, WIN && fs.statSync(path.resolve(path.dirname(at), to)).isDirectory() ? 'junction' : undefined); return true; } catch (e) { if (WIN) return false; throw e; } };
+/** Mọi file trong `d`, đường dẫn tương đối → nội dung. */
+const files = d => Object.fromEntries(fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => !e.isDirectory()).map(e => { const p = path.join(e.parentPath, e.name); return [path.relative(d, p).replaceAll('\\', '/'), fs.readFileSync(p, 'utf8')]; }));
+test('skill riêng của người dùng: thứ trỏ ra ngoài chính skill đó không được chép, phần còn lại vẫn chép; bản chép đọc không hỏi nên không được mang token', { timeout: 20_000 }, t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), out = tmp(), S = (...p) => path.join(user, 'skills', ...p);
+  put(home, '.claude.json', 'TOKEN'); put(user, '.credentials.json', 'TOKEN'); put(out, 'rieng.txt', 'NGOAI'); put(out, 'con/a.md', 'NGOAI');
+  put(S('s'), 'SKILL.md', 'tốt'); put(S('s'), 'phu/a.md', 'phụ'); put(S('ben'), 'SKILL.md', 'bên cạnh');
+  fs.chmodSync(S('s', 'phu/a.md'), 0o444); // như file trong `.git`: chỉ đọc vẫn phải chép được
+  const made = { token: link(path.join(home, '.claude.json'), S('s', 'ghi-chu.txt')), rel: link('../../.credentials.json', S('s', 'phu', 'b.md')), file: link(path.join(out, 'rieng.txt'), S('s', 'c.md')), alias: link(path.join('phu', 'a.md'), S('s', 'd.md')) };
+  for (const [to, at] of [[out, 'ngoai'], [path.join(out, 'con'), 'phu/con'], [user, 'cau-hinh'], [S(), 'cha'], [S('s'), 'phu/vong'], [S('ben'), 'hang-xom'], [S('s', 'phu'), 'cung']]) assert.ok(link(to, S('s', at)), at);
+  if (!WIN) { execFileSync('mkfifo', [S('s', 'ong')]); link(path.join(out, 'khong-co'), S('s', 'gay')); }
+  const names = o => fs.readdirSync(path.join(o.projectConfigRoot, '.claude/skills')).sort(), of = (o, n) => files(fs.realpathSync(path.join(o.projectConfigRoot, '.claude/skills', n)));
+  const o = optionsFor({ cwd: dir, folder: true, user }, CFG);
+  assert.deepEqual([names(o), of(o, 's')], [['ben', 's'], { 'SKILL.md': 'tốt', 'phu/a.md': 'phụ', 'cung/a.md': 'phụ', ...(made.alias && { 'd.md': 'phụ' }) }]);
+  if (Object.values(made).includes(false)) t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm các ca đó');
+});
+
+test('skill riêng của người dùng: cả thư mục là symlink tới chỗ khác thì vẫn dùng được; SKILL.md trỏ ra ngoài, hay thư mục chứa chỗ cất token, thì bỏ skill đó', t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), out = tmp(), S = (...p) => path.join(user, 'skills', ...p), other = path.join(os.homedir(), '.claude-khac-v9');
+  assert.ok(os.homedir().startsWith(realpathSync(os.tmpdir())) || os.homedir().startsWith(os.tmpdir()), 'nhà giả');
+  put(out, 'chung/SKILL.md', 'dùng chung'); put(out, 'chung/a.md', 'phụ'); put(out, 'la.md', 'NGOAI'); put(user, 'SKILL.md', 'x'); put(user, '.credentials.json', 'TOKEN'); put(home, 'SKILL.md', 'x'); put(other, 'SKILL.md', 'x'); put(S('trong'), 'docs/x.md', 'thân');
+  t.after(() => fs.rmSync(other, { recursive: true }));
+  for (const [to, n] of [[path.join(out, 'chung'), 'chung'], [user, 'cau-hinh'], [home, 'nha'], [other, 'instance-khac']]) assert.ok(link(to, S(n)), n);
+  const md = link(path.join(out, 'la.md'), S('ra', 'SKILL.md')) && link(path.join('docs', 'x.md'), S('trong', 'SKILL.md'));
+  const o = optionsFor({ cwd: dir, folder: true, user }, CFG), at = path.join(o.projectConfigRoot, '.claude/skills');
+  assert.deepEqual(fs.readdirSync(at).sort(), ['chung', ...(md ? ['trong'] : [])]); assert.deepEqual(files(fs.realpathSync(path.join(at, 'chung'))), { 'SKILL.md': 'dùng chung', 'a.md': 'phụ' });
+  if (!md) t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm ca SKILL.md');
+});
+
+test('CLAUDE.md riêng của người dùng: symlink tới một file .md khác thì đọc; tới chỗ cất token, file khác loại, ống dẫn hay thư mục thì bỏ', { timeout: 20_000 }, t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), at = path.join(user, 'CLAUDE.md'), say = () => optionsFor({ cwd: dir, folder: true, user }, CFG).systemPrompt;
+  put(home, '.claude.json', 'TOKEN'); put(home, 'dotfiles/AGENTS.md', 'Lời của tôi.'); fs.mkdirSync(at, { recursive: true }); assert.equal(say(), GUIDE, 'thư mục'); fs.rmdirSync(at);
+  if (!link(path.join(home, 'dotfiles/AGENTS.md'), at)) return t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm');
+  assert.ok(say().endsWith('Lời của tôi.'));
+  fs.rmSync(at); link(path.join(home, '.claude.json'), at); assert.equal(say(), GUIDE, 'chỗ cất token');
+  if (WIN) return; // không có ống dẫn trong hệ thống file
+  fs.rmSync(at); execFileSync('mkfifo', [at]); assert.equal(say(), GUIDE, 'ống dẫn');
 });
 
 /* ===== /compact: bảng trong docs/plans/2026-12-29-tuong-duong-claude-code.md ===== */
