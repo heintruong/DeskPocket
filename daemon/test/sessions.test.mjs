@@ -20,7 +20,7 @@ const load = n => readFileSync(new URL(`./fixtures/${n}.jsonl`, import.meta.url)
   .map(l => JSON.parse(l));
 const tick = () => new Promise(r => setImmediate(r));
 async function until(f, what = 'điều kiện') {
-  for (let i = 0; i < 500; i++) { if (f()) return; await tick(); }
+  for (const end = Date.now() + 10_000; Date.now() < end; await tick()) if (f()) return; // theo giờ, không theo số vòng: lượt có đọc ghi đĩa, mà 500 vòng trên Windows chỉ là 0,15 giây
   assert.fail('Chờ mãi không thấy ' + what);
 }
 const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: true, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
@@ -868,9 +868,9 @@ test('store: lệnh nhắc tới chỗ cất đăng nhập của Claude Code b�
 test('secretRead, inAttached: mẫu dài mấy cũng xét xong nhanh', () => {
   const root = tmp(), cwd = path.join(root, 'w'), dir = path.join(root, 'att'); for (const d of [cwd, dir]) fs.mkdirSync(d);
   const long = ['{a,b}'.repeat(8) + '/a'.repeat(2000), '{a,b}'.repeat(5) + '/a'.repeat(400), '{a,b}'.repeat(9) + ' '.repeat(900) + 'x', ...['*', '[', '@(', '(|', ' ', '{', '{a,', '/', '*/..x'].flatMap(c => [4000, 1000].map(n => c.repeat(n / c.length)))];
-  const t = performance.now(); // bình thường cả vòng dưới 1 giây; bản cũ mất hơn 30 giây ở mẫu đầu
+  const t = process.cpuUsage(); // giờ CPU, không phải giờ đồng hồ: máy đang bận thì không tính. Bình thường vài giây; bản cũ mất hơn 30 giây ở mẫu đầu
   for (const pattern of long) { secretRead('Glob', { pattern }, cwd); inAttached('Glob', { path: dir, pattern }, cwd, dir); }
-  assert.ok(performance.now() - t < 10000, `${Math.round(performance.now() - t)} ms`);
+  const { user, system } = process.cpuUsage(t); assert.ok(user + system < 10e6, `${Math.round((user + system) / 1000)} ms`);
   assert.equal(secretRead('Glob', { pattern: long[0] }, cwd), true, 'không xét hết được thì coi như riêng tư');
 });
 
