@@ -262,7 +262,7 @@ Làm trong một phiên, hai bước: daemon và hợp đồng trước, giao di
 
 **Khác với plan lúc duyệt:** trên tab, giờ đặt lại còn dưới 12 giờ thì ghi giờ dù đã sang ngày khác. Plan ghi ngày mỗi khi khác ngày, nên 22:38 mà hai tiếng nữa đặt lại thì tab ghi "hết tới 30/12", đọc như phải chờ cả ngày.
 
-**Sửa sau review độc lập (29/12):** "đã hết" tự gỡ khi Claude cho chạy lại; khung không rõ tên không bị lần đo cuối lượt xóa mất; lỗi kèm tin bị từ chối luôn là Lỗi; trang không nhờ hỏi lại đăng nhập sau mỗi lần đo; giờ trên tab không đọc nhầm thành giờ đã qua; tab không rộng thêm vì vòng; bài chặn lời gợi ý quét thêm thông báo kết nối, cả trang Tài khoản và câu lỗi trên card.
+**Sửa sau review độc lập (29/12):** "đã hết" tự gỡ khi Claude cho chạy lại; khung không rõ tên không bị lần đo cuối lượt xóa mất; lỗi kèm tin bị từ chối luôn là Lỗi; trang không nhờ hỏi lại đăng nhập sau mỗi lần đo; giờ trên tab không đọc nhầm thành giờ đã qua; tab không rộng thêm vì vòng; bài chặn lời gợi ý quét thêm thông báo kết nối, cả trang Tài khoản và câu lỗi trên card. Câu báo hai tab trùng email không còn mời mở instance khác, mà nói hai tab dùng chung một giới hạn (chủ dự án đồng ý 30/12).
 
 **Chưa kiểm được:** chạm giới hạn thật, và tài khoản có tín dụng mua thêm; hai ca này chỉ có `query` giả. Chưa nghe bằng trình đọc màn hình, mới xem nhãn.
 

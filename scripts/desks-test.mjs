@@ -80,7 +80,10 @@ assert.equal(notice(on, { auth: false, saved: 'corrupt' }).action, 'login', 'ch�
   assert.ok(t.includes('Đặt lại lúc 19:20') && t.includes('Đã hết') && t.includes('Tuần, riêng &lt;b&gt;x') && !t.includes('<b>x') && t.includes('Đo lúc 14:05'));
   // chỉ nói về chính tài khoản đó: không câu nào gợi ý đổi tài khoản để né giới hạn. Câu lỗi trên card: daemon/test/translate.test.mjs
   const me = l => ({ ...A, auth: true, email: 'a@b.c', plan: 'Pro', models: [], folders: [], login: null, error: null, limits: l }), cfg = { model: [], mode: [], effort: [] };
-  const all = (l, now) => tab(l) + page(l) + notice({ connected: true }, me(l), now).text + settingsHtml(me(l), [me(l), { ...me(l), id: 'claude-b', email: 'khac@b.c' }], {}, cfg);
+  const beside = (l, more) => settingsHtml(me(l), [me(l), { ...me(l), id: 'claude-b', name: 'B', ...more }], {}, cfg); // có một tab nữa: khác email, trùng email cùng gói, trùng email khác gói
+  assert.ok(beside(null).includes('Đang trùng tài khoản với tab B, nên hai tab dùng chung một giới hạn.'));
+  assert.ok(beside(null, { plan: 'Team' }).includes('Đang trùng tài khoản với tab B.'), 'khác gói thì mỗi gói một giới hạn');
+  const all = (l, now) => tab(l) + page(l) + notice({ connected: true }, me(l), now).text + beside(l, { email: 'khac@b.c' }) + beside(l) + beside(l, { plan: 'Team' });
   assert.match(all(use(week(100)), NOW), /chạm giới hạn dùng Claude/);
   for (const l of [null, use(), use(win('five_hour', 82)), use(win('five_hour', 100), week(100)), use(win('other', 100))]) assert.doesNotMatch(all(l, NOW), /(tab|tài khoản|instance) khác|chuyển|còn trống|nâng gói|đổi sang/i);
 }
@@ -130,9 +133,9 @@ for (const more of [{}, { auth: true }, { id: 'claude', main: true }]) for (cons
 }
 assert.ok(page({ id: 'claude-<x>' }).includes('claude-&lt;x&gt; · ~/.claude-&lt;x&gt;'), 'id được escape');
 
-const other = more => ({ id: 'claude', name: '<i>Cá nhân</i>', auth: true, email: 'a@b.c', ...more });
+const other = more => ({ id: 'claude', name: '<i>Cá nhân</i>', auth: true, email: 'a@b.c', plan: null, ...more });
 h = page({ auth: true, email: 'a@b.c' }, [other()]);
-assert.ok(h.includes('Đang trùng tài khoản với tab &lt;i&gt;Cá nhân&lt;/i&gt;. Cần tài khoản khác thì mở một instance khác bằng nút +.'));
+assert.ok(h.includes('Đang trùng tài khoản với tab &lt;i&gt;Cá nhân&lt;/i&gt;, nên hai tab dùng chung một giới hạn.'));
 for (const list of [[], [other({ email: 'x@b.c' })], [other({ auth: false })]]) assert.ok(!page({ auth: true, email: 'a@b.c' }, list).includes('Đang trùng'));
 assert.ok(!page({ auth: false, email: null }, [other({ email: null })]).includes('Đang trùng'), 'chưa có email thì không coi là trùng');
 

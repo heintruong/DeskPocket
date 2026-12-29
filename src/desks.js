@@ -110,6 +110,7 @@ export function usageHtml(a, now) {
  *  list: mọi tài khoản · claude: mặc định cho card mới của bàn này · cfg: các lựa chọn {model, mode, effort} dạng [[id, nhãn]] (CFG của src/controls.js)
  *  asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
 export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' } = {}) {
+  // cùng email mà khác gói (Team và Max) thì mỗi gói một giới hạn: chỉ nói trùng, không nói chung giới hạn
   const twin = a.auth === true && a.email ? list.find(o => o.id !== a.id && o.auth === true && o.email === a.email) : null;
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
@@ -131,7 +132,7 @@ export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '' }
     <div class="conn"><p class="astat" style="--c:var(--${color})">${say}</p>
     <p class="hint">${a.main ? 'claude · đăng nhập mặc định của Claude Code trên máy' : `${esc(a.id)} · ~/.${esc(a.id)}`}</p>
     ${a.error ? `<p class="hint warn">${esc(a.error)}</p>` : ''}
-    ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}. Cần tài khoản khác thì mở một instance khác bằng nút +.</p>` : ''}
+    ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}${twin.plan === a.plan ? ', nên hai tab dùng chung một giới hạn' : ''}.</p>` : ''}
     ${tip ? `<p class="hint">${tip}</p>` : ''}
     ${btns ? `<div class="btns wrap">${btns}</div>` : ''}</div>
     <div class="usage"></div>
