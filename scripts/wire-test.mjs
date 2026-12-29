@@ -34,7 +34,9 @@ assert.equal(check(FROM_DAEMON, { t: 'desk', acct: 'claude', view: {}, note: nul
 assert.match(check(FROM_DAEMON, { t: 'desk', acct: 'claude', view: {} }), /note/);
 assert.equal(check(FROM_DAEMON, { t: 'restore', acct: 'claude', id: 'd1', parent: null, data: {} }), null);
 assert.match(check(FROM_DAEMON, { t: 'restore', acct: 'claude', id: 'd1', data: {} }), /parent/);
-for (const m of [{ t: 'root', id: 'd1', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }, { t: 'status', auth: null, limits: null, queue: null }]) assert.match(check(FROM_DAEMON, m), /acct/);
+assert.equal(check(FROM_DAEMON, { t: 'root', acct: 'claude', id: 'd1', msg: 'm', data: {} }), null);
+assert.match(check(FROM_DAEMON, { t: 'root', acct: 'claude', id: 'd1', data: {} }), /msg/);
+for (const m of [{ t: 'root', id: 'd1', msg: 'm', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }, { t: 'status', auth: null, limits: null, queue: null }]) assert.match(check(FROM_DAEMON, m), /acct/);
 assert.equal(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'unsent', card: 'a' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'compact', card: 'a', state: 'done', auto: false }), null);

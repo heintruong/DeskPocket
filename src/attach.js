@@ -7,6 +7,7 @@ import { MAX_FILE, MAX_OTHER, MAX_ATTS, MAX_ATTS_SIZE, MAX_CARD, MAX_THUMB, file
 export const SAY = {
   'compact-none': 'Mở một card đang trò chuyện rồi gõ /compact ở đó',
   'compact-files': 'Lệnh /compact không nhận file. Bỏ file ra rồi gửi lại',
+  'desk-command': 'Lệnh này do bàn lo, không gửi tới Claude. Gõ lại nó trong ô của card',
   'att-too-big': 'Ảnh, PDF và file chữ tối đa 5 MB',
   'att-huge': 'Mỗi file tối đa 50 MB',
   'att-empty': 'File trống nên không đính được',

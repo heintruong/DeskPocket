@@ -31,12 +31,12 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 
 /* one floating menu at a time, closed by a click outside or Esc */
-let open = null, opener = null; // opener: the button of a pickMenu, which gets the focus back
+let open = null, opener = null, typedIn = null; // opener: the button of a pickMenu, which gets the focus back · typedIn: gets it instead when you leave with Esc
 const outside = e => { if (open && !open.contains(e.target) && !opener?.contains(e.target)) closeMenu(); }; // the opener's own click closes its menu (pickMenu)
-const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); } };
-export function closeMenu() {
-  const back = opener; opener = null;
-  if (back) { back.setAttribute('aria-expanded', 'false'); if (open?.contains(document.activeElement)) back.focus(); }
+const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(typedIn); } };
+export function closeMenu(to) {
+  const back = opener; opener = typedIn = null;
+  if (back) { back.setAttribute('aria-expanded', 'false'); if (open?.contains(document.activeElement)) (to?.isConnected ? to : back).focus(); }
   open?.remove(); open = null;
   document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true);
 }
@@ -61,13 +61,14 @@ export function cfgMenu(anchor, cfg, onPick, note = '', only = null) {
 }
 
 // One choice out of a short list: items = [{id, name, note}]; place: what the menu sits next to, when that is not the button. ↑ ↓ Home End move, Tab closes.
-export function pickMenu(anchor, title, items, current, onPick, place = anchor) {
+// current: the choice in force, null for none of them, undefined when the items are things to do and not a choice. from: the box you typed the command in, if you did.
+export function pickMenu(anchor, title, items, current, onPick, place = anchor, from = null) {
   if (opener === anchor) return closeMenu(); // a second click on the button
   closeMenu();
   const held = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); return e.defaultPrevented; }; // a held Enter would open, pick, open…
   anchor.onkeydown = e => { held(e); }; // returns nothing: `false` from an on… handler would cancel every key
   const m = document.createElement('div'); m.className = 'menu ui sugg'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
-  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" role="menuitemradio" aria-checked="${o.id === current}" data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
+  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" ${current === undefined ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${o.id === current}"`} data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
   const all = [...m.querySelectorAll('.mi')];
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
   m.onkeydown = e => {
@@ -77,7 +78,7 @@ export function pickMenu(anchor, title, items, current, onPick, place = anchor) 
     if (to !== undefined) { e.preventDefault(); all[to].focus(); }
     e.stopPropagation(); // the desk's own shortcuts wait
   };
-  show(m, place); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
+  show(m, place); open = m; opener = anchor; typedIn = from; anchor.setAttribute('aria-expanded', 'true');
   (m.querySelector('.on') || all[0]).focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }

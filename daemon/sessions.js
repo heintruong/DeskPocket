@@ -16,6 +16,7 @@ import { mcpRule, argText, hider, standIn, serverAsk, serverId } from './mcp.js'
 import { createBlobs, blocks, oneLine } from './blobs.js';
 import { createShots } from './shots.js';
 import { fileKind, MAX_MADE, COMPACT } from '../src/wire.js';
+import { ownCommand } from '../src/turns.js';
 import { FILES } from '../src/artifact.js';
 import { openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
@@ -141,6 +142,12 @@ function configRoot(cwd, user = null) {
   }
   return root;
 }
+
+/**
+ * `/clear`, `/rewind` là việc của bàn: Claude Code mà nhận `/clear` thì mở session mới, dưới một card còn hiện các lượt cũ. `/new`, `/reset` là tên khác của
+ * `/clear`, trừ khi có skill mang đúng tên đó: khi ấy Claude Code chạy skill. @param {string} text @param {string} cwd @param {string|null|undefined} user
+ */
+const deskOwn = (text, cwd, user) => !!ownCommand(text, (n) => skillsOf(path.join(cwd, '.claude', 'skills'), cwd).has(n) || (!!user && skillsOf(path.join(user, 'skills')).has(n)));
 
 const ODD = /[\s\p{Cc}\p{Cf}]/u; // khoảng trắng, ký tự điều khiển, ký tự không hiện
 /** Cắt ký tự `ODD` ở hai đầu; không dùng regex `…+$` vì nó chạy bậc hai. @param {string} s */
@@ -1206,6 +1213,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       // Claude ghi được trong `cwd`, nên cấu hình khóa (configRoot) không được nằm trong đó
       if (r.cwd && inside(runDir(), r.cwd)) return fail('Thư mục này quá rộng, chứa cả chỗ tạm của DeskPocket. Hãy chọn thư mục hẹp hơn.');
       if (r.cwd && ours(r.cwd)) return failCode('folder-own');
+      if (deskOwn(text, r.cwd ?? nowhere(), user)) return failCode('desk-command');
       const cwd = r.cwd ?? nowhere(), box = r.cwd ? blobs.box() : null, { list, code } = blobs.hold(atts, box);
       if (!list) { blobs.unbox(box); return failCode(code); }
       if (r.cwd) { used.delete(r.cwd); used.add(r.cwd); } // dùng lại thì về cuối: mới nhất
@@ -1224,6 +1232,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (no || !e) return fail(no ?? GONE);
       const why = live(e) ? null : stuck(e);
       if (why) return failCode(why);
+      if (deskOwn(text, e.cwd, user)) return failCode('desk-command');
       if (COMPACT.test(text) && atts?.length) return failCode('compact-files');
       // card này hay card nó rẽ ra đang thoát thì để `start` xét, khi đã biết lượt cuối trả lời tới đâu
       if (!live(e) && !e.waiting.length && ![...path(e)].some(({ c }) => c.running && !live(c)) && nothing(e, text)) return failCode('compact-none');
@@ -1240,17 +1249,20 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
 
     /**
      * Tách card từ một lượt: mỗi việc một card chưa làm, chờ người dùng gõ câu đầu; `items` rỗng là rẽ nhánh, một card trống.
-     * @param {{card: string, turn: string, items: any}} m
+     * `cfg`: cấu hình đang hiện trên card nguồn, có thể khác lần chạy gần nhất của nó. Ghi vào bản lưu của card con để mở lại trang không ra
+     * mức quyền rộng hơn; thiếu thì bản lưu chép lần chạy gần nhất. Card vẫn chạy bằng `cfg` của câu đầu. @param {{card: string, turn: string, items: any, cfg?: any}} m
      */
-    async split({ card, turn, items }) {
+    async split({ card, turn, items, cfg = null }) {
       const e = cards.get(card), t = e?.turns.find((x) => x.id === turn);
       if (!e) return fail(GONE);
       if (!t) return fail('Không tìm thấy lượt này.');
       if (!Array.isArray(items) || items.length > 100 || !items.every((i) => i && goodItem(i.title, i.detail, i.ref)
         && (i.list === undefined && i.row === undefined || str(i.list, 400) && Number.isInteger(i.row) && i.row >= 0)))
         return fail('Danh sách việc không hợp lệ.');
+      const no = cfg && bad({ ...cfg, folder: null }); // thư mục luôn là của card nguồn
+      if (no) return fail(no);
       const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
-        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, shun: new Set(e.shun), ...f });
+        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, shun: new Set(e.shun), ...(cfg && { model: cfg.model, effort: cfg.effort, mode: cfg.mode }), ...f });
         emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data } });
       };
       if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });
@@ -1286,6 +1298,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (why) return failCode(why);
       const t = e.turns.at(-1);
       if (!t) return fail('Không có gì để thử lại.');
+      if (deskOwn(t.text, e.cwd, user)) return failCode('desk-command'); // lượt có từ trước khi bàn tự lo lệnh này
       if (nothing(e, t.text, true)) return failCode('compact-none');
       if (!Array.isArray(atts) || atts.length !== t.files) return failCode('att-gone');
       const { list, code } = blobs.hold(atts, e.box, t.saved);

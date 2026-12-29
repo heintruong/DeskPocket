@@ -87,5 +87,8 @@ export const rewinds = c => (c.turns ?? []).map((t, i, l) => ({ id: t.id, text: 
   .filter(t => t.after || t.text && !(c.parent || c.meta || c.ref)).reverse();
 
 // `/clear` and `/rewind` are the desk's own and never reach Claude Code, whatever follows them: → ['clear' | 'rewind', the text after it] or null.
-// `/reset` and `/new` are other names of `/clear` there; one that got through would empty the session under a card that still shows its turns
-export const ownCommand = text => { const m = /^\/(clear|reset|new|rewind)(?:\s+([\s\S]*))?$/i.exec(text ?? ''); return m && [m[1].toLowerCase() === 'rewind' ? 'rewind' : 'clear', m[2] ?? '']; };
+// `/reset` and `/new` are other names of `/clear` there, unless a skill has that very name: Claude Code runs the skill then. has(name): is there one?
+export const ownCommand = (text, has = () => false) => {
+  const m = /^\/(clear|reset|new|rewind)(?:\s+([\s\S]*))?$/i.exec(text ?? ''), n = m?.[1].toLowerCase(), alias = n === 'reset' || n === 'new';
+  return m && !(alias && has(n)) ? [alias ? 'clear' : n, m[2] ?? ''] : null;
+};

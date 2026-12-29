@@ -3,7 +3,7 @@
 export const VERSION = 17; // 17: tin `compact`. Trang cũ không biết tin này nên lượt `/compact` trống trơn
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
-// `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
+// `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `split.cfg` (tùy chọn): cấu hình đang hiện trên card nguồn, để card con lưu đúng nó; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
 // `close`: cất cả nhánh vào kho "Đã đóng"; `ok` có thêm `id` là mục vừa cất, không có khi nhánh trống nên bỏ hẳn.
 // `answer.value` của xin quyền: true, false, 'card' (cho phép công cụ này trong cả card) hoặc 'server' (mọi công cụ của máy chủ này trong cả card); với lệnh, 'card' là mọi lệnh của card; với Read, Glob, Grep, 'card' là mọi lần đọc file có tên riêng tư trong card; với công cụ dựng sẵn khác (tìm web…), 'card' là công cụ đó; daemon chỉ nhận hai giá trị sau khi thẻ có `forCard`. `answer.note` (tùy chọn): lời ghi quyết định cho bản lưu. `view`: bố cục của bàn, hình dạng ở `readView` (src/record.js), tối đa MAX_VIEW byte. `acct`: id tài khoản (tab) mà tin này thuộc về, cũng là tên instance
 // Claude Code của nó: `claude` hoặc `claude-<tên>`. `acct-add.inst`: instance cần mở thành tab. `acct-list`: hỏi các instance chưa mở.
@@ -28,7 +28,7 @@ export const FROM_UI = {
 export const FROM_DAEMON = {
   welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
   ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
-  root: ['acct', 'id', 'data'], child: ['id', 'parent', 'data'],
+  root: ['acct', 'id', 'msg', 'data'], child: ['id', 'parent', 'data'],
   turn: ['card', 'id', 'text'], unsent: ['card'],
   shot: ['card', 'id', 'tool'], // một ảnh do công cụ MCP `tool` trả về, tải ở `GET /shot/<id>`; `id` null kèm `code` (SHOT_CODES) là ảnh không hiện được
   // `attach.kind` md, html: `content` là nội dung. image, pdf, video, audio (FILES của src/artifact.js): file card tạo ra, `content` rỗng, `id` là `path`, có thêm `size` (byte)
@@ -65,7 +65,8 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 // Từ chối `close`, card ở lại bàn: `closed-shut`: kho không ghi được trong lần chạy này · `closed-big`: nhánh lớn hơn file kho · `closed-stuck`: có card không gói được.
 // `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
-export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'compact-none', 'compact-files'];
+// `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
+export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'compact-none', 'compact-files', 'desk-command'];
 // Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
 export const COMPACT = /^\/compact(\s|$)/;
 

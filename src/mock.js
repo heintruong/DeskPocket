@@ -19,6 +19,7 @@
 import { MAX_FILE, MAX_OTHER, fileKind, COMPACT } from './wire.js';
 import { SAY, thumbOf } from './attach.js';
 import { pack, readCard, revive, worth } from './record.js';
+import { ownCommand } from './turns.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -216,6 +217,9 @@ function guideDesk(desk, on) {
   desk.focus(...[...made.values()].filter(Boolean));
 }
 
+// as the daemon does: a command of the desk is refused, unless a skill has that name (here: one of `commands`)
+const mine = text => { if (ownCommand(text, n => backend.commands.some(c => c.name === '/' + n))) throw Object.assign(new Error(SAY['desk-command']), { code: 'desk-command' }); };
+
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
@@ -258,6 +262,7 @@ export const backend = {
     return { id: crypto.randomUUID(), kind: k.kind, size: file.size };
   },
   async ask(text, desk, cfg, on, atts) {
+    mine(text);
     if (/^bàn có khung/i.test(text)) return guideDesk(desk, on);
     if (/^mở lại app/i.test(text)) { // two pieces of work as they come back after the app was closed on them
       const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working', cfg }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
@@ -269,6 +274,7 @@ export const backend = {
     say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
   },
   async prompt(card, text, desk, cfg, id, atts) {
+    mine(text);
     if (seeds.has(card)) { text = [seeds.get(card), text].filter(Boolean).join('\n\n'); seeds.delete(card); }
     if (!card.title && !COMPACT.test(text)) desk.update(card, { title: short(text) }); // a branch is named after its first question
     say(card, { id, text, cfg, atts }, desk);

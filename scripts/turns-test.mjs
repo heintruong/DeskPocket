@@ -12,6 +12,8 @@ import { rejoin, rewinds, ownCommand, enqueue, begin, last, finish, unqueue, put
   assert.deepEqual([ids({ turns: [] }), ids({ turns: [{ id: '1', text: '', atts: [] }] }), ids({ turns: T.slice(0, 1), parent: 'd1' })], [[], [], []]); }
 for (const [t, want] of [['/clear', ['clear', '']], ['/clear  câu mới\ndòng hai', ['clear', 'câu mới\ndòng hai']], ['/new x', ['clear', 'x']], ['/reset', ['clear', '']], ['/Clear', ['clear', '']], ['/rewind 2', ['rewind', '2']],
   ['/clearly', null], ['/newfile x', null], ['nói về /clear', null], ['/compact', null], ['', null], [undefined, null]]) assert.deepEqual(ownCommand(t), want, t);
+// skill mang đúng tên `new` hay `reset` thì lệnh ấy là của nó; `/clear`, `/rewind` thì luôn của bàn
+{ const has = n => n === 'new'; assert.deepEqual([ownCommand('/new x', has), ownCommand('/reset x', has), ownCommand('/clear', () => true), ownCommand('/rewind', () => true)], [null, ['clear', 'x'], ['clear', ''], ['rewind', '']]); }
 // câu trả về ô gõ: `/compact` xuống cuối, không thì gửi lại cả khối là một lệnh nén và câu hỏi thật thành lời dặn
 assert.equal(rejoin(['/compact giữ mã', 'sửa lỗi', '', undefined, 'đang gõ']), 'sửa lỗi\nđang gõ\n/compact giữ mã');
 assert.equal(rejoin(['/compact giữ mã', '']), '/compact giữ mã');

@@ -1748,6 +1748,31 @@ test('/compact sau một lượt bị dừng: lệnh đứng đầu, câu bị d
   assert.deepEqual(rest, ['S1', true, 'U1']);
 });
 
+test('/clear, /rewind và tên khác của chúng không tới Claude Code; skill trùng tên thì chạy', async () => {
+  const dir = path.join(tmp(), 'du-an'), user = path.join(tmp(), 'nha'), cfg = { ...CFG, folder: dir };
+  fs.mkdirSync(dir, { recursive: true });
+  const c = chat({}, { user }), code = async p => (await p).code, a = await c.ask('a'), k = c.out.length;
+  for (const text of ['/clear', '/clear câu mới', '/Clear', '/rewind', '/new x', '/reset']) {
+    assert.equal(await code(c.s.ask({ text, cfg })), 'desk-command', text); assert.equal(await code(c.s.prompt({ card: a, text, cfg: CFG })), 'desk-command', text);
+  }
+  assert.deepEqual([c.calls.length, c.out.length], [1, k], 'không chạy gì, không thêm card');
+  const skill = (at, n) => { fs.mkdirSync(path.join(at, n), { recursive: true }); fs.writeFileSync(path.join(at, n, 'SKILL.md'), '---\ndescription: x\n---\nx'); };
+  skill(path.join(dir, '.claude/skills'), 'new'); skill(path.join(user, 'skills'), 'reset'); skill(path.join(dir, '.claude/skills'), 'clear');
+  assert.equal(await code(c.s.ask({ text: '/clear', cfg })), 'desk-command', 'đây luôn là lệnh của bàn');
+  assert.deepEqual(await c.s.ask({ text: '/new x', cfg }), { ok: true }); await until(() => c.calls[1]?.text, 'skill của dự án'); assert.equal(c.calls[1].text, '/new x');
+  assert.equal(await code(c.s.prompt({ card: a, text: '/new x', cfg: CFG })), 'desk-command', 'card của thư mục khác không thấy skill đó');
+  await c.say(a, '/reset'); assert.equal(c.calls[2].text, '/reset', 'skill riêng của người dùng có ở mọi card');
+});
+
+test('Thử lại một lượt cũ là /new: từ chối khi skill không còn, lượt giữ nguyên', async () => {
+  const dir = path.join(tmp(), 'du-an'), at = path.join(dir, '.claude/skills/new'), cfg = { ...CFG, folder: dir };
+  fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'SKILL.md'), 'x');
+  const c = chat({ '/new': async function* (call, o, sid) { yield init(sid); yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['hỏng'] }; } });
+  await c.s.ask({ text: '/new', cfg }); const { id } = c.out.find(m => m.t === 'root'); await until(() => statuses(c.out, id).includes('error'), 'lỗi'); await some();
+  fs.rmSync(at, { recursive: true }); const k = c.out.length;
+  assert.deepEqual([(await c.s.retry({ card: id, cfg })).code, c.out.length, c.calls.length], ['desk-command', k, 1]);
+});
+
 test('/compact khi chưa có cuộc trò chuyện nào: từ chối, không chạy gì, việc đang chờ còn nguyên', async () => {
   const c = chat(), r = await c.s.ask({ text: '/compact', cfg: CFG });
   assert.deepEqual([r.ok, r.code, c.out.length], [false, 'compact-none', 0]);

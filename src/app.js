@@ -386,10 +386,9 @@ const focusPrompt=c=>{if(!typing())c.el.querySelector('.prompt')?.focus({prevent
 // atts: the files that go along; what you typed takes those of its box, a suggested step leaves them there · auto: when refused, it does not come back to the box
 function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
  if(!alive(c))return;
- const own=ownCommand(text);
+ const own=ownCommand(text,()=>c.type!=='doc'); // `/new`, `/reset`: a skill may have that name, which only the backend knows. A document sends no command
  if(own){ // typed with more behind it, or with the menu closed. What follows `/clear` is the new question
   if(typed&&!(own[0]==='rewind'&&own[1]))draft(c,'');
-  if(own[0]==='clear'&&atts.length)toast('File đính kèm vẫn ở card cũ');
   return runCommand('/'+own[0],c.type==='doc'?cards.get(c.src):c,own[1]);
  }
  if(notYet(atts,hasFolder(c)))return;
@@ -408,7 +407,9 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
  render(c);for(const el of [c.inner,mcard===c&&modal])if(el)stick(el,true);
  const go=()=>backend.prompt(c,text,desk,cfgOf(c,text),id,atts),again=fresh(atts,c.desk,backend.upload);
  (again?again.then(()=>{if(alive(c)&&c.queue.some(q=>q.id===id))return go()}):go()) // Stop while the files went up again: nothing to send
-  ?.catch(e=>{if(e.code==='att-gone')forget(atts);desk.unsent(c,id);toast(e.message)}); // refused: say why, give the text and the files back
+  ?.catch(e=>{if(e.code==='att-gone')forget(atts);desk.unsent(c,id);
+   if(e.code==='desk-command'){draft(c,draftOf(c).replace(text,()=>'').trim());return askLike(c,ownCommand(text)[1])} // no such skill: another name of `/clear`
+   toast(e.message)}); // refused: say why, give the text and the files back
 }
 // the running turn keeps its settings until you say something: the backend only hears of new ones with your next text
 const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu kế tiếp bạn gửi':'';
@@ -672,20 +673,22 @@ const syncComposer=()=>{
 function openComposer(){
  if(comp.classList.contains('on'))return ctext.focus(); // already open (the find box was over it): what you were writing stays
  comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
+const ONLYNEW='Câu hỏi ở đây luôn là cuộc trò chuyện mới'; // `/clear` typed in the composer
 // `/clear`: a new conversation set up like card `c`, which stays as it is (docs/UI-SPEC.md §4). Another card, not this one emptied: one card is one session
 function askLike(c,text){
  closeModal();openComposer();
  const {model,mode,effort,folder}=c.cfg;cbox.cfg={...settings.claude,mode,effort,folder,...(CFG.model.some(o=>o[0]===model)&&{model})}; // a model this account no longer has: the desk's own
  if(text)ctext.value=[ctext.value.trim(),text].filter(Boolean).join('\n'); // it may be open already, with something in it
  syncComposer();syncTyped();
+ if([...cards.values()].some(k=>(k===c||k.src===c.id)&&k.atts?.length))toast('File đính kèm vẫn ở card cũ'); // in its box, or in the one of a document pinned from it
 }
 // `/rewind`: pick a question; a new card goes on from just before it, with that question to change or send again
 function rewindMenu(c,anchor){
  const l=rewinds(c);if(!l.length)return toast(c.turns.length?'Đây là câu đầu của nhánh. Muốn làm lại thì rẽ nhánh từ card nguồn':'Card này chưa có câu nào để quay lại');
- pickMenu(anchor,'Quay lại trước câu',l.map(t=>({id:t.id,name:t.text.replace(/\s+/g,' ').slice(0,60)||'Bắt đầu',note:t.after?'':'cuộc trò chuyện mới'})),null,async id=>{
+ pickMenu(anchor,'Quay lại trước câu',l.map(t=>({id:t.id,name:t.text.replace(/\s+/g,' ').slice(0,60)||'Bắt đầu',note:t.after?'':'cuộc trò chuyện mới'})),undefined,async id=>{
   const t=l.find(t=>t.id===id);if(!t.after)askLike(c,t.text);else{closeModal();if(!await branch(c,t.after,t.text))return}
   toast(`Card cũ và file trên đĩa giữ nguyên${t.files?'. File đính kèm của câu đó cần thêm lại':''}`);
- });
+ },anchor,document.activeElement?.matches('.prompt')?document.activeElement:null);
 }
 function closeComposer(){comp.classList.remove('on')}
 function pickFolder(then){
@@ -695,12 +698,12 @@ function pickFolder(then){
   pickDir(backend.browse,f).then(p=>{if(p)use(p);if(comp.classList.contains('on'))ctext.focus()});
  });
 }
-function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.length)toast(NOTEXT);return ctext.focus()}if(COMPACT.test(v))return toast(SAY['compact-none']);const own=ownCommand(v);if(own){if(own[0]==='clear'){ctext.value=own[1];syncTyped()}return runCommand('/'+own[0],null)}if(offline())return;
+function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.length)toast(NOTEXT);return ctext.focus()}if(COMPACT.test(v))return toast(SAY['compact-none']);const own=ownCommand(v,()=>true);if(own){if(own[0]==='clear'){ctext.value=own[1];syncTyped()}return runCommand('/'+own[0],null)}if(offline())return;
  if(asked().folder===undefined&&!uploading(atts))return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
  if(notYet(atts,hasFolder(null)))return;
  const on=cur,like=cbox.cfg,cfg={...asked(),files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
  closeComposer();Promise.resolve(fresh(atts,on,backend.upload)).then(()=>backend.ask(v,desk,cfg,on,atts))
-  .catch(e=>{if(e.code==='att-gone')forget(atts);if(conn.connected!==false)toast(e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=v;cbox={atts,...(on===cur&&{cfg:like})};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
+  .catch(e=>{if(e.code==='att-gone')forget(atts);const own=e.code==='desk-command'&&ownCommand(v);if(conn.connected!==false)toast(own?ONLYNEW:e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=own?own[1]:v;cbox={atts,...(on===cur&&{cfg:like})};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
 ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer()}});
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,asked(),setAsked);
@@ -744,7 +747,7 @@ function runCommand(name,c,text){
  if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:asked(),p=>{if(c){Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)}else setAsked(p)},c&&later(c));
  if(name==='/plan'){if(c){c.cfg.mode='plan';delete c.lowered;render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else setAsked({mode:'plan'});return toast('Đã bật Plan mode')}
  if(name==='/compact')return c?onPrompt(c,name,false,[],true):toast(SAY['compact-none']); // `auto`: picked, not typed, so it does not come back to the box
- if(name==='/clear')return c?askLike(c,text):toast('Câu hỏi ở đây luôn là cuộc trò chuyện mới');
+ if(name==='/clear')return c?askLike(c,text):toast(ONLYNEW);
  if(name==='/rewind')return c?anchor&&rewindMenu(c,anchor):toast('Mở một card đang trò chuyện rồi gõ /rewind ở đó');
  if(c)onPrompt(c,name);else{ctext.value=name;submitComposer()}
 }
