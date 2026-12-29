@@ -1346,6 +1346,12 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       return OK;
     },
 
+    /** Chữ để tìm trong kho "Đã đóng"; trang tự khớp, daemon không quét. */
+    async 'closed-texts'() {
+      await saved?.ready;
+      return { ok: true, list: saved?.closedTexts() ?? [] };
+    },
+
     /** Xóa hẳn một mục trong kho "Đã đóng"; `item` null là dọn hết. Session của Claude Code không bị đụng tới. @param {{item: any}} m */
     async forget({ item }) {
       await saved?.ready;

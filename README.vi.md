@@ -77,7 +77,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 </table>
 
 - **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
-- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được.
+- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng", tìm lại được bằng chữ trong cuộc trao đổi, và mở lại được.
 - **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
 - **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
@@ -118,7 +118,7 @@ src/widgets/radio.js    dải radio (giao diện)
 src/state.js            mọi card và các bàn (tab): camera, vòng ngữ cảnh
 src/layout.js           tự xếp chỗ card, đường nối, hộp khung, xếp lưới
 src/groups.js           khung gom việc: gom, gập thành xấp, id nào thuộc khung nào
-src/find.js             khớp chữ khi tìm card (không dấu), thuần
+src/find.js             khớp chữ khi tìm card và tìm trong "Đã đóng" (không dấu), thuần
 src/search.js           ô tìm card
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ

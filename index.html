@@ -452,8 +452,14 @@ body.no-chars #modal{padding:0}
 .menu .mnew input{flex:1;min-width:0;border:0;padding:0;background:none;color:var(--text);font:inherit;outline:none}
 .menu .mtip{padding:0 8px 5px;font-size:11px;color:var(--muted);max-width:230px}
 .menu.shut{width:min(400px,calc(100vw - 16px));padding-bottom:0}
-.menu.shut ul{list-style:none;margin:0;padding:0}
-.menu.shut li{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px}
+.menu.shut{display:flex;flex-direction:column}
+.menu.shut .mtop{position:sticky;top:-6px;z-index:1;margin:-6px -6px 4px;padding:6px 6px 4px;background:var(--card)}
+.menu.shut input{width:100%;height:34px;margin-top:3px;border:1px solid var(--line);border-radius:10px;background:var(--code);color:var(--text);padding:0 11px;font-size:13px;outline:none}
+.menu.shut input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.menu.shut p{margin:0;padding:8px 8px 12px;font-size:12px;color:var(--muted)}.menu.shut p:empty{display:none}
+.menu.shut li small.sn{flex:0 0 100%;white-space:normal;overflow-wrap:anywhere;color:var(--sub)}
+.menu.shut ul{list-style:none;margin:0;padding:0 0 4px;flex:1 0 auto}
+.menu.shut li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 8px;border-radius:8px}
 .menu.shut li:hover,.menu.shut li:focus-within{background:var(--code)}
 .menu.shut li div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
 .menu.shut li span,.menu.shut li small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -463,6 +469,7 @@ body.no-chars #modal{padding:0}
 .menu.shut .btn[data-do=forget],.menu.shut .btn[data-do=all]{min-width:104px}
 .menu.shut .btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}
 .menu.shut .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.menu.shut .mfoot[hidden]{display:none}
 .menu.shut .mfoot{position:sticky;bottom:0;display:flex;justify-content:flex-end;margin-top:4px;padding:8px;background:var(--card);border-top:1px solid var(--hair)}
 .menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
 .menu .mi[role]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -766,7 +773,7 @@ body.no-chars #modal{padding:0}
 #find .chip{grid-column:4;background:var(--accent-soft);color:var(--peri-t)}
 #find .chip.frm{max-width:140px;overflow:hidden;text-overflow:ellipsis;background:none;box-shadow:inset 0 0 0 1px var(--edge);color:var(--sub)}
 #find .sn{grid-column:2/-1;color:var(--sub);font-size:11.5px;font-weight:400;overflow-wrap:anywhere;white-space:normal}
-#find mark{background:var(--accent-soft);color:var(--peri-t);border-radius:3px}
+#find mark,.menu.shut mark{background:var(--accent-soft);color:var(--peri-t);border-radius:3px}
 .card.ping{animation:ping 1.1s ease-out}
 @keyframes ping{0%,40%{outline:2px solid var(--accent);outline-offset:6px}100%{outline:2px solid transparent;outline-offset:3px}}
 @media (prefers-reduced-motion:reduce){.card.ping{animation:none;outline:2px solid var(--accent);outline-offset:3px}}

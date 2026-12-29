@@ -256,6 +256,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     forget(item) { const did = shut.drop(item); if (did) flush(); return did; },
     /** Kho "Đã đóng", rút gọn cho trang. */
     closed: () => shut.list(),
+    /** Chữ để tìm trong kho đó: [{id, texts}]. */
+    closedTexts: () => shut.texts(),
     /** Bản nhỏ của ảnh `shot` trong card `id` → có nhận không: ảnh không có, hay đã có bản nhỏ, thì không. @param {string} id @param {any} shot @param {string} thumb */
     thumb(id, shot, thumb) {
       const x = cards.get(id), did = !!x && apply(x.c, { t: 'shot', id: shot, thumb });

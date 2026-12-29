@@ -19,6 +19,7 @@
 import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
 import { SAY, thumbOf } from './attach.js';
 import { pack, readCard, revive, worth } from './record.js';
+import { branchTexts } from './find.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -160,6 +161,7 @@ const closed = {
     table.returned(made.get(item)); tellShut(on);
   },
   async forget(on, item) { shut.set(on, item === null ? [] : boxOf(on).filter(x => x.id !== item)); tellShut(on); },
+  texts: async on => boxOf(on).map(({ id, cards }) => ({ id, texts: branchTexts(cards.map(x => x.data)) })),
 };
 
 // "Bàn có khung": the desk comes back the way a saved one does (clear, every card restored, then the "Đã đóng" list), with two frames on it, one of

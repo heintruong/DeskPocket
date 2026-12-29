@@ -5,6 +5,7 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, onShow, kids, branchOf, alive, nameOf, cardOf } from './state.js';
 import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf } from './layout.js';
+import { textsOf } from './find.js';
 import { drawGroups, loadGroups, saveGroups, dropGroups, gather, join, aim, groupAt, groupOf, groupTops, groupCards, groupBoxes, around, tuck, setFold, onGroup, LIFT, rename, kept, heardClosed } from './groups.js';
 import { PILES, pileOf, pileColor, workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, isFile, files, broken, fileOf, mediaHtml, revealBtn, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
@@ -732,8 +733,15 @@ function drawClosed(){
  const b=$('#tb-closed'),l=shut.get(cur)??[],inside=!!document.activeElement?.closest('.menu.shut');
  b.innerHTML=`${I.box}Đã đóng (${l.length})`;b.hidden=!l.length;shutMenu(l);if(b.hidden&&inside)$('#tb-note').focus(); // its button is gone
 }
-$('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)}})};
-backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);if(on===cur)drawClosed()});
+$('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)},texts:x=>wordsOf(on,x),note:()=>lacking(on)&&'Đang chỉ tìm được theo tên và thư mục.'});readShut(on)};
+// the words of what is closed, by desk: Map(id → [text]), or null when the backend did not give them. Asked for when a place to search opens, not before.
+// The same array every time: find() remembers what it made of it
+const words=new Map(),wordsOf=(on,x)=>words.get(on)?.get(x.id)??[folderName(x.folder)],lacking=on=>words.get(on)===null;
+function readShut(on){
+ if(!shut.get(on)?.length)return;
+ backend.closed.texts(on).then(l=>new Map(l.map(x=>[x.id,[folderName(shut.get(on)?.find(y=>y.id===x.id)?.folder??null),...x.texts]])),()=>null).then(w=>{words.set(on,w);if(on===cur){shutMenu(shut.get(on)??[]);finder.refresh()}});
+}
+backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);if(on===cur){drawClosed();if($('.menu.shut')||$('#find')?.hidden===false)readShut(on)}});
 // zoom cluster (bottom left): − · the level, a click on it goes back to 100% · + · fit the desk on show. Zooms about the middle of the screen
 function zoomTo(k){k=Math.min(1.6,Math.max(.35,k));const mx=board.clientWidth/2,my=board.clientHeight/2,w=toWorld(mx,my);cam.k=k;cam.x=mx-w.x*k;cam.y=my-w.y*k;applyCam(true)}
 $('#zout').innerHTML=I.minus;$('#zout').onclick=()=>zoomTo(cam.k/1.2);$('#zin').innerHTML=I.plus;$('#zin').onclick=()=>zoomTo(cam.k*1.2);$('#zoomlbl').onclick=()=>zoomTo(1);
@@ -821,18 +829,18 @@ function findRows(filter){
   if(filter!=='all'&&(note||stateOf(c.status).group!==filter))continue;
   rows.push({name:note?c.text?.trim().split('\n')[0]||'Ghi chú':cardName(c),status:note?null:c.status,
    folder:folder===undefined?null:folderName(folder),frame,
-   texts:[...(note?[c.text]:[c.summary,...c.turns.flatMap(t=>[t.text,t.body||t.stream,...t.lists.flatMap(l=>[l.title,...l.items.flatMap(i=>[i.ref,i.title,i.detail])])]),...c.queue.map(q=>q.text)]),folder&&folderName(folder),frame],
+   texts:[...(note?[c.text]:textsOf(c)),folder&&folderName(folder),frame],
    go:()=>{if(alive(c))goTo(c)}});
  }
  if(backend.closed&&(filter==='all'||filter==='closed'))for(const x of shut.get(on)??[])
-  rows.push({name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:[x.folder&&folderName(x.folder)],go:()=>reopen(on,x.id)});
+  rows.push({name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:wordsOf(on,x),go:()=>reopen(on,x.id)});
  return rows;
 }
-const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed});
+const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed,note:f=>['all','closed'].includes(f)&&shut.get(cur)?.length&&lacking(cur)?'Việc đã đóng đang chỉ tìm được theo tên và thư mục.':''});
 function openFind(toggle){
  if($('dialog[open]'))return false; // hộp thoại đang đè lên bàn
  closeModal();if(!ctext.value.trim()&&!cbox.atts.length)closeComposer(); // a question you are writing stays, with its files: the next time the composer opens it starts empty
- closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();return true;
+ closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();if(!$('#find').hidden)readShut(cur);return true;
 }
 $('#findbtn').innerHTML=I.search;$('#findbtn').onclick=()=>openFind(true);
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'&&openFind())e.preventDefault()},true);
