@@ -10,6 +10,15 @@ const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
 const CODES = {
   'folder-gone': 'Thư mục làm việc của card này không còn, nên card chỉ để xem. Đưa thư mục về chỗ cũ rồi tải lại trang để hỏi tiếp.',
+  'apart-gone': 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Nhánh git của nó vẫn còn trong repo, cùng những gì đã commit ở đó.',
+  'apart-no-git': 'Máy này chưa có git, hoặc git cũ hơn bản 2.26. Cài git mới rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-repo': 'Thư mục này không phải repo git nên không tạo được bản riêng. Tắt Bản riêng để hỏi thẳng trong thư mục.',
+  'apart-empty': 'Repo này chưa có commit nào. Commit một lần rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-sub': 'Thư mục này chưa được commit nên bản riêng sẽ không có nó. Commit rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-long': 'Có file mang đường dẫn quá dài với Windows nên không tạo được bản riêng. Bật git config core.longpaths true, hoặc tắt Bản riêng.',
+  'apart-program': 'Cấu hình git của repo này tự khai chương trình riêng (bộ lọc hoặc hook), nên DeskPocket không tạo bản riêng ở đây. Hãy tắt Bản riêng.',
+  'apart-remote': 'Bản riêng chưa dùng được với repo ở ổ mạng. Hãy tắt Bản riêng.',
+  'apart-fail': 'Không tạo được bản riêng, và repo vẫn như cũ. Hãy thử lại, hoặc tắt Bản riêng.',
   'folder-own': 'Đây là chỗ DeskPocket cất dữ liệu của chính nó nên Claude không làm việc ở đây được. Hãy hỏi trong một thư mục khác.',
   'closed-gone': 'Việc này không còn trong Đã đóng.',
   'closed-busy': 'Việc này còn đang dừng nên chưa mở lại được. Nó vẫn nằm trong Đã đóng, hãy thử lại sau vài giây.',
@@ -249,7 +258,7 @@ const ON = {
     if (m.note && m.note !== boxRead.get(m.acct)) { boxNotes.set(m.acct, m.note); tell(); }
     for (const [id, on] of coming) if (on === m.acct && !m.list.some(x => x.id === id)) { coming.delete(id); const c = byId.get(id); if (c && desk.alive(c)) desk.returned(c); } // mục đã rời kho: cả nhánh đã tới trước tin này
   },
-  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id }, m.acct), d); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
+  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id, ...(typeof m.folder === 'string' && { folder: m.folder }) }, m.acct), d); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
   child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, { ...d, id: m.id }), d); },
   update(m) {
     const p = cleanPatch(m.patch);

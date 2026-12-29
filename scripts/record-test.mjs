@@ -87,6 +87,11 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   assert.equal(r.changed, r.turns[0], 'trỏ lại đúng lượt'); assert.deepEqual([r.parent, r.cfg, r.from], ['d0', c.cfg, c.from]);
   assert.deepEqual(json(pack(r)), j, 'ghi lại lần nữa vẫn y như cũ');
 }
+{ // card ở bản riêng: đi rồi về còn nguyên; sai hình dạng thì không đọc
+  const apart = { from: '/r', branch: 'deskpocket/x', dirty: 2 }, j = json(pack(asked({ apart })));
+  assert.deepEqual([readCard(j).apart, forPage(j).apart], [apart, apart]);
+  for (const bad of ['x', [], { from: '/r' }, { from: '/r', branch: 1 }, { ...apart, dirty: '<b>' }]) assert.equal(readCard({ ...j, apart: bad }), null);
+}
 { // thiếu `turns` hoặc sai kiểu: bỏ riêng card đó; cha không có thì thành card đầu
   const ok = json(pack(asked())), t = ok.turns[0], bad = [null, 1, [], {}, { ...ok, turns: undefined }, { ...ok, turns: {} }, { ...ok, id: 3 }, { ...ok, title: {} }, { ...ok, turns: [null] }, { ...ok, turns: [{ ...t, text: 1 }] },
     { ...ok, turns: [{ ...t, state: 'lạ' }] }, { ...ok, turns: [{ ...t, logs: [1] }] }, { ...ok, turns: [{ ...t, tasks: [['1']] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'exe', title: '', versions: [{ content: '' }] }] },

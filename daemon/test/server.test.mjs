@@ -10,6 +10,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { png, pad } from './fixtures/files.mjs';
+import { VERSION } from '../../src/wire.js';
 
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
 let home, tmp, port, child, cookie, err = '';
@@ -172,7 +173,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 16, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', VERSION, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
   res.destroy();
   await new Promise(r => setTimeout(r, 50));

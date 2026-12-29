@@ -99,6 +99,7 @@ const CARD = {
     changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
     artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str, size: num, at: num })),
     lowered: bool, // its permission mode went back to asking when the app was opened again
+    apart: shape({ from: str, branch: str }, { dirty: num }), // it works in a copy of the repo of its own (daemon/apart.js); cfg.folder is where that copy is
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
     recount: one('old', 'new'), // `changes` after the app was opened again: the list from before · a new one, counted from then
     base: v => obj(v) && str(v.sid) && str(v.lastUuid) && TASKS(v.tasks), // where a branch goes on from when the card it came from is not on the desk

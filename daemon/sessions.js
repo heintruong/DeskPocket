@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { createApart } from './apart.js';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder, sameFolder } from './security.js';
@@ -72,6 +73,8 @@ export const cleanEnv = (env) => Object.fromEntries(Object.entries(env).filter((
   (k.startsWith('CLAUDE_CODE_') && k !== 'CLAUDE_CODE_OAUTH_TOKEN' && !k.startsWith('CLAUDE_CODE_USE_')))));
 
 const emptyDir = () => path.join(runDir(), 'empty');
+/** Lời dặn Claude ở đầu session của một bản riêng. Nằm trong câu, không trong GUIDE: GUIDE dùng chung cho mọi card. @param {{from: string, branch: string, dirty?: number}} a */
+const apartNote = (a) => `<workspace>You are in a separate git worktree of ${JSON.stringify(a.from)}, on its own branch ${JSON.stringify(a.branch)}, made from the latest commit so that this work does not wait for other work in that folder. Edit files only here, not in that folder.${a.dirty ? ` ${a.dirty} uncommitted file(s) there are not in this copy.` : ''} Files that git ignores (installed packages, .env) are not here either: install or create what you need. Leave your changes uncommitted unless the user asks for a commit.</workspace>`;
 /** Tên session, để nhận ra trong `claude --resume`. Nó thành tham số dòng lệnh và hiện ở terminal nên là một dòng, không ký tự điều khiển hay đảo chiều. @param {string} t */
 const nameFor = (t) => 'DeskPocket · ' + short(oneLine(t));
 
@@ -558,10 +561,11 @@ export async function probeAccount(query) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean, apart?: {from: string, branch: string, dirty?: number}|null}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
+ * `apart`: card chạy ở một bản riêng (daemon/apart.js): `from` là thư mục người dùng chọn, `cwd` là chỗ của bản riêng ·
  * `granted`: công cụ MCP, cả một máy chủ (`mcp__<tên>`), hoặc mọi lệnh (`ALL_CMD`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `serving`: tên → `serverId` của máy chủ lượt gần nhất · `refused`: `serverId` đã bị từ chối ở card này · `noMcp`: đã báo có máy chủ MCP không nối được ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
@@ -577,10 +581,11 @@ export async function probeAccount(query) {
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
+ * `apart`: chỗ tạo bản riêng (daemon/apart.js) ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, apart?: Pick<ReturnType<typeof createApart>, 'create'>}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, apart = createApart() }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -622,7 +627,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     }
     if (c.changes) c.recount = 'old'; // mốc so file không được lưu
     const folder = typeof cfg?.folder === 'string', from = c.parent && c.from?.card === c.parent ? c.from : null;
-    return add({ id: c.id, parent: c.parent ?? null, cwd: folder ? cfg.folder : nowhere(), folder, title: c.title ?? '', seed: c.turns.length || !goodItem(c.title, c.summary, c.ref) ? '' : seedOf(c.title, c.summary, c.ref),
+    return add({ id: c.id, parent: c.parent ?? null, cwd: folder ? cfg.folder : nowhere(), folder, apart: (folder && c.apart) || null, title: c.title ?? '', seed: c.turns.length || !goodItem(c.title, c.summary, c.ref) ? '' : seedOf(c.title, c.summary, c.ref),
       from, base: !from && c.base && goodId(c.base.sid) && goodId(c.base.lastUuid) ? c.base : null, ...(cfg ? { model: cfg.model, effort: cfg.effort, mode: cfg.mode } : {}),
       turns: c.turns.map((/** @type {any} */ t) => ({ id: t.id, text: t.text, sid: uuid(t.sid), lastUuid: uuid(t.lastUuid), files: t.atts.length, atts: t.atts, saved: [], tasks: t.tasks ?? new Map(), ...(t.cut ? { cut: true } : {}), ...(t.lost || [t.sid, t.lastUuid].some((v) => v != null && !uuid(v)) ? { lost: true } : {}) })),
       ids: new Set(c.turns.map((/** @type {any} */ t) => t.id)), docs: new Set((c.artifacts ?? []).flatMap((/** @type {any} */ a) => a.path && !FILES.includes(a.kind) ? [a.path] : [])),
@@ -632,7 +637,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
   const ours = (/** @type {string} */ cwd) => !!own && ((WIN && backdoor(cwd)) || under(cwd, own));
   /** Vì sao card này không chạy được: thư mục làm việc không còn là thư mục thật, chứa cả chỗ tạm của DeskPocket, hoặc nằm trong chỗ cất dữ liệu của nó. @param {Card} e */
-  const stuck = (e) => !e.folder ? null : unfit(e.cwd);
+  const stuck = (e) => { const no = e.folder ? unfit(e.cwd) : null; return no === 'folder-gone' && e.apart ? 'apart-gone' : no; };
   const unfit = (/** @type {string} */ cwd) => !sameFolder(cwd) || inside(runDir(), cwd) ? 'folder-gone' : ours(cwd) ? 'folder-own' : null;
   const children = (/** @type {string} */ id) => [...cards.values()].filter((c) => c.parent === id);
   /** Còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
@@ -979,7 +984,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   function run(e, [first, ...rest], again = false) {
     const ac = new AbortController(), stopper = new AbortController(), input = openPrompt(), { cfg } = first;
     if (e.seed) { first = { ...first, text: [e.seed, first.text].filter(Boolean).join('\n\n') }; e.seed = ''; }
-    const { session, tasks, text } = route(e, first.text, again);
+    const { session, tasks, text: words } = route(e, first.text, again), text = e.apart && !session.resume ? `${apartNote(e.apart)}\n\n${words}` : words; // session nối tiếp thì đã có lời dặn
     Object.assign(e, { running: ac, stopper, input, pending: new Map(rest.map((x) => [x.id, x])), flying: null, locking: null, taken: false, answering: false, ended: false,
       model: cfg.model, effort: cfg.effort, changing: Promise.resolve() });
     e.mode = allowed(e, cfg.mode);
@@ -1162,6 +1167,21 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     e.over?.finally(() => clearTimeout(t));
   }
 
+  /**
+   * Bản riêng cho một việc mới. Trang đi mất trong lúc tạo thì gỡ ngay: không card nào biết tới nó. Tắt daemon thì chờ việc này như chờ một lượt.
+   * @param {string} from @param {string} title @param {number} g `gen` lúc nhận câu
+   */
+  function copyOf(from, title, g) {
+    const job = apart.create(from, title).then(async (a) => {
+      if ('code' in a || g === gen) return a;
+      await a.undo();
+      return { code: LEFT };
+    });
+    const over = job.then(() => {}, () => {}).finally(() => overs.delete(over));
+    overs.add(over);
+    return job;
+  }
+
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -1181,7 +1201,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   return {
     /** @param {{text: string, cfg: any, msg: string, atts?: any}} m `msg`: UUID do trình duyệt đặt, là id của lượt · `atts`: id các file đính kèm */
     async ask({ text, cfg, msg, atts = [] }) {
-      const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID), g = gen;
+      const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID) ?? ([undefined, false].includes(cfg.apart) || (cfg.apart === true && cfg.folder !== null) ? null : 'Bản riêng không hợp lệ.'), g = gen;
       if (no) return fail(no);
       await saved?.ready; // bàn cũ được phát lại trước, card mới đứng sau và mang id mới
       const r = await resolveFolder(cfg.folder);
@@ -1190,12 +1210,16 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       // Claude ghi được trong `cwd`, nên cấu hình khóa (configRoot) không được nằm trong đó
       if (r.cwd && inside(runDir(), r.cwd)) return fail('Thư mục này quá rộng, chứa cả chỗ tạm của DeskPocket. Hãy chọn thư mục hẹp hơn.');
       if (r.cwd && ours(r.cwd)) return failCode('folder-own');
-      const cwd = r.cwd ?? nowhere(), box = r.cwd ? blobs.box() : null, { list, code } = blobs.hold(atts, box);
-      if (!list) { blobs.unbox(box); return failCode(code); }
+      // xong bản riêng rồi mới có card: không card nào trỏ vào một thư mục chưa có
+      const own = cfg.apart && r.cwd ? await copyOf(r.cwd, short(text), g) : null;
+      if (own && 'code' in own) return own.code === LEFT ? fail(LEFT) : failCode(own.code);
+      const cwd = own?.cwd ?? r.cwd ?? nowhere(), box = r.cwd ? blobs.box() : null, { list, code } = blobs.hold(atts, box);
+      if (!list) { blobs.unbox(box); await own?.undo(); return failCode(code); }
       if (r.cwd) { used.delete(r.cwd); used.add(r.cwd); } // dùng lại thì về cuối: mới nhất
+      const at = own && { from: own.from, branch: own.branch, dirty: own.dirty };
       try { orBack(list, () => {
-        const e = add({ cwd, folder: !!r.cwd, box, ids: new Set([msg]), title: short(text) });
-        emit({ t: 'root', id: e.id, data: { type: 'work', title: short(text), status: 'working', busy: THINK } });
+        const e = add({ cwd, folder: !!r.cwd, box, apart: at, ids: new Set([msg]), title: short(text) });
+        emit({ t: 'root', id: e.id, ...(at && { folder: cwd }), data: { type: 'work', title: short(text), status: 'working', busy: THINK, ...(at && { apart: at }) } });
         run(e, [{ id: msg, text, cfg, atts: list }]);
       }); } catch (err) { blobs.unbox(box); throw err; } // file đã về kho, thư mục của card thì không ai dùng nữa
       return OK;
@@ -1229,8 +1253,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         && (i.list === undefined && i.row === undefined || str(i.list, 400) && Number.isInteger(i.row) && i.row >= 0)))
         return fail('Danh sách việc không hợp lệ.');
       const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
-        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, from: { card, turn }, shun: new Set(e.shun), ...f });
-        emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data } });
+        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, apart: e.apart, from: { card, turn }, shun: new Set(e.shun), ...f });
+        emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data, ...(e.apart && { apart: e.apart }) } });
       };
       if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });
       for (const { ref, title, detail, list, row } of items) {

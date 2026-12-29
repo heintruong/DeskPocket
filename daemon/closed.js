@@ -91,7 +91,7 @@ export function createClosed({ store, key, mine, now = Date.now, max = MAX_SIZE,
       return dirty = true;
     },
     /** Danh sách cho trang: không có nội dung hội thoại. */
-    list: () => items.map(({ id, at, cards }) => ({ id, at, count: cards.length, name: [cards[0].ref, cards[0].title || cards[0].meta].filter(Boolean).join(' · '), folder: cards[0].cfg?.folder ?? null })),
+    list: () => items.map(({ id, at, cards }) => ({ id, at, count: cards.length, name: [cards[0].ref, cards[0].title || cards[0].meta].filter(Boolean).join(' · '), folder: cards[0].apart?.from ?? cards[0].cfg?.folder ?? null })),
     /** Ghi nếu có gì đổi; ghi hỏng thì ném, lần sau ghi lại. */
     async flush() {
       if (!dirty || shut) return;

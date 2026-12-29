@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Checks src/bridge.js against a fake daemon and a fake desk: node scripts/bridge-test.mjs
 import assert from 'node:assert/strict';
+import { APART_CODES, CARD_CODES, VERSION } from '../src/wire.js';
 import { begin, enqueue, settle, unqueue } from '../src/turns.js';
 
 const tick = () => new Promise(r => setTimeout(r));
@@ -31,11 +32,11 @@ let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 16, accounts: two });
+const welcome = () => got('welcome', { version: VERSION, accounts: two });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
-got('welcome', { version: 16, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
+got('welcome', { version: VERSION, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 // công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
@@ -58,6 +59,13 @@ got('root', { acct: 'claude', id: 'd1', data: { type: 'work', title: 'Hỏi', st
 got('child', { id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', meta: 'Nhánh từ: Hỏi', cfg: 'lạ' } });
 const [root, r] = live;
 assert.deepEqual([root.type, r.cfg, root.desk], ['work', undefined, 'claude'], 'trường ngoài CARD_FIELDS bị bỏ');
+// bản riêng: card nhận chỗ của bản sao (`folder` của tin `root`) và `apart`; mã nào cũng có lời cho người dùng
+{ const apart = { from: '/y', branch: 'deskpocket/x', dirty: 1 };
+  got('root', { acct: 'claude', id: 'd90', folder: '/wt/y', data: { type: 'work', status: 'working', apart } });
+  const c = [...live].at(-1); assert.deepEqual([c.folder, c.apart, root.folder], ['/wt/y', apart, undefined]); live.delete(c);
+  const was = reply;
+  for (const code of [...APART_CODES, ...CARD_CODES]) { reply = m => ({ t: 'err', req: m.req, message: code, code }); await assert.rejects(backend.ask('hỏi', desk, { folder: '/z', apart: true }, 'claude'), e => e.code === code && e.message !== code, code); }
+  reply = was; assert.ok(!backend.folders('claude').includes('/z'), 'bị từ chối thì không vào thư mục gần đây'); }
 
 // lượt: `turn` tới đúng card; `unsent` trả câu chưa đọc về đúng card
 got('turn', { card: 'd2', id: 'u1', text: 'câu' }); got('turn', { card: 'lạ', id: 'u2', text: 'x' });
