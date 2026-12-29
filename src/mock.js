@@ -162,6 +162,60 @@ const closed = {
   async forget(on, item) { shut.set(on, item === null ? [] : boxOf(on).filter(x => x.id !== item)); tellShut(on); },
 };
 
+// "Bàn có khung": the desk comes back the way a saved one does (clear, every card restored, then the "Đã đóng" list), with two frames on it, one of
+// them folded. What is on the desk goes. The cards are the guide to frames and to finding cards: what they say is what you can try right there
+const GUIDE = {
+  frames: [
+    { name: 'Bắt đầu ở đây', cards: [
+      { title: 'Khung là gì', q: 'Khung dùng để làm gì?', a: `Khung gom các việc liên quan vào một chỗ và có tên do bạn đặt. Card này đang nằm trong một khung. Mọi thứ trên bàn này là bản thử: cứ kéo, gom, gập thoải mái.
+
+- **Dời cả khung:** kéo ở dòng tên của khung.
+- **Đổi tên:** bấm vào tên.
+- **Thêm việc:** kéo một card rồi thả vào khung. Card con đi theo card đầu.
+- **Lấy ra:** kéo card thả ra ngoài khung.` },
+      { title: 'Gom card thành khung', q: 'Làm sao gom card thành khung?', a: `1. Chọn card: giữ \`⌘\` hoặc \`Ctrl\` rồi bấm từng card, hoặc giữ \`Shift\` rồi kéo trên nền trống.
+2. Bấm **Gom thành khung** ở thanh hiện phía dưới, hoặc nhấn \`⌘/Ctrl + G\`.
+3. Gõ tên rồi \`Enter\`.
+
+Thử luôn với hai card nằm ngoài khung ở hàng dưới.`,
+        kids: [{ title: 'Card con đi theo card đầu', q: 'Card con thì sao?', a: 'Khung chứa cả một việc: card đầu và mọi card con của nó. Kéo card này ra ngoài khung thì card bên trái cũng đi theo, và ngược lại.' }] },
+    ] },
+    { name: 'Bấm xấp này để mở', cards: [
+      { title: 'Gập khung cho gọn', q: 'Bàn nhiều khung quá thì làm sao?', fresh: true, a: `Bấm nút gập ở đầu khung: khung thành một xấp nhỏ, như xấp bạn vừa bấm.
+
+- Việc bên trong **vẫn chạy**.
+- Xấp đếm việc Cần bạn, Đang chạy, Mới xong, để bạn không bỏ sót.
+- Bấm xấp để mở lại, kéo xấp để dời cả khung.` },
+      { title: 'Xếp theo tên, bỏ khung', q: 'Trong khung còn làm được gì?', fresh: true, a: `Menu \`⋯\` ở đầu khung có hai mục:
+
+- **Xếp theo tên:** các việc trong khung xếp thành lưới, từ A tới Z.
+- **Bỏ khung:** khung mất, card ở lại nguyên chỗ.` },
+    ] },
+  ],
+  loose: [
+    { title: 'Tìm card', q: 'Bàn nhiều card thì tìm thế nào?', a: `Nhấn \`/\` hoặc \`⌘/Ctrl + F\`, hoặc bấm kính lúp ở thanh trên cùng.
+
+- Gõ không cần dấu: thử \`gap khung\`.
+- Tìm trong tên card, tên khung, thư mục, câu hỏi và câu trả lời.
+- \`Enter\` là tới card. Card nằm trong khung đang gập thì khung tự mở.` },
+    { title: 'Thử gom card này', q: 'Thử ở đâu?', a: 'Giữ `⌘` hoặc `Ctrl` rồi bấm card này và card "Tìm card" bên cạnh, sau đó bấm **Gom thành khung**.' },
+  ],
+};
+function guideDesk(desk, on) {
+  const W = 540, ROW = 620, plan = []; // the open frame in a row on top; under it the two loose cards and the pile. Cards nobody dragged push each other down when a font makes them taller
+  const line = (k, at, parent) => { const id = 'd' + ++seq; plan.push({ k, id, at, parent }); (k.kids ?? []).forEach((x, i) => line(x, { x: at.x + W, y: at.y + i * ROW }, id)); return id; };
+  const [open, pile] = GUIDE.frames, far = open.cards.length * W; // the pile stands under the last column of the open frame
+  const groups = [{ id: 'guide-0', name: open.name, cards: open.cards.map((k, i) => line(k, { x: i * W, y: 0 })) },
+    { id: 'guide-1', name: pile.name, folded: true, cards: pile.cards.map((k, i) => line(k, { x: far, y: ROW + i * ROW })) }];
+  GUIDE.loose.forEach((k, i) => line(k, { x: i * W, y: ROW }));
+  desk.clear(on, { cards: {}, notes: [], groups });
+  const made = new Map();
+  for (const { k, id, at, parent } of plan) made.set(id, desk.restore({ id, type: 'work', status: 'done', title: k.title,
+    turns: [{ id: crypto.randomUUID(), text: k.q, body: k.a, state: 'done', atts: [], logs: [], events: [], lists: [] }] }, { on, parent: made.get(parent), at: { ...at, fresh: !!k.fresh } }));
+  tellShut(on); // what the daemon sends after the last card: the desk now knows all of them are back
+  desk.focus(...[...made.values()].filter(Boolean));
+}
+
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
@@ -190,6 +244,7 @@ export const backend = {
     { label: 'Lệnh ra ngoài', text: 'chạy lệnh cần dịch vụ khác trên máy' },
     { label: 'Test trên trình duyệt', text: 'test trang đăng nhập trên trình duyệt' },
     { label: 'Dừng lúc tắt', text: 'mở lại app khi hai việc còn đang làm dở' },
+    { label: 'Bàn có khung', text: 'bàn có khung: hướng dẫn gom việc và tìm card' },
   ],
   folders: desk => accts.find(a => a.id === desk)?.folders ?? [], // recent work folders of that desk, for the composer (mock)
   files: ['README.md', 'AGENTS.md', 'docs/UI-SPEC.md', 'docs/THEMES.md', 'docs/CHARACTERS.md', 'src/app.js', 'src/mock.js', 'src/life.js', 'src/controls.js', 'index.html'],
@@ -203,6 +258,7 @@ export const backend = {
     return { id: crypto.randomUUID(), kind: k.kind, size: file.size };
   },
   async ask(text, desk, cfg, on, atts) {
+    if (/^bàn có khung/i.test(text)) return guideDesk(desk, on);
     if (/^mở lại app/i.test(text)) { // two pieces of work as they come back after the app was closed on them
       const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working' }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
       await sleep(1500);

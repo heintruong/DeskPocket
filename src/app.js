@@ -72,7 +72,8 @@ const toWorld=(sx,sy,m=cam)=>({x:(sx-m.x)/m.k,y:(sy-m.y)/m.k});
 // pan (and zoom out if needed) so every card in `list` is on screen; a card you cannot see (a hidden desk, a folded frame) moves nothing
 function ensureVisible(...list){requestAnimationFrame(()=>{
  list=list.filter(c=>alive(c)&&onShow(c));if(!list.length)return;
- const a=Math.min(...list.map(c=>c.x)),b=Math.min(...list.map(c=>c.y))-50;
+ const head=c=>{const g=groupOf(c)?.box;return g&&c.y-g.y<=130?g.y-10:c.y-50}; // a card right under the name of its frame: the name comes on screen too
+ const a=Math.min(...list.map(c=>c.x)),b=Math.min(...list.map(head));
  const r=Math.max(...list.map(c=>c.x+c.el.offsetWidth)),d=Math.max(...list.map(c=>c.y+c.el.offsetHeight));
  const W=board.clientWidth,H=board.clientHeight,k=Math.max(.35,Math.min(cam.k,(W-80)/(r-a),(H-150)/(d-b)));
  cam.x+=a*cam.k-a*k;cam.y+=b*cam.k-b*k;cam.k=k; // zoom about the box corner

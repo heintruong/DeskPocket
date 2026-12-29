@@ -121,7 +121,7 @@ src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin 
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
 src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
-src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
+src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog, bàn có khung kiêm hướng dẫn)
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
 src/attach.js           file đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên
 src/att-view.js         thẻ của file đính kèm, ảnh công cụ trả về, xem ảnh lớn

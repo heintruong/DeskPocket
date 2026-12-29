@@ -224,4 +224,10 @@ Tài liệu sửa trong cùng giai đoạn: [UI-SPEC](../UI-SPEC.md) mục 3 (lu
 7. Tìm cả trong các dòng danh sách việc và mô tả của card chưa chạy. Hàm bỏ dấu `plain` nằm ở `src/find.js`, `src/folders.js` dùng lại.
 8. `scripts/check.mjs` kiểm thêm cú pháp mọi file trong `src/`: không bài test nào nạp `src/app.js`.
 
+**Thêm sau khi mở PR (chủ dự án yêu cầu 29/12):**
+
+- `scripts/ui-check.mjs`: kịch bản lái Edge hoặc Chrome không giao diện, dùng để xem giao diện trên Windows qua ssh.
+- Kịch bản mock **Bàn có khung**: bàn dựng sẵn có một khung mở, một khung gập và hai card rời; chữ trên các card là bài hướng dẫn dùng khung và tìm card. Nó dựng bàn bằng `desk.clear` và `desk.restore`, nên `desk` API không đổi. Người dùng bản thật chưa có lối vào bài hướng dẫn này: còn chờ chủ dự án quyết.
+- Camera đưa cả tên khung vào màn hình khi tới card nằm ngay dưới tên khung.
+
 **Còn biết mà chưa làm:** đóng riêng card con, rồi đóng card đầu, rồi chỉ mở lại card con thì nó thành card đầu mới và không thuộc khung nào.
