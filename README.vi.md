@@ -190,6 +190,7 @@ scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khu
 scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card (src/find.js)
 scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên ở terminal
+scripts/perf-check.mjs   tùy chọn: đo độ mượt của bàn khi có nhiều card, trên bản mock
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
