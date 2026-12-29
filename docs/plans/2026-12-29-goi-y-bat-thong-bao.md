@@ -152,3 +152,15 @@ Chrome 159 trên Mac, `?mock` ở `http://localhost:5194`, lái bằng `bsk` vì
 **Chưa thấy, phải có người bấm:** bảng hỏi quyền là của Chrome, nằm ngoài trang nên công cụ lái trang không thấy và không bấm được. Vì vậy chưa thử Cho phép, Chặn, và thông báo thật của cả ba loại.
 
 **Lưu ý khi thử bằng mock:** kịch bản mock chạy bằng hẹn giờ của trang, mà Chrome làm chậm hẹn giờ của tab ẩn (rất chậm sau 5 phút), nên việc giả lâu xong hơn. Đó là giới hạn của mock.
+
+### Lỗi lộ ra khi chủ dự án thử tay (30/12)
+
+**Hiện tượng:** Chrome đã cho phép mà không có thông báo nào. Nhật ký macOS cho thấy trong lúc thử không thông báo nào của trang tới hệ thống; quyền là `granted` nhưng `settings.notify.on` là `false`.
+
+**Nguyên nhân:** `setNotify` chỉ ghi "bật" khi trình duyệt trả lời "cho phép" ngay trong lần hỏi đó. Cho phép muộn hơn (ở thanh địa chỉ, hay tải lại trang khi bảng hỏi còn mở) thì có quyền mà công tắc vẫn tắt, và lời gợi ý đã tính là trả lời nên không hỏi lại. Suy ra từ trạng thái đọc được; chưa biết chủ dự án đã đi đúng đường nào trong hai đường đó.
+
+**Sửa:** ý muốn bật được ghi ngay lúc bấm; chỉ báo khi có cả ý muốn lẫn quyền, nên quyền đến lúc nào cũng có tác dụng. Trang Cài đặt nghe thay đổi quyền của trình duyệt và tự cập nhật công tắc. Ca test trong `scripts/notify-test.mjs` hỏng trên code cũ, qua trên code mới.
+
+**Đã thấy trên Chrome 159 và macOS thật sau khi sửa** (quyền đã cấp sẵn, phần mất focus giả lập): bấm Bật thông báo thì bật cả ba loại; "Xong", "Cần bạn duyệt", "Có lỗi" đều được Chrome báo là đã hiện. Icon SVG của app hiện đúng trên thông báo (ảnh của chủ dự án), điểm plan 24/12 còn để ngỏ.
+
+**Chưa thấy:** bấm vào thông báo để về card, ca Chặn, và cho phép muộn trên Chrome thật (mới có ca test).
