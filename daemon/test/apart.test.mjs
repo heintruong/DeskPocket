@@ -194,6 +194,14 @@ test('submodule, repo bare có worktree: tạo được', async () => {
   assert.ok((await s.apart.create(real(tree), 'x')).cwd);
 });
 
+test('16p: repo dùng reftable (`refs/heads` là một file): tạo được, gỡ sạch', async t => {
+  const s = set(); fs.rmSync(path.join(s.repo, '.git'), { recursive: true });
+  try { git(s.repo, 'init', '-q', '-b', 'main', '--ref-format=reftable'); } catch { return t.skip('git này chưa có reftable'); }
+  commit(s.repo); const a = await s.apart.create(s.repo, 'x');
+  assert.deepEqual([a.branch, a.cwd && git(a.cwd, 'status', '--porcelain', '-b')], ['deskpocket/x', '## deskpocket/x']);
+  await a.undo(); assert.deepEqual([git(s.repo, 'for-each-ref', '--format=%(refname)'), fs.readdirSync(s.root)], ['refs/heads/main', []]);
+});
+
 test('gỡ bản vừa tạo: thư mục, nhánh, mốc đều mất, thư mục chính không đổi', async () => {
   const s = set(), had = refs(s.repo), a = await s.apart.create(s.repo, 'x');
   await a.undo();

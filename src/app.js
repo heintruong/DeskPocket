@@ -5,18 +5,20 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, onShow, kids, branchOf, alive, nameOf, cardOf } from './state.js';
 import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf } from './layout.js';
+import { textsOf } from './find.js';
 import { drawGroups, loadGroups, saveGroups, dropGroups, gather, join, aim, groupAt, groupOf, groupTops, groupCards, groupBoxes, around, tuck, setFold, onGroup, LIFT, rename, kept, heardClosed } from './groups.js';
 import { PILES, pileOf, pileColor, workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, isFile, files, broken, fileOf, mediaHtml, revealBtn, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
 import { createLive, connect, probe, wireInput } from './live.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
-import { initPanel, togglePanel, drawAccount } from './panel.js';
+import { initPanel, togglePanel, drawAccount, setNotify } from './panel.js';
 import { md } from './md.js';
-import { last, enqueue, claim, resumable } from './turns.js';
+import { last, enqueue, claim, resumable, rejoin, rewinds, ownCommand } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, homeOf, addMenu, closedMenu, tidyMenu } from './controls.js';
+import { COMPACT } from './wire.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, homeOf, branchName, copyTitle, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
@@ -128,7 +130,7 @@ function render(c){
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
  paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.art==='browser'?html`${unsafeHTML(liveHtml(c))}`:c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
- syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'?cards.get(c.src):c));stick(c.inner);
+ syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'&&n!=='/compact'?cards.get(c.src):c));stick(c.inner);
  if(c.art==='browser'&&alive(cards.get(c.src)))drawLive(cards.get(c.src));
  relayout();
  if(settings.autoPin&&(c.artifacts?.length||c.changes?.length||worked(c)))requestAnimationFrame(()=>autoPin(c));
@@ -221,14 +223,14 @@ const desk={
  child(parent,data,opts={}){
   if(!alive(parent))return null;const c=spawnChild(parent,{...data,...opts});
   if(claim(parent,c))soon(parent);
-  if(parent.forking){parent.forking=false;focusPrompt(c)} // you asked for this branch: type right away
+  if(parent.forking&&data.meta){const {text}=parent.forking;parent.forking=null;if(text)draft(c,text);focusPrompt(c)} // you asked for this branch: type right away; `/rewind` brings the question along. `meta`: not a row split off meanwhile
   return c;
  },
  turn(c,t){if(alive(c)){record(c,{...t,t:'turn'});c.fresh=false;render(c);prog(c)}}, // Claude starts on this text (docs/UI-SPEC.md §5)
  unsent(c,id){ // texts Claude did not read go back to the prompt box, before what you typed since; id: just that one
   if(!alive(c))return;
   const qs=record(c,{t:'unsent',id});
-  if(qs.length){draft(c,[...qs.map(q=>q.text),draftOf(c)].filter(Boolean).join('\n'));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
+  if(qs.length){draft(c,rejoin([...qs.map(q=>q.text),draftOf(c)]));c.atts=[...qs.flatMap(q=>q.atts),...(c.atts??[])]} // their files too
   render(c);
  },
  update(c,patch){
@@ -245,6 +247,7 @@ const desk={
  },
  shot(c,s){if(!alive(c))return;record(c,{...s,t:'shot'});render(c)}, // a picture a tool gave back, in the turn that is running (docs/UI-SPEC.md §5)
  list(c,l){if(alive(c)){record(c,{...l,t:'list'});render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
+ compact(c,x){if(alive(c)){record(c,{...x,t:'compact'});render(c)}}, // the context was squeezed, or not (docs/UI-SPEC.md §5)
  stream(c,text){if(alive(c)&&last(c)){live.text(c);record(c,{t:'stream',text});soon(c)}},
  log(c,line){if(alive(c)&&last(c)){live.tool(c,line);record(c,{t:'log',line});soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
@@ -384,7 +387,16 @@ const focusPrompt=c=>{if(!typing())c.el.querySelector('.prompt')?.focus({prevent
 // user typed into a card, busy or not: it waits in the card until the backend says Claude reads it (desk.turn)
 // atts: the files that go along; what you typed takes those of its box, a suggested step leaves them there · auto: when refused, it does not come back to the box
 function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
- if(!alive(c)||notYet(atts,hasFolder(c)))return;
+ if(!alive(c))return;
+ const own=ownCommand(text,()=>c.type!=='doc'); // `/new`, `/reset`: a skill may have that name, which only the backend knows. A document sends no command
+ if(own){ // typed with more behind it, or with the menu closed. What follows `/clear` is the new question
+  if(typed&&!(own[0]==='rewind'&&own[1]))draft(c,'');
+  return runCommand('/'+own[0],c.type==='doc'?cards.get(c.src):c,own[1]);
+ }
+ if(notYet(atts,hasFolder(c)))return;
+ if(COMPACT.test(text)){ // a card that talked, or a branch that goes on from one
+  const no=c.type==='doc'||!(c.turns.length||c.meta)?'compact-none':atts.length?'compact-files':'';if(no)return toast(SAY[no]);
+ }
  if(c.type==='doc'){ // a pinned document runs nothing: its card answers, and has to know which document you mean
   const s=cards.get(c.src),a=docArt(c);if(!s||!a||!docAsk(c)||blocked(s))return;
   draft(c,'');c.atts=[];render(c);toast(`Đã gửi vào card “${nameOf(s)}”`);
@@ -397,7 +409,9 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
  render(c);for(const el of [c.inner,mcard===c&&modal])if(el)stick(el,true);
  const go=()=>backend.prompt(c,text,desk,cfgOf(c,text),id,atts),again=fresh(atts,c.desk,backend.upload);
  (again?again.then(()=>{if(alive(c)&&c.queue.some(q=>q.id===id))return go()}):go()) // Stop while the files went up again: nothing to send
-  ?.catch(e=>{if(e.code==='att-gone')forget(atts);desk.unsent(c,id);toast(e.message)}); // refused: say why, give the text and the files back
+  ?.catch(e=>{if(e.code==='att-gone')forget(atts);desk.unsent(c,id);
+   if(e.code==='desk-command'){draft(c,draftOf(c).replace(text,()=>'').trim());return askLike(c,ownCommand(text)[1])} // no such skill: another name of `/clear`
+   toast(e.message)}); // refused: say why, give the text and the files back
 }
 // the running turn keeps its settings until you say something: the backend only hears of new ones with your next text
 const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu kế tiếp bạn gửi':'';
@@ -405,7 +419,7 @@ const cfgOf=(c,text='')=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[]});
 /* files along with a question (src/attach.js): `c` is the card whose box they go to, null the composer */
 // other kinds than pictures, PDF and text need a work folder; a pinned document has the one of its card
 const noFiles=c=>c&&backend.blocked?.(c.type==='doc'?cards.get(c.src):c); // why this card takes none: nothing goes up for a question that cannot be sent
-const hasFolder=c=>!!(c?(c.type==='doc'?cards.get(c.src):c)?.cfg.folder:settings.claude.folder);
+const hasFolder=c=>!!(c?(c.type==='doc'?cards.get(c.src):c)?.cfg.folder:asked().folder);
 function addFiles(c,files){
  const why=noFiles(c);if(why)return toast(why);
  (c?boxes(c).at(-1):ctext)?.focus({preventScroll:true});
@@ -428,11 +442,12 @@ function splitOff(c,turn,items,l){ // l: the list these rows are in, if they are
 }
 const sendPicks=(d,other)=>{const v=[...[...d.sel].sort((a,b)=>a-b).map(i=>d.options[i].label),...(other?[other]:[])];d.settle(v,`Bạn chọn: ${v.join(', ')}`)}; // several picks, and what you typed yourself
 const RESUME='Tiếp tục việc đang làm dở, từ chỗ vừa dừng.'; // sent like something you typed: the session knows the rest
+const branch=(c,turn,text='')=>{if(offline())return;c.forking={text};return backend.split(c,{turn,items:[]},desk)?.then(()=>true,e=>{c.forking=null;toast(e.message)})}; // → true when the branch is made
 const ACT={
  send:(c,b)=>{sendBox(c,b.closest('.promptbox').querySelector('.prompt').value.trim())},
  clip:c=>pickFiles(c),
  unatt:(c,b)=>{c.atts=c.atts.filter((_,i)=>i!==+b.dataset.i);render(c)},
- fork:(c,b)=>{if(offline())return;c.forking=true;backend.split(c,{turn:b.dataset.turn,items:[]},desk)?.catch(e=>{c.forking=false;toast(e.message)})},
+ fork:(c,b)=>branch(c,b.dataset.turn),
  start:(c,b)=>onPrompt(c,draftOf(c),true), // what you typed goes along; the backend puts the work itself in front
  lpick:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.has(i)?l.sel.delete(i):l.sel.add(i);render(c)},
  lsplit:(c,b)=>{const l=listOf(c,b),i=+b.closest('.wr').dataset.i;l.sel.delete(i);splitOff(c,b.closest('.wl').dataset.turn,[l.items[i]],l)},
@@ -472,7 +487,7 @@ function act(c,b,e){
  ACT[a]?.(c,b);
  if(d&&c.decide!==d)answered=performance.now();
 }
-document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act],.grp button'))e.preventDefault()},true); // Enter held down is one click
+document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act],.grp button,#customize'))e.preventDefault()},true); // Enter held down is one click
 world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)act(c,b,e)});
 function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that ends a Vietnamese syllable does neither
  if(e.key!=='Enter'||e.isComposing||e.shiftKey||!c)return;const t=e.target,v=t.value?.trim();
@@ -647,39 +662,64 @@ board.addEventListener('wheel',e=>{
 
 /* composer */
 const comp=$('#composer'),ctext=$('#ctext');
-let capart=false; // the next question works in a copy of the repo of its own ("Bản riêng"): asked for one question at a time, never remembered
-let cbox={atts:[]}; // its files; a new one each time it opens, so an upload that ends late lands nowhere
+let cbox={atts:[]}; // its files, `apart` when it asks for a copy of the repo of its own ("Bản riêng", for one question, never remembered), and `cfg`, `own` when `/clear` opened it (`own`: the copy that card works in); a new one each time it opens, so an upload that ends late lands nowhere
+// the folder, model… of the question you are writing: those of the card `/clear` came from, for this one question, or the desk's own, which a change here changes
+const asked=()=>cbox.cfg??settings.claude;
+const setAsked=p=>{if(cbox.cfg)Object.assign(cbox.cfg,p);else{set({claude:{...settings.claude,...p}});drawTop()}syncComposer()};
+const inOwn=()=>cbox.own?.folder===asked().folder?cbox.own:null; // still in that copy: the folder was not changed
 const syncComposer=()=>{
- $('#ccfg').textContent=`${label('model',settings.claude.model)} · ${label('mode',settings.claude.mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',settings.claude.mode);$('#ccfg').classList.toggle('risk',settings.claude.mode==='bypass');
- const f=settings.claude.folder;$('#cfold').innerHTML=I.folder+esc(folderName(f));$('#cfold').title=f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
- const a1=$('#capart');a1.hidden=!f;a1.classList.toggle('own',capart);a1.setAttribute('aria-pressed',capart);
+ const {model,mode,folder:f}=asked(),own=inOwn();$('#ccfg').textContent=`${label('model',model)} · ${label('mode',mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',mode);$('#ccfg').classList.toggle('risk',mode==='bypass');
+ $('#cfold').innerHTML=I.folder+esc(folderName(own?own.from:f))+(own?I.branch+esc(branchName(own)):'');$('#cfold').title=own?copyTitle(own,f):f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
+ const a1=$('#capart');a1.hidden=!f||!!own;a1.classList.toggle('own',!!cbox.apart);a1.setAttribute('aria-pressed',!!cbox.apart);
  const d=$('#cdot'),a=acct();d.textContent=a?initial(a):'';d.style.cssText=dotStyle(a);d.title=a?.name??''; // whose desk the question goes to
  paint(attsTpl(cbox.atts,true),$('#catt'));syncSend(comp);
 };
 function openComposer(){
  if(comp.classList.contains('on'))return ctext.focus(); // already open (the find box was over it): what you were writing stays
- comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};capart=false;syncComposer();setTimeout(()=>ctext.focus(),50)}
+ comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
+const ONLYNEW='Câu hỏi ở đây luôn là cuộc trò chuyện mới'; // `/clear` typed in the composer
+// `/clear`: a new conversation set up like card `c`, which stays as it is (docs/UI-SPEC.md §4). Another card, not this one emptied: one card is one session
+function askLike(c,text){
+ closeModal();openComposer();
+ const {model,mode,effort,folder}=c.cfg;cbox.cfg={...settings.claude,mode,effort,folder,...(CFG.model.some(o=>o[0]===model)&&{model})};cbox.own=c.apart&&{...c.apart,folder}; // a model this account no longer has: the desk's own
+ if(text)ctext.value=[ctext.value.trim(),text].filter(Boolean).join('\n'); // it may be open already, with something in it
+ syncComposer();syncTyped();
+ if([...cards.values()].some(k=>(k===c||k.src===c.id)&&k.atts?.length))toast('File đính kèm vẫn ở card cũ'); // in its box, or in the one of a document pinned from it
+}
+// `/rewind`: pick a question; a new card goes on from just before it, with that question to change or send again
+function rewindMenu(c,anchor){
+ const l=rewinds(c);if(!l.length)return toast(c.origin&&c.trimmed?'Phần trước câu này không theo sang card nên không quay lại được':c.turns.length?'Đây là câu đầu của nhánh. Muốn làm lại thì rẽ nhánh từ card nguồn':'Card này chưa có câu nào để quay lại');
+ pickMenu(anchor,'Quay lại trước câu',l.map(t=>({id:t.id,name:t.text.replace(/\s+/g,' ').slice(0,60)||'Bắt đầu',note:t.after?'':'cuộc trò chuyện mới'})),undefined,async id=>{
+  const t=l.find(t=>t.id===id);if(!t.after)askLike(c,t.text);else{closeModal();if(!await branch(c,t.after,t.text))return}
+  toast(`Card cũ và file trên đĩa giữ nguyên${t.files?'. File đính kèm của câu đó cần thêm lại':''}`);
+ },anchor,document.activeElement?.matches('.prompt')?document.activeElement:null);
+}
 function closeComposer(){comp.classList.remove('on')}
 function pickFolder(then){
- const f=settings.claude.folder,use=f=>{set({claude:{...settings.claude,folder:f}});syncComposer();then?.()};
+ const f=asked().folder,use=f=>{setAsked({folder:f});then?.()};
  folderMenu($('#cfold'),f,[...new Set([...(backend.folders?.(cur)??[]),...(f?[f]:[])])],use,()=>{
   if(!backend.browse)return toast('Chọn thư mục — có ở bản thật');
   pickDir(backend.browse,f).then(p=>{if(p)use(p);if(comp.classList.contains('on'))ctext.focus()});
  });
 }
-function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.length)toast(NOTEXT);return ctext.focus()}if(offline())return;
- if(settings.claude.folder===undefined&&!uploading(atts))return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
+function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.length)toast(NOTEXT);return ctext.focus()}if(COMPACT.test(v))return toast(SAY['compact-none']);const own=ownCommand(v,()=>true);if(own){if(own[0]==='clear'){ctext.value=own[1];syncTyped()}return runCommand('/'+own[0],null)}if(offline())return;
+ if(asked().folder===undefined&&!uploading(atts))return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
  if(notYet(atts,hasFolder(null)))return;
- const on=cur,apart=capart&&!!settings.claude.folder,cfg={...settings.claude,...(apart&&{apart}),files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
+ const on=cur,box=cbox,apart=!!box.apart&&!!asked().folder&&!inOwn(),cfg={...asked(),...(apart&&{apart}),files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
  closeComposer();Promise.resolve(fresh(atts,on,backend.upload)).then(()=>{
    const slow=apart&&setTimeout(()=>toast('Đang tạo bản riêng…'),500); // a big repo takes seconds, and there is no card yet to say so
    return Promise.resolve(backend.ask(v,desk,cfg,on,atts)).finally(()=>clearTimeout(slow))})
-  .catch(e=>{if(e.code==='att-gone')forget(atts);if(conn.connected!==false)toast(e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=v;cbox={atts};capart=apart;syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
+  .catch(e=>{if(e.code==='att-gone')forget(atts);const own=e.code==='desk-command'&&ownCommand(v);if(conn.connected!==false)toast(own?ONLYNEW:e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=own?own[1]:v;cbox={atts,apart,...(on===cur&&{cfg:box.cfg,own:box.own})};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
 ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer()}});
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
-$('#ccfg').onclick=e=>cfgMenu(e.currentTarget,settings.claude,p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()});
+$('#ccfg').onclick=e=>cfgMenu(e.currentTarget,asked(),setAsked);
 $('#cfold').onclick=()=>pickFolder();
-$('#capart').innerHTML=I.branch+'<span>Bản riêng</span>';$('#capart').setAttribute('aria-label','Bản riêng');$('#capart').title='Claude làm trên một bản sao của repo (git worktree), không phải chờ việc khác';$('#capart').onclick=()=>{capart=!capart;syncComposer();ctext.focus()};
+$('#capart').innerHTML=I.branch+'<span>Bản riêng</span>';$('#capart').setAttribute('aria-label','Bản riêng');$('#capart').title='Claude làm trên một bản sao của repo (git worktree), không phải chờ việc khác';$('#capart').onclick=()=>{cbox.apart=!cbox.apart;syncComposer();ctext.focus()};
+// a session of the terminal: a card split off from it lands on the desk, nothing runs by itself
+$('#cterm').hidden=!backend.terminal;$('#cterm').innerHTML=I.term+'Tiếp một phiên ở terminal…';
+$('#cterm').onclick=e=>{const b=e.currentTarget,on=cur;if(offline())return;
+ termMenu(b,()=>backend.terminal.list(on),async id=>{if(offline())return;b.disabled=true;
+  try{await backend.terminal.open(on,id,{...settings.claude,folder:null},desk);if(!ctext.value.trim()&&!cbox.atts.length)closeComposer()}catch(e){if(conn.connected!==false)toast(e.message)}finally{b.disabled=false}})};
 $('#cclip').innerHTML=I.clip;$('#cclip').onclick=()=>pickFiles(null);
 $('#cfile').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(!clipTo||alive(clipTo))addFiles(clipTo,fs)};
 $('#catt').onclick=e=>{const b=e.target.closest('[data-act=unatt]');if(b){cbox.atts=cbox.atts.filter((_,i)=>i!==+b.dataset.i);syncComposer()}};
@@ -692,7 +732,7 @@ initDrop(t=>{
  if(t.closest('.card'))return c?.el.querySelector('.prompt')&&!noFiles(c)?to(c.el,c):null;
  return t.closest('#board,#empty')?to(board,null):null;
 });
-attachInput(ctext,{commands,files:()=>filesIn(settings.claude.folder),onCommand:n=>runCommand(n,null),onFiles:fs=>addFiles(null,fs)});
+attachInput(ctext,{commands,files:()=>filesIn(asked().folder),onCommand:n=>runCommand(n,null),onFiles:fs=>addFiles(null,fs)});
 // ready-made questions (backend.samples): on the empty desk and in the composer until you type; a click sends one
 const samples=backend.samples||[];
 for(const el of [$('#csamp'),$('#esamp')])if(samples.length){el.innerHTML=`<span class="sl">Thử nhanh</span>`+samples.map((x,i)=>`<button data-s="${i}" title="${esc(x.text)}">${esc(x.label)}</button>`).join('');
@@ -713,13 +753,14 @@ backend.onFiles?.(()=>document.activeElement?.dispatchEvent(new Event('files')))
 /* slash commands: the desk handles these itself; a backend command (a skill) is sent as a prompt */
 function commands(){return [
  {name:'/model',hint:'Đổi model, chế độ, effort'},{name:'/plan',hint:'Bật Plan mode'},{name:'/compact',hint:'Nén ngữ cảnh'},
- {name:'/clear',hint:'Xóa ngữ cảnh'},{name:'/rewind',hint:'Quay lại một lượt trước'},...(backend.commands||[])]}
-function runCommand(name,c){
- const anchor=c?c.el.querySelector('[data-act=cfg]'):$('#ccfg');
- if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:settings.claude,p=>{if(c){Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)}else{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}},c&&later(c));
- if(name==='/plan'){if(c){c.cfg.mode='plan';delete c.lowered;render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else{set({claude:{...settings.claude,mode:'plan'}});drawTop();syncComposer()}return toast('Đã bật Plan mode')}
- if(name==='/compact'){if(!MOCK)return toast('Nén ngữ cảnh — có ở bản sau');setContext(12,c?.desk);if(c)desk.log(c,'✓ Đã nén ngữ cảnh');return toast('Đã nén ngữ cảnh')}
- if(name==='/clear'||name==='/rewind')return toast('Chưa quyết: phụ thuộc card ↔ session');
+ {name:'/clear',hint:'Hỏi câu mới, cùng thư mục và model'},{name:'/rewind',hint:'Quay lại trước một câu đã hỏi'},...(backend.commands||[])]}
+function runCommand(name,c,text){
+ const anchor=c?(mcard===c&&modal.querySelector('[data-act=cfg]'))||c.el.querySelector('[data-act=cfg]'):$('#ccfg');
+ if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:asked(),p=>{if(c){Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)}else setAsked(p)},c&&later(c));
+ if(name==='/plan'){if(c){c.cfg.mode='plan';delete c.lowered;render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else setAsked({mode:'plan'});return toast('Đã bật Plan mode')}
+ if(name==='/compact')return c?onPrompt(c,name,false,[],true):toast(SAY['compact-none']); // `auto`: picked, not typed, so it does not come back to the box
+ if(name==='/clear')return c?askLike(c,text):toast(ONLYNEW);
+ if(name==='/rewind')return c?anchor&&rewindMenu(c,anchor):toast('Mở một card đang trò chuyện rồi gõ /rewind ở đó');
  if(c)onPrompt(c,name);else{ctext.value=name;submitComposer()}
 }
 // the context ring: each desk remembers its own number, the ring shows the one of the desk on show
@@ -738,8 +779,18 @@ function drawClosed(){
  const b=$('#tb-closed'),l=shut.get(cur)??[],inside=!!document.activeElement?.closest('.menu.shut');
  b.innerHTML=`${I.box}Đã đóng (${l.length})`;b.hidden=!l.length;shutMenu(l);if(b.hidden&&inside)$('#tb-note').focus(); // its button is gone
 }
-$('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)}})};
-backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);if(on===cur)drawClosed()});
+$('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)},texts:x=>wordsOf(on,x),note:()=>lacking(on)&&'Đang chỉ tìm được theo tên và thư mục.'});readShut(on)};
+// the words of what is closed, by desk: Map(id → [text]), or null when the backend did not give them. Asked for when a place to search is open and a branch in the list has none yet.
+// The same array every time: find() remembers what it made of it
+const words=new Map(),wordsOf=(on,x)=>words.get(on)?.get(x.id)??[folderName(x.folder)],lacking=on=>words.get(on)===null;
+function readShut(on){
+ const list=()=>shut.get(on)??[],known=id=>words.get(on)?.get(id);
+ if(list().every(x=>known(x.id)))return;
+ backend.closed.texts(on).then(l=>new Map(l.flatMap(({id,texts})=>{const x=list().find(y=>y.id===id);return x?[[id,known(id)??[folderName(x.folder),...texts]]]:[]})),()=>null)
+  .then(w=>{words.set(on,w);if(on===cur){shutMenu(list());finder.refresh()}});
+}
+backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);const w=words.get(on);if(w)for(const id of w.keys())if(!list.some(x=>x.id===id))w.delete(id); // reopened: closed again, it has more to say
+ if(on===cur){drawClosed();if($('.menu.shut')||$('#find')?.hidden===false)readShut(on)}});
 // zoom cluster (bottom left): − · the level, a click on it goes back to 100% · + · fit the desk on show. Zooms about the middle of the screen
 function zoomTo(k){k=Math.min(1.6,Math.max(.35,k));const mx=board.clientWidth/2,my=board.clientHeight/2,w=toWorld(mx,my);cam.k=k;cam.x=mx-w.x*k;cam.y=my-w.y*k;applyCam(true)}
 $('#zout').innerHTML=I.minus;$('#zout').onclick=()=>zoomTo(cam.k/1.2);$('#zin').innerHTML=I.plus;$('#zin').onclick=()=>zoomTo(cam.k*1.2);$('#zoomlbl').onclick=()=>zoomTo(1);
@@ -793,6 +844,7 @@ mountWidgets($('#dock'));
 /* account tabs: one desk each. Work goes on while a desk is hidden; its tab then shows what needs you (drawAgenda) */
 const tabs=$('#tabs');let tabHTML='';
 for(const g of ['you','run']){const col=Object.values(STATES).find(s=>s.group===g)?.color||'line';tabs.style.setProperty('--'+g,`var(--${col})`);tabs.style.setProperty(`--${g}-t`,`var(--${col}-t)`)}
+setInterval(()=>{if(accts){drawAgenda();drawNotice();drawAccount()}},60000); // a usage window ends by the clock, not by a message
 function drawTabs(counts){
  const h=accts?tabsHtml(accts,cur,counts):'';$('#tabadd').hidden=!accts||accts.length>=MAX;
  if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view
@@ -801,6 +853,7 @@ function drawTabs(counts){
 function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed();syncTidy()}
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
+ delete cbox.cfg; // another account: its own model and folder
  closeModal();closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);board.classList.remove('panning'); // a pan in progress must not move the other desk
  showLayer(id);
  // model, mode, effort and folder are per desk: `settings.claude` is always the ones of the desk on show
@@ -825,20 +878,20 @@ function findRows(filter){
   if(c.type==='doc')continue; // đứng cạnh một việc, không phải việc
   const note=c.type==='note',folder=note?undefined:homeOf(c),frame=groupOf(c)?.name;
   if(filter!=='all'&&(note||stateOf(c.status).group!==filter))continue;
-  rows.push({name:note?c.text?.trim().split('\n')[0]||'Ghi chú':cardName(c),status:note?null:c.status,
+  rows.push({id:c.id,name:note?c.text?.trim().split('\n')[0]||'Ghi chú':cardName(c),status:note?null:c.status,
    folder:folder===undefined?null:folderName(folder),frame,
-   texts:[...(note?[c.text]:[c.summary,...c.turns.flatMap(t=>[t.text,t.body||t.stream,...t.lists.flatMap(l=>[l.title,...l.items.flatMap(i=>[i.ref,i.title,i.detail])])]),...c.queue.map(q=>q.text)]),folder&&folderName(folder),c.apart?.branch,frame],
+   texts:[...(note?[c.text]:textsOf(c)),folder&&folderName(folder),frame],
    go:()=>{if(alive(c))goTo(c)}});
  }
  if(backend.closed&&(filter==='all'||filter==='closed'))for(const x of shut.get(on)??[])
-  rows.push({name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:[x.folder&&folderName(x.folder)],go:()=>reopen(on,x.id)});
+  rows.push({id:'shut-'+x.id,name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:wordsOf(on,x),go:()=>reopen(on,x.id)});
  return rows;
 }
-const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed});
+const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed,note:f=>['all','closed'].includes(f)&&shut.get(cur)?.length&&lacking(cur)?'Việc đã đóng đang chỉ tìm được theo tên và thư mục.':''});
 function openFind(toggle){
  if($('dialog[open]'))return false; // hộp thoại đang đè lên bàn
  closeModal();if(!ctext.value.trim()&&!cbox.atts.length)closeComposer(); // a question you are writing stays, with its files: the next time the composer opens it starts empty
- closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();return true;
+ closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();if(!$('#find').hidden)readShut(cur);return true;
 }
 $('#findbtn').innerHTML=I.search;$('#findbtn').onclick=()=>openFind(true);
 document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'&&openFind())e.preventDefault()},true);
@@ -885,11 +938,30 @@ let cutting=false; // inside desk.lost
 const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
 function tellAway(c,was){
  const k=!cutting&&notify.shouldNotify(was,c.status,notifyNow());
+ const m=!cutting&&tipOn()&&notify.shouldNotify(was,c.status,{away:notify.away(),on:true,kinds:EVERY});if(m){missed=notify.addMissed(missed,m,back);back=false}
  // a dialog is open (picking a folder…): changing desk under it would send what you are writing to another desk
  if(k)notify.show(k,c.id,nameOf(c),()=>{if(!alive(c)||$('dialog[open]:not(#panel)'))return;togglePanel(false);closeModal();showDesk(c.desk);goTo(c);select([c.id])});
 }
 // back at the app: what still hangs there goes. A little later, because a click on a notification also brings the window back and must land first
-for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>notify.away()||notify.clear(),300));
+for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>{if(!notify.away()){back=true;notify.clear();drawTip()}},300));
+// notifications are off and something happened while you were away: once you are back, offer to switch them on. Until you answer, then never again
+const EVERY={need:true,error:true,done:true};let missed=new Set(),back=true; // the kinds you would have been told about · you have been here since the last of them
+const MISSED={need:'Có việc chờ bạn duyệt',error:'Có việc gặp lỗi',done:'Có việc đã xong'};
+const tipOn=()=>notify.canTip({tip:settings.notifyTip,on:settings.notify.on,permission:notify.permission()});
+function drawTip(){
+ const k=tipOn()&&notify.topNews(missed),el=$('#tip'),say=$('span',el),t=k?`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`:'';
+ if(!k&&el.contains(document.activeElement))$('#customize').focus({preventScroll:true}); // where the switch is; else the keyboard would be sent back to the top
+ el.hidden=!k;
+ if(!t)say.textContent='';else if(say.textContent!==t)requestAnimationFrame(()=>{if(!el.hidden)say.textContent=t}); // text that comes once the box is there is read out; the same text is not read again
+}
+onChange((_,p)=>('notify' in p||'notifyTip' in p)&&drawTip());
+$('#tip i').innerHTML=I.bell;
+{const [no,yes]=$('#tip').querySelectorAll('button');
+ no.onclick=()=>{set({notifyTip:false});toast('Muốn bật sau thì vào Cài đặt → Thông báo.')};
+ yes.onclick=async()=>{const p=await setNotify(true,EVERY); // the browser asks now
+  if(p==='granted')toast('Đã bật thông báo. Chọn loại muốn nhận trong Cài đặt.');
+  else if(p==='denied')toast('Trình duyệt đang chặn thông báo.',{label:'Xem cách mở',run:()=>togglePanel(true,'notify')});
+  else toast('Chưa bật thông báo. Muốn bật thì vào Cài đặt → Thông báo.')}}
 function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
 function goTo(c){ // every way to a card ends here: the search, G, the strip, a notification
  if(!alive(c))return;unfoldFor(c);agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
@@ -973,7 +1045,7 @@ function openModal(c,art){
    :html`${unsafeHTML(A?'':todos(last(c)))}${unsafeHTML(A?'':artChips(c))}${unsafeHTML(A?'':zones(c))}${unsafeHTML(A?'':errBox(c))}${unsafeHTML(A?'':kidChips)}${foot(c)}`}</div></div>`,modal);
  syncSend(modal);watchPerm(modal);seatPanel();
  modal.classList.add('on');
- wire(modal,()=>mcard,n=>{const k=mcard;closeModal();runCommand(n,k)}); // lit may keep the box while you move between cards
+ wire(modal,()=>mcard,n=>{const k=mcard;if(n!=='/rewind')closeModal();runCommand(n,k)}); // `/rewind` opens its list right here. lit may keep the box while you move between cards
  const mi=modal.querySelector('.prompt'),v=c.el.querySelector('.prompt')?.value??'';if(mi&&mi.value!==v)mi.value=v; // the card's own draft
  const pn=modal.querySelector('.pf input.pnote');if(pn)pn.value=was?.pn??'';
  if(A)modal.querySelector('.pb').scrollTop=same?was.top:0; // lit keeps .pb: a new view starts at the top

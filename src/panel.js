@@ -1,6 +1,6 @@
 // Settings (gear icon): a <dialog> with a list of pages: the account of the desk on show, look, permissions, browser, notifications, characters.
 import { settings, set, onChange, themes, theme, styles, packs, PACKS, pack, roster, setRoster } from './look.js';
-import { settingsHtml, row } from './desks.js';
+import { settingsHtml, usageHtml, row } from './desks.js';
 import { CFG, RISK } from './controls.js';
 import { mount } from './sprite.js';
 import { characterProblems } from './validate.js';
@@ -21,11 +21,10 @@ const LIVE = { ok: 'Đã nối với tiện ích. Khi agent điều khiển mộ
 const clips = () => { const page = (/Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome') + '://extensions', dir = hooks.ext?.();
   return `<div class="btns wrap"><button class="btn" data-clip="${page}">Sao chép ${page}</button>${dir ? `<button class="btn" data-clip="${esc(dir)}" title="${esc(dir)}">Sao chép đường dẫn thư mục extension</button>` : ''}</div>`; };
 let liveIs = null; // what probe said, null while it is asking
-let refused = false; // you switched it on and closed the browser's question
 const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', chars: 'Nhân vật' };
 let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
-let shown, rest, asking = false, busy = false;
+let shown, rest, usage, asking = false, busy = false;
 
 const SWITCH = { // the switches, by data-sw
   pin: on => set({ autoPin: on }), chars: on => set({ showChars: on }), notify: setNotify,
@@ -80,8 +79,9 @@ export function initPanel(h) {
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); togglePanel(false); }
   }, true);
   el.addEventListener('close', () => { if (!open() && el.contains(document.getElementById('toast'))) closed(); }); // the browser closed it by itself
-  // redrawn when a setting changed, here or elsewhere; not while you drag the volume or type a character's name, nor for what a widget stores
-  onChange((_, patch) => { if (!('volume' in patch || 'characters' in patch || 'widgets' in patch)) render(); });
+  globalThis.navigator?.permissions?.query({ name: 'notifications' }).then(s => { s.onchange = render; }, () => {}); // allowed or blocked in the browser itself: the switch follows
+  // redrawn when a setting changed, here or elsewhere; not while you drag the volume or type a character's name, nor for what a widget stores, nor under the browser's question (notifyTip)
+  onChange((_, patch) => { if (!('volume' in patch || 'characters' in patch || 'widgets' in patch || 'notifyTip' in patch)) render(); });
 }
 
 const open = () => !!el?.open;
@@ -121,13 +121,20 @@ function renderAcct() {
   t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode] });
   const first = t.content.firstElementChild; // the row of the name
   if (!inp) pane.append(first); else { first.remove(); if (inp !== document.activeElement) inp.value = a.name; }
-  if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); }
+  if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); usage = null; }
+  const use = usageHtml(a, Date.now()); // on its own: it changes after every turn, and must not close a menu that is open on this page
+  if (use !== usage) pane.querySelector('.usage').innerHTML = usage = use;
   lock();
 }
-// The switch is on only when the browser agrees; it is asked here, on your click, and nowhere else.
-async function setNotify(on) {
-  if (on) on = await askPermission() === 'granted', refused = !on;
-  set({ notify: { ...settings.notify, on } });
+/** `on` is what you want, and is kept at once: the browser may say yes much later (from its address bar, or after a reload under its question), and
+ *  notifications then just work. They show, and the switch looks on, only with both (notifyNow in src/app.js, PAGE.notify).
+ *  The browser is asked here, on your click, and nowhere else: from the switch, or from the offer on the desk (drawTip in src/app.js), which brings
+ *  the `kinds` to switch on with it. Either one answers the offer for good. → the permission afterwards */
+export async function setNotify(on, kinds) {
+  set({ notifyTip: false, notify: { ...settings.notify, ...(on && kinds), on } });
+  if (on) await askPermission();
+  render();
+  return permission();
 }
 function askLive() {
   liveIs = null; render();
@@ -207,7 +214,7 @@ const PAGE = {
     + '<p class="hint foot">Tiện ích chỉ để xem trực tiếp trên card. Agent dùng công cụ trình duyệt nào cũng được mà không cần nó.</p>',
   notify: () => {
     const p = permission(), { on, ...kinds } = settings.notify, ok = on && p === 'granted';
-    const why = p === 'none' || p === 'denied' || p === 'default' && (on || refused) ? BLOCKED[p] : ''; // on, but the permission was taken back since
+    const why = p === 'none' || p === 'denied' || p === 'default' && on ? BLOCKED[p] : ''; // on, but the browser was not told yes, or took it back since
     return toggle('notify', 'Thông báo khi tôi ở chỗ khác', 'Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác. Thông báo chỉ ghi trạng thái và tên việc.', ok)
       + (why ? `<p class="hint" role="status">${why}</p>` : '')
       + (ok ? row('kinds', 'Báo khi', '', at => `<div class="kinds" role="group" ${at}>${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>`) : '');

@@ -77,10 +77,11 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 </table>
 
 - **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry.
-- **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be reopened.
+- **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be searched by what was said in them and reopened.
+- **Pick up where the terminal left off:** bring a Claude Code session you started in the terminal onto the desk as a card and keep asking there. The card is a copy that branches off, so the terminal session stays as it is.
 - **A tidy desk:** gather related work into a named frame, fold it into a small pile when you don't need it, sort it by name. One button puts the whole desk in a grid, by name or by creation time, with undo. Find any card by typing a few words (`/` or `⌘/Ctrl + F`), accents optional.
 - **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them. Installed tools just work: only tools whose name says they delete something ask first.
-- **Several accounts:** each tab is a separate Claude Code login with its own desk.
+- **Several accounts:** each tab is a separate Claude Code login with its own desk, and shows how much of that plan's limits is used and when they reset.
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
 - **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
 

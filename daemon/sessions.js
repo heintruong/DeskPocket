@@ -16,7 +16,8 @@ import { GUIDE } from './guide.js';
 import { mcpRule, argText, hider, standIn, serverAsk, serverId } from './mcp.js';
 import { createBlobs, blocks, oneLine } from './blobs.js';
 import { createShots } from './shots.js';
-import { fileKind, MAX_MADE } from '../src/wire.js';
+import { fileKind, MAX_MADE, COMPACT } from '../src/wire.js';
+import { ownCommand } from '../src/turns.js';
 import { FILES } from '../src/artifact.js';
 import { openMade, placeOf, keyOf, revealCommand } from './made.js';
 import { isThumb } from '../src/record.js';
@@ -144,6 +145,12 @@ function configRoot(cwd, user = null) {
   }
   return root;
 }
+
+/**
+ * `/clear`, `/rewind` là việc của bàn: Claude Code mà nhận `/clear` thì mở session mới, dưới một card còn hiện các lượt cũ. `/new`, `/reset` là tên khác của
+ * `/clear`, trừ khi có skill mang đúng tên đó: khi ấy Claude Code chạy skill. @param {string} text @param {string} cwd @param {string|null|undefined} user
+ */
+const deskOwn = (text, cwd, user) => !!ownCommand(text, (n) => skillsOf(path.join(cwd, '.claude', 'skills'), cwd).has(n) || (!!user && skillsOf(path.join(user, 'skills')).has(n)));
 
 const ODD = /[\s\p{Cc}\p{Cf}]/u; // khoảng trắng, ký tự điều khiển, ký tự không hiện
 /** Cắt ký tự `ODD` ở hai đầu; không dùng regex `…+$` vì nó chạy bậc hai. @param {string} s */
@@ -345,12 +352,16 @@ function questions(input) {
  * `state`, `body`: trạng thái và câu trả lời của lượt theo bản ghi, chỉ `lostContext` dùng
  * @param {(string|Said)[]} old @param {string} text
  */
-export const withContext = (old, text) => !old.length ? text : [
+export const withContext = (old, text) => !old.length ? text : [...before(old), '[Tin nhắn mới của người dùng:]', text].join('\n\n');
+const before = (/** @type {(string|Said)[]} */ old) => [
   '[Trước đó trong cuộc trò chuyện này người dùng đã nói (lượt bị dừng hoặc lỗi trước khi bạn trả lời; việc được nhờ đã hủy, chỉ làm nếu tin nhắn mới yêu cầu):]',
   ...old.map((q) => typeof q === 'string' ? quoted(q) : quoted(q.text) + filesOf(q)),
-  '[Tin nhắn mới của người dùng:]',
-  text,
-].join('\n\n');
+];
+/**
+ * Câu `/compact` kèm các câu cũ chưa được trả lời. Claude Code chỉ nhận ra lệnh ở đầu tin, nên các câu đó đứng sau, thành lời dặn cho bản tóm tắt.
+ * Đổi chữ nào thì đo lại: mã nằm ở lượt bị dừng phải còn sau khi nén. @param {Said[]} old @param {string} text @param {boolean} gone như trong `route`
+ */
+const compactWith = (old, text, gone) => !old.length ? text : [text, 'Giữ cả phần dưới đây trong bản tóm tắt:', ...(gone ? lostBefore(old) : before(old))].join('\n\n');
 const quoted = (/** @type {string} */ t, mark = '> ') => t.replace(/^/gm, mark);
 const filesOf = (/** @type {Said} */ { files, saved = [] }) => (files ? `\n[That message had ${files} attached file${files > 1 ? 's' : ''}, no longer available to you. If you need ${files > 1 ? 'them' : 'it'}, ask the user to attach ${files > 1 ? 'them' : 'it'} again.]` : '')
   + saved.map((f) => `\n[Attached file: ${f.name}, saved at ${f.file}]`).join('');
@@ -363,7 +374,9 @@ const head = (s, max) => s.length <= max ? s : s.slice(0, max).replace(/[\ud800-
  * bị dừng hay lỗi mới nói là đã hủy. Kèm phần đầu câu trả lời gần nhất còn trong bản ghi. Có trần: giữ các lượt cuối. Đổi chữ nào thì đo lại.
  * @param {Said[]} old @param {string} text
  */
-export function lostContext(old, text) {
+export const lostContext = (old, text) => !old.length ? text : [...lostBefore(old), "[The user's new message:]", text].join('\n\n');
+/** @param {Said[]} old */
+function lostBefore(old) {
   const reply = old.findLastIndex((q) => q.body?.trim());
   /** @type {string[]} */ const out = [];
   for (let i = old.length - 1, left = LOST_CHARS; i >= 0 && out.length < LOST_TURNS; i--) {
@@ -378,9 +391,7 @@ export function lostContext(old, text) {
     '[Claude Code no longer has this part of the conversation, so you cannot see your earlier replies. These are the messages the user sent in it, oldest first. Most of them were already answered: do not redo that work, use them only as background for the new message.]',
     ...(more ? [`[${more} earlier message${more > 1 ? 's' : ''} left out.]`] : []),
     ...out,
-    "[The user's new message:]",
-    text,
-  ].join('\n\n');
+  ];
 }
 
 const str = (/** @type {any} */ v, /** @type {number} */ max) => typeof v === 'string' && v.length <= max;
@@ -527,23 +538,26 @@ function openPrompt() {
 /**
  * Hỏi tài khoản và danh sách model: một query chưa gửi prompt, không tốn lượt. `account` null: chưa đăng nhập.
  * Trả null khi không hỏi được (lỗi, quá 20 giây): người gọi giữ điều đã biết, không coi là chưa đăng nhập.
- * @param {Function} query @returns {Promise<{account: {email: string|null, plan: string|null}|null, models: any[]}|null>}
+ * `measure`: hỏi thêm mức dùng qua cùng tiến trình. Không chờ nó mới trả lời: nó chậm hơn, còn trang đăng nhập thì đang đợi; tối đa 8 giây rồi đóng tiến trình.
+ * @param {Function} query @param {((q: any) => Promise<any>)|null} [measure] @returns {Promise<{account: {email: string|null, plan: string|null}|null, models: any[]}|null>}
  */
-export async function probeAccount(query) {
+export async function probeAccount(query, measure = null) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 20000);
+  const close = () => { clearTimeout(timer); ac.abort(); };
+  let open = false; // còn đang hỏi mức dùng
   try {
     const q = query({ prompt: (async function* () { await new Promise(() => {}); })(), options: { ...locked(emptyDir()), settingSources: [], tools: [], abortController: ac } });
     const late = new Promise((_, rej) => ac.signal.addEventListener('abort', () => rej(new Error('hết giờ'))));
     const info = await Promise.race([q.accountInfo(), late]), models = await Promise.race([q.supportedModels(), late]);
     const other = info.apiProvider && info.apiProvider !== 'firstParty'; // Bedrock, Vertex…: đăng nhập nằm ngoài Claude Code
     const key = info.apiKeySource && info.apiKeySource !== 'none';
+    if (measure) { open = true; within(measure(q), 8000).catch(() => {}).finally(close); }
     return { account: info.email || other || key ? { email: info.email ?? null, plan: info.subscriptionType ?? (key ? 'API key' : other ? info.apiProvider : null) } : null, models: Array.isArray(models) ? models : [] };
   } catch {
     return null;
   } finally {
-    clearTimeout(timer);
-    ac.abort();
+    if (!open) close();
   }
 }
 
@@ -582,14 +596,15 @@ export async function probeAccount(query) {
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
  * `apart`: chỗ tạo bản riêng (daemon/apart.js) ·
+ * `terminal`: đọc các phiên ở terminal của tab (daemon/terminal.js) ·
+ * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `rated`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, apart?: Pick<ReturnType<typeof createApart>, 'create'>}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void, terminal?: ReturnType<typeof import('./terminal.js').createTerminal>|null, apart?: Pick<ReturnType<typeof createApart>, 'create'>}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, apart = createApart() }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null, apart = createApart() }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
-  const limitState = { sent: 'allowed' }; // giới hạn dùng là của tài khoản: nhớ qua các lượt
   /** @type {Set<string>} */ const used = new Set(); // thư mục đã hỏi trong lần chạy này, mới nhất ở cuối
   /** @type {Set<Promise<void>>} */ const overs = new Set(); // lượt chưa thoát hẳn, kể cả của card đã đóng
   /** @type {Map<string, Promise<any>>} */ const going = new Map(); // card đã đóng mà tiến trình chưa thoát: mở lại thì chờ
@@ -884,7 +899,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     /** @type {Said[]} */ const said = [];
     /** @type {{resume?: string, forkSession?: boolean, resumeSessionAt?: string}} */ let session = {};
     let gone = false; // có câu nằm trong session không nối lại được
-    const context = () => gone ? lostContext(said, text) : withContext(said, text);
+    const context = () => COMPACT.test(text) ? compactWith(said, text, gone) : gone ? lostContext(said, text) : withContext(said, text);
     for (const { c, t, tip, open } of path(e)) {
       if (open) continue; // lượt nguồn còn đang chạy: chưa trả lời, cũng chưa bị hủy
       const shunned = !!t.sid && e.shun.has(t.sid);
@@ -897,11 +912,14 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const saved = c === e ? t.saved.flatMap((b) => b.file ? { name: b.name, file: b.file } : []) : [];
       const kept = recorded(c.id, t.id);
       gone ||= !!t.lost || shunned;
-      if (!t.id) continue; // `base`: không có câu nào để kèm
+      if (!t.id || COMPACT.test(t.text)) continue; // `base`: không có câu nào để kèm · nén không thành: không phải việc được nhờ
       said.unshift({ text: t.text, files: t.files - saved.length, saved, state: kept?.state, body: kept?.body });
     }
     return { session, tasks: undefined, text: context() };
   }
+
+  /** Câu `/compact` ở card chưa có cuộc trò chuyện nào để nén (`seed`: việc chưa bắt đầu). Gọi khi `e` không chạy. @param {Card} e @param {string} text @param {boolean} [again] */
+  const nothing = (e, text, again = false) => COMPACT.test(text) && (!!e.seed || !route(e, text, again).session.resume);
 
   /**
    * Đưa câu chờ kế tiếp cho Claude Code, mỗi lần một câu: đưa hai câu thì nó gộp thành một lượt và có thể bỏ sót câu trước (đã đo
@@ -984,26 +1002,27 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   function run(e, [first, ...rest], again = false) {
     const ac = new AbortController(), stopper = new AbortController(), input = openPrompt(), { cfg } = first;
     if (e.seed) { first = { ...first, text: [e.seed, first.text].filter(Boolean).join('\n\n') }; e.seed = ''; }
-    const { session, tasks, text: words } = route(e, first.text, again), text = e.apart && !session.resume ? `${apartNote(e.apart)}\n\n${words}` : words; // session nối tiếp thì đã có lời dặn
+    const { session, tasks, text: words } = route(e, first.text, again), note = e.apart && !session.resume ? apartNote(e.apart) : ''; // session nối tiếp thì đã có lời dặn
+    const text = !note ? words : (words.startsWith('/') ? [words, note] : [note, words]).join('\n\n'); // lệnh `/…` chỉ được nhận ra ở đầu tin
     Object.assign(e, { running: ac, stopper, input, pending: new Map(rest.map((x) => [x.id, x])), flying: null, locking: null, taken: false, answering: false, ended: false,
       model: cfg.model, effort: cfg.effort, changing: Promise.resolve() });
     e.mode = allowed(e, cfg.mode);
     let hide = (/** @type {string} */ s) => s; // che bí mật của cấu hình MCP trong câu báo lỗi
     const send = (/** @type {any} */ m) => {
-      // card đã đóng thì im lặng; đã bấm Dừng cũng vậy, vì stop() đã báo xong. Giới hạn dùng là chuyện chung nên vẫn báo.
-      if (m.t === 'status' || (cards.get(e.id) === e && !stopper.signal.aborted)) emit(m);
+      // card đã đóng thì im lặng; đã bấm Dừng cũng vậy, vì stop() đã báo xong
+      if (cards.get(e.id) === e && !stopper.signal.aborted) emit(m);
     };
     const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
     const busy = (/** @type {string} */ b) => update({ busy: b });
-    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), shoot: shots.put });
+    const tr = createTranslator({ card: e.id, emit: send, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), shoot: shots.put });
     /** @type {Turn} */ let t;
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: x.atts.map(({ name, kind }) => ({ name, kind })), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
       send({ t: 'turn', card: e.id, id: x.id, text: x.text });
+      if (!e.title && !COMPACT.test(x.text)) update({ title: e.title = short(x.text) }); // nhánh mở bằng `/compact`: câu thật đầu tiên đặt tên
       if (tr.todos().some((d) => !d.done)) update({ todos: tr.todos() }); // còn việc dở thì lượt mới mang theo; xong hết thì chờ Claude đụng tới
     };
     begin(first);
-    if (!e.title) update({ title: e.title = short(first.text) });
     /** @type {any} */ const opening = session.resume ? session : { title: nameFor(e.title) }; // nối lại hay rẽ nhánh thì Claude Code giữ tên cũ
     input.push(first.uuid ?? first.id, text, first.atts);
     let waited = false;
@@ -1031,10 +1050,18 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         },
       }, { ...cfg, mode: e.mode }) }));
       let begun = false; // Claude Code đã mở được session
+      let read = false; // Claude Code đã đọc câu đầu
+      let rested = false; // lượt `t` đã có result, còn câu chờ
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
-          if (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init')) begun = true;
+          if (m.type === 'rate_limit_event') rated(m.rate_limit_info);
+          if (m.type === 'user' && m.isReplay) read = true;
+          // Phiên nối tiếp còn việc nền chưa xong: Claude Code báo việc đó dừng rồi phát một `result` rỗng trước khi đọc câu đầu. Coi nó là kết quả của
+          // câu thì card báo xong khi Claude còn chưa làm, và Dừng hay đóng trang không dừng được gì (đo 29/12)
+          if (m.type === 'result' && !read && m.origin?.kind === 'task-notification') continue;
+          const squeezing = m.type === 'system' && m.subtype === 'status' && m.status === 'compacting';
+          if (m.type === 'assistant' || squeezing || (m.type === 'system' && m.subtype === 'init')) begun = true; // lượt `/compact`: `init` tới sau khi nén xong
           if (m.type === 'system' && m.subtype === 'init') {
             e.taken = true;
             blobs.free(first.atts);
@@ -1044,16 +1071,18 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
             e.noMcp = off.length > 0;
           }
           if (['stream_event', 'assistant', 'result'].includes(m.type) && !e.answering) { e.answering = true; feedNext(e); }
-          if (m.type === 'user' && m.isReplay && m.uuid === e.flying) {
-            if (e.pending.get(m.uuid)?.cfg.mode === 'plan') await unlock(e); // người dùng có thể bấm Dừng trong lúc chờ: xem `pending` sau đó
-            const x = e.pending.get(m.uuid);
+          // Claude đọc câu chờ. Câu `/compact` thì tin phát lại tới sau khi nén xong, nên tính từ lúc bắt đầu nén: dòng "đang nén", và nút Dừng, là của nó
+          const flying = e.flying && e.pending.get(e.flying);
+          if (e.flying && (m.type === 'user' && m.isReplay && m.uuid === e.flying || squeezing && rested && flying && COMPACT.test(flying.text))) {
+            if (flying?.cfg.mode === 'plan') await unlock(e); // người dùng có thể bấm Dừng trong lúc chờ: xem `pending` sau đó
+            const x = e.pending.get(e.flying);
             e.flying = null;
             if (!x) late = true;
             else {
               e.pending.delete(x.id);
               blobs.free(x.atts);
               setMode(e, allowed(e, x.cfg.mode)); // nới quyền thì tới lúc này mới nới
-              e.answering = false;
+              e.answering = rested = false;
               tr.next();
               begin(x);
             }
@@ -1071,16 +1100,19 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
           if (!late && !lost) Object.assign(t, { sid: tr.sessionId(), lastUuid: tr.lastUuid() });
           if (m.type !== 'result') continue;
           if (tr.failed() && !stopper.signal.aborted) giveBack(e);
+          rested = true;
           if (e.pending.size) continue; // còn câu chờ: Claude Code chạy tiếp trong tiến trình này
           e.ended = true;
           if (t.cut) ac.abort(); // Claude Code sắp tự chạy câu người dùng đã lấy lại
           else {
-            try { // không trả lời trong 5 giây thì bỏ usage, để prompt vẫn đóng và lượt nhả chỗ
-              const u = stopper.signal.aborted ? null : await within(q.getContextUsage({ detail: 'summary' }), 5000);
-              if (u) send({ t: 'usage', card: e.id, context: u.percentage });
+            try { // không trả lời trong 5 giây thì bỏ, để prompt vẫn đóng và lượt nhả chỗ
+              if (!stopper.signal.aborted) await Promise.allSettled([
+                within(q.getContextUsage({ detail: 'summary' }), 5000).then((u) => { if (u) send({ t: 'usage', card: e.id, context: u.percentage }); }),
+                within(measure(q), 5000),
+              ]);
             } catch {}
           }
-          input.close(); // getContextUsage cần prompt còn mở
+          input.close(); // hai câu hỏi trên cần prompt còn mở
         }
         if (!e.ended) throw new Error('Claude Code dừng mà không có kết quả.');
       } catch (err) {
@@ -1137,9 +1169,12 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     if (cards.get(e.id) !== e) return fail(GONE);
     if (!items.length) return OK; // bấm Dừng trong lúc chờ: đã trả lại câu
     if (live(e)) { for (const x of items) queue(e, x); return OK; } // Thử lại đã mở lần chạy mới
-    const no = stuck(e); // chờ tiến trình cũ tới cả chục giây: thư mục có thể vừa đổi
+    const refuse = (/** @type {Item} */ x) => { e.ids.delete(x.id); blobs.back(x.atts); };
+    let no = stuck(e); // chờ tiến trình cũ tới cả chục giây: thư mục có thể vừa đổi, session có thể vừa mất
+    while (!no && !e.running && items.length && nothing(e, items[0].text)) refuse(/** @type {Item} */ (items.shift())); // chỉ câu `/compact`; câu gõ sau nó vẫn chạy (`prompt` báo riêng từng câu)
+    if (!items.length) no = 'compact-none';
     if (e.running || no) {
-      for (const x of items) { e.ids.delete(x.id); blobs.back(x.atts); }
+      items.forEach(refuse);
       emit({ t: 'update', card: e.id, patch: { status: 'done', busy: null } });
       return no ? failCode(no) : fail(RUNNING);
     }
@@ -1182,6 +1217,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     return job;
   }
 
+  /** Không đọc được phiên ở terminal. Chỉ ghi loại lỗi: lời báo của tiến trình con có thể mang nội dung phiên. @param {any} err */
+  const badTerm = (err) => { console.error(`Không đọc được phiên ở terminal: ${err?.killed ? 'quá lâu' : err?.code ?? err?.name}`); return failCode('term-fail'); };
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -1204,6 +1241,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID) , g = gen;
       if (no) return fail(no);
       if (![undefined, false].includes(cfg.apart) && (cfg.apart !== true || cfg.folder === null)) return failCode('apart-bad');
+      if (COMPACT.test(text)) return failCode('compact-none');
       await saved?.ready; // bàn cũ được phát lại trước, card mới đứng sau và mang id mới
       const r = await resolveFolder(cfg.folder);
       if (g !== gen) return fail(LEFT);
@@ -1211,16 +1249,19 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       // Claude ghi được trong `cwd`, nên cấu hình khóa (configRoot) không được nằm trong đó
       if (r.cwd && inside(runDir(), r.cwd)) return fail('Thư mục này quá rộng, chứa cả chỗ tạm của DeskPocket. Hãy chọn thư mục hẹp hơn.');
       if (r.cwd && ours(r.cwd)) return failCode('folder-own');
+      if (deskOwn(text, r.cwd ?? nowhere(), user)) return failCode('desk-command');
       // xong bản riêng rồi mới có card: không card nào trỏ vào một thư mục chưa có
       const own = cfg.apart && r.cwd ? await copyOf(r.cwd, short(text), g) : null;
       if (own && 'code' in own) return own.code === LEFT ? fail(LEFT) : failCode(own.code);
       const cwd = own?.cwd ?? r.cwd ?? nowhere(), box = r.cwd ? blobs.box() : null, { list, code } = blobs.hold(atts, box);
       if (!list) { blobs.unbox(box); await own?.undo(); return failCode(code); }
-      if (r.cwd) { used.delete(r.cwd); used.add(r.cwd); } // dùng lại thì về cuối: mới nhất
-      const at = own && { from: own.from, branch: own.branch, dirty: own.dirty };
+      // `/clear` ở card của một bản riêng: câu mới vẫn ở đúng chỗ đó, nên card mới cũng là card của bản riêng ấy
+      const near = !own && r.cwd ? [...cards.values()].find((e) => e.apart && e.cwd === r.cwd)?.apart : null;
+      const at = own ? { from: own.from, branch: own.branch, dirty: own.dirty } : near ? { ...near, dirty: 0 } : null, pick = near?.from ?? r.cwd;
+      if (pick) { used.delete(pick); used.add(pick); } // dùng lại thì về cuối: mới nhất
       try { orBack(list, () => {
         const e = add({ cwd, folder: !!r.cwd, box, apart: at, ids: new Set([msg]), title: short(text) });
-        emit({ t: 'root', id: e.id, ...(at && { folder: cwd }), data: { type: 'work', title: short(text), status: 'working', busy: THINK, ...(at && { apart: at }) } });
+        emit({ t: 'root', id: e.id, msg, ...(at && { folder: cwd }), data: { type: 'work', title: short(text), status: 'working', busy: THINK, ...(at && { apart: at }) } });
         run(e, [{ id: msg, text, cfg, atts: list }]);
       }); } catch (err) { blobs.unbox(box); throw err; } // file đã về kho, thư mục của card thì không ai dùng nữa
       return OK;
@@ -1233,28 +1274,37 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (no || !e) return fail(no ?? GONE);
       const why = live(e) ? null : stuck(e);
       if (why) return failCode(why);
+      if (deskOwn(text, e.cwd, user)) return failCode('desk-command');
+      if (COMPACT.test(text) && atts?.length) return failCode('compact-files');
+      // card này hay card nó rẽ ra đang thoát thì để `start` xét, khi đã biết lượt cuối trả lời tới đâu
+      if (!live(e) && !e.waiting.length && ![...path(e)].some(({ c }) => c.running && !live(c)) && nothing(e, text)) return failCode('compact-none');
       const h = blobs.hold(atts, e.box);
       if (!h.list) return failCode(h.code);
       e.ids.add(msg);
       const x = { id: msg, text, cfg, atts: h.list };
       if (live(e)) { queue(e, x); return OK; }
       e.waiting.push(x);
-      return e.waiting.length > 1 ? e.starting : (e.starting = start(e));
+      if (e.waiting.length === 1) e.starting = start(e);
+      const r = await e.starting;
+      return r?.ok && !e.ids.has(msg) ? failCode('compact-none') : r; // các câu khác chạy, riêng câu này bị bỏ (`start`)
     },
 
     /**
      * Tách card từ một lượt: mỗi việc một card chưa làm, chờ người dùng gõ câu đầu; `items` rỗng là rẽ nhánh, một card trống.
-     * @param {{card: string, turn: string, items: any}} m
+     * `cfg`: cấu hình đang hiện trên card nguồn, có thể khác lần chạy gần nhất của nó. Ghi vào bản lưu của card con để mở lại trang không ra
+     * mức quyền rộng hơn; thiếu thì bản lưu chép lần chạy gần nhất. Card vẫn chạy bằng `cfg` của câu đầu. @param {{card: string, turn: string, items: any, cfg?: any}} m
      */
-    async split({ card, turn, items }) {
+    async split({ card, turn, items, cfg = null }) {
       const e = cards.get(card), t = e?.turns.find((x) => x.id === turn);
       if (!e) return fail(GONE);
       if (!t) return fail('Không tìm thấy lượt này.');
       if (!Array.isArray(items) || items.length > 100 || !items.every((i) => i && goodItem(i.title, i.detail, i.ref)
         && (i.list === undefined && i.row === undefined || str(i.list, 400) && Number.isInteger(i.row) && i.row >= 0)))
         return fail('Danh sách việc không hợp lệ.');
+      const no = cfg && bad({ ...cfg, folder: null }); // thư mục luôn là của card nguồn
+      if (no) return fail(no);
       const make = (/** @type {object} */ data, /** @type {Partial<Card>} */ f = {}) => {
-        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, apart: e.apart, from: { card, turn }, shun: new Set(e.shun), ...f });
+        const c = add({ parent: e.id, cwd: e.cwd, folder: e.folder, apart: e.apart, from: { card, turn }, shun: new Set(e.shun), ...(cfg && { model: cfg.model, effort: cfg.effort, mode: cfg.mode }), ...f });
         emit({ t: 'child', id: c.id, parent: e.id, data: { type: 'work', status: 'todo', ...data, ...(e.apart && { apart: e.apart }) } });
       };
       if (!items.length) make({ meta: 'Nhánh từ: ' + short(t.text) });
@@ -1290,6 +1340,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (why) return failCode(why);
       const t = e.turns.at(-1);
       if (!t) return fail('Không có gì để thử lại.');
+      if (deskOwn(t.text, e.cwd, user)) return failCode('desk-command'); // lượt có từ trước khi bàn tự lo lệnh này
+      if (nothing(e, t.text, true)) return failCode('compact-none');
       if (!Array.isArray(atts) || atts.length !== t.files) return failCode('att-gone');
       const { list, code } = blobs.hold(atts, e.box, t.saved);
       if (!list) return failCode(code);
@@ -1371,6 +1423,33 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       return OK;
     },
 
+    /** Các phiên Claude Code gần đây ở terminal của tab này, để chọn đưa lên bàn. */
+    async 'term-list'() {
+      try { return { ok: true, list: await terminal?.list() ?? [] }; } catch (err) { return badTerm(err); }
+    },
+    /** Đưa một phiên ở terminal lên bàn: một card tách ra từ nó, không gì tự chạy. Phiên gốc không bị ghi vào. @param {{session: any, cfg: any}} m */
+    async 'term-open'({ session, cfg }) {
+      const no = bad(cfg), g = gen;
+      if (no) return fail(no);
+      if (!terminal || !goodId(session)) return failCode('term-gone');
+      await saved?.ready;
+      let r;
+      try { r = await terminal.read(session, cfg); } catch (err) { return badTerm(err); }
+      if (g !== gen) return fail(LEFT);
+      if (r.code || !saved) return failCode(r.code ?? 'term-fail');
+      // Windows: Claude Code ghi thư mục đúng chữ hoa thường người dùng gõ (`cd c:\repo`, đo 29/12), mà `sameFolder` cần đường dẫn thật. Khác hơn thế (junction, symlink) thì không đổi
+      if (WIN) try { const c = r.card.cfg, to = realpath(c.folder); if (to.toLowerCase() === c.folder.toLowerCase()) c.folder = to; } catch {}
+      const id = prefix + 'd' + (n = Math.max(n, saved.top()) + 1);
+      try { emit(saved.adopt({ ...r.card, id }, wake, codeOf)); } catch (err) { cards.delete(id); return badTerm(err); }
+      return { ok: true, id };
+    },
+
+    /** Chữ để tìm trong kho "Đã đóng"; trang tự khớp, daemon không quét. */
+    async 'closed-texts'() {
+      await saved?.ready;
+      return { ok: true, list: saved?.closedTexts() ?? [] };
+    },
+
     /** Xóa hẳn một mục trong kho "Đã đóng"; `item` null là dọn hết. Session của Claude Code không bị đụng tới. @param {{item: any}} m */
     async forget({ item }) {
       await saved?.ready;
@@ -1413,7 +1492,6 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     /** Mất kết nối, tab khác chiếm, hay daemon sắp tắt: không ai xem thì không gì chạy. Dừng mọi lượt như nút Dừng, mọi quyết định trả deny; card ở lại để hỏi tiếp. */
     disconnectAll() {
       gen++;
-      limitState.sent = 'allowed'; // trang nối lại bắt đầu với limits: null
       for (const e of cards.values()) {
         const on = live(e), texts = [...e.pending.values(), ...e.waiting].map((x) => x.text);
         if (!on && !e.waiting.length) continue;

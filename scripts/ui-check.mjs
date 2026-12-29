@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, bản riêng (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm trong "Đã đóng", phiên ở terminal, bản riêng (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -180,24 +180,74 @@ try {
   await shot('9-tim-toi');
   await key('Escape', 'Escape', 27); await sleep(300);
 
+  /* cất cả nhánh rồi tìm trong "Đã đóng" bằng chữ của card con */
+  const inShut = async name => {
+    await clickOn(`document.querySelector('#tb-closed')`);
+    await until(`document.activeElement.matches('.menu.shut input')`, 'con trỏ đứng sẵn trong ô tìm của Đã đóng');
+    await type('login'); await sleep(700);
+    check(`Tìm trong Đã đóng theo chữ của card con (${name})`, await ev(`document.querySelectorAll('.menu.shut li').length===1&&!!document.querySelector('.menu.shut .sn mark')&&document.querySelector('.menu.shut .mfoot').hidden`), await ev(`document.querySelector('.menu.shut ul').innerText.replace(/\\s+/g,' ')`));
+    await shot(name);
+  };
+  await clickOn(`[...document.querySelectorAll('.card.work button')].find(b=>(b.title||b.getAttribute('aria-label'))==='Đóng')`);
+  await until(`!!document.querySelector('[data-hold]')`, 'nút giữ để cất'); await sleep(300);
+  const h = await center(`document.querySelector('[data-hold]')`);
+  await mouse('mouseMoved', h[0], h[1], 0, 0); await mouse('mousePressed', h[0], h[1], 0, 1);
+  await until(`!document.querySelector('#tb-closed').hidden`, 'nhánh vào Đã đóng'); await mouse('mouseReleased', h[0], h[1], 0, 0); await sleep(1200);
+  await inShut('10-da-dong-toi');
+  await key('Escape', 'Escape', 27); await sleep(300);
+  check('Esc đóng danh sách Đã đóng', await ev(`!document.querySelector('.menu.shut')`));
+  // gõ rồi Esc, gõ rồi Tab trước khi danh sách kịp lọc (120 ms)
+  const typeNow = more => ev(`(()=>{const i=document.querySelector('.menu.shut input');i.value='login';i.dispatchEvent(new Event('input'));${more}})()`);
+  const openShut = async () => { await clickOn(`document.querySelector('#tb-closed')`); await until(`document.activeElement.matches('.menu.shut input')`, 'danh sách Đã đóng mở'); await sleep(50); }; // app gắn phím Esc ngay sau khi mở, sớm hơn thế thì Esc mất
+  await openShut(); await typeNow(`i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`); await sleep(400);
+  check('Gõ rồi Esc ngay: danh sách không tự hiện lại', await ev(`!document.querySelector('.menu.shut')`));
+  await openShut(); await typeNow(''); await key('Tab', 'Tab', 9); await sleep(400);
+  check('Gõ rồi Tab ngay: con trỏ đứng ở Mở lại', await ev(`document.activeElement.dataset.do==='reopen'`), await ev(`document.activeElement.outerHTML.slice(0,80)`));
+  await key('Escape', 'Escape', 27); await sleep(300);
+  await clickOn(`document.querySelector('#theme')`); await sleep(700);
+  await inShut('11-da-dong-sang');
+  await key('ArrowDown', 'ArrowDown', 40);
+  check('Mũi tên xuống tới nút Mở lại', await ev(`document.activeElement.dataset.do==='reopen'`));
+  await clickOn(`document.querySelector('.menu.shut [data-do=reopen]')`); await sleep(1200);
+  check('Mở lại đưa cả nhánh về bàn', await ev(`document.querySelectorAll('.card.work').length>=2&&document.querySelector('#tb-closed').hidden`));
+
+  /* phiên ở terminal: chọn bằng bàn phím, card lên bàn kèm ghi chú chỗ tách */
+  const cards = await ev(`document.querySelectorAll('.card.work').length`);
+  await clickOn(`document.querySelector('#tb-new')`); await sleep(400);
+  await clickOn(`document.querySelector('#cterm')`);
+  await until(`!!document.querySelector('.menu.term .mi')`, 'danh sách phiên ở terminal'); await sleep(400);
+  await shot('12-terminal-sang');
+  await type('readme'); await sleep(200);
+  check('Lọc phiên theo tên', (await ev(`document.querySelectorAll('.menu.term .mi').length`)) === 1);
+  await key('Enter', 'Enter', 13);
+  await until(`document.querySelectorAll('.card.work').length===${cards + 1}`, 'card từ terminal'); await sleep(900);
+  check('Đưa phiên lên bàn: ô soạn đóng, card có ghi chú chỗ tách', await ev(`!document.querySelector('#composer').classList.contains('on')&&!!document.querySelector('.card .split')`));
+  await shot('13-card-terminal-sang');
+  await clickOn(`document.querySelector('#theme')`); await sleep(700);
+  await shot('14-card-terminal-toi');
+
   /* bản riêng: đang ở chế độ tối, xong thì chụp lại ở chế độ sáng */
   const n = await ev(`document.querySelectorAll('.card.work').length`), chip = `document.querySelector('.card.work .fold span~span')`;
   await clickOn(`document.querySelector('#tb-new')`);
   await clickOn(`document.querySelector('#capart')`); await sleep(200);
   check('Nút Bản riêng bật được', await ev(`document.querySelector('#capart').getAttribute('aria-pressed')`) === 'true');
   await type('sửa lỗi đăng nhập'); await sleep(200);
-  await shot('10-o-soan-ban-rieng-toi');
+  await shot('15-o-soan-ban-rieng-toi');
   await key('Enter', 'Enter', 13);
   await until(`document.querySelector('#toast').innerText.includes('Đang tạo bản riêng')`, 'lời báo đang tạo', 3000);
   check('Đang tạo thì chưa có card mới', await ev(`document.querySelectorAll('.card.work').length`) === n);
   await until(`!!${chip}`, 'card ở bản riêng');
   check('Card ghi tên nhánh và số file không có', await ev(`${chip}.textContent==='sua-loi-dang-nhap'&&${chip}.closest('.card').innerText.includes('không có 2 file chưa commit')`), await ev(`${chip}.parentElement.innerText.replace(/\\s+/g,' ')`));
-  await sleep(1500); await shot('11-ban-rieng-toi');
+  await sleep(1500); await shot('16-ban-rieng-toi');
   await clickOn(`document.querySelector('#theme')`); await sleep(700);
-  await shot('12-ban-rieng-sang');
+  await shot('17-ban-rieng-sang');
   await clickOn(`document.querySelector('#tb-new')`); await sleep(300);
   check('Mở ô soạn lại thì Bản riêng tắt', await ev(`document.querySelector('#capart').getAttribute('aria-pressed')`) === 'false');
-  await key('Escape', 'Escape', 27);
+  await key('Escape', 'Escape', 27); await sleep(300);
+  await ev(`${chip}.closest('.card').querySelector('.prompt').focus()`); await type('/clear'); await key('Escape', 'Escape', 27); await key('Enter', 'Enter', 13); await sleep(500);
+  check('/clear ở card bản riêng: ô soạn vẫn ở chỗ đó, không mời tạo bản nữa', await ev(`document.querySelector('#composer').classList.contains('on')&&document.querySelector('#cfold').textContent.includes('sua-loi-dang-nhap')&&!document.querySelector('#capart').offsetParent`), await ev(`document.querySelector('#cfold').textContent`));
+  await shot('18-clear-ban-rieng-sang');
+  await key('Escape', 'Escape', 27); await sleep(300);
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);
   try { writeFileSync(join(out, 'loi.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch {}

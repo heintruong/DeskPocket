@@ -108,6 +108,24 @@ test('Xóa hẳn, Dọn hết; mục lạ: `closed-gone`, không đổi gì; hai
   await w.forget(null); assert.deepEqual(w.closed(), []); await w.a.idle(); assert.deepEqual([h.kept().items, h.doc().cards.map(c => c.id)], [[], ['d1']]); await w.shut();
 });
 
+test('closed-texts: chữ để tìm của từng mục, đủ cả card con; không có mã session; mục mở lại hay xóa thì hết', async t => {
+  quiet(t); const h = home(), text = async w => { const r = await w.s['closed-texts']({}); assert.equal(r.ok, true); return r.list; }; let w = await h.open();
+  assert.deepEqual(await text(w), [], 'kho rỗng');
+  await tree(w); await w.prompt('d2', 'chỉ card con có câu này'); await w.status('d2', 'done'); await w.s.idle(); await w.ask('riêng'); await w.status('d4', 'done'); await w.s.idle();
+  await w.close('d1'); await w.close('d4'); const l = await text(w), of = id => l.find(x => x.id === id).texts;
+  assert.deepEqual(l.map(x => x.id), w.closed().map(x => x.id)); assert.deepEqual(of('d4'), ['ok', 'riêng', 'ok'], 'mô tả, câu hỏi, câu trả lời');
+  for (const s of ['một', 'hai', 'chỉ card con có câu này', 'D-1', 'Việc con']) assert.ok(of('d1').includes(s), s);
+  assert.ok(!h.calls.some(c => JSON.stringify(l).includes(c.sid) || JSON.stringify(l).includes(c.uuid)), 'không có mã session, mã tin');
+  await w.shut(); h.editBox(l => l.push({ id: 'd30' })); w = await h.open(); assert.deepEqual((await text(w)).map(x => x.id).sort(), ['d1', 'd4'], 'đọc từ file; mục không đọc được thì không có');
+  await w.reopen('d1'); assert.deepEqual((await text(w)).map(x => x.id), ['d4']); await w.forget('d4'); assert.deepEqual(await text(w), []); await w.shut();
+});
+
+test('closed-texts: mỗi tab chỉ trả kho của mình', async () => {
+  const cards = id => [{ id, type: 'work', status: 'done', turns: [{ id: 't', text: 'chữ của ' + id, state: 'done', atts: [], logs: [], events: [], lists: [] }] }], store = { read: async () => null, write: async () => {} };
+  const [a, b] = [['closed-claude', /^d\d+$/, 'd1'], ['closed-claude-b', /^claude-b-d\d+$/, 'claude-b-d1']].map(([key, mine, id]) => { const c = createClosed({ store, key, mine }); c.put(id, cards(id), {}); return c; });
+  assert.deepEqual([a.texts(), b.texts()], [[{ id: 'd1', texts: ['chữ của d1'] }], [{ id: 'claude-b-d1', texts: ['chữ của claude-b-d1'] }]]);
+});
+
 test('file kho hỏng, của bản mới hơn: để sang bên, kho trống, bàn còn nguyên, có mã; không đọc được thì không ghi đè', async t => {
   quiet(t);
   for (const [text, note, tail] of [['{hỏng', 'closed-corrupt', '.hong-'], ['{"version":99}', 'closed-newer', '.moi-']]) {
@@ -220,4 +238,14 @@ test('không cất được thì card ở lại bàn: có card không gói đư�
   for (const id of ['d1', 'd2']) { const bad = d.open(); await bad.ready; add(bad, 'd1'); add(bad, 'd2', 'd1'); bad.take({ t: 'update', card: id, patch: { summary: 1n } }); assert.equal(bad.bar('d1'), 'closed-stuck', id); }
   s.take({ t: 'update', card: 'd2', patch: { summary: 'x'.repeat(5000) } }); assert.deepEqual([s.bar('d1'), s.bar('d2')], ['closed-big', 'closed-big']);
   const h = home(), w = await h.open({ saveOpts: { mostClosed: 10 } }); await w.ask('một'); await w.status('d1', 'done'); assert.equal((await w.close('d1')).code, 'closed-big'); await w.prompt('d1', 'hai'); await until(() => h.calls.length === 2, 'vẫn hỏi được'); await w.shut(); assert.equal(h.doc().cards.length, 1);
+});
+
+test('card đã nén: đóng, tắt, mở lại rồi hỏi tiếp vẫn resume, không fork; dòng "đã nén" còn đó', async () => {
+  const h = home(async function* (c) { if (c.text !== '/compact') return; yield init(c.sid); yield { type: 'system', subtype: 'status', status: null, compact_result: 'success' };
+    yield { ...ok, result: '', local_command: 'compact', user_message_uuid: turn }; return true; });
+  let turn, w = await h.open(); await w.ask('một'); await w.status('d1', 'done'); await w.s.idle();
+  turn = randomUUID(); await w.s.prompt({ card: 'd1', text: '/compact', cfg: CFG, msg: turn }); await until(() => w.out.some(m => m.t === 'compact'), 'nén'); await w.s.idle();
+  await w.close('d1'); await w.shut(); w = await h.open(); await w.reopen('d1');
+  const t = w.card('d1').data.turns.at(-1); assert.deepEqual([t.state, t.body, t.events], ['done', '', [{ k: 'compact', state: 'done', auto: false, at: 0 }]]);
+  await w.prompt('d1', 'hai'); await w.status('d1', 'done'); assert.deepEqual(sent(h.calls[2]), ['hai', h.calls[0].sid, undefined, undefined]); await w.shut();
 });

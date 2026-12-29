@@ -77,10 +77,11 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 </table>
 
 - **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
-- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được.
+- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng", tìm lại được bằng chữ trong cuộc trao đổi, và mở lại được.
+- **Tiếp việc từ terminal:** đưa một phiên Claude Code bạn đã mở ở terminal lên bàn thành card rồi hỏi tiếp ở đó. Card là bản tách ra, nên phiên ở terminal vẫn nguyên.
 - **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
 - **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
-- **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
+- **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng, và cho thấy đã dùng bao nhiêu giới hạn của gói, bao giờ đặt lại.
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
 - **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
 
@@ -118,7 +119,7 @@ src/widgets/radio.js    dải radio (giao diện)
 src/state.js            mọi card và các bàn (tab): camera, vòng ngữ cảnh
 src/layout.js           tự xếp chỗ card, đường nối, hộp khung, xếp lưới
 src/groups.js           khung gom việc: gom, gập thành xấp, id nào thuộc khung nào
-src/find.js             khớp chữ khi tìm card (không dấu), thuần
+src/find.js             khớp chữ khi tìm card và tìm trong "Đã đóng" (không dấu), thuần
 src/search.js           ô tìm card
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
@@ -164,7 +165,10 @@ daemon/blobs.js         kho file đính kèm: ảnh, PDF, chữ trong bộ nhớ
 daemon/rundir.js        thư mục tạm của lần chạy, dọn thư mục daemon chết để lại; chỗ làm việc cố định của card "Không thư mục"
 daemon/saved.js         bản lưu của mỗi bàn: dựng card từ tin đã phát, ghi trễ, đọc lại và phát cho trang
 daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh sách, luật dọn
+daemon/terminal.js      phiên Claude Code ở terminal: danh sách, dựng card từ một phiên
+daemon/terminal-read.js tiến trình con đọc phiên bằng hàm của SDK, theo môi trường của tab
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
+daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
 daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"`)
 extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khác đang điều khiển (bg.js), lệnh được phép (input.js), icon xuất từ assets/icon.svg (icons/)
@@ -185,7 +189,7 @@ scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
 scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khung, xếp lưới (src/layout.js)
 scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card (src/find.js)
-scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn
+scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên ở terminal
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)
@@ -208,6 +212,7 @@ scripts/export-sheet.mjs  xuất một bộ nhân vật ra sprite sheet PNG (m�
 - [docs/UI-SPEC.md](docs/UI-SPEC.md): loại card, luật hoạt động, `desk` API giữa giao diện và backend, các điểm chưa quyết cho PRD.
 - [docs/THEMES.md](docs/THEMES.md): viết theme, danh sách token, viết hiệu ứng và gói âm thanh.
 - [docs/CHARACTERS.md](docs/CHARACTERS.md): bộ nhân vật, chuẩn asset, JSON nhân vật, vẽ bộ phận, tư thế và cả bộ mới.
+- [docs/CAI-THIEN.md](docs/CAI-THIEN.md): danh sách gợi ý cải thiện, xếp từ nhỏ tới lớn, kèm trạng thái từng mục.
 
 ## Nhạc của radio
 

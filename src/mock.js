@@ -10,15 +10,18 @@
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)
+//   backend.terminal.list(on) / open(on, session, cfg, desk)   sessions of the terminal, and one of them split off into a card
 //   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
 //   backend.reveal(card, path)                 show that file in the machine's file manager
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · pictures and video · plain Q&A.
 
-import { MAX_FILE, MAX_OTHER, fileKind } from './wire.js';
+import { MAX_FILE, MAX_OTHER, fileKind, COMPACT } from './wire.js';
 import { SAY, thumbOf } from './attach.js';
 import { pack, readCard, revive, worth } from './record.js';
+import { branchTexts } from './find.js';
+import { ownCommand } from './turns.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const STOP = Symbol('card closed or stopped');
@@ -73,7 +76,7 @@ const ACTIONS = {
 };
 const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] };
 
-const pick = (text, cfg) =>
+const pick = (text, cfg) => COMPACT.test(text) ? 'compact' :
   /dịch vụ khác/i.test(text) ? 'outside' : /trình duyệt/i.test(text) ? 'browser' : /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
   : /\bmcp\b/i.test(text) ? 'mcp'
@@ -97,12 +100,15 @@ const lastSaid = new WeakMap(); // card → its last {id, text, cfg} (Retry)
 const MODELS = [['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['fable', 'Fable 5.2'], ['haiku', 'Haiku 5.5']].map(([id, name]) => ({ id, name }));
 const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
 const acct = (id, name, color, more) => ({ id, name, color, main: id === 'claude', auth: false, email: null, plan: null, models: MODELS, folders: [], login: null, error: null, limits: null, ...more });
+// mức dùng mẫu: mỗi khung [kind, phần trăm, đặt lại sau mấy giờ, tên model]. Ba tài khoản cho đủ mọi dáng của tab: bình thường, gần hết (Worker, sau khi đăng nhập), đã hết (Personal, mở bằng +)
+const used = (...w) => ({ at: Date.now(), windows: w.map(([kind, used, h, name = null]) => ({ kind, name, used, resets: Date.now() + h * 3600_000, hit: used >= 100 })) });
 let accts = [
-  acct('claude', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'] }),
+  acct('claude', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'],
+    limits: used(['five_hour', 42, 3], ['seven_day', 61, 60], ['model', 30, 60, 'Opus']) }),
   acct('claude-worker', 'Worker', 'mint', { folders: ['~/Projects/website'] }),
 ];
 // the pretend disk: instances that are not open as a tab, with the sign-in each one keeps (a closed tab comes back as it was)
-const disk = new Map([['claude-personal', { auth: true, email: 'personal@example.com', plan: 'Claude Pro' }], ['claude-work', {}]]);
+const disk = new Map([['claude-personal', { auth: true, email: 'personal@example.com', plan: 'Claude Pro', limits: used(['five_hour', 100, 2], ['seven_day', 57, 90]) }], ['claude-work', {}]]);
 const logins = new Map(); // account id → timer of the pretend sign-in
 let tell = () => {};
 const publish = () => tell(accts.map(a => ({ ...a })));
@@ -137,14 +143,15 @@ const desks = {
     Object.assign(a, { login: kind, error: null });
     logins.set(a.id, setTimeout(() => { // the real one waits for the sign-in page in the browser
       stopLogin(a);
-      Object.assign(a, { auth: true, email: `${a.id.slice(7) || 'ban'}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro' });
+      Object.assign(a, { auth: true, email: `${a.id.slice(7) || 'ban'}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro',
+        limits: kind === 'console' ? used() : used(['five_hour', 82, 1.5], ['seven_day', 48, 90]) });
       publish();
     }, 2000));
   }),
   cancel: on(stopLogin),
   remove: on(a => { // closes the tab; the instance keeps its sign-in. ponytail: the daemon also refuses while a card runs
     if (accts.length < 2) throw new Error('Đây là tab cuối cùng nên chưa đóng được.');
-    stopLogin(a); accts = accts.filter(x => x !== a); disk.set(a.id, { auth: a.auth, email: a.email, plan: a.plan });
+    stopLogin(a); accts = accts.filter(x => x !== a); disk.set(a.id, { auth: a.auth, email: a.email, plan: a.plan, limits: a.limits });
   }),
   check: on(() => {}),
 };
@@ -160,6 +167,24 @@ const closed = {
     table.returned(made.get(item)); tellShut(on);
   },
   async forget(on, item) { shut.set(on, item === null ? [] : boxOf(on).filter(x => x.id !== item)); tellShut(on); },
+  texts: async on => boxOf(on).map(({ id, cards }) => ({ id, texts: branchTexts(cards.map(x => x.data)) })),
+};
+
+// sessions of the terminal, for the first tab only (the other one shows the empty list)
+const MIN = 60000, TERM = [
+  ['Sửa lỗi đăng nhập bị lặp trên Safari', '~/Projects/website', 4, 'idle', [['Trang đăng nhập cứ quay lại chính nó trên Safari, tìm giúp nguyên nhân', 'Cookie `session` thiếu `SameSite=None`, nên Safari bỏ nó khi quay về từ trang OAuth.\n\n- Chỗ đặt cookie: `auth/callback.ts`\n- Chrome vẫn chạy vì còn cookie cũ'], ['Sửa đi, nhớ thêm test', 'Đã sửa và thêm một ca test cho đường quay về. Cả bộ test **qua hết**.']]],
+  ['Viết lại README cho người mới', '~/Projects/deskpocket', 12, 'busy', [['Đọc README rồi nói chỗ nào người mới dễ vướng', 'Có ba chỗ: thiếu bước cài Node, lệnh chạy nằm quá xa phía dưới, và chưa nói cổng mặc định.']]],
+  ['Tối ưu truy vấn danh sách đơn hàng', '~/Projects/website', 95, null, Array.from({ length: 14 }, (_, i) => [`Thử cách ${i + 1}`, `Cách ${i + 1}: còn ${900 - i * 60} ms. ${i % 3 ? 'Chỉ mục hiện có đã đủ.' : 'Nên thêm chỉ mục cho cột `created_at`.'}`])],
+  ...['Dọn các biến môi trường không dùng', 'So sánh hai thư viện biểu đồ', 'Chuyển test sang chạy song song', 'Tìm chỗ rò bộ nhớ khi mở nhiều tab', 'Giải thích luồng thanh toán để viết tài liệu cho cả nhóm, gồm cả hoàn tiền và đối soát cuối ngày', 'Nâng phiên bản Node lên 24', 'Đặt lại tên các cột trong bảng khách hàng', 'Viết script nhập dữ liệu mẫu', 'Rà quyền truy cập của API nội bộ']
+    .map((t, i) => [t, ['~/Projects/website', '~/Documents/ghi-chu', '~/Projects/deskpocket'][i % 3], 300 + i * 1500, null, [[t, 'Xong rồi. Phần tóm tắt nằm ở cuối phiên.']]]),
+].map(([name, folder, ago, status, turns], i) => ({ id: `phien-${i}`, name, folder, at: Date.now() - ago * MIN, status, turns }));
+const terminal = {
+  async list(on) { await sleep(250); return on === 'claude' ? TERM.map(({ turns, ...x }) => x) : []; },
+  async open(on, session, cfg, desk) {
+    await sleep(300); const x = TERM.find(x => x.id === session); if (!x) throw new Error('Phiên này không còn ở terminal nữa.');
+    desk.returned(desk.restore({ id: 'd' + ++seq, type: 'work', status: 'done', title: x.name, origin: { from: x.status === 'busy' ? 'terminal-busy' : x.status ? 'terminal-open' : 'terminal', turn: `${x.id}-${x.turns.length - 1}` }, cfg: { ...cfg, mode: 'ask', folder: x.folder },
+      turns: x.turns.map(([text, body], i) => ({ id: `${x.id}-${i}`, text, body, state: 'done', atts: [], logs: [], events: [], lists: [] })) }, { on }));
+  },
 };
 
 // "Bàn có khung": the desk comes back the way a saved one does (clear, every card restored, then the "Đã đóng" list), with two frames on it, one of
@@ -216,12 +241,15 @@ function guideDesk(desk, on) {
   desk.focus(...[...made.values()].filter(Boolean));
 }
 
+// as the daemon does: a command of the desk is refused, unless a skill has that name (here: one of `commands`)
+const mine = text => { if (ownCommand(text, n => backend.commands.some(c => c.name === '/' + n))) throw Object.assign(new Error(SAY['desk-command']), { code: 'desk-command' }); };
+
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
   shot: id => shots.get(id), livePort, extDir: () => null, // no daemon: nobody knows where the folder is
   setAuto: async a => { auto = a; },
-  desks, closed,
+  desks, closed, terminal,
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
     const ids = new Map(work.map(x => [x.id, 'd' + ++seq])), id = ids.get(c.id); table = desk; // the ids a saved card has
@@ -259,21 +287,23 @@ export const backend = {
     return { id: crypto.randomUUID(), kind: k.kind, size: file.size };
   },
   async ask(text, desk, cfg, on, atts) {
+    mine(text);
     if (/^bàn có khung/i.test(text)) return guideDesk(desk, on);
     if (/^mở lại app/i.test(text)) { // two pieces of work as they come back after the app was closed on them
-      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working' }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
+      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working', cfg }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
       await sleep(1500);
       for (const c of cut) if (running.has(c)) { this.stop(c, desk); desk.update(c, { halted: true }); }
       return;
     }
     const own = cfg.folder && (cfg.apart || /^bản riêng/i.test(text)); // a copy of the repo: takes a moment, then the card comes
     if (own) await sleep(900);
-    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…', ...(own && { folder: '~/.deskpocket-wt/ban-rieng-3f9a1c', apart: { from: cfg.folder, branch: 'deskpocket/sua-loi-dang-nhap', dirty: 2 } }) }, on);
+    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…', cfg, ...(own && { folder: '~/.deskpocket-wt/ban-rieng-3f9a1c', apart: { from: cfg.folder, branch: 'deskpocket/sua-loi-dang-nhap', dirty: 2 } }) }, on);
     say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
   },
   async prompt(card, text, desk, cfg, id, atts) {
+    mine(text);
     if (seeds.has(card)) { text = [seeds.get(card), text].filter(Boolean).join('\n\n'); seeds.delete(card); }
-    if (!card.title) desk.update(card, { title: short(text) }); // a branch is named after its first question
+    if (!card.title && !COMPACT.test(text)) desk.update(card, { title: short(text) }); // a branch is named after its first question
     say(card, { id, text, cfg, atts }, desk);
   },
   async split(card, { turn, items }, desk) {
@@ -332,9 +362,20 @@ async function finish(c, desk, go, body, patch = {}, bubble = 'xong ✨') {
 const failed = (c, desk, error) => { running.delete(c); desk.unsent(c); queues.set(c, []); desk.update(c, { status: 'error', busy: null, error }); desk.mood(c, null); };
 const read = async (c, desk, go, ...lines) => { for (const l of lines) { await go.step(700); desk.log(c, l); } };
 
+// `/compact`, and the ways it can end: "/compact chưa có gì", "/compact hỏng". Claude doing it by itself: any question with "tự nén"
+async function compact(c, desk, go, { text }) {
+  const state = /chưa có gì/i.test(text) ? 'none' : /hỏng/i.test(text) ? 'failed' : 'done', left = state === 'done' ? { context: 12 } : {};
+  desk.update(c, { busy: 'đang nén ngữ cảnh…' });
+  await go.step(1500);
+  desk.compact(c, { state, auto: false });
+  if (go.more()) return desk.update(c, { body: '', busy: 'đang nghĩ…', ...left });
+  running.delete(c); desk.update(c, { status: 'done', busy: null, body: '', ...left }); desk.mood(c, null);
+}
+
 async function chat(c, desk, go, { text }) {
   desk.mood(c, 'think', 'đọc nè…');
   await read(c, desk, go, '› Read README.md', '› Glob docs/**/*.md · 4 file');
+  if (/tự nén/i.test(text)) { desk.compact(c, { state: 'done', auto: true }); desk.update(c, { context: 12 }); }
   let choice = null;
   if (/phân tích|ý tưởng|so sánh|\bnên\b|hướng/i.test(text)) { // an idea to weigh: ask which way before writing
     desk.mood(c, 'wait', 'hỏi bạn nè!');
@@ -623,4 +664,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };
+const SCENES = { chat, compact, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };

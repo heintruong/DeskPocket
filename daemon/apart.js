@@ -197,7 +197,9 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     const still = () => {
       for (const d of ['', 'worktrees', 'refs', 'refs/heads', 'refs/heads/deskpocket', 'refs/deskpocket', 'reftable']) {
         const p = path.join(main, d);
-        if (fs.lstatSync(p, { throwIfNoEntry: false }) ? realpath(p) !== p : !d) throw new No('apart-fail'); // symlink cụt thì `realpath` ném lỗi, cũng là từ chối
+        let has = true;
+        try { fs.lstatSync(p); } catch (/** @type {any} */ e) { if (!['ENOENT', 'ENOTDIR'].includes(e.code)) throw e; has = false; } // ENOTDIR: repo `reftable` có `refs/heads` là một file
+        if (has ? realpath(p) !== p : !d) throw new No('apart-fail'); // symlink cụt thì `realpath` ném lỗi, cũng là từ chối
       }
     };
     const isNew = async (/** @type {string} */ ref) => (still(), await git(repo, ['update-ref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: act })).code === 0; // chỉ khi chưa có

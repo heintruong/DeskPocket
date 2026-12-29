@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Checks the browser <-> daemon contract (src/wire.js): node scripts/wire-test.mjs
 import assert from 'node:assert/strict';
-import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, check, cleanPatch } from '../src/wire.js';
+import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, COMPACT, check, cleanPatch } from '../src/wire.js';
 
 assert.equal(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', text: 'hi', cfg: {}, msg: 'm', atts: [] }), null);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /atts/);
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 17);
+assert.equal(VERSION, 19);
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);
 assert.equal(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't', items: [] }), null);
 assert.match(check(FROM_UI, { t: 'split', req: 1, acct: 'claude', card: 'a', turn: 't' }), /items/);
@@ -34,9 +34,14 @@ assert.equal(check(FROM_DAEMON, { t: 'desk', acct: 'claude', view: {}, note: nul
 assert.match(check(FROM_DAEMON, { t: 'desk', acct: 'claude', view: {} }), /note/);
 assert.equal(check(FROM_DAEMON, { t: 'restore', acct: 'claude', id: 'd1', parent: null, data: {} }), null);
 assert.match(check(FROM_DAEMON, { t: 'restore', acct: 'claude', id: 'd1', data: {} }), /parent/);
-for (const m of [{ t: 'root', id: 'd1', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }, { t: 'status', auth: null, limits: null, queue: null }]) assert.match(check(FROM_DAEMON, m), /acct/);
+assert.equal(check(FROM_DAEMON, { t: 'root', acct: 'claude', id: 'd1', msg: 'm', data: {} }), null);
+assert.match(check(FROM_DAEMON, { t: 'root', acct: 'claude', id: 'd1', data: {} }), /msg/);
+for (const m of [{ t: 'root', id: 'd1', msg: 'm', data: {} }, { t: 'ask', ask: 'a1', card: 'd1', kind: 'perm', data: {} }]) assert.match(check(FROM_DAEMON, m), /acct/);
 assert.equal(check(FROM_DAEMON, { t: 'turn', card: 'a', id: 't', text: 'x' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'unsent', card: 'a' }), null);
+assert.equal(check(FROM_DAEMON, { t: 'compact', card: 'a', state: 'done', auto: false }), null);
+assert.match(check(FROM_DAEMON, { t: 'compact', card: 'a', auto: false }), /state/);
+for (const [t, want] of [['/compact', true], ['/compact giữ mã', true], ['/compact\ngiữ mã', true], ['/compacted là gì', false], ['nói về /compact', false], [' /compact', false]]) assert.equal(COMPACT.test(t), want, t);
 assert.match(check(FROM_DAEMON, { t: 'list', card: 'a', id: 'l', title: 'x' }), /items/);
 assert.match(check(FROM_DAEMON, { t: 'mark', card: 'a', text: 'x' }), /lạ/); // bỏ từ bản 8
 assert.match(check(FROM_DAEMON, { t: 'attach', card: 'a', id: 'l', kind: 'md', title: 'x', path: null }), /content/);

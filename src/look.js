@@ -10,7 +10,8 @@ import { packs, play } from './sfx.js';
 import { PACKS } from '../assets/characters/index.js';
 
 const KEY = 'deskpocket.settings';
-export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, tidy: 'name', characters: {}, notify: { on: false, need: true, error: true, done: false }, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
+export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, tidy: 'name', characters: {}, notify: { on: false, need: true, error: true, done: false }, notifyTip: true, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
+  // notifyTip: the page may still offer to switch notifications on (drawTip in src/app.js); false once you answered, there or with the switch
   claude: { model: 'opus', mode: 'ask', effort: 'high' }, // defaults for cards made by hand (top bar, src/controls.js)
   auto: { cmd: false, mcp: false }, // allowed without asking on every card: commands, tools of MCP servers (the daemon is told by src/app.js)
   live: true, // show the browser tab an agent is testing (src/live.js); it only does something once the extension is installed, and installing that is the yes
@@ -42,6 +43,17 @@ export function set(patch) {
   apply();
   subs.forEach(f => f(settings, patch));
 }
+
+// Another tab of this browser answered about notifications: this one must not ask again, nor write the old answer back with its next `set`.
+// ponytail: only these two; the other settings still go to whichever tab writes last
+globalThis.addEventListener?.('storage', e => {
+  if (e.key !== KEY || !e.newValue) return;
+  let s; try { s = JSON.parse(e.newValue); } catch { return; }
+  const now = { notify: { ...DEFAULTS.notify, ...s?.notify }, notifyTip: s?.notifyTip ?? DEFAULTS.notifyTip };
+  if (JSON.stringify(now) === JSON.stringify({ notify: settings.notify, notifyTip: settings.notifyTip })) return;
+  Object.assign(settings, now);
+  subs.forEach(f => f(settings, { notify: now.notify }));
+});
 
 export function apply() {
   const t = theme(), modes = Object.keys(t.tokens).filter(m => m !== 'base');
