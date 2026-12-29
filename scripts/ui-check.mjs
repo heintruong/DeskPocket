@@ -196,6 +196,14 @@ try {
   await inShut('10-da-dong-toi');
   await key('Escape', 'Escape', 27); await sleep(300);
   check('Esc đóng danh sách Đã đóng', await ev(`!document.querySelector('.menu.shut')`));
+  // gõ rồi Esc, gõ rồi Tab trước khi danh sách kịp lọc (120 ms)
+  const typeNow = more => ev(`(()=>{const i=document.querySelector('.menu.shut input');i.value='login';i.dispatchEvent(new Event('input'));${more}})()`);
+  const openShut = async () => { await clickOn(`document.querySelector('#tb-closed')`); await until(`document.activeElement.matches('.menu.shut input')`, 'danh sách Đã đóng mở'); };
+  await openShut(); await typeNow(`i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`); await sleep(400);
+  check('Gõ rồi Esc ngay: danh sách không tự hiện lại', await ev(`!document.querySelector('.menu.shut')`));
+  await openShut(); await typeNow(''); await key('Tab', 'Tab', 9); await sleep(400);
+  check('Gõ rồi Tab ngay: con trỏ đứng ở Mở lại', await ev(`document.activeElement.dataset.do==='reopen'`), await ev(`document.activeElement.outerHTML.slice(0,80)`));
+  await key('Escape', 'Escape', 27); await sleep(300);
   await clickOn(`document.querySelector('#theme')`); await sleep(700);
   await inShut('11-da-dong-sang');
   await key('ArrowDown', 'ArrowDown', 40);

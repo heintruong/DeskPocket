@@ -1,6 +1,6 @@
 // Ô tìm card (docs/UI-SPEC.md §4). Chỉ giao diện: src/app.js đưa các dòng vào, khớp chữ là việc của src/find.js.
 //   createSearch({button, rows, closed, note}) → {open(), close(), toggle(), refresh()}; refresh: các dòng vừa đổi, ô đang mở thì tìm lại
-//   rows(filter) → [{name, texts, status?, closed?, folder, frame?, go()}]: những dòng của nút lọc đang chọn, gom lại mỗi lần gõ · closed: backend có kho "Đã đóng"
+//   rows(filter) → [{id, name, texts, status?, closed?, folder, frame?, go()}]: những dòng của nút lọc đang chọn, gom lại mỗi lần gõ · closed: backend có kho "Đã đóng"
 //   note(filter) → một câu nói rõ danh sách còn thiếu gì, hoặc rỗng
 import { render, html, nothing } from './vendor/lit-html/lit-html.js';
 import { life, stateOf } from './life.js';
@@ -43,6 +43,12 @@ export function createSearch({ button, rows, closed, note }) {
     // dáng vẻ trạng thái của chấm đi qua life như card: màu --state, hiệu ứng là của phong cách đang chọn
     box.querySelectorAll('[data-status]').forEach(d => life.state(d, d.dataset.status));
   };
+  // các dòng đổi trong lúc bạn đang xem: dòng đang chọn vẫn là việc đó, dù nó đứng chỗ khác
+  function refresh() {
+    if (box.hidden || timer || !q.trim()) return; // sắp tự tìm · chưa gõ gì: chữ mới không đổi danh sách
+    const id = list[sel]?.id, top = box.querySelector('.fl').scrollTop;
+    scan(); sel = Math.max(0, list.findIndex(r => r.id === id)); draw(); box.querySelector('.fl').scrollTop = top;
+  }
   function close(restore) {
     if (box.hidden) return;
     const had = box.contains(document.activeElement); clearTimeout(timer); box.hidden = true; button.setAttribute('aria-expanded', 'false');
@@ -67,5 +73,5 @@ export function createSearch({ button, rows, closed, note }) {
     else if (step) { e.preventDefault(); if (timer) scan(); if (!list.length) return; sel = (sel + step + list.length) % list.length; draw(); box.querySelector('.fr.on').scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && e.target === input()) { e.preventDefault(); if (e.repeat) return; if (timer) scan(); pick(sel); } // trên nút lọc hay một dòng, Enter là bấm nút đó
   });
-  return { open, close, toggle: () => box.hidden ? open() : close(), refresh() { if (!box.hidden) scan(); } };
+  return { open, close, toggle: () => box.hidden ? open() : close(), refresh };
 }

@@ -136,7 +136,7 @@ export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
     all.dataset.l = `Dọn hết ${list.length} mục, không mở lại được`; say(all, false);
     m.style.minHeight = q ? m.style.minHeight : ''; show(m, anchor, false); m.style.minHeight = m.offsetHeight + 'px'; // while you type it may grow, not shrink: the box stays put
   };
-  box.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { draw(); m.scrollTop = 0; }, 120); };
+  box.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (open !== m) return; draw(); m.scrollTop = 0; }, 120); }; // closed meanwhile: drawing would put it back on the page
   m.onclick = e => {
     const b = e.target.closest('[data-do]'); if (!b) return;
     const id = b.closest('li')?.dataset.id;
@@ -150,8 +150,8 @@ export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
     if (e.isComposing) return;
     if (e.repeat && ['Enter', ' '].includes(e.key) && e.target !== box) e.preventDefault(); // a held key is one press
     const inBox = e.target === box;
-    if (inBox && e.key !== 'ArrowDown') return; // the rest is for the text
-    if (typing) draw();
+    if (inBox && !['ArrowDown', 'Tab'].includes(e.key)) return; // the rest is for the text
+    if (typing) draw(); // before the focus moves to a row: drawn later, the row would go from under it
     const l = rows(), i = l.indexOf(document.activeElement.closest('li')), n = l.length, act = document.activeElement.dataset.do;
     const to = { ArrowDown: Math.min(i + 1, n - 1), ArrowUp: i < 0 ? n - 1 : i - 1, Home: 0, End: n - 1 }[e.key];
     if (to === undefined) return;
@@ -164,6 +164,7 @@ export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
   return l => {
     if (open !== m) return;
     if (!l.length) return closeMenu();
+    if (l === list && !box.value.trim()) return; // only the words came, and nothing is searched: a button that waits for its second press keeps waiting
     const a = document.activeElement, i = m.contains(a) ? rows().indexOf(a.closest('li')) : -1, act = a.dataset?.do, top = m.scrollTop;
     list = l; draw(); m.scrollTop = top;
     if (i >= 0) (rows()[Math.min(i, rows().length - 1)]?.querySelector(`[data-do="${act}"]`) ?? box).focus({ preventScroll: true });

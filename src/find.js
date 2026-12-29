@@ -17,7 +17,7 @@ export function marks(s, q) {
 
 function snippet(text, word) {
   const s = text.normalize('NFC').replace(/\s+/g, ' ').trim(); let hit = 0;
-  for (let o = 0; o < s.length; o += 4000) { const m = marks(s.slice(o, o + 4200), word)[0]; if (m) { hit = o + m[0]; break; } } // từng khúc, gối nhau: chỉ cần chỗ đầu, mà `marks` thì dò hết
+  for (let o = 0; o < s.length; o += 4000) { const m = marks(s.slice(o, o + 4200 + word.length), word)[0]; if (m) { hit = o + m[0]; break; } } // từng khúc, gối nhau: chỉ cần chỗ đầu, mà `marks` thì dò hết
   const from = Math.max(0, Math.min(hit - BEFORE, s.length - SNIP)), to = from + SNIP;
   return (from ? '…' : '') + s.slice(from, to).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, '') + (to < s.length ? '…' : '');
 }

@@ -110,7 +110,7 @@ bridge.js, mock.js → attach.js → wire.js
 app.js → layout.js   → state.js
 app.js → groups.js   → layout.js, controls.js, card-view.js, record.js
 app.js → search.js   → find.js, life.js
-folders.js, controls.js, mock.js, daemon/closed.js → find.js
+app.js, folders.js, controls.js, mock.js, daemon/closed.js → find.js
 app.js → live.js     ⇢ extension/ (tin nhắn, không import)
 app.js, daemon/saved.js → record.js → turns.js, artifact.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js

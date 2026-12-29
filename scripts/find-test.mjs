@@ -22,6 +22,7 @@ assert.deepEqual(ids(find('a', [row(1, 'a1'), row(2, 'a2')])), [1, 2], 'ca 10');
 const { snippet } = find('kim', [row(1, 'x', 'z '.repeat(1250) + 'kim' + ' z'.repeat(1250))])[0];
 assert.ok(snippet.length <= 90 && snippet.includes('kim') && snippet.startsWith('…') && snippet.endsWith('…'), 'ca 11: ' + snippet);
 { const far = n => find('kim', [row(1, 'x', 'z'.repeat(n) + 'kim' + ' z'.repeat(9000))])[0].snippet; for (const n of [0, 3998, 3999, 4000, 4199, 9000]) assert.ok(far(n).includes('kim'), 'chỗ khớp ở ký tự ' + n); }
+{ const long = 'xy'.repeat(150); assert.ok(marks(find(long, [row(1, 'a', 'z'.repeat(3950) + long + 'z'.repeat(3950))])[0].snippet, long.slice(0, 50)).length, 'từ dài nằm vắt qua mốc 4000 vẫn vào đoạn trích'); }
 assert.deepEqual(ids(find('a.b(', [row(1, 'a.b(c)'), row(2, 'axb(c)')])), [1], 'ca 12');
 assert.deepEqual(ids(find('dự án', [row(1, 'Dự án'.normalize('NFD'))])), [1], 'ca 13');
 assert.deepEqual(find('x', []), [], 'ca 14');
