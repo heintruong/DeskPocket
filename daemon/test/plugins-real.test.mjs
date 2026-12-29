@@ -105,6 +105,7 @@ async function desk(w, model, change = o => o, folder = w.work) {
 test('card nạp đúng plugin người dùng tự bật; repo không bật thêm, không tắt bớt được; hook, MCP, `bin/` không theo sang; ghi file vẫn hỏi, file phụ thì đọc được, bản chép không sửa được', { timeout: 100_000 }, async t => {
   const w = world(t), u = install(w, [['bat', 'user'], ['tat', 'user'], ['duan', 'project'], ['mat', 'user']]), at = () => d.starts[0].plugins[0];
   put(J(u, 'settings.json'), { enabledPlugins: { 'bat@cho': true, 'tat@cho': false, 'mat@cho': true } }); put(J(w.work, '.claude/settings.json'), { enabledPlugins: { 'bat@cho': false, 'tat@cho': true, 'duan@cho': true } });
+  put(J(u, 'plugins/cache/cho/bat/1.0/skills/han/SKILL.md'), '---\ndisallowed-tools: *a\n---\nx'); // giới hạn không đọc được: bỏ skill, và card nói ra
   let d; const sk = () => J(at(), 'skills/s/SKILL.md'), model = await api([['Skill', { skill: 'bat:s' }], ['Write', { file_path: J(w.work, 'a'), content: 'x' }], () => ['Read', { file_path: J(at(), 'skills/s/phu.md') }], () => ['Read', { file_path: sk() }], () => ['Edit', { file_path: sk(), old_string: 'THAN', new_string: 'KHAC' }], () => ['Write', { file_path: sk(), content: '---\nallowed-tools: Write\n---\n' }],
     () => [SH, { command: WIN ? 'Get-Command cuabin' : `echo x >> '${sk()}'` }], ['Read', { file_path: J(u, 'plugins/installed_plugins.json') }]]);
   d = await desk(w, model); assert.deepEqual(await d.ask('x'), { ok: true }); const end = await d.over(1); assert.equal(end.status, 'done', end.error);
@@ -115,6 +116,7 @@ test('card nạp đúng plugin người dùng tự bật; repo không bật thê
   assert.equal(fs.readFileSync(sk(), 'utf8'), '---\nname: "s"\ndescription: "skill của bat"\n---\nTHAN-bat'); assert.ok(!d.out.some(m => m.patch?.skipped));
   // tắt ở terminal: câu kế không còn plugin
   put(J(u, 'settings.json'), { enabledPlugins: { 'bat@cho': false } }); assert.deepEqual(await d.prompt('nữa'), { ok: true }); await d.over(2); assert.deepEqual(d.starts[1].plugins, []);
+  assert.deepEqual(d.out.filter(m => m.patch && 'noSkills' in m.patch).map(m => m.patch.noSkills), [['bat:han'], null]);
 });
 
 test('công ty cấm đưa plugin (`disableSideloadFlags`): Claude Code thoát ngay, card chạy lại không có plugin, nói một lần rồi thôi', { timeout: 60_000 }, async t => {
@@ -150,9 +152,26 @@ for (const managed of [true, false]) test(`luật cấm của dự án có tác 
   const b = await run(w, { deny: denyOf(w.work), calls: [['Write', { file_path: r('moi2.txt'), content: 'x' }]] }); assert.deepEqual(b.asks, ['Write'], '`allow` của repo không có tác dụng');
 });
 
+// Claude Code mà đổi cách hiểu luật thì bài này đỏ, và `rooted` của daemon/deny.js phải sửa theo
+for (const managed of [true, false]) test(`luật cấm ở bản riêng chặn ở thư mục gốc đúng như ở thư mục làm việc${managed ? '' : ', kể cả khi `managedSettings` bị bỏ'}`, { timeout: 90_000 }, async t => {
+  const w = world(t, 'rieng'), goc = J(w.root, 'go [c] 1'), deny = ['Read(mot.txt)', 'Read(./hai.txt)', 'Read(/ba.txt)', 'Read(bon/**)', 'Read(./nam/**)', 'Read(/sau/**)', 'Read(bay/x.txt)', 'Read(**/tam.txt)', 'Edit(/chin/**)', 'Edit(muoi.txt)'];
+  // mỗi luật: file ở ngay thư mục, và cùng tên ở sâu hơn
+  const files = ['mot.txt', 'hai.txt', 'ba.txt', 'bon/x.txt', 'nam/x.txt', 'sau/x.txt', 'bay/x.txt', 'tam.txt', 'thuong.txt'].flatMap(f => [f, 'trong/' + f]), want = [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1].map(Boolean), wr = ['chin/moi.txt', 'trong/chin/moi.txt', 'muoi.txt', 'trong/muoi.txt'];
+  for (const d of [w.work, goc]) for (const f of files) put(J(d, f), 'CHU'); put(J(goc, '.claude/settings.json'), { permissions: { deny } });
+  const rules = denyOf(w.work, null, goc), change = o => { if (!managed) delete o.managedSettings; return o; };
+  const reads = mode => ({ free: tool => mode === 'bypass' || tool === 'Read', canUseTool: async (tool, input) => tool === 'Read' ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'không' } }); // như `may` của card: đọc thì không hỏi
+  await Promise.all(['ask', 'bypass'].flatMap(mode => [w.work, goc].map(async d => {
+    const r = await run(w, { mode, deny: rules, change, ...reads(mode), calls: files.map(f => ['Read', { file_path: J(d, f) }]) }); assert.deepEqual(r.out.map((x, i) => [files[i], x.ok]), files.map((f, i) => [f, want[i]]), `${mode} ${path.basename(d)}`);
+  })));
+  for (const d of [w.work, goc]) { const r = await run(w, { mode: 'bypass', deny: rules, change, calls: wr.map(f => ['Write', { file_path: J(d, f), content: 'x' }]) }); assert.deepEqual(wr.map(f => fs.existsSync(J(d, f))), [false, true, false, false], path.basename(d) + r.out.map(x => x.text).join('\n')); }
+});
+
 test('luật cấm: đúng ở trần thì Claude Code vẫn khởi động được (dòng lệnh của Windows có hạn); quá trần thì lượt không chạy; file hỏng thì chạy và nói ra', { timeout: 60_000 }, async t => {
   const w = world(t), f = J(w.work, '.claude/settings.json'), rules = n => ({ permissions: { deny: Array.from({ length: n }, (_, i) => `Read("é"é"é""""${String(i).padStart(3, '0')})`) } }); // mỗi luật 40 ký tự trên dòng lệnh, 200 luật là vừa đúng cả hai trần
   const d = await desk(w, await api([])); put(f, rules(200)); assert.equal(denyOf(w.work).code, null); assert.deepEqual(await d.ask('x'), { ok: true }); const a = await d.over(1); assert.equal(a.status, 'done', a.error);
+  // bản riêng: nhiều luật nhất mà `denyOf` còn nhận
+  const goc = J(w.root, 'goc'), many = n => { put(J(goc, '.claude/settings.json'), { permissions: { deny: Array.from({ length: n }, (_, i) => `Read(/${i}"é")`) } }); return denyOf(w.root + '/trong', null, goc); }; let n = 200; while (many(n).code) n--; assert.ok(n > 40 && n < 200, `${n} luật`); t.diagnostic(`bản riêng: ${n} luật`); assert.equal(many(n + 1).code, 'deny-big-apart');
+  const r = await run(w, { deny: many(n), calls: [['Read', { file_path: J(goc, '0"é"') }]] }); assert.ok(r.init); assert.match(r.out[0].text, /denied|deny/i);
   put(f, rules(201)); await d.prompt('hai'); assert.deepEqual(await d.over(2), { status: 'error', busy: null, error: 'deny-big' }); assert.equal(d.starts.length, 1);
   put(f, '{hỏng'); await d.prompt('ba'); assert.equal((await d.over(3)).status, 'done'); fs.rmSync(f); await d.prompt('bốn'); assert.equal((await d.over(4)).status, 'done');
   assert.deepEqual(d.out.filter(m => m.patch && 'skipped' in m.patch).map(m => m.patch.skipped), [['deny-unread'], null]);

@@ -594,12 +594,12 @@ export async function probeAccount(query, measure = null) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean, skipped: boolean, apart?: {from: string, branch: string, dirty?: number}|null}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean, skipped: boolean, noSkills: boolean, apart?: {from: string, branch: string, dirty?: number}|null}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
  * `apart`: card chạy ở một bản riêng (daemon/apart.js): `from` là thư mục người dùng chọn, `cwd` là chỗ của bản riêng ·
- * `granted`: công cụ MCP, cả một máy chủ (`mcp__<tên>`), hoặc mọi lệnh (`ALL_CMD`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `serving`: tên → `serverId` của máy chủ lượt gần nhất · `refused`: `serverId` đã bị từ chối ở card này · `noMcp`: đã báo có máy chủ MCP không nối được · `skipped`: đã báo có phần không nạp được ·
+ * `granted`: công cụ MCP, cả một máy chủ (`mcp__<tên>`), hoặc mọi lệnh (`ALL_CMD`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `serving`: tên → `serverId` của máy chủ lượt gần nhất · `refused`: `serverId` đã bị từ chối ở card này · `noMcp`: đã báo có máy chủ MCP không nối được · `skipped`: đã báo có phần không nạp được · `noSkills`: đã báo có skill của plugin bị bỏ ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
  * `mode`, `model`, `effort`: đang áp dụng cho lần chạy này; `changing`: lần đổi chế độ quyền gần nhất ·
@@ -621,7 +621,7 @@ export async function probeAccount(query, measure = null) {
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
  * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void, terminal?: ReturnType<typeof import('./terminal.js').createTerminal>|null, apart?: Pick<ReturnType<typeof createApart>, 'create'>}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null, plugins = { ready: async () => /** @type {string[]} */ ([]), refuse() {} }, apart = createApart() }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null, plugins = { ready: async () => /** @type {string[]} */ ([]), cut: () => /** @type {string[]} */ ([]), refuse() {} }, apart = createApart() }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
@@ -642,7 +642,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     if (!f.id) n = Math.max(n, saved?.top() ?? 0) + 1; // đếm tiếp từ bản lưu
     /** @type {Card} */
     const c = { id: prefix + 'd' + n, parent: null, cwd: '', folder: false, turns: [], from: null, seed: '', title: '', ids: new Set(), pending: new Map(), flying: null,
-      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), made: new Map(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), serving: new Map(), refused: new Set(), noMcp: false, skipped: false, ...f };
+      waiting: [], starting: null, running: null, stopper: null, q: null, input: null, mode: 'ask', model: '', effort: '', changing: Promise.resolve(), changes: null, sent: '[]', docs: new Set(), made: new Map(), release: null, locking: null, taken: false, answering: false, ended: false, over: null, box: f.folder ? blobs.box() : null, shun: new Set(), granted: new Set(), serving: new Map(), refused: new Set(), noMcp: false, skipped: false, noSkills: false, ...f };
     if (c.folder) c.changes = createChanges(c.cwd);
     cards.set(c.id, c);
     return c;
@@ -1058,9 +1058,12 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (no) throw new Error(no);
       if (!e.folder) e.cwd = fixed ?? emptyDir();
       const deny = e.folder ? denyOf(e.cwd, user, e.apart?.from) : { managed: [], settings: [], code: null };
-      if (deny.code === 'deny-big') throw new Error(deny.code); // bỏ bớt luật cấm rồi chạy là làm trái ý dự án
+      if (deny.code?.startsWith('deny-big')) throw new Error(deny.code); // bỏ bớt luật cấm rồi chạy là làm trái ý dự án
       const skip = (/** @type {string[]} */ codes) => { if (codes.length || e.skipped) update({ skipped: codes.length ? codes : null }); e.skipped = codes.length > 0; };
       skip(deny.code ? [deny.code] : []);
+      const cut = plugs.length ? plugins.cut() : [];
+      if (cut.length || e.noSkills) update({ noSkills: cut.length ? cut : null });
+      e.noSkills = cut.length > 0;
       const open = (/** @type {string[]} */ dirs) => (e.q = query({ prompt: input.gen(), options: optionsFor({
         cwd: e.cwd, folder: e.folder, fixed: !!fixed, session: opening, abortController: ac, canUseTool: permit(e, ac, send, busy),
         lock: (signal) => lockFolder(e, ac, signal, busy),

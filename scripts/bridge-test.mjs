@@ -371,7 +371,7 @@ got('restore', { acct: 'claude', id: 'd9', parent: null, data: { id: 'd9', type:
 { const [[c8, o8], [c9]] = back.splice(2); sent = [];
   assert.match(o8.locked, /Thư mục/); assert.equal(backend.blocked(c8), o8.locked); await assert.rejects(backend.prompt(c8, 'q', desk, {}, 'u7'), /Thư mục/); assert.equal(sent.length, 0);
   assert.match(c9.error, /cuộc trò chuyện mới/); assert.deepEqual([c9.turns[0].error, c9.turns[1].error, backend.blocked(c9)], [c9.error, 'constructor', null]);
-  got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'deny-big' } }); assert.match(c9.error, /200 luật/);
+  got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'deny-big' } }); assert.match(c9.error, /200 luật/); got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'deny-big-apart' } }); assert.match(c9.error, /không bật bản riêng/);
   got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'session-gone' } }); assert.match(c9.error, /cuộc trò chuyện mới/);
   for (const c of [c8, c9]) live.delete(c); }
 // phiên Claude Code: danh sách như daemon gửi; card về trước hay sau câu trả lời đều được đưa vào tầm nhìn đúng một lần; bị từ chối thì có lời

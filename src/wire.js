@@ -76,9 +76,9 @@ export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-em
 
 // Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
-// `deny-big`: dự án khai quá nhiều luật cấm để đưa vào Claude Code nên lượt không chạy (nằm ở `error` như `session-gone`).
+// `deny-big`: dự án khai quá nhiều luật cấm để đưa vào Claude Code nên lượt không chạy (nằm ở `error` như `session-gone`). `deny-big-apart`: ở thư mục gốc thì vừa, ở bản riêng thì không, vì mỗi luật phải chặn ở cả hai chỗ.
 // `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
-export const CARD_CODES = ['folder-gone', 'apart-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big'];
+export const CARD_CODES = ['folder-gone', 'apart-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
 // Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
 export const COMPACT = /^\/compact(\s|$)/;
 
@@ -105,8 +105,9 @@ export function check(table, msg) {
 }
 
 // Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
+// `noSkills`: tên các skill, lệnh của plugin bị bỏ vì không đọc chắc được phần tác giả tự giới hạn, nói một lần cho mỗi bản của plugin, lượt sau là null; không lưu.
 // `skipped`: phần cấu hình không nạp được ở lượt này, mỗi thứ một mã trong SKIP_CODES, null khi đã nạp đủ; không lưu.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'apart'];
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'apart'];
 // `deny-unread`: `.claude/settings.json` của dự án không đọc được nên lượt chạy không có luật cấm của nó · `plugins-off`: Claude Code chỉ khởi động được khi không có plugin cá nhân.
 export const SKIP_CODES = ['deny-unread', 'plugins-off'];
 

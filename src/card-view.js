@@ -32,13 +32,14 @@ export const errBox=c=>{
 // the mode is on the button below; what was chosen before does not carry over by itself
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
 const noMcp=names=>`Chưa nối được máy chủ MCP: ${names.join(', ')}. Claude chưa dùng được công cụ ở đó, việc khác vẫn làm được. Chạy claude mcp list trong terminal để kiểm tra, sửa xong thì hỏi lại.`;
+const noSkills=names=>`Bỏ qua skill của plugin: ${names.slice(0,5).join(', ')}${names.length>5?` và ${names.length-5} skill khác`:''}. Tác giả có đặt giới hạn cho chúng nhưng DeskPocket không đọc chắc được giới hạn đó. Việc khác vẫn làm được.`;
 const SKIPPED={ // SKIP_CODES of src/wire.js
  'deny-unread':'Không đọc được .claude/settings.json của dự án nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
  'plugins-off':'Claude Code trên máy này không cho nạp plugin cá nhân nên card chạy không có chúng. Việc khác vẫn làm được.',
 };
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
- const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED),whys=why?[why]:[c.noMcp?.length&&noMcp(c.noMcp),...(c.skipped??[]).map(k=>SKIPPED[k])].filter(Boolean); // lowered: without a folder there is nothing to allow
+ const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED),whys=why?[why]:[c.noMcp?.length&&noMcp(c.noMcp),...(c.skipped??[]).map(k=>SKIPPED[k]),c.noSkills?.length&&noSkills(c.noSkills)].filter(Boolean); // lowered: without a folder there is nothing to allow
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
  return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${whys.map(t=>html`<div class="sum why">${t}</div>`)}${attsTpl(c.atts,true)}

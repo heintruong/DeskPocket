@@ -49,6 +49,13 @@ function flow(s) {
   }
 }
 
+/** Khối `>` hoặc `|` → chữ, đúng như YAML đọc; `null` khi thụt lề không đều hay có dòng trống ở giữa. @param {string} mark @param {string[]} more */
+function block(mark, more) {
+  const lines = more.slice(0, more.findLastIndex((l) => l.trim()) + 1), pad = /^[ \t]*/.exec(lines[0] ?? '')?.[0] ?? '';
+  if (!/^[|>][-+]?\s*(#.*)?$/.test(mark) || lines.some((l) => !l.startsWith(pad) || !/^\S/.test(l.slice(pad.length)))) return null;
+  return lines.map((l) => l.trim()).join(mark[0] === '>' ? ' ' : '\n');
+}
+
 /**
  * Viết lại phần đầu của một skill hay một lệnh: đọc ra các khóa trong `KEEP` rồi tự viết phần đầu mới, mỗi giá trị là một chuỗi JSON trên một dòng. Không dòng nào của bản gốc
  * được chép nguyên văn vào phần đầu, nên không cần biết hết các cách viết YAML: viết lạ thì cùng lắm mất khóa đó. Phần đầu mới luôn có và không bao giờ trống, để một
@@ -68,20 +75,20 @@ export function cleanHead(text) {
       on = [k?.[4] ?? ''];
       if (KEEP.includes(name) && !got.has(name)) got.set(name, on);
     } else if (!l.trim() || l[0] === '#') { on?.push(''); }
-    else if (on && /^([ \t]|-[ \t])/.test(l)) on.push(l);
+    else if (on && (/^([ \t]|-[ \t])/.test(l) || (l[0] === ']' && on[0].trim()[0] === '['))) on.push(l);
     else { odd = true; on = null; }
   }
   if (odd && (LIMITS.test(head) || head.includes('\\'))) return null; // `\x64isallowed-tools` cũng là tên khóa
   /** @type {string[]} */ const out = [];
   for (const [k, [raw, ...more]] of got) {
-    const first = raw.trim(), rest = more.map((l) => l.trim()).filter(Boolean), block = /^[|>][-+\d]*[ \t]*(#.*)?$/.test(first);
+    const first = raw.trim(), rest = more.map((l) => l.trim()).filter(Boolean), isBlock = /^[|>][-+\d]*[ \t]*(#.*)?$/.test(first);
     if (TEXTS.includes(k)) {
-      const all = (block ? rest : [first, ...rest]).join(' ').trim(), v = block ? all : plain(all);
+      const all = (isBlock ? rest : [first, ...rest]).join(' ').trim(), v = isBlock ? all : plain(all);
       if (v) out.push(`${k}: ${JSON.stringify(v)}`);
       continue;
     }
     const lines = rest.filter((l) => l[0] !== '#'), none = !first || first[0] === '#', parts = none ? lines : [first, ...lines], all = parts.join(' ');
-    /** @type {string|(string|null)[]|null} */ const v = none && lines[0]?.[0] === '-' ? lines.map((l) => (/^-\s/.test(l) ? sure(l.slice(1).trim()) : null)) : all[0] === '[' ? flow(all) : parts.slice(0, -1).some((l) => /(^|\s)#/.test(l)) ? null : sure(all);
+    /** @type {string|(string|null)[]|null} */ const v = isBlock ? block(first, more) : none && lines[0]?.[0] === '-' ? lines.map((l) => (/^-\s/.test(l) ? sure(l.slice(1).trim()) : null)) : all[0] === '[' ? flow(all) : parts.slice(0, -1).some((l) => /(^|\s)#/.test(l)) ? null : sure(all);
     if (k === ARGS || k === NO_TOOLS) {
       if (v === null || (Array.isArray(v) && v.includes(null))) { if (k === NO_TOOLS) return null; } else if (v.length) out.push(`${k}: ${JSON.stringify(v)}`);
     } else {
@@ -97,14 +104,15 @@ const MAX_ITEMS = 5000, MAX_BYTES = 50 * 1024 * 1024; // mỗi plugin; plugin l�
  * Chép `skills/` và `commands/` của plugin ở `from` sang `to` (chưa có). Chỉ file thường và thư mục, và chỉ thứ thật sự nằm trong `from`: symlink ra ngoài, tới thư mục cha
  * của chính nó, hay thứ không phải file (ống, thiết bị) thì bỏ riêng mục đó. Không có gì khác của plugin sang được: hook, máy chủ MCP, `bin/`, agent, `settings.json`.
  * Chép không đồng bộ: ở đúng trần thì đồng bộ làm daemon đứng 0,7 giây (đo 30/12, macOS). ponytail: liên kết cứng tới một file ở ngoài thì không phân biệt được.
- * @param {string} from @param {string} to @param {string} name
+ * Trả tên các skill, lệnh bị bỏ vì không đọc chắc được phần chúng tự giới hạn. @param {string} from @param {string} to @param {string} name
  */
 export async function copyPlugin(from, to, name) {
   const root = realpath(from);
   let items = 0, bytes = 0;
+  /** @type {string[]} */ const cut = [];
   const write = async (/** @type {string} */ dst, /** @type {string} */ text) => {
     const s = cleanHead(text);
-    if (s === null) { console.error(`Bỏ một skill hoặc lệnh của plugin ${name} (${path.relative(to, dst)}): không đọc chắc được phần nó tự giới hạn`); await fsp.rm(dst, { force: true }); }
+    if (s === null) { cut.push([name, ...path.relative(to, dst).replace(/([\\/]skill)?\.md$/iu, '').split(path.sep).slice(1)].join(':')); await fsp.rm(dst, { force: true }); }
     else await fsp.writeFile(dst, s, { mode: 0o600 });
   };
   const walk = async (/** @type {string} */ src, /** @type {string} */ dst, /** @type {string[]} */ up, /** @type {boolean} */ cmd) => {
@@ -130,6 +138,25 @@ export async function copyPlugin(from, to, name) {
   for (const d of ['skills', 'commands']) await walk(path.join(from, d), path.join(to, d), [root], d === 'commands');
   await fsp.mkdir(path.join(to, '.claude-plugin'), { recursive: true, mode: 0o700 });
   await fsp.writeFile(path.join(to, '.claude-plugin', 'plugin.json'), JSON.stringify({ name }), { mode: 0o600 });
+  return cut;
+}
+
+/**
+ * Mã băm của cả một bản chép: tên, loại và nội dung mọi thứ trong đó. `null` khi không đọc hết được. Lệnh chạy ngoài sandbox sửa được bản chép, nên phải so lại trước mỗi lượt.
+ * @param {string} dir @returns {Promise<string|null>}
+ */
+async function sum(dir) {
+  const h = crypto.createHash('sha256');
+  const walk = async (/** @type {string} */ at, /** @type {string} */ rel) => {
+    const all = (await fsp.readdir(at, { withFileTypes: true })).sort((a, b) => (a.name < b.name ? -1 : 1)), files = all.map((d) => d.isFile());
+    const read = await Promise.all(all.map((d, i) => (files[i] ? fsp.readFile(path.join(at, d.name)) : null)));
+    for (const [i, d] of all.entries()) {
+      const r = rel + '/' + d.name, b = read[i];
+      h.update(JSON.stringify([r, b ? b.length : d.isDirectory() ? 'dir' : 'khác']));
+      if (b) h.update(b); else if (d.isDirectory()) await walk(path.join(at, d.name), r);
+    }
+  };
+  try { await walk(dir, ''); return h.digest('hex'); } catch { return null; }
 }
 
 const hash = (/** @type {string} */ s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 16);
@@ -157,18 +184,21 @@ export function pick(raw, user) {
 /**
  * Plugin của một tab. `ready()` trả thư mục các bản chép để đưa vào card, không bao giờ ném lỗi: hỏng gì thì thiếu plugin, lượt vẫn chạy.
  * Hỏi lại Claude Code khi hai file ghi điều người dùng cài và bật đã đổi. Hỏi ở thư mục **trống**: hỏi trong một repo thì repo bật thêm, tắt bớt được.
+ * Bản chép không còn đúng như lúc chép (bị sửa, hay hệ điều hành dọn thư mục tạm) thì chép lại từ nguồn. ponytail: chỉ xét lúc tiến trình của card sắp khởi động.
  * ponytail: plugin sửa tại chỗ mà không đổi phiên bản thì khởi động lại daemon mới thấy, như file phụ của skill riêng.
  * @param {{env: Record<string, string|undefined>, claude: string, user: string, cwd: () => string, run?: typeof execFile, askMs?: number, againMs?: number}} o
  * `env`: môi trường của tab, chọn thư mục cấu hình `user` · `claude`: file chạy Claude Code · `againMs`: hỏi hỏng thì bao lâu sau mới hỏi lại
  */
 export function createPlugins({ env, claude, user, cwd, run = execFile, askMs = 10000, againMs = 60000 }) {
   let stamp = '', key = '', n = 0, again = Infinity;
-  /** @type {Map<string, string>} plugin → bản chép */ let have = new Map();
+  /** @type {Map<string, {dir: string, sum: string|null, cut: string[]}>} plugin → bản chép */ let have = new Map();
+  /** @type {ReturnType<typeof pick>} */ let want = [];
+  const told = new Set(); // plugin đã nói là có skill bị bỏ
   /** @type {string|null} */ let refused = null; // danh sách mà Claude Code đã không chịu chạy cùng
   /** @type {Promise<void>|null} */ let asking = null;
   const stampNow = () => ['settings.json', 'plugins/installed_plugins.json'].map((f) => { try { return hash(fs.readFileSync(path.join(user, f), 'utf8')); } catch { return '-'; } }).join();
-  const there = (/** @type {string} */ p) => fs.existsSync(path.join(p, '.claude-plugin', 'plugin.json')); // hệ điều hành có thể đã dọn thư mục tạm
-  const whole = () => [...have.values()].every(there);
+  const intact = async (/** @type {{dir: string, sum: string|null}} */ c) => c.sum !== null && (await sum(c.dir)) === c.sum;
+  const whole = async () => { for (const c of have.values()) if (!(await intact(c))) return false; return true; };
   /** @returns {Promise<any[]>} */
   const list = () => new Promise((ok, no) => {
     if (!fs.existsSync(path.join(user, 'plugins', 'installed_plugins.json'))) return ok([]); // chưa cài plugin nào: khỏi mở tiến trình
@@ -179,35 +209,42 @@ export function createPlugins({ env, claude, user, cwd, run = execFile, askMs = 
   });
   async function ask() {
     stamp = stampNow();
-    const lost = again < Infinity; // lần trước có gì đó hỏng
     again = Infinity;
-    try {
-      const want = pick(await list(), user), k = JSON.stringify(want);
-      if (k === key && !lost && whole()) return;
-      const base = path.join(ownPlugins(user), String(++n)); // chỗ mới mỗi lần: card đang chạy còn đọc bản cũ
-      /** @type {Map<string, string>} */ const next = new Map();
-      for (const w of want) {
-        const id = JSON.stringify(w), old = have.get(id), to = path.join(base, w.name);
-        if (old && there(old)) { next.set(id, old); continue; }
-        try { await copyPlugin(w.from, to, w.name); next.set(id, realpath(to)); } catch (e) {
-          fs.rmSync(to, { recursive: true, force: true });
-          if (!/** @type {any} */ (e)?.big) again = Date.now() + againMs; // hỏng nhất thời thì lần sau chép lại; quá lớn thì chép lại cũng vậy
-          console.error(`Không chép được plugin ${w.name}: ${/** @type {any} */ (e)?.code ?? /** @type {any} */ (e)?.message}`);
-        }
-      }
-      if (k !== key) refused = null;
-      key = k;
-      have = next;
-    } catch (e) { // giữ danh sách lần trước. Chỉ ghi loại lỗi: lời báo của tiến trình con có thể mang nội dung cấu hình
+    try { want = pick(await list(), user); } catch (e) { // giữ danh sách lần trước. Chỉ ghi loại lỗi: lời báo của tiến trình con có thể mang nội dung cấu hình
       again = Date.now() + againMs;
       console.error(`Không hỏi được danh sách plugin: ${/** @type {any} */ (e)?.killed ? 'quá lâu' : /** @type {any} */ (e)?.code ?? /** @type {any} */ (e)?.name}`);
     }
+    const base = path.join(ownPlugins(user), String(++n)); // chỗ mới mỗi lần: card đang chạy còn đọc bản cũ
+    /** @type {typeof have} */ const next = new Map();
+    for (const w of want) {
+      const id = JSON.stringify(w), old = have.get(id), to = path.join(base, w.name);
+      if (old && (await intact(old))) { next.set(id, old); continue; }
+      if (old) console.error(`Bản chép của plugin ${w.name} không còn như lúc chép, chép lại`);
+      try {
+        const cut = await copyPlugin(w.from, to, w.name), dir = realpath(to);
+        next.set(id, { dir, sum: await sum(dir), cut });
+      } catch (e) {
+        fs.rmSync(to, { recursive: true, force: true });
+        if (!/** @type {any} */ (e)?.big) again = Date.now() + againMs; // hỏng nhất thời thì lần sau chép lại; quá lớn thì chép lại cũng vậy
+        console.error(`Không chép được plugin ${w.name}: ${/** @type {any} */ (e)?.code ?? /** @type {any} */ (e)?.message}`);
+      }
+    }
+    const k = JSON.stringify(want);
+    if (k !== key) refused = null;
+    key = k;
+    have = next;
   }
   return {
     async ready() {
-      if (!asking && (stampNow() !== stamp || Date.now() >= again || !whole())) asking = ask().finally(() => { asking = null; });
+      asking ??= (async () => { if (stampNow() !== stamp || Date.now() >= again || !(await whole())) await ask(); })().finally(() => { asking = null; });
       await asking;
-      return refused === key ? [] : [...have.values()].filter(there);
+      return refused === key ? [] : [...have.values()].map((c) => c.dir);
+    },
+    /** Tên skill, lệnh bị bỏ (`copyPlugin`) mà chưa nói lần nào; mỗi bản của plugin chỉ nói một lần. */
+    cut() {
+      const l = [...have].filter(([id, c]) => c.cut.length && !told.has(id));
+      for (const [id] of l) told.add(id);
+      return l.flatMap(([, c]) => c.cut);
     },
     /** Claude Code không khởi động được với các plugin này mà không có chúng thì chạy (công ty đặt `disableSideloadFlags`): thôi đưa vào, tới khi danh sách đổi. */
     refuse() { refused = key; },

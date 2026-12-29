@@ -1994,7 +1994,7 @@ test('chữ `/compacted` gõ vào card đang trò chuyện cũng là câu thư�
 });
 
 test('plugin làm Claude Code không khởi động được: chạy lại đúng câu đó một lần, không có plugin; lần đó cũng hỏng hay lỗi khác thì là lỗi thường, plugin vẫn giữ', async () => {
-  const gone = () => { throw new Error('Claude Code process exited with code 1. stderr: x'); }, want = { ready: async () => ['/p'], refuse() { this.off = (this.off ?? 0) + 1; } };
+  const gone = () => { throw new Error('Claude Code process exited with code 1. stderr: x'); }, want = { ready: async () => ['/p'], cut: () => [], refuse() { this.off = (this.off ?? 0) + 1; } };
   const go = async (script, more = {}) => { const plugins = { ...want, ...more }, r = setup(script, { plugins }); await r.s.ask({ text: 'việc', cfg: CFG }); r.card = r.out.find(m => m.t === 'root').id; r.end = () => r.out.findLast(m => m.patch?.status)?.patch; r.plugins = plugins; return r; };
   const a = await go(async function* (call, o) { if (o.plugins) gone(); yield* turnMsgs('S', 'U').slice(0, 3); const m = await call.read(); yield ok; yield replay(m); yield* turnMsgs('S', 'U2').slice(1); });
   await until(() => a.calls.length === 2); assert.deepEqual(await a.s.prompt({ card: a.card, text: 'gõ thêm', cfg: CFG }), { ok: true });

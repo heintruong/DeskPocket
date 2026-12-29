@@ -341,7 +341,8 @@ Bộ đo: Claude Code thật đi kèm SDK (2.1.355), API giả, thư mục nhà 
 | 11 | `deny: ["*"]` | Áp dụng đúng như viết: Claude chỉ còn trả lời bằng chữ |
 | 12 | Luật mới thêm khi card đang chạy | Có tác dụng từ lần khởi động tiến trình kế tiếp |
 | 13 | Card "Không thư mục" | Không đọc file nào |
-| 14 | Card ở bản riêng (git worktree), `settings.json` của thư mục gốc chưa commit | Lấy luật của cả hai thư mục; luật neo thì chặn ở cả hai chỗ |
+| 14 | Card ở bản riêng (git worktree), `settings.json` của thư mục gốc chưa commit | Lấy luật của cả hai thư mục; mọi luật công cụ file, neo đường dẫn hay không, chặn ở cả hai chỗ, ở mọi chế độ |
+| 15 | Bản riêng, luật vừa trần ở thư mục gốc nhưng nhân lên thì quá dài | Lượt không chạy, báo `deny-big-apart` |
 
 #### Lớp bảo mật bị đụng
 
@@ -395,8 +396,16 @@ Chỉ APFS coi dấu Kelvin và chữ ſ là `k`, `s`. NTFS thì không, nhưng 
 
 Giới hạn còn lại: liên kết cứng trong thư mục plugin tới một file ở ngoài thì không nhận ra được (giống V9); lệnh chạy ngoài sandbox, và lệnh trên Windows, vẫn ghi được vào chỗ bản chép.
 
+**Sau review lần hai (30/12).** Sáu lỗi trên đã đóng. Sửa thêm bốn điểm:
+
+1. Ở bản riêng, luật cấm không chặn ở thư mục gốc: bản neo vào đó chỉ nằm trong `settings`, mà máy thường chỉ tính luật ở `managedSettings`. Bài test cũ chỉ so mảng nên không thấy. Nay có bài chạy thật, so từng kiểu luật ở hai thư mục.
+2. Trần đếm trên luật dự án khai, không đếm bản đã nhân. Ở bản riêng còn trần cho cả dòng lệnh (khoảng 70 tới 90 luật, tùy độ dài đường dẫn), có lời báo riêng.
+3. Đọc thêm `disallowed-tools: [` xuống dòng với `]` ở đầu dòng, và dạng khối `>`, `|`. Danh sách `[…]` có `{a,b}` vẫn bỏ skill. Skill bị bỏ thì card nói tên, một lần.
+4. Bản chép plugin bị lệnh ngoài sandbox sửa thì lượt kế chép lại: daemon giữ mã băm và so trước mỗi lần tiến trình khởi động.
+
 #### Chờ chủ dự án
 
+- **Card tự gỡ được luật cấm của dự án cho lần chạy sau**, bằng cách sửa `.claude/settings.json`. `Write`, `Edit` vào file đó hiện thẻ ở "Hỏi từng lần" và "Tự nhận sửa file"; ở "Bỏ qua quyền" thì không hỏi; lệnh chạy ngoài sandbox ghi được không hỏi. Khuyến nghị: `Write`, `Edit` vào `.claude/settings.json` thì luôn hỏi, kể cả ở "Bỏ qua quyền", và thẻ nói rõ là đang sửa luật của dự án. Đường lệnh vẫn hở, vì xét chữ trong lệnh không chắc được. Chưa đổi luật quyền nào.
 - **Bỏ `model`, `effort` trong skill của plugin** (phiên điều phối chọn hướng siết khi chủ dự án vắng, đảo được). Có hai khóa này thì một skill gọi Opus ở mức cao nhất dù card đang chọn Haiku, Claude tự gọi skill được, và trên card không thấy. Bỏ thì plugin nào cố ý chọn model rẻ hơn cũng mất lựa chọn đó. Skill **của dự án và skill cá nhân** thì từ trước tới nay vẫn đổi được, chưa đụng tới: nên thống nhất một cách. Khuyến nghị: bỏ ở cả ba nguồn.
 
 ### 3b. Hook cá nhân (không làm, chốt 29/12)
