@@ -86,7 +86,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 |---|---|---|
 | `src/state.js` | Mọi card (`cards`), các bàn (`layers`: camera, vòng ngữ cảnh), bàn đang mở (`cur`, `cam`), `layer(id)` lấy bàn theo id và tạo nếu chưa có, `showLayer(id)` đổi bàn, `world` (khung chứa mọi bàn), `MOCK` (đang mở `?mock`), hàm tra card (`here`, `onShow` có đang thấy card không, `kids`, `branchOf`, `alive`, `nameOf`, `cardOf`) | Không vẽ card |
 | `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`), phép tính của khung (`boxOf`, `dropFrame`, `tidy`) | Không biết nội dung card |
-| `src/find.js` | Khớp chữ khi tìm card, thuần: bỏ dấu (`plain`, hộp chọn thư mục dùng chung), mọi từ phải có mặt, khớp ở tên đứng trước, đoạn trích, chỗ tô chữ khớp |
+| `src/find.js` | Khớp chữ khi tìm card, thuần: bỏ dấu (`plain`, hộp chọn thư mục dùng chung), mọi từ phải có mặt, khớp ở tên đứng trước, đoạn trích, chỗ tô chữ khớp; chữ tìm được của một card (`textsOf`) và của một nhánh đã đóng (`branchTexts`), daemon dùng chung |
 | `src/search.js` | Ô tìm card: ô gõ, nút lọc, danh sách kết quả, phím. `src/app.js` đưa các dòng vào (`findRows`), khớp chữ là việc của `src/find.js` |
 | `src/groups.js` | Khung có tên gom việc: danh sách khung của từng bàn, ghi và dựng lại, id nào vào và rời khung, card nào đang ẩn trong khung gập (`tuck`), vẽ khung và xấp | Không bắt kéo thả, không dời card: `app.js` làm, kể cả khi bấm nút gập, mở, xếp theo tên (`onGroup`). Backend không biết khung |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
@@ -110,7 +110,7 @@ bridge.js, mock.js → attach.js → wire.js
 app.js → layout.js   → state.js
 app.js → groups.js   → layout.js, controls.js, card-view.js, record.js
 app.js → search.js   → find.js, life.js
-folders.js → find.js
+app.js, folders.js, controls.js, mock.js, daemon/closed.js → find.js
 app.js → live.js     ⇢ extension/ (tin nhắn, không import)
 app.js, daemon/saved.js → record.js → turns.js, artifact.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js
@@ -300,6 +300,7 @@ Loại `other` không nằm trong câu: daemon ghi ra đĩa, câu mang khối ch
 | `reveal {acct, card, path}` | Chỉ ra một file của card trong Finder, Explorer hay trình quản lý file, không mở nó. Cùng danh sách và cùng cách xét đường dẫn với `/made`, nhưng nhận mọi loại và mọi tên. Từ chối: `made-none` (không phải file của card, ra ngoài thư mục, qua symlink, hoặc card không còn), `made-gone` (file hay thư mục không còn), `made-open` (máy không chạy được lệnh) |
 | `reopen {acct, item}` | Mở lại một mục của "Đã đóng": các `restore` rồi `closed`. Từ chối: `closed-gone`, `closed-busy`, `closed-stay` |
 | `forget {acct, item}` | Xóa hẳn một mục; `item: null` là tất cả. Chỉ xóa trong file kho, không đụng `~/.claude` |
+| `closed-texts {acct}` | Chữ để tìm trong "Đã đóng"; `ok` mang `list`: `[{id, texts: [string]}]`, chỉ câu hỏi, câu trả lời, danh sách việc, mô tả, câu chờ, tên và mã card con. Không có mã session, nhật ký hay diff. Trang hỏi khi mở một chỗ tìm rồi tự khớp, để daemon không phải quét chữ trong lúc các card khác đang chạy |
 | `files {folder}` | Danh sách file cho menu `@` theo thư mục (lọc theo `q` làm ở giao diện). `files` và `dirs` không thuộc tài khoản nào, chạy ở tab đầu danh sách |
 | `dirs {folder}` | Các thư mục con, cho hộp chọn thư mục. `folder: null` là thư mục nhà |
 | `acct-add {inst}` | Mở tab cho instance `inst` (`claude` hoặc `claude-<tên>`). Chưa có thư mục `~/.<inst>` thì tạo (`0700`), có sẵn thì dùng nguyên. Tên tab: "Cá nhân" cho `claude`, còn lại là phần sau `claude-` viết hoa chữ đầu; màu chưa dùng kế tiếp; `ok` mang `id` (chính là `inst`). Từ chối: tên sai, instance đang mở ở một tab, đã đủ 8 tab, `~/.<inst>` không phải thư mục thật (file, symlink) |
@@ -329,8 +330,8 @@ Loại `other` không nằm trong câu: daemon ghi ra đĩa, câu mang khối ch
 | `dirs {folder, path, home, list}` | Trả lời `dirs`: `path` là đường dẫn thật, `list` là tên các thư mục con (cả thư mục ẩn, giao diện tự lọc). Chỉ đọc đúng thư mục người dùng mở, không quét sâu: quét cả thư mục nhà sẽ làm macOS hỏi quyền liên tục. Trên Windows, `/` trả về danh sách ổ đĩa (`C:`, `D:`) |
 | `desk {acct, view, note}` | Bàn đã lưu của một tab: mỗi lần trang nối vào (cả khi `EventSource` tự nối lại) và khi một tab vừa mở. Trang gỡ card cũ của bàn rồi dựng lại. `note`: `null`, `corrupt`, `newer` (mỗi sự cố báo một lần) hoặc `unread` (báo ở mọi lần nối, vì lần chạy đó không lưu được gì) |
 | `restore {acct, id, parent, data, code?, at?}` | `code: 'folder-gone'` hoặc `'folder-own'`: card chỉ để xem. `at`: chỗ của card khi mở lại từ "Đã đóng" (đi lẻ, không theo `desk`). Còn lại: theo sau `desk`, mỗi card một tin, cha trước con. Id card trong `root`, `child`, `restore` phải đúng mẫu (`isId` của `src/record.js`), sai thì trang bỏ tin. `data` là card dạng `pack` đã bỏ thứ chỉ daemon cần (`forPage`: không có mã session). SSE không có trần cỡ: card thường tới khoảng 2 MB, đo được 1,4 MB với tài liệu ở mức trần |
-| `closed {acct, list, note?}` | Kho "Đã đóng" của một tab: `[{id, name, count, folder, at}]`, không có nội dung. Gửi sau loạt `restore` của `desk` (kèm `note`: null hoặc mã về file kho) và mỗi khi kho đổi |
-| `ok {req}` · `err {req, message, code?}` · `bye {reason}` | Kết quả của một tin POST (`ok` của `acct-add` có thêm `id`, của `acct-list` có thêm `list`) · tab trình duyệt khác đã chiếm kết nối |
+| `closed {acct, list, note?}` | Kho "Đã đóng" của một tab: `[{id, name, count, folder, at}]`, không có nội dung (muốn có thì hỏi `closed-texts`). Gửi sau loạt `restore` của `desk` (kèm `note`: null hoặc mã về file kho) và mỗi khi kho đổi |
+| `ok {req}` · `err {req, message, code?}` · `bye {reason}` | Kết quả của một tin POST (`ok` của `acct-add` có thêm `id`, của `acct-list` và `closed-texts` có thêm `list`) · tab trình duyệt khác đã chiếm kết nối |
 
 **Mất kết nối và nhiều tab trình duyệt (lát 1):** chỉ một tab trình duyệt hoạt động (khác với tab tài khoản trong app); tab thứ hai được báo "đang mở ở tab khác". Mất kết nối thì daemon **trả deny cho mọi `canUseTool` đang chờ**, dừng mọi lượt đang chạy **của mọi tài khoản**, và **giữ card lại** ("dừng và giữ"). Dừng đúng như nút Dừng (`halt`): `interrupt()`, quá `stopMs` mới hủy hẳn; khóa thư mục nhả khi tiến trình thoát; câu Claude chưa đọc vào nháp trong bản lưu; card đang chạy hay đang chờ bạn thành "Đã dừng" kèm cờ `halted`. Không có trang nào nối vào thì không gì mới được chạy. **Giới hạn đã biết:** trong tối đa 3 giây (`stopMs`) giữa `interrupt()` và lúc hủy hẳn, lượt đang giữ khóa ở chế độ tự sửa file có thể chạy thêm một công cụ. Chỉ đóng tab tài khoản mới bỏ card khỏi bộ nhớ (`dispose`). Ở trang, cầu nối tự chuyển các card đang chạy hoặc đang chờ sang lỗi cho tới khi nối lại. Không có cơ chế này, một lượt có thể treo mãi chờ câu trả lời không bao giờ tới.
 

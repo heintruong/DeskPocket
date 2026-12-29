@@ -2,6 +2,7 @@
 // Kho "Đã đóng" của một bàn (tab): mỗi mục là một nhánh card đã đóng, nằm trong `closed-<tab>.json`, cùng dạng card với bản lưu của bàn.
 // Chỉ giữ, liệt kê và dọn; đóng và mở lại card: daemon/saved.js. Plan: docs/plans/2026-12-24-lat-3-luu-tru.md.
 import { readCards, readView, sizeOf } from '../src/record.js';
+import { branchTexts } from '../src/find.js';
 import { MAX_FILE } from './store.js';
 
 const MAX_AGE = 30 * 24 * 3600 * 1000; // ms. Claude Code cũng tự xóa session sau 30 ngày
@@ -92,6 +93,8 @@ export function createClosed({ store, key, mine, now = Date.now, max = MAX_SIZE,
     },
     /** Danh sách cho trang: không có nội dung hội thoại. */
     list: () => items.map(({ id, at, cards }) => ({ id, at, count: cards.length, name: [cards[0].ref, cards[0].title || cards[0].meta].filter(Boolean).join(' · '), folder: cards[0].cfg?.folder ?? null })),
+    /** Chữ để tìm trong từng mục; chỉ gửi khi trang hỏi. Không có mã session, nhật ký hay diff. */
+    texts: () => items.map(({ id, cards }) => ({ id, texts: branchTexts(cards) })),
     /** Ghi nếu có gì đổi; ghi hỏng thì ném, lần sau ghi lại. */
     async flush() {
       if (!dirty || shut) return;

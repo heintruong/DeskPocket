@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm trong "Đã đóng" (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -179,6 +179,37 @@ try {
   await type('jira'); await sleep(700);
   await shot('9-tim-toi');
   await key('Escape', 'Escape', 27);
+
+  /* cất cả nhánh rồi tìm trong "Đã đóng" bằng chữ của card con */
+  const inShut = async name => {
+    await clickOn(`document.querySelector('#tb-closed')`);
+    await until(`document.activeElement.matches('.menu.shut input')`, 'con trỏ đứng sẵn trong ô tìm của Đã đóng');
+    await type('login'); await sleep(700);
+    check(`Tìm trong Đã đóng theo chữ của card con (${name})`, await ev(`document.querySelectorAll('.menu.shut li').length===1&&!!document.querySelector('.menu.shut .sn mark')&&document.querySelector('.menu.shut .mfoot').hidden`), await ev(`document.querySelector('.menu.shut ul').innerText.replace(/\\s+/g,' ')`));
+    await shot(name);
+  };
+  await clickOn(`[...document.querySelectorAll('.card.work button')].find(b=>(b.title||b.getAttribute('aria-label'))==='Đóng')`);
+  await until(`!!document.querySelector('[data-hold]')`, 'nút giữ để cất'); await sleep(300);
+  const h = await center(`document.querySelector('[data-hold]')`);
+  await mouse('mouseMoved', h[0], h[1], 0, 0); await mouse('mousePressed', h[0], h[1], 0, 1);
+  await until(`!document.querySelector('#tb-closed').hidden`, 'nhánh vào Đã đóng'); await mouse('mouseReleased', h[0], h[1], 0, 0); await sleep(1200);
+  await inShut('10-da-dong-toi');
+  await key('Escape', 'Escape', 27); await sleep(300);
+  check('Esc đóng danh sách Đã đóng', await ev(`!document.querySelector('.menu.shut')`));
+  // gõ rồi Esc, gõ rồi Tab trước khi danh sách kịp lọc (120 ms)
+  const typeNow = more => ev(`(()=>{const i=document.querySelector('.menu.shut input');i.value='login';i.dispatchEvent(new Event('input'));${more}})()`);
+  const openShut = async () => { await clickOn(`document.querySelector('#tb-closed')`); await until(`document.activeElement.matches('.menu.shut input')`, 'danh sách Đã đóng mở'); await sleep(50); }; // app gắn phím Esc ngay sau khi mở, sớm hơn thế thì Esc mất
+  await openShut(); await typeNow(`i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`); await sleep(400);
+  check('Gõ rồi Esc ngay: danh sách không tự hiện lại', await ev(`!document.querySelector('.menu.shut')`));
+  await openShut(); await typeNow(''); await key('Tab', 'Tab', 9); await sleep(400);
+  check('Gõ rồi Tab ngay: con trỏ đứng ở Mở lại', await ev(`document.activeElement.dataset.do==='reopen'`), await ev(`document.activeElement.outerHTML.slice(0,80)`));
+  await key('Escape', 'Escape', 27); await sleep(300);
+  await clickOn(`document.querySelector('#theme')`); await sleep(700);
+  await inShut('11-da-dong-sang');
+  await key('ArrowDown', 'ArrowDown', 40);
+  check('Mũi tên xuống tới nút Mở lại', await ev(`document.activeElement.dataset.do==='reopen'`));
+  await clickOn(`document.querySelector('.menu.shut [data-do=reopen]')`); await sleep(1200);
+  check('Mở lại đưa cả nhánh về bàn', await ev(`document.querySelectorAll('.card.work').length>=2&&document.querySelector('#tb-closed').hidden`));
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);
   try { writeFileSync(join(out, 'loi.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch {}

@@ -351,6 +351,7 @@ export const backend = {
     on(fn) { onClosed = fn; for (const [on, list] of shut) fn(on, list, boxNotes.get(on) ?? null); }, // fn(bàn, [{id, name, count, folder, at}], mã của SAVED_CODES hoặc null) mỗi khi đổi, mới nhất trước
     reopen(on, item) { coming.set(item, on); return post({ t: 'reopen', acct: on, item }).catch(e => { coming.delete(item); throw e; }); },
     forget: (on, item) => post({ t: 'forget', acct: on, item }), // `item` null: dọn hết
+    texts: on => post({ t: 'closed-texts', acct: on }).then(m => m.list ?? []), // chữ để tìm: [{id, texts}]
   },
   /** Thư mục con của `folder` (null: thư mục nhà) → {path, home, list}. */
   async browse(folder = null) {

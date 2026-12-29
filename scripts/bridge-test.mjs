@@ -373,6 +373,10 @@ bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(
   got('closed', { acct: 'claude', list: [] }); assert.equal(me().savedClosed, 'closed-unread'); backend.desks.seen('claude'); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), [null, null]);
   // mã về file kho đi kèm danh sách, kể cả khi lời báo đã đọc: khung cần nó để không coi việc đã cất là mất (src/groups.js)
   { let n = 0; backend.closed.on((on, l, note) => { n = note; }); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.equal(n, 'closed-unread', 'tab này đã đọc lời báo ở trên: mã vẫn tới'); got('closed', { acct: 'claude', list: [] }); assert.equal(n, null); }
+  // chữ để tìm trong kho: trả nguyên danh sách; bị từ chối thì Promise hỏng, trang tự tìm theo tên
+  reply = m => ({ t: 'ok', req: m.req, list: [{ id: 'd1', texts: ['a'] }] }); assert.deepEqual([await backend.closed.texts(B), sent.at(-1).t, sent.at(-1).acct], [[{ id: 'd1', texts: ['a'] }], 'closed-texts', B]);
+  reply = m => ({ t: 'err', req: m.req, message: 'x' }); await assert.rejects(backend.closed.texts(B)); reply = ok;
+  { const real = globalThis.fetch; globalThis.fetch = async () => { throw new TypeError('mất mạng'); }; await assert.rejects(backend.closed.texts(B), /Không gửi được/); globalThis.fetch = real; }
   // không cất được thì từ chối: card ở lại bàn
   bring(); reply = m => ({ t: 'err', req: m.req, message: 'closed-shut', code: 'closed-shut' }); await assert.rejects(backend.close(back.at(-2)[0]), /vẫn ở trên bàn/); reply = ok;
   await backend.closed.forget('claude', null); assert.deepEqual([sent.at(-1).t, sent.at(-1).item], ['forget', null]);
