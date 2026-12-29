@@ -56,6 +56,33 @@ code,.mono{font-family:var(--mono)}
 .desk.off{visibility:hidden}
 .edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 
+/* khung (src/groups.js): under the cards and the edges. Only its head takes the mouse: dragging the rest still moves the desk */
+.grp{position:absolute;pointer-events:none;border:1.5px solid color-mix(in srgb,var(--edge) 65%,transparent);border-radius:calc(var(--radius) + 8px);background:color-mix(in srgb,var(--card) 55%,transparent);transition:border-color .15s,background .15s}
+.grp.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent-soft) 70%,transparent)}
+.gh{display:flex;align-items:center;gap:8px;height:40px;padding:4px 10px 0 23px;pointer-events:auto;cursor:grab;user-select:none}
+.grp.dragging .gh,.grp.dragging .gn{cursor:grabbing}
+.gn{min-width:0;height:28px;margin-left:-8px;padding:0 8px;border:0;border-radius:8px;background:none;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:inherit}
+.gn:hover{background:var(--code)}.gn.none{color:var(--muted);font-weight:500}
+.gn:focus-visible,.gh .ico:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.gh input{flex:1;min-width:0;max-width:340px;height:28px;margin-left:-9px;padding:0 8px;border:1px solid var(--accent);border-radius:8px;background:var(--card);box-shadow:0 0 0 3px var(--accent-soft);font-size:14px;font-weight:600;outline:none;user-select:text;cursor:text}
+.gc{flex:none;font-size:11.5px;color:var(--sub)}
+.grp [hidden],.grp[hidden]{display:none}
+/* a folded frame: a small pile of cards. What it hides keeps its size and place, so new cards inside still find theirs */
+.tucked{visibility:hidden}
+.grp.folded{--rim:var(--line);z-index:1;border:0;background:none} /* over the cards: one that grows down to it must not bury it */
+.grp.folded::before,.grp.folded::after,.pl{border-radius:var(--radius);background:var(--card);box-shadow:0 0 0 1px var(--rim),var(--shadow)} /* the rim: in the dark a shadow alone does not tell the sheets apart */
+.grp.folded::before,.grp.folded::after{content:"";position:absolute;inset:0;transition:transform .2s}
+.grp.folded::before{transform:translate(5px,7px) rotate(2.2deg)}.grp.folded::after{transform:translate(-3px,4px) rotate(-1.4deg)}
+.grp.folded:hover::before{transform:translate(8px,10px) rotate(3.6deg)}.grp.folded:hover::after{transform:translate(-5px,6px) rotate(-2.4deg)}
+.pl{position:absolute;inset:0;z-index:1;display:flex;flex-direction:column;justify-content:space-between;padding:14px 10px 10px;border:0;text-align:left;pointer-events:auto;cursor:grab;user-select:none;animation:fadein .2s;transition:box-shadow .2s}
+.pl::before{content:"";position:absolute;left:18px;right:18px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--st);transition:background .3s}
+.grp.folded:hover .pl,.grp.dragging .pl{box-shadow:0 0 0 1px var(--rim),var(--shadow-hi)}.grp.dragging .pl{cursor:grabbing}
+.pl:focus-visible,.grp.over .pl{outline:2px solid var(--accent);outline-offset:3px}
+.pt{display:flex;align-items:center;gap:8px;padding:0 6px}
+.pn{flex:1;min-width:0;font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pn.none{color:var(--muted);font-weight:500}
+.ps{display:flex;gap:2px}.ps .ag{height:26px;padding:0 5px;gap:5px;font-size:11.5px;white-space:nowrap;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.pl{animation:none}.grp.folded::before,.grp.folded::after{transition:none}}
+
 /* edges */
 .eg path.edge{fill:none;stroke:var(--edge);stroke-width:1.75;stroke-linecap:round;transition:stroke .3s,opacity .3s}
 .eg .port{fill:var(--card);stroke:var(--edge);stroke-width:1.75;transition:stroke .3s}
@@ -273,6 +300,9 @@ kbd{font:11px var(--mono);padding:1px 6px;border-radius:5px;border:1px solid var
 #zoom button{height:28px;min-width:28px;padding:0;border:0;border-radius:8px;background:none;display:grid;place-items:center;font-size:12px;font-weight:500;color:var(--muted)}
 #zoom button:hover{background:var(--code);color:var(--text)}
 #zoom svg{width:14px;height:14px}
+#zoom button:disabled{opacity:.4;pointer-events:none}
+.menu.tidy{width:270px;padding:8px}.menu.tidy .mh{padding:2px 2px 8px}.menu.tidy .seg button{padding:5px 6px;white-space:nowrap}
+.menu.tidy p{margin:9px 2px;font-size:11.5px;line-height:1.45;color:var(--muted)}
 #zoomlbl{min-width:44px;font-variant-numeric:tabular-nums}
 #zoom .sep{width:1px;align-self:stretch;background:var(--hair);margin:5px 2px}
 
@@ -699,6 +729,7 @@ body.no-chars #modal{padding:0}
 #agenda.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 .ag-all{display:flex;align-items:center;gap:10px;padding:4px 4px 4px 12px;background:var(--card);border-radius:13px;box-shadow:var(--shadow-hi);font-size:12.5px;color:var(--text)}
 .ag-all .btn{height:28px;white-space:nowrap}
+#selbar{left:50%;bottom:76px;transform:translateX(-50%);white-space:nowrap}#selbar[hidden]{display:none}
 .ag-row,.ag-calm{display:flex;gap:2px;padding:4px;background:var(--card);border-radius:13px;box-shadow:var(--shadow-hi)}
 .ag-calm{align-items:center;gap:6px;padding:7px 12px;font-size:12px;color:var(--muted)}
 .ag-calm svg{width:12px;height:12px;color:var(--mint-t)}
@@ -719,6 +750,23 @@ body.no-chars #modal{padding:0}
 .ag-list .tt,.ag-list .sub{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ag-list .tt{font-size:12.5px;font-weight:500}
 .ag-list .sub{font-size:11.5px;color:var(--muted)}
+/* tìm card (src/search.js): đè lên dải "Việc của bạn" */
+#find{left:0;right:0;top:60px;margin:0 auto;z-index:17;width:min(480px,calc(100vw - 24px));display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--card);border-radius:14px;box-shadow:var(--shadow-hi);animation:fadein .15s}
+#find[hidden]{display:none}
+#find input{height:36px;border:1px solid var(--line);border-radius:10px;background:var(--code);padding:0 12px;font-size:13.5px;outline:none}
+#find input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+#find .seg button{padding:5px 4px;white-space:nowrap}
+#find .fl{flex:none;max-height:min(56vh,460px);padding:0}
+#find .fr{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;column-gap:8px;height:auto;min-height:34px;padding:6px 10px}
+#find .fr i{width:8px;height:8px;border-radius:50%;background:var(--state);opacity:1}
+#find .fr i.note{background:var(--note);box-shadow:0 0 0 1px var(--line)}
+#find .fr i.shut{background:none;box-shadow:inset 0 0 0 1.5px var(--muted)}
+#find .tt{grid-column:2;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#find .fold{grid-column:3;margin:0;max-width:150px;font-weight:500;color:var(--muted)}
+#find .chip{grid-column:4;background:var(--accent-soft);color:var(--peri-t)}
+#find .chip.frm{max-width:140px;overflow:hidden;text-overflow:ellipsis;background:none;box-shadow:inset 0 0 0 1px var(--edge);color:var(--sub)}
+#find .sn{grid-column:2/-1;color:var(--sub);font-size:11.5px;font-weight:400;overflow-wrap:anywhere;white-space:normal}
+#find mark{background:var(--accent-soft);color:var(--peri-t);border-radius:3px}
 .card.ping{animation:ping 1.1s ease-out}
 @keyframes ping{0%,40%{outline:2px solid var(--accent);outline-offset:6px}100%{outline:2px solid transparent;outline-offset:3px}}
 @media (prefers-reduced-motion:reduce){.card.ping{animation:none;outline:2px solid var(--accent);outline-offset:3px}}
@@ -735,6 +783,7 @@ body.no-chars #modal{padding:0}
   <div id="cfgbar"></div>
   <span id="conn" role="img" hidden></span>
   <span class="ring" id="ctx" title="Ngữ cảnh đã dùng (card cập nhật gần nhất)"><svg width="18" height="18" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="var(--hair)" stroke-width="3"/><circle cx="10" cy="10" r="8" fill="none" stroke="var(--mint)" stroke-width="3" stroke-dasharray="50.3" stroke-dashoffset="29.2" stroke-linecap="round" transform="rotate(-90 10 10)" class="v"/></svg><b>42%</b></span>
+  <button class="tbtn" id="findbtn" title="Tìm card ( / hoặc ⌘/Ctrl + F )" aria-label="Tìm card" aria-haspopup="true" aria-expanded="false"></button>
   <button class="tbtn" id="customize" title="Cài đặt: tài khoản, giao diện, quyền, trình duyệt, thông báo, nhân vật" aria-label="Cài đặt" aria-haspopup="dialog"></button>
   <button class="tbtn" id="theme" title="Đổi theme"></button>
 </header>
@@ -767,11 +816,12 @@ body.no-chars #modal{padding:0}
 </nav>
 
 <div id="dock" class="ui"></div>
-<div id="zoom" class="ui" role="group" aria-label="Thu phóng"><button id="zout" title="Thu nhỏ" aria-label="Thu nhỏ"></button><button id="zoomlbl" title="Về 100%">100%</button><button id="zin" title="Phóng to" aria-label="Phóng to"></button><span class="sep"></span><button id="tb-fit" title="Vừa màn hình" aria-label="Vừa màn hình"></button></div>
+<div id="zoom" class="ui" role="group" aria-label="Thu phóng"><button id="zout" title="Thu nhỏ" aria-label="Thu nhỏ"></button><button id="zoomlbl" title="Về 100%">100%</button><button id="zin" title="Phóng to" aria-label="Phóng to"></button><span class="sep"></span><button id="tb-fit" title="Vừa màn hình" aria-label="Vừa màn hình"></button><button id="tb-tidy" title="Sắp xếp lại bàn" aria-label="Sắp xếp lại bàn" aria-haspopup="dialog" aria-expanded="false"></button></div>
 <div id="agenda" class="ui" aria-label="Việc của bạn"></div>
 <div id="notice" class="ui" role="status" hidden><span></span><button class="btn"></button></div>
 <div id="toast" class="ui" role="status"></div>
 <div id="modal" class="ui"></div>
+<div id="selbar" class="ui ag-all" role="group" aria-label="Card đang chọn" hidden><span></span><button class="btn pri" title="⌘/Ctrl + G">Gom thành khung</button></div>
 <div id="qbar" hidden><button class="btn"></button><button class="btn">Tách thành việc riêng</button></div>
 <dialog id="panel" aria-labelledby="pn-title"></dialog>
 

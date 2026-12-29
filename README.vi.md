@@ -78,6 +78,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 
 - **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
 - **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng" và mở lại được.
+- **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
 - **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng.
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
@@ -115,12 +116,15 @@ src/ui.js               icon, hàm DOM nhỏ, chip, thông báo nhanh
 src/widgets.js          khuôn và danh sách tiện ích trên bàn; mỗi tiện ích một file trong src/widgets/
 src/widgets/radio.js    dải radio (giao diện)
 src/state.js            mọi card và các bàn (tab): camera, vòng ngữ cảnh
-src/layout.js           tự xếp chỗ card, đường nối
+src/layout.js           tự xếp chỗ card, đường nối, hộp khung, xếp lưới
+src/groups.js           khung gom việc: gom, gập thành xấp, id nào thuộc khung nào
+src/find.js             khớp chữ khi tìm card (không dấu), thuần
+src/search.js           ô tìm card
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
 src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
-src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog)
+src/mock.js             backend giả (`?mock`): kịch bản demo (hỏi đáp, kế hoạch, thao tác file, devlog, bàn có khung kiêm hướng dẫn)
 src/controls.js         chip model / chế độ / effort, menu `/` và `@`
 src/attach.js           file đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên
 src/att-view.js         thẻ của file đính kèm, ảnh công cụ trả về, xem ảnh lớn
@@ -178,7 +182,10 @@ scripts/artifact-test.mjs  kiểm tra src/artifact.js
 scripts/wire-test.mjs   kiểm tra src/wire.js
 scripts/bridge-test.mjs  kiểm tra src/bridge.js với daemon giả
 scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
-scripts/layout-test.mjs  kiểm tra xếp chỗ card và đường nối (src/layout.js)
+scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khung, xếp lưới (src/layout.js)
+scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
+scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card (src/find.js)
+scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)

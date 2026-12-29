@@ -13,23 +13,55 @@ const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
 export function settle(){
  const tops=[...cards.values()].filter(c=>c.type==='work'&&!c.parent).sort((a,b)=>a.y-b.y); // first cards too, when they share a column: a chat grows where it stands
  tops.forEach((b,i)=>tops.slice(0,i).forEach(a=>{
-  if(b.moved||a.desk!==b.desk||apart(a,b))return;
+  if(b.moved||a.desk!==b.desk||a.tucked!==b.tucked||apart(a,b))return; // each folded frame is a layer of its own (src/groups.js): its cards keep apart from each other only, so moving one pile moves no other
   const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)}));
  for(const p of cards.values()){const ks=kids(p).sort((a,b)=>a.y-b.y);
   ks.forEach((b,i)=>{if(!b.moved)ks.slice(0,i).forEach(a=>{if(apart(a,b))return;const need=subBottom(a)+GAP-b.y;if(need>0)shift(b,need)})})}
 }
 
-// A branch that came back: when other cards now stand where it was, the whole branch moves down to a free place, dragged or not
-export function clearOf(root){
- const mine=[root];for(const c of mine)mine.push(...kids(c));
- const rest=[...cards.values()].filter(b=>b.desk===root.desk&&b.type!=='note'&&!mine.includes(b));
+// Branches that came back together (one from "Đã đóng", all of a frame you open): when other cards now stand where they were, all of them
+// move down to a free place, dragged or not → by how much
+export function clearOf(...roots){
+ const mine=[...roots];for(const c of mine)mine.push(...kids(c));
+ const rest=[...cards.values()].filter(b=>b.desk===roots[0].desk&&b.tucked===roots[0].tucked&&b.type!=='note'&&!mine.includes(b));
  const hit=()=>{for(const a of mine)for(const b of rest)if(!apart(a,b)&&a.y<b.y+b.el.offsetHeight&&b.y<a.y+a.el.offsetHeight)return b.y+b.el.offsetHeight+GAP-a.y;return 0};
- for(let dy;(dy=hit())>0;)shift(root,dy); // only ever down, so it ends
+ let all=0;for(let dy;(dy=hit())>0;all+=dy)roots.forEach(r=>shift(r,dy)); // only ever down, so it ends
+ return all;
 }
 
-// settle cards and redraw edges once per frame, however many cards rendered (R9)
-let layQ=0;
-export const relayout=()=>{cancelAnimationFrame(layQ);layQ=requestAnimationFrame(()=>{settle();drawEdges()})};
+/* ===== khung (src/groups.js) ===== */
+// the box around these cards: `pad` on every side, and `head` more above (the characters and the name of the frame). No card: null
+export function boxOf(rects,pad,head){
+ if(!rects.length)return null;
+ const x=Math.min(...rects.map(r=>r.x)),y=Math.min(...rects.map(r=>r.y)),r=Math.max(...rects.map(r=>r.x+r.w)),b=Math.max(...rects.map(r=>r.y+r.h));
+ return{x:x-pad,y:y-pad-head,w:r-x+2*pad,h:b-y+head+2*pad};
+}
+// the id of the frame that takes a card dropped at this point, null for none; frames [{id,x,y,w,h}] in the order they are drawn: the last one is on top
+export const dropFrame=(p,frames)=>frames.findLast(f=>p.x>=f.x&&p.x<=f.x+f.w&&p.y>=f.y&&p.y<=f.y+f.h)?.id??null;
+
+// blocks [{id,name,n,last,w,h}] in a grid → [{id,x,y}] from the top left corner. by 'made': in the order they were made (`n`, none goes after
+// the others); anything else: by name (Vietnamese order, "Việc 2" before "Việc 10"). `last` (a note) stands after all the rest, as it came
+const byName=new Intl.Collator('vi',{numeric:true}),byMade=(a,b)=>((a.n??Infinity)-(b.n??Infinity))||0;
+export function tidy(blocks,gap,by){
+ const key=by==='made'?byMade:(a,b)=>byName.compare(a.name,b.name);
+ const l=[...blocks].sort((a,b)=>(!!a.last-!!b.last)||(a.last?0:key(a,b))),n=Math.ceil(Math.sqrt(l.length)),out=[];
+ const wide=l.slice(0,n).map((_,i)=>Math.max(...l.filter((_,j)=>j%n===i).map(b=>b.w))); // every column as wide as its widest block, every row as tall as its tallest
+ for(let i=0,y=0;i<l.length;i+=n){
+  const row=l.slice(i,i+n);let x=0;
+  row.forEach((b,j)=>{out.push({id:b.id,x,y});x+=wide[j]+gap});
+  y+=Math.max(...row.map(b=>b.h))+gap;
+ }
+ return out;
+}
+
+// where a card stands in the order they were made, from its id: the daemon counts up (`d12`, `<tab>-d7`; the mock: `c5`) and a card that comes
+// back from "Đã đóng" keeps its number. An id that is not a card's: Infinity
+export const madeOf=id=>{const m=/(?:^|-)[a-z](\d+)$/.exec(id??'');return m?+m[1]:Infinity};
+
+// settle cards, redraw frames and edges once per frame, however many cards rendered (R9)
+let layQ=0,frames=()=>{};
+export const onRelayout=f=>{frames=f}; // who draws the frames (src/app.js)
+export const relayout=()=>{cancelAnimationFrame(layQ);layQ=requestAnimationFrame(()=>{settle();frames();drawEdges()})};
 
 /* ===== edges ===== */
 export const edgeEls=new Map();
@@ -70,6 +102,7 @@ export function drawEdges(){
   if(g.dataset.fresh)cls.push('fresh');
   if(stateOf(c.status).flow)cls.push('active');
   if(g.classList.contains('fading'))cls.push('fading');
+  if(c.tucked)cls.push('tucked');
   g.setAttribute('class',cls.join(' '));
  }
  const keep=g=>g.classList.contains('fading')||g.classList.contains('burning'); // a closing branch removes its own edges

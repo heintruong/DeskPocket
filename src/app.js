@@ -3,9 +3,10 @@
 import { settings, set, apply, onChange, sound, roster, pack, charAt, DEFAULTS } from './look.js';
 import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
-import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, kids, alive, nameOf, cardOf } from './state.js';
-import { place, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout } from './layout.js';
-import { workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
+import { MOCK, world, layers, layer, cur, cam, showLayer, cards, here, onShow, kids, branchOf, alive, nameOf, cardOf } from './state.js';
+import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf } from './layout.js';
+import { drawGroups, loadGroups, saveGroups, dropGroups, gather, join, aim, groupAt, groupOf, groupTops, groupCards, groupBoxes, around, tuck, setFold, onGroup, LIFT, rename, kept, heardClosed } from './groups.js';
+import { PILES, pileOf, pileColor, workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
 import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, isFile, files, broken, fileOf, mediaHtml, revealBtn, frame, docHtml, progTpl, liveHtml, liveView, drawLive, worked, docAsk, docFoot } from './beside.js';
 import { createLive, connect, probe, wireInput } from './live.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
@@ -15,9 +16,10 @@ import { md } from './md.js';
 import { last, enqueue, claim, resumable } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
+import { createSearch } from './search.js';
 import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js';
 import { attsTpl, seeImage, shotName } from './att-view.js';
 import { mountWidgets } from './widgets.js';
@@ -67,10 +69,11 @@ function applyCam(anim){
  $('#zoomlbl').textContent=Math.round(cam.k*100)+'%';
 }
 const toWorld=(sx,sy,m=cam)=>({x:(sx-m.x)/m.k,y:(sy-m.y)/m.k});
-// pan (and zoom out if needed) so every card in `list` is on screen; a card on a hidden desk moves nothing
+// pan (and zoom out if needed) so every card in `list` is on screen; a card you cannot see (a hidden desk, a folded frame) moves nothing
 function ensureVisible(...list){requestAnimationFrame(()=>{
- list=list.filter(c=>alive(c)&&c.desk===cur);if(!list.length)return;
- const a=Math.min(...list.map(c=>c.x)),b=Math.min(...list.map(c=>c.y))-50;
+ list=list.filter(c=>alive(c)&&onShow(c));if(!list.length)return;
+ const head=c=>{const g=groupOf(c)?.box;return g&&c.y-g.y<=130?g.y-10:c.y-50}; // a card right under the name of its frame: the name comes on screen too
+ const a=Math.min(...list.map(c=>c.x)),b=Math.min(...list.map(head));
  const r=Math.max(...list.map(c=>c.x+c.el.offsetWidth)),d=Math.max(...list.map(c=>c.y+c.el.offsetHeight));
  const W=board.clientWidth,H=board.clientHeight,k=Math.max(.35,Math.min(cam.k,(W-80)/(r-a),(H-150)/(d-b)));
  cam.x+=a*cam.k-a*k;cam.y+=b*cam.k-b*k;cam.k=k; // zoom about the box corner
@@ -80,8 +83,9 @@ function ensureVisible(...list){requestAnimationFrame(()=>{
  cam.x+=dx;cam.y+=dy;applyCam(true);
 })}
 function fitView(){
- const l=here();if(!l.length)return;let a=1e9,b=1e9,c=-1e9,d=-1e9;
- for(const k of l){a=Math.min(a,k.x);b=Math.min(b,k.y-50);c=Math.max(c,k.x+k.el.offsetWidth);d=Math.max(d,k.y+k.el.offsetHeight)}
+ if(!here().length)return;let a=1e9,b=1e9,c=-1e9,d=-1e9;
+ for(const k of here().filter(onShow)){a=Math.min(a,k.x);b=Math.min(b,k.y-50);c=Math.max(c,k.x+k.el.offsetWidth);d=Math.max(d,k.y+k.el.offsetHeight)}
+ for(const g of groupBoxes(cur)){a=Math.min(a,g.x);b=Math.min(b,g.y);c=Math.max(c,g.x+g.w);d=Math.max(d,g.y+g.h)}
  const W=board.clientWidth,H=board.clientHeight-80;
  cam.k=Math.min(1.1,Math.max(.35,Math.min((W-120)/(c-a),(H-80)/(d-b))));
  cam.x=(W-(c-a)*cam.k)/2-a*cam.k;cam.y=(H-(d-b)*cam.k)/2-b*cam.k+10;applyCam(true);
@@ -99,9 +103,9 @@ function addCard(o){
  c.cfg={...(o.cfg??par?.cfg??dc)};c.baseModel=par?par.cfg.model:dc.model;
  c.el=document.createElement('div');c.el.className=`card ${c.type}${par?'':' top'}`;c.el.dataset.id=c.id;
  c.inner=document.createElement('div');c.el.appendChild(c.inner);
- const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);if(c.desk===cur)drawEmpty(); // the desk has work on it now
+ const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);tuck(c);if(c.desk===cur)drawEmpty(); // the desk has work on it now
  render(c);place(c);
- if(c.desk===cur&&!c.still)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a desk that is not on show
+ if(onShow(c)&&!c.still)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a card you cannot see
  if(!c.quiet)ensureVisible(c);return c;
 }
 function spawnChild(p,o){
@@ -138,17 +142,17 @@ let held=null; // what you were at when the desk was taken down: the box you typ
 const prog=c=>{const p=cards.get(c.pins?.progress);if(p)soon(p)}; // its Tiến độ card shows the same list
 const rows=c=>{const p=cards.get(c.parent);if(p?.turns.some(t=>t.lists.length))soon(p)}; // the list a card came from shows its state
 const soon=c=>{c.sq||=requestAnimationFrame(()=>{c.sq=0;if(alive(c))render(c)})}; // text and log lines as they come: at most one drawing per frame
-const branchOf=c=>[c,...kids(c).flatMap(branchOf)];
 function closeCard(c,told){ // told: the backend already knows (askClose)
  const all=branchOf(c),lines=new Map(); // the edges of this branch: ours from now on, the same cards may be back before they have burned
  const dropLine=id=>{const g=lines.get(id);g?.remove();if(g&&edgeEls.get('e-'+id)===g)edgeEls.delete('e-'+id)};
  // the whole branch leaves the desk now (backend sees it gone, decisions resolve); only the picture takes its time
  for(const x of all){x.confirm?.cancel();cards.delete(x.id);notify.drop(x.id);selected.delete(x.id);x.decide?.settle(x.decide.cancel);x.el.classList.add('burning');delete x.el.dataset.id;
   const g=edgeEls.get('e-'+x.id);if(g){lines.set(x.id,g);g.querySelector('path').removeAttribute('id');g.setAttribute('class','eg burning');delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength')}}
- if(!told)Promise.resolve(backend.close?.(c,desk,all)).catch(()=>{});
+ if(!told)Promise.resolve(backend.close?.(c,desk,all)).then(as=>kept(c,as)).catch(()=>{});
  if(c.art==='progress'&&alive(cards.get(c.src)))soon(cards.get(c.src)); // its box on the card loses the tick
+ syncSel();relayout(); // its frame fits what is left
  drawAgenda();if(mcard&&!alive(mcard))closeModal();
- if(c.desk!==cur){for(const x of all){x.el.remove();dropLine(x.id)}rows(c);return} // not on show: no effects
+ if(!onShow(c)){for(const x of all){x.el.remove();dropLine(x.id)}rows(c);return} // not on show: no effects
  const own=lines.get(c.id);if(own){own.classList.replace('burning','fading');setTimeout(()=>dropLine(c.id),300)}
  const p=cards.get(c.parent);if(p)refreshModal(p);rows(c);
  // fuse: the card goes, a spark runs down each edge, the child goes when it is reached (docs/THEMES.md §4)
@@ -168,7 +172,8 @@ const desk={
  root(data,on=cur){ // a new question card on the desk `on`, placed left of that desk's screen or under what is already on it
   const l=[...cards.values()].filter(k=>k.desk===on);let x,y;
   if(!l.length){const p=toWorld(90,Math.max(110,board.clientHeight/2-310),layer(on).cam);x=p.x;y=p.y} // a full chat is about 620px tall: its prompt box stays in view
-  else{x=Math.min(...l.map(k=>k.x));y=Math.max(...l.map(subBottom))+120}
+  else{const low=[...l.filter(k=>!k.tucked).map(subBottom),...groupBoxes(on).filter(g=>g.folded).map(g=>g.y+g.h)]; // under the pile of a folded frame, not under the cards it hides
+   x=Math.min(...l.map(k=>k.x));y=Math.max(...low.length?low:l.map(subBottom))+120}
   return addCard({type:'work',...data,x,y,charSlot:data.charSlot??0,desk:on});
  },
  // The desk as it was saved (docs/UI-SPEC.md §5): layout says how it is laid out, clear takes it down and sets the camera and the notes, restore
@@ -179,13 +184,15 @@ const desk={
    if(c.type==='note')v.notes.push({x:c.x,y:c.y,text:c.text||''});
    else if(c.type==='work')v.cards[c.id]={...placeOf(c),pins:c.pins&&Object.fromEntries(Object.entries(c.pins).filter(([a])=>a!=='browser').map(([a,id])=>[a,cards.has(id)?placeOf(cards.get(id)):null]))};
   }
+  const groups=saveGroups(on);if(groups.length)v.groups=groups;
   return v;
  },
  clear(on,view){
   const box=document.activeElement?.matches?.('.prompt,.txt')?document.activeElement:null,k=box&&(modal.contains(box)?mcard:cardOf(box));
   const note=k?.type==='note'&&k.desk===on?[...cards.values()].filter(c=>c.type==='note'&&c.desk===on).indexOf(k):-1;
   held={type:k?.desk===on&&note<0?{id:k.src??k.id,art:k.src&&k.art,s:box.selectionStart,e:box.selectionEnd}:null,open:mcard?.desk===on?{id:mcard.id,art:mArt?.id??null}:null};
-  takeDown(on);if(on===cur)drag=null;
+  takeDown(on);if(on===cur){drag=null;aim(null)}
+  loadGroups(on,view.groups);
   const L=layer(on);L.known=true;L.used=!!(Object.keys(view.cards).length||view.notes.length);if(on===cur)drawEmpty();
   if(view.cam){Object.assign(L.cam,view.cam);if(on===cur)applyCam()}
   view.notes.forEach((n,i)=>{const c=addCard({type:'note',...n,desk:on,quiet:true,still:true});if(i===note){const t=$('.txt',c.el);t.focus({preventScroll:true});getSelection().selectAllChildren(t);getSelection().collapseToEnd()}}); // the caret goes to the end
@@ -240,7 +247,7 @@ const desk={
  stream(c,text){if(alive(c)&&last(c)){live.text(c);record(c,{t:'stream',text});soon(c)}},
  log(c,line){if(alive(c)&&last(c)){live.tool(c,line);record(c,{t:'log',line});soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
- celebrate:c=>alive(c)&&c.desk===cur&&life.celebrate(c.el), // confetti draws over the screen: none for a desk that is not on show
+ celebrate:c=>alive(c)&&onShow(c)&&life.celebrate(c.el), // confetti draws over the screen: none for a card you cannot see
  // decisions sit on the card itself; each resolves with the user's answer, or its cancel value when the card closes or stops
  // told(words): what the history says about the answer, before the promise resolves; not called for a cancel
  permission:(c,{tool,command,change,mcp,forCard,outside},told)=>openDecision(c,'perm',{tool,command,change,...(mcp&&{mcp}),...((mcp||forCard===true)&&{forCard:forCard===true}),...(outside===true&&{outside})},false,told),
@@ -256,12 +263,12 @@ const desk={
  alive,
  children:kids,
  focus:(...cs)=>ensureVisible(...cs),
- returned:c=>{if(alive(c)){clearOf(c);relayout();ensureVisible(c)}}, // the root of a branch reopened from "Đã đóng", once all of it is back
+ returned:c=>{if(alive(c)){unfoldFor(c);clearOf(c);relayout();ensureVisible(c)}}, // the root of a branch reopened from "Đã đóng", once all of it is back
 };
 
 /* the tab an agent is testing, on the Trình duyệt card (src/live.js). One card per piece of work, the next tests use it again; it comes out by
    itself once, like the others, and is not saved with the desk */
-const inView=c=>{const r=c.el.getBoundingClientRect(),b=board.getBoundingClientRect();return c.desk===cur&&r.right>b.left&&r.left<b.right&&r.bottom>b.top&&r.top<b.bottom};
+const inView=c=>{const r=c.el.getBoundingClientRect(),b=board.getBoundingClientRect();return onShow(c)&&r.right>b.left&&r.left<b.right&&r.bottom>b.top&&r.top<b.bottom};
 const live=createLive({
  connect:()=>MOCK?backend.livePort():connect(),on:()=>MOCK||settings.live,cards:()=>[...cards.values()],now:()=>performance.now(),
  level(c){
@@ -353,7 +360,7 @@ function askClose(c){
  const finish=async()=>{ // the backend answers first (a few ms): when it cannot keep the branch, the card stays
   const on=c.desk;let id;cleanup();c.confirm={cancel(){}};
   try{id=await backend.close?.(c,desk,branchOf(c))}catch(e){c.confirm=null;charge.end(false);if(alive(c))setChibi(c,had?.s??null,had?.b);return toast(e.message)}
-  c.confirm=null;charge.end(true);if(alive(c))closeCard(c,true);
+  c.confirm=null;charge.end(true);if(alive(c))closeCard(c,true);kept(c,id);
   if(id)undo=toast('Đã cất vào Đã đóng',{label:'Hoàn tác',run:()=>reopen(on,id)});
  };
  const outside=e=>{if(!box.contains(e.target))cancel()};
@@ -464,7 +471,7 @@ function act(c,b,e){
  ACT[a]?.(c,b);
  if(d&&c.decide!==d)answered=performance.now();
 }
-document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act]'))e.preventDefault()},true); // Enter held down is one click
+document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act],.grp button'))e.preventDefault()},true); // Enter held down is one click
 world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)act(c,b,e)});
 function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that ends a Vietnamese syllable does neither
  if(e.key!=='Enter'||e.isComposing||e.shiftKey||!c)return;const t=e.target,v=t.value?.trim();
@@ -489,17 +496,31 @@ const capture=e=>{try{board.setPointerCapture(e.pointerId)}catch{}}; // syntheti
 let drag=null;
 // selection: ⌘/Ctrl + click toggles a card, Shift + drag on the empty desk draws a box; dragging a selected card moves them all
 const selected=new Set(),marquee=$('#marquee');
-function select(ids){selected.clear();ids.forEach(i=>selected.add(i));for(const c of cards.values())c.el.classList.toggle('selected',selected.has(c.id))}
+function select(ids){selected.clear();ids.forEach(i=>selected.add(i));for(const c of cards.values())c.el.classList.toggle('selected',selected.has(c.id));syncSel()}
+// what is selected and can go into a frame: notes stay out
+const picked=()=>[...selected].map(id=>cards.get(id)).filter(c=>c&&c.type!=='note');
+function syncSel(){const n=picked().length;$('#selbar').hidden=!n;$('#selbar span').textContent=`${n} card đang chọn`}
+function gatherPicked(){
+ const l=picked();if(!l.length)return toast('Chọn card trước: ⌘/Ctrl + bấm, hoặc Shift + kéo nền trống');
+ const g=gather(cur,l);if(!g)return;
+ select([]);drawGroups();
+ showHead(g);rename(g); // you are about to type its name
+}
+$('#selbar button').onclick=gatherPicked;
 board.addEventListener('pointerdown',e=>{
  if(e.button!==0)return;
- const cardEl=e.target.closest('.card');
+ const cardEl=e.target.closest('.card'),head=e.target.closest('.gh,.pl');
+ if(head){ // the head of a frame, or the pile of a folded one: all of its cards go along
+  if(e.target.closest('input,button:not(.gn,.pl)'))return;
+  const g=groupAt(cur,head.parentElement);select([]);
+  drag={group:groupCards(g).map(k=>({c:k,ox:k.x,oy:k.y})),frame:g,name:!!e.target.closest('.gn'),sx:e.clientX,sy:e.clientY};capture(e);return}
  if(cardEl){const c=cardOf(cardEl);if(!c)return;
   if(e.target.closest('.rsz')){const th=c.el.querySelector('.thread');drag={size:c,sx:e.clientX,sy:e.clientY,w:c.el.offsetWidth,h:th?.offsetHeight};e.preventDefault();capture(e);return}
   if(e.target.closest('input,textarea,button,select,label,a,summary,[contenteditable],.thread,.planbox,.decide .cmd,.decide .diff'))return;
-  if(e.metaKey||e.ctrlKey){selected.has(c.id)?selected.delete(c.id):selected.add(c.id);cardEl.classList.toggle('selected',selected.has(c.id));return}
+  if(e.metaKey||e.ctrlKey){selected.has(c.id)?selected.delete(c.id):selected.add(c.id);cardEl.classList.toggle('selected',selected.has(c.id));syncSel();return}
   if(!selected.has(c.id))select([]);
   const group=selected.size?[...selected].map(id=>cards.get(id)).filter(Boolean):[c];
-  drag={group:group.map(k=>({c:k,ox:k.x,oy:k.y})),sx:e.clientX,sy:e.clientY};group.forEach(k=>k.el.classList.add('dragging'));capture(e);return}
+  drag={group:group.map(k=>({c:k,ox:k.x,oy:k.y})),home:groupOf(c),sx:e.clientX,sy:e.clientY};group.forEach(k=>k.el.classList.add('dragging'));capture(e);return}
  const r=board.getBoundingClientRect();
  if(e.shiftKey){drag={box:true,sx:e.clientX-r.left,sy:e.clientY-r.top};Object.assign(marquee.style,{display:'block',left:drag.sx+'px',top:drag.sy+'px',width:0,height:0});capture(e);return}
  select([]);
@@ -511,14 +532,100 @@ board.addEventListener('pointermove',e=>{
  else if(drag.size)resize(drag.size,drag.w+dx/cam.k,Math.abs(dy)>3&&drag.h?drag.h+dy/cam.k:0);
  else if(drag.box){const r=board.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;drag.ex=x;drag.ey=y;
   Object.assign(marquee.style,{left:Math.min(x,drag.sx)+'px',top:Math.min(y,drag.sy)+'px',width:Math.abs(x-drag.sx)+'px',height:Math.abs(y-drag.sy)+'px'})}
- else{for(const g of drag.group){g.c.x=g.ox+dx/cam.k;g.c.y=g.oy+dy/cam.k;g.c.moved=true;place(g.c)}drawEdges()}
+ else{
+  drag.dx=dx/cam.k;drag.dy=dy/cam.k;drag.far||=Math.hypot(dx,dy)>3;if(drag.frame&&!drag.far)return; // a click that shakes a little is not a drag
+  for(const g of drag.group){g.c.x=g.ox+drag.dx;g.c.y=g.oy+drag.dy;if(!drag.frame||!g.c.parent)g.c.moved=true;place(g.c)} // a whole frame: you placed its first cards, the rest keep their order by themselves
+  if(drag.frame){drag.frame.el.classList.add('dragging');drawGroups()}
+  else if(drag.far&&drag.group.some(g=>g.c.type!=='note')){const r=board.getBoundingClientRect();const p=toWorld(e.clientX-r.left,e.clientY-r.top),h=drag.home?.box; // hai khung chồng nhau: thả trong khung của chính nó là ở lại
+   aim(drag.to=h&&dropFrame(p,[{id:1,...h}])?drag.home:groupAt(cur,p))}
+  drawEdges();
+ }
+});
+// cards let go over a frame, or outside all of them: the whole work of each one goes in or out, and what you did not drag follows by the same
+// distance. On a pile: under what is in it, at its left side, for `settle` to keep apart like the rest
+function dropCards({group,to,dx,dy}){
+ const held=new Set(group.map(g=>g.c).filter(c=>alive(c)&&c.type!=='note'));
+ const inside=to?.folded&&groupCards(to);
+ for(const top of join(cur,[...held],to)){
+  const mine=branchOf(top);top.moved=true;for(const c of mine)if(!held.has(c)){c.x+=dx;c.y+=dy;place(c)}
+  if(inside){const a=around(inside);moveTo(top,a.x,a.y+a.h+GAP);top.moved=false;inside.push(...mine)}
+ }
+}
+// the whole branch, so that the box around it starts at this point
+function moveTo(top,x,y){const l=branchOf(top),a=around(l);for(const c of l){c.x+=x-a.x;c.y+=y-a.y;place(c)}}
+
+/* a frame: folded into a small pile, opened again, its work in a grid by name (src/groups.js) */
+function fold(g,on){
+ setFold(g,on);
+ if(!on)return giveRoom(g);
+ redraw();showHead(g); // the button is at the far end of a wide frame: the pile may be off the screen
+}
+const unfoldFor=c=>{const g=groupOf(c);if(g?.folded)fold(g,false)};
+const redraw=()=>{drawGroups();drawEdges();relayout()};
+function giveRoom(g){ // where other cards stand now, all of it moves down to a free place, and the camera goes along
+ const l=groupTops(g);let far=0;if(!l.length)return redraw();
+ // the pile of another folded frame is no card, but it is in the way all the same: it would lie on top of what comes out
+ const piles=()=>{drawGroups();const a=g.box;for(const p of groupBoxes(l[0].desk))if(p.folded&&p.id!==g.id&&a.x<p.x+p.w&&p.x<a.x+a.w&&a.y<p.y+p.h&&p.y<a.y+a.h)return p.y+p.h+GAP-a.y;return 0};
+ for(let dy,n=0;n<100;n++,far+=dy){
+  if((dy=clearOf(...l))>0)l.forEach(c=>shift(c,LIFT));
+  else if((dy=piles())>0)l.forEach(c=>shift(c,dy));
+  else break;
+ }
+ redraw();if(far&&l[0].desk===cur)showHead(g);
+}
+function showHead(g){ // the name of a frame, or its pile, on screen
+ const t=g.box.y*cam.k+cam.y,x=g.box.x*cam.k+cam.x,dy=t<60||t>board.clientHeight-240?60-t:0,dx=x<20||x>board.clientWidth-240?20-x:0;
+ if(dx||dy){cam.x+=dx;cam.y+=dy;applyCam(true)}
+}
+function tidyUp(g){
+ const l=groupTops(g),at=around(groupCards(g));
+ for(const {id,x,y} of tidy(l.map(c=>({id:c.id,name:nameOf(c),...around(branchOf(c))})),GAP)){const c=cards.get(id);moveTo(c,at.x+x,at.y+y);c.moved=true} // placed: `settle` goes by the bottom of a whole branch in the same column, work outside the frame too, and would throw one column of the grid far down
+ giveRoom(g);
+}
+onGroup((g,what)=>what==='tidy'?tidyUp(g):fold(g,what==='fold'));
+/* the whole desk in a grid, by name or in the order things were made (docs/UI-SPEC.md §4). A piece of work is one block, a frame is one block with
+   what is in it left as it is, notes come last. What you had is kept for as long as the notice offers to undo */
+const topsOf=on=>[...cards.values()].filter(c=>c.desk===on&&!cards.has(c.parent)&&(c.type==='work'||c.type==='note'));
+function tidyDesk(by){
+ const on=cur,blocks=new Map();
+ for(const c of topsOf(on)){
+  const g=c.type==='work'?groupOf(c):null;
+  if(!g){const l=c.type==='note'?[c]:branchOf(c);blocks.set(c.id,{id:c.id,name:nameOf(c),n:madeOf(c.id),last:c.type==='note',l,tops:[c],...around(l)})}
+  else if(g.box&&!blocks.has(g.id))blocks.set(g.id,{id:g.id,name:g.name,n:Math.min(...groupTops(g).map(t=>madeOf(t.id))),l:groupCards(g),tops:groupTops(g),...g.box});
+ }
+ if(blocks.size<2)return;
+ const all=[...blocks.values()],was=new Map([...cards.values()].filter(c=>c.desk===on).map(c=>[c.id,{x:c.x,y:c.y,moved:c.moved}])),view={...layer(on).cam};
+ const x0=Math.min(...all.map(b=>b.x)),y0=Math.min(...all.map(b=>b.y));
+ for(const {id,x,y} of tidy(all,GAP,by)){
+  const b=blocks.get(id),dx=x0+x-b.x,dy=y0+y-b.y;
+  for(const c of b.l){c.x+=dx;c.y+=dy;place(c)}
+  if(b.tops.length===1&&!groupOf(b.tops[0]))b.tops[0].moved=false; // loose work stands a gap apart now: it keeps out of the way of the others again when one grows. A frame keeps what you dragged in it
+ }
+ redraw();fitView();
+ toast('Đã sắp xếp lại bàn',{label:'Hoàn tác',run(){
+  // by id: the cards may be new objects by now (the desk came back after a reconnect). A card that came after the tidying goes back with the card it hangs on.
+  // ponytail: a note gets a new id when the desk comes back, so after a reconnect notes stay where the grid put them; match them by their order if that ever bites
+  const by=new Map(),back=c=>by.get(c.id)??(cards.has(c.parent)?back(cards.get(c.parent)):{dx:0,dy:0});
+  for(const [id,o] of was){const c=cards.get(id);if(c)by.set(id,{dx:o.x-c.x,dy:o.y-c.y,moved:o.moved})}
+  for(const c of [...cards.values()].filter(c=>c.desk===on)){const d=back(c);c.x+=d.dx;c.y+=d.dy;if(by.has(c.id))c.moved=d.moved;place(c)}
+  Object.assign(layer(on).cam,view);redraw();if(on===cur)applyCam(true)}});
+}
+$('#tb-tidy').innerHTML=I.grid;$('#tb-tidy').onclick=e=>tidyMenu(e.currentTarget,settings.tidy,by=>{set({tidy:by});tidyDesk(by)});
+const syncTidy=()=>{$('#tb-tidy').disabled=topsOf(cur).length<2}; // one thing on the desk: nothing to put in order
+onRelayout(()=>{
+ syncTidy();
+ const l=[...selected].filter(id=>!cards.get(id)?.tucked);if(l.length<selected.size)select(l); // what went into a pile is not selected any more
+ if(!drag?.far||drag.frame)drawGroups(); // frames stand still under a card you drag
 });
 board.addEventListener('pointerup',()=>{
  if(drag?.box&&drag.ex!=null){ // every card the box touches, in world coordinates
   const a=toWorld(Math.min(drag.sx,drag.ex),Math.min(drag.sy,drag.ey)),b=toWorld(Math.max(drag.sx,drag.ex),Math.max(drag.sy,drag.ey));
-  select(here().filter(c=>c.x<b.x&&c.x+c.el.offsetWidth>a.x&&c.y<b.y&&c.y+c.el.offsetHeight>a.y).map(c=>c.id));
+  select(here().filter(c=>onShow(c)&&c.x<b.x&&c.x+c.el.offsetWidth>a.x&&c.y<b.y&&c.y+c.el.offsetHeight>a.y).map(c=>c.id));
  }
- marquee.style.display='none';board.classList.remove('panning');document.querySelectorAll('.card.dragging').forEach(h=>h.classList.remove('dragging'));drag=null});
+ if(drag?.far&&!drag.frame)dropCards(drag);
+ if(drag?.frame&&!drag.far){if(drag.frame.folded)fold(drag.frame,false);else if(drag.name)rename(drag.frame)}
+ if(drag?.far)relayout();
+ aim(null);marquee.style.display='none';board.classList.remove('panning');document.querySelectorAll('.card.dragging,.grp.dragging').forEach(h=>h.classList.remove('dragging'));drag=null});
 // the corner of a card: width of the card, height of its chat; kept until the page reloads. No size: back to the usual one
 function resize(c,w,h){
  const fit=(v,a,b)=>Math.round(Math.max(a,Math.min(b,v)));
@@ -546,7 +653,9 @@ const syncComposer=()=>{
  const d=$('#cdot'),a=acct();d.textContent=a?initial(a):'';d.style.cssText=dotStyle(a);d.title=a?.name??''; // whose desk the question goes to
  paint(attsTpl(cbox.atts,true),$('#catt'));syncSend(comp);
 };
-function openComposer(){comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
+function openComposer(){
+ if(comp.classList.contains('on'))return ctext.focus(); // already open (the find box was over it): what you were writing stays
+ comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
 function closeComposer(){comp.classList.remove('on')}
 function pickFolder(then){
  const f=settings.claude.folder,use=f=>{set({claude:{...settings.claude,folder:f}});syncComposer();then?.()};
@@ -624,7 +733,7 @@ function drawClosed(){
  b.innerHTML=`${I.box}Đã đóng (${l.length})`;b.hidden=!l.length;shutMenu(l);if(b.hidden&&inside)$('#tb-note').focus(); // its button is gone
 }
 $('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)}})};
-backend.closed?.on((on,list)=>{shut.set(on,list);if(on===cur)drawClosed()});
+backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);if(on===cur)drawClosed()});
 // zoom cluster (bottom left): − · the level, a click on it goes back to 100% · + · fit the desk on show. Zooms about the middle of the screen
 function zoomTo(k){k=Math.min(1.6,Math.max(.35,k));const mx=board.clientWidth/2,my=board.clientHeight/2,w=toWorld(mx,my);cam.k=k;cam.x=mx-w.x*k;cam.y=my-w.y*k;applyCam(true)}
 $('#zout').innerHTML=I.minus;$('#zout').onclick=()=>zoomTo(cam.k/1.2);$('#zin').innerHTML=I.plus;$('#zin').onclick=()=>zoomTo(cam.k*1.2);$('#zoomlbl').onclick=()=>zoomTo(1);
@@ -683,10 +792,10 @@ function drawTabs(counts){
  if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view
 }
 // everything outside the canvas that speaks about the desk on show
-function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed()}
+function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed();syncTidy()}
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
- closeModal();closeMenu();agOpen=null;select([]);drag=null;board.classList.remove('panning'); // a pan in progress must not move the other desk
+ closeModal();closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);board.classList.remove('panning'); // a pan in progress must not move the other desk
  showLayer(id);
  // model, mode, effort and folder are per desk: `settings.claude` is always the ones of the desk on show
  set({desks:{...settings.desks,[settings.desk]:settings.claude},desk:id,claude:{...DEFAULTS.claude,...settings.desks[id]}});
@@ -695,14 +804,39 @@ function showDesk(id){ // the composer stays as it is, with what you typed
 const takeDown=id=>pull(c=>c.desk===id);
 function pull(which){ // these cards leave at once, no effects; the backend knows already
  for(const c of [...cards.values()])if(which(c)){c.confirm?.cancel();cards.delete(c.id);notify.drop(c.id);selected.delete(c.id);c.decide?.settle(c.decide.cancel);c.el.remove();edgeEls.get('e-'+c.id)?.remove();edgeEls.delete('e-'+c.id)}
- if(mcard&&!alive(mcard))closeModal();
+ syncSel();if(mcard&&!alive(mcard))closeModal();
 }
-function dropDesk(id){takeDown(id);layers.get(id).el.remove();layers.delete(id)} // its account is gone
+function dropDesk(id){takeDown(id);dropGroups(id);layers.get(id).el.remove();layers.delete(id)} // its account is gone
 tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
 // `+`: a tab for a Claude Code instance, one that is on the machine or a new one. Locked while the backend answers: a double click opens one
 $('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return p.catch(e=>toast(e.message)).finally(()=>{b.disabled=false})};
  wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list,acct()?.agent!==false),newInstance,
   inst=>wait(backend.desks.add(inst).then(id=>{showDesk(id);togglePanel(true,'acct')})),toast)))}; // a new tab opens on its account page, to sign in if it has to
+/* tìm card (src/search.js): nút kính lúp, `/`, ⌘/Ctrl + F. Chỉ bàn đang xem. Mọi dòng gom ở đây, một chỗ */
+function findRows(filter){
+ const rows=[],on=cur;
+ for(const c of here()){
+  if(c.type==='doc')continue; // đứng cạnh một việc, không phải việc
+  const note=c.type==='note',folder=note?undefined:c.cfg.folder,frame=groupOf(c)?.name;
+  if(filter!=='all'&&(note||stateOf(c.status).group!==filter))continue;
+  rows.push({name:note?c.text?.trim().split('\n')[0]||'Ghi chú':cardName(c),status:note?null:c.status,
+   folder:folder===undefined?null:folderName(folder),frame,
+   texts:[...(note?[c.text]:[c.summary,...c.turns.flatMap(t=>[t.text,t.body||t.stream,...t.lists.flatMap(l=>[l.title,...l.items.flatMap(i=>[i.ref,i.title,i.detail])])]),...c.queue.map(q=>q.text)]),folder&&folderName(folder),frame],
+   go:()=>{if(alive(c))goTo(c)}});
+ }
+ if(backend.closed&&(filter==='all'||filter==='closed'))for(const x of shut.get(on)??[])
+  rows.push({name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:[x.folder&&folderName(x.folder)],go:()=>reopen(on,x.id)});
+ return rows;
+}
+const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed});
+function openFind(toggle){
+ if($('dialog[open]'))return false; // hộp thoại đang đè lên bàn
+ closeModal();if(!ctext.value.trim()&&!cbox.atts.length)closeComposer(); // a question you are writing stays, with its files: the next time the composer opens it starts empty
+ closeMenu();agOpen=null;drawAgenda();toggle?finder.toggle():finder.open();return true;
+}
+$('#findbtn').innerHTML=I.search;$('#findbtn').onclick=()=>openFind(true);
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'&&openFind())e.preventDefault()},true);
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='g'&&!mcard&&!$('dialog[open]')){e.preventDefault();if(!e.repeat)gatherPicked()}},true);
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(mArt?.full&&mcard){mArt.full=false;return openModal(mcard)} // out of the full window first
   if(mArt&&mcard)return openModal(mcard,null); // then from the artifact back to its card
@@ -711,15 +845,13 @@ document.addEventListener('keydown',e=>{
  if(mArt?.id==='changes'&&mcard&&!e.target.closest?.('video,audio')&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const n=mcard.changes.length;mArt.f=((mArt.f||0)+(e.key==='ArrowDown'?1:n-1))%n;return openModal(mcard)}
  if(e.key.toLowerCase()==='n'){e.preventDefault();openComposer()}
  if(e.key.toLowerCase()==='g'){e.preventDefault();nextNeedingYou()}
+ if(e.key==='/'&&openFind())e.preventDefault();
 });
 
 /* "Việc của bạn" strip: counts cards by the `group` their state declares (src/life.js), jumps to them */
-const agenda=$('#agenda'),TITLE=document.title,PILES=[['you','Cần bạn'],['run','Đang chạy'],['done','Mới xong']];
+const agenda=$('#agenda'),TITLE=document.title;
 let agOpen=null,agQ=0,agNext=-1,agHTML='';
-const pileOf=c=>{if(c.type==='doc')return null; // what stands beside work is not work
- const g=stateOf(c.status).group;return g==='done'&&!c.fresh?null:g};
 function piles(){const p={you:[],run:[],done:[]};for(const c of here()){const g=pileOf(c);if(g)p[g].push(c)}return p} // the desk on show
-const pileColor=g=>`var(--${Object.values(STATES).find(s=>s.group===g)?.color||'line'})`;
 const cardName=c=>(c.ref?c.ref+' · ':'')+nameOf(c);
 const cardSub=c=>{const s=stateOf(c.status);return c.status==='error'?c.error||s.label:s.busy?(c.decide?'Đang chờ bạn…':c.busy||s.busy):s.label};
 // a permission request is answered right in the list (same ACT as on the card); bigger decisions still go to the card
@@ -753,8 +885,8 @@ function tellAway(c,was){
 // back at the app: what still hangs there goes. A little later, because a click on a notification also brings the window back and must land first
 for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventListener(ev,()=>setTimeout(()=>notify.away()||notify.clear(),300));
 function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
-function goTo(c){
- if(!alive(c))return;agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
+function goTo(c){ // every way to a card ends here: the search, G, the strip, a notification
+ if(!alive(c))return;unfoldFor(c);agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
  ping(c);
 }
 agenda.addEventListener('click',e=>{

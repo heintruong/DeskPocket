@@ -313,6 +313,13 @@ test('bố cục trong file: chỉ giữ chỗ của card có trên bàn, bỏ k
   const b = from({ cards, view: { cards: { d4: { x: 1 } }, notes: [{ x: 0, y: 0, text: 'x'.repeat(256 * 1024) }] } }); await b.s.ready; assert.deepEqual(b.s.play()[0].view, { cards: { d4: {} }, notes: [] });
 });
 
+test('khung (`groups`) đi trọn vòng trang → file → trang, kể cả id của việc đã đóng; `closed` tới sau mọi `restore`', async () => {
+  const groups = [{ id: 'g1', name: 'Lỗi tuần này', cards: ['d4', 'd77'] }], file = { cards: [{ ...DONE, id: 'd4' }, { ...DONE, id: 'd5' }] };
+  const a = from(file); await a.s.ready; assert.equal(a.s.look({ cards: { d4: { x: 1 } }, notes: [], groups }), null); await a.s.flush();
+  const b = from(a.wrote.at(-1)); await b.s.ready;
+  for (const s of [a.s, b.s, b.s]) { const l = s.play(); assert.deepEqual([l[0].view.groups, l.map(m => m.t)], [groups, ['desk', 'restore', 'restore', 'closed']]); }
+});
+
 test('file quá nhiều card: coi như không đọc được, không bao giờ ghi đè; mã báo ở mọi lần nối', async t => {
   t.mock.method(console, 'error', () => {});
   const { s, wrote } = from({ cards: Array.from({ length: 5001 }, (_, i) => ({ ...DONE, id: 'd' + (i + 1) })) }); await s.ready;
