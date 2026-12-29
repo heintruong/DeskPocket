@@ -176,12 +176,34 @@ function nextBox(c){
  const n=c.next;if(!n?.actions?.length||stateOf(c.status).busy)return '';
  return `<div class="next">${n.ask?`<div class="nq">${esc(n.ask)}</div>`:''}<div class="btns wrap">${n.actions.map((a,i)=>`<button class="btn${i?'':' pri'}" data-act="next" data-i="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
 }
-export const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
+// A card in a copy of the repo (`apart`): what it made there and is not in your folder yet, and the button that brings it (`Bring` of src/wire.js)
+const some=l=>`<b class="ltr">${l.files.map(reveal).join('</b>, <b class="ltr">')}</b>${l.more?` và ${l.more} ${l.files.length?'file khác':'file'}`:''}`;
+const KEPT=a=>` Kết quả vẫn nguyên ở bản riêng, nhánh <span class="ltr">${esc(a.branch)}</span>.`;
+const NOBRING={ // BRING_CODES of src/wire.js; any other code: the last line
+ 'apart-clash':(n,home,a)=>`Chưa đưa về được: ${some(n)} cũng đã đổi ở ${home}. Chưa file nào ở đó bị thay.${KEPT(a)}`,
+ 'apart-write':(n,home,a)=>`Chưa đưa về được: không ghi được ${some(n)} ở ${home}. File có thể đang mở ở chương trình khác, vừa được sửa, hoặc bạn không có quyền ghi. Mọi file ở đó đã về như cũ.${KEPT(a)}`,
+ 'apart-half':(n,home)=>`Đưa về ${home} hỏng giữa chừng và chưa trả lại hết như cũ được. Bản cũ của các file nằm ở ${some(n)}, kèm danh sách chỗ của từng file. Hãy xem lại ${home} trước khi làm tiếp.`,
+ 'apart-other':(n,home,a)=>`Chưa đưa về được: ${home} không còn là repo mà bản riêng này tách ra.${KEPT(a)}`,
+ 'apart-mark':(n,home,a)=>`Chưa đưa về được: repo đã mất dấu mốc của bản riêng này nên không biết phần nào là mới.${KEPT(a)}`,
+ 'apart-program':(n,home,a)=>`Chưa đưa về được: cấu hình git của repo này nay khai chương trình riêng (bộ lọc, hook) hoặc nạp thêm file cấu hình khác. Bỏ phần đó rồi thử lại.${KEPT(a)}`,
+ 'apart-filter':(n,home,a)=>`Chưa đưa về được: cấu hình git của máy này có hook hoặc bộ lọc mà các file này dùng tới, và DeskPocket chặn chương trình chạy cùng git trên macOS.${KEPT(a)}`,
+};
+const NOBRING0=(n,home,a)=>`Chưa đưa về được, và ${home} vẫn như cũ. Hãy thử lại.${KEPT(a)}`;
+export function bringBox(c){
+ const b=c.bring;if(!b||!c.apart||c.locked||stateOf(c.status).busy)return '';
+ const home=`<b class="ltr">${esc(folderName(homeOf(c)))}</b>`,box=(t,btn='')=>`<div class="next bring">${t}${btn&&`<div class="btns wrap">${btn}</div>`}</div>`;
+ if(b.going)return box(`<div class="busyline" role="status"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${b.going==='wait'?`Đang chờ tới lượt sửa ở ${home}…`:`Đang đưa về ${home}…`}</span></div>`,b.going==='wait'?'<button class="btn" data-act="unbring">Thôi</button>':'');
+ const t=[b.no&&`<div class="errbox" role="status" style="--c:var(--rose);--ct:var(--text)"><span>${(NOBRING[b.no.code]??NOBRING0)(b.no,home,c.apart)}</span></div>`,
+  b.done&&`<div class="bt" role="status">${I.check}<span>Đã đưa ${b.done} file về ${home}, chưa commit.</span></div>`,
+  b.nested&&`<div class="sum">Không đưa ${some(b.nested)}: đó là repo git riêng nằm bên trong.</div>`].filter(Boolean).join('');
+ return b.left||t?box(t,b.left?`<button class="btn pri" data-act="bring" title="Thay đổi vào thư mục này ở dạng chưa commit, như thể Claude đã làm ngay ở đó">Đưa ${b.left>0?b.left+' file':'kết quả'} về ${home}</button>`:''):'';
+}
+export const zones=c=>decideBox(c)+runBox(c)+nextBox(c); // `bringBox` is a part of its own: it changes by itself, and these would blink
 // The card's regions are lit parts: a region whose string did not change keeps its DOM (focus, typed text, iframes).
 // The old string helpers escape themselves, so they go in through unsafeHTML.
 // Is its Tiến độ card on the desk? Only once there is something to see there. A lit part, so the box keeps the keyboard focus
 const progTick=c=>worked(c)?html`<label class="tick" title="Hiện card Tiến độ trên bàn"><input type="checkbox" data-act="prog" .checked=${cards.has(c.pins?.progress)}>Tiến độ</label>`:nothing;
 export const workTpl=c=>html`<div class="head">${unsafeHTML(stChip(c.status)+(c.ref?chip('id',reveal(c.ref)):'')+folderChip(c)+'<span class="sp"></span>')}${progTick(c)}${unsafeHTML(headBtns(c))}</div>
-  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${notHere(c)}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
+  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${notHere(c)}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(bringBox(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
 export const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span><span class="sp"></span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
 export const diffRows=(ls,out=esc)=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${out(l.t)}</div>`).join('');

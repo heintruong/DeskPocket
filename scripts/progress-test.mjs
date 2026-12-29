@@ -7,7 +7,7 @@ Object.assign(globalThis, { // just enough of a page for the modules to load; no
   document: { ...el(), createTreeWalker: () => ({}), createComment: el, createElement: el, createElementNS: el, documentElement: el(), body: el() },
   location: { search: '?mock' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), ResizeObserver: class { observe() {} },
 });
-const { todos } = await import('../src/card-view.js'), { progOut } = await import('../src/beside.js'), { cards } = await import('../src/state.js'), { settings } = await import('../src/look.js');
+const { todos, bringBox } = await import('../src/card-view.js'), { progOut } = await import('../src/beside.js'), { cards } = await import('../src/state.js'), { settings } = await import('../src/look.js');
 
 const L = [{ t: 'Một', done: true }, { t: 'Hai <b>"x"', done: false, now: true }, { t: 'Ba', done: false }], turn = (state, l = L) => ({ state, todos: l });
 const rows = h => h.split('class="td').length - 1;
@@ -32,4 +32,15 @@ for (const [autoPin, pins, want, what] of [
   settings.autoPin = autoPin;
   assert.equal(progOut({ pins }), want, what);
 }
+
+// what a copy of the repo has for your folder (`Bring` of src/wire.js): says how it stands, and every code has words of its own
+const { BRING_CODES } = await import('../src/wire.js');
+const box = (bring, o) => bringBox({ status: 'done', cfg: { folder: '/wt/x' }, apart: { from: '/u/du-<b>', branch: 'deskpocket/v' }, bring, ...o }), words = h => h.replace(/<(?!\/?b&gt;)[^>]*>/g, ''), few = (...files) => ({ files, more: 0 });
+for (const [bring, o] of [[undefined], [{ left: 0 }], [{ left: 2 }, { status: 'working' }], [{ left: 2 }, { locked: 'x' }], [{ left: 2 }, { apart: undefined }]]) assert.equal(box(bring, o), '');
+assert.match(words(box({ left: 3 })), /^Đưa 3 file về du-&lt;b&gt;$/); assert.match(words(box({ left: -1 })), /^Đưa kết quả về/);
+assert.match(box({ left: 3, going: 'wait' }), /data-act="unbring"/); assert.doesNotMatch(box({ left: 3, going: 'now' }), /data-act/); assert.doesNotMatch(box({ left: 3, going: 'wait' }), /data-act="bring"/);
+assert.match(words(box({ left: 0, done: 2, nested: few('kho/') })), /Đã đưa 2 file về .*chưa commit.*Không đưa kho\/: /); assert.doesNotMatch(box({ left: 0, done: 2 }), /data-act/);
+const said = BRING_CODES.map(code => words(box({ left: 1, no: { code, files: ['a<i>.js', 'b.js'], more: 4 } })));
+assert.equal(new Set([...said, words(box({ left: 1, no: { code: 'apart-fail', ...few() } }))]).size, BRING_CODES.length + 1); assert.ok(said.every(t => /Đưa 1 file về/.test(t)));
+assert.match(said[0], /a&lt;i&gt;\.js, b\.js và 4 file khác cũng đã đổi ở/); assert.match(said[BRING_CODES.indexOf('apart-half')], /Bản cũ của các file nằm ở a/);
 console.log('progress-test: ok');

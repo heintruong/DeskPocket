@@ -1,5 +1,6 @@
 // @ts-check
 // Hàng đợi thuần logic: khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card.
+import path from 'node:path';
 
 /** @param {AbortSignal} [signal] */
 const abortError = (signal) =>
@@ -53,6 +54,12 @@ export class FolderLock {
   constructor() {
     /** @type {Map<string, Semaphore>} */
     this.locks = new Map();
+  }
+
+  /** `folder` và mọi thư mục từng có người giữ mà nằm trong nó hay chứa nó, xếp theo tên: việc sửa cả cây (đưa bản riêng về) phải giữ hết. @param {string} folder @returns {string[]} */
+  near(folder) {
+    const holds = (/** @type {string} */ a, /** @type {string} */ b) => b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
+    return [...new Set([folder, ...[...this.locks.keys()].filter((f) => holds(folder, f) || holds(f, folder))])].sort();
   }
 
   /** @param {string} folder @param {AbortSignal} [signal] @returns {Promise<() => void>} */

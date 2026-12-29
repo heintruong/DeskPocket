@@ -101,6 +101,12 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   assert.deepEqual([readCard(j).apart, forPage(j).apart], [apart, apart]);
   for (const bad of ['x', [], { from: '/r' }, { from: '/r', branch: 1 }, { ...apart, dirty: '<b>' }]) assert.equal(readCard({ ...j, apart: bad }), null);
 }
+{ // phần chưa đưa về của bản riêng: đi rồi về còn nguyên, trừ việc đang đưa (không gì tự chạy tiếp sau khi mở lại); sai hình dạng thì không đọc
+  const no = { code: 'apart-clash', files: ['a.js'], more: 0 }, bring = { left: 2, no, nested: { files: ['kho/'], more: 0 } }, read = b => readCard(json(pack(asked({ bring: b }))));
+  assert.deepEqual([read(bring).bring, read({ left: 2, going: 'now' }).bring, read({ left: 0, done: 3 }).bring], [bring, { left: 2 }, { left: 0, done: 3 }]);
+  const j = json(pack(asked({ bring })));
+  for (const bad of ['x', [], { left: '<b>' }, { left: 1, done: '1' }, { no: { ...no, code: 1 } }, { no: { ...no, files: [1] } }, { nested: ['a'] }]) assert.equal(readCard({ ...j, bring: bad }), null);
+}
 { // thiếu `turns` hoặc sai kiểu: bỏ riêng card đó; cha không có thì thành card đầu
   const ok = json(pack(asked())), t = ok.turns[0], bad = [null, 1, [], {}, { ...ok, turns: undefined }, { ...ok, turns: {} }, { ...ok, id: 3 }, { ...ok, title: {} }, { ...ok, turns: [null] }, { ...ok, turns: [{ ...t, text: 1 }] },
     { ...ok, turns: [{ ...t, state: 'lạ' }] }, { ...ok, turns: [{ ...t, logs: [1] }] }, { ...ok, turns: [{ ...t, tasks: [['1']] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'exe', title: '', versions: [{ content: '' }] }] },

@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 22; // 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
+export const VERSION = 23; // 23: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Tin từ trình duyệt; mỗi tin có thêm `req` (số nguyên tăng dần). `msg`: UUID của câu người dùng gõ, cũng là `id` của lượt.
 // `split.items`: [{title, detail, ref, list?, row?}], mảng rỗng là rẽ nhánh; `split.cfg` (tùy chọn): cấu hình đang hiện trên card nguồn, để card con lưu đúng nó; `list`, `row`: id danh sách và số dòng, khi việc là một dòng của danh sách.
@@ -10,6 +10,7 @@ export const VERSION = 22; // 22: `skipped`, `noSkills` của card, mã `deny-bi
 // `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
 export const FROM_UI = {
   ask: ['acct', 'text', 'cfg', 'msg', 'atts'], prompt: ['acct', 'card', 'text', 'cfg', 'msg', 'atts'], split: ['acct', 'card', 'turn', 'items'], stop: ['acct', 'card'], retry: ['acct', 'card', 'cfg', 'atts'],
+  bring: ['acct', 'card'], // đưa kết quả của bản riêng về thư mục chính; thêm `stop: true` là thôi chờ. `ok` nghĩa là đã nhận, kết quả tới ở trường `bring` của card
   pick: ['acct', 'card', 'cfg'], // người dùng vừa đổi chip cấu hình của card: chỉ để lưu, không đụng lần đang chạy; `cfg.folder` bị bỏ qua
   answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tab đầu danh sách
   'acct-add': ['inst'], 'acct-list': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
@@ -74,12 +75,20 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 // {from: thư mục người dùng chọn, branch, dirty: số file chưa commit ở đó, không có trong bản sao}; `child` của nó cũng mang `data.apart`. Không tạo được thì từ chối câu:
 // tin hỏi sai (`apart` không phải true, hay không có thư mục) · máy không có git đủ mới · không phải repo git · repo chưa có commit · thư mục con chưa từng commit · đường dẫn quá dài (Windows) · repo tự khai chương trình cho git chạy hay nạp thêm file cấu hình · ở ổ mạng, hay trỏ tới đó (Windows) · lỗi khác.
 export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-empty', 'apart-sub', 'apart-long', 'apart-program', 'apart-filter', 'apart-config', 'apart-remote', 'apart-volume', 'apart-name', 'apart-fail'];
+/**
+ * `bring` của card giữ một bản riêng: phần chưa đưa về thư mục chính. `left`: số file, -1 là không đếm được · `going`: đang chờ thư mục, hay đang đưa (không lưu) · `done`: vừa đưa bấy nhiêu file ·
+ * `nested`: repo git nằm bên trong, không đưa · `no`: vì sao chưa đưa được, một mã ở BRING_CODES hay APART_CODES. `files`: vài tên đầu, `more`: còn bấy nhiêu.
+ * @typedef {{left?: number, going?: 'wait'|'now', done?: number, nested?: {files: string[], more: number}, no?: {code: string, files: string[], more: number}}} Bring
+ */
+// File cũng đã đổi ở thư mục chính · thư mục chính không còn là repo của bản riêng · mốc trong repo đã mất · không ghi được một file, đã trả lại · hỏng giữa chừng và không trả lại hết, `files[0]` là chỗ giữ bản cũ.
+// Từ chối thẳng tin `bring` thì là mã ở CARD_CODES: `apart-running`: Claude còn làm ở bản riêng đó · `apart-gone`.
+export const BRING_CODES = ['apart-clash', 'apart-other', 'apart-mark', 'apart-write', 'apart-half'];
 
 // Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
 // `deny-big`: dự án khai quá nhiều luật cấm để đưa vào Claude Code nên lượt không chạy (nằm ở `error` như `session-gone`). `deny-big-apart`: ở thư mục gốc thì vừa, ở bản riêng thì không, vì mỗi luật phải chặn ở cả hai chỗ.
 // `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
-export const CARD_CODES = ['folder-gone', 'apart-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
+export const CARD_CODES = ['folder-gone', 'apart-gone', 'apart-running', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
 // Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
 export const COMPACT = /^\/compact(\s|$)/;
 
@@ -108,7 +117,7 @@ export function check(table, msg) {
 // Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
 // `noSkills`: tên các skill, lệnh của plugin bị bỏ vì không đọc chắc được phần tác giả tự giới hạn, nói một lần cho mỗi bản của plugin, lượt sau là null; không lưu.
 // `skipped`: phần cấu hình không nạp được ở lượt này, mỗi thứ một mã trong SKIP_CODES, null khi đã nạp đủ; không lưu.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'apart'];
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'apart', 'bring'];
 // `deny-unread`: `.claude/settings.json` của dự án không đọc được nên lượt chạy không có luật cấm của nó · `plugins-off`: Claude Code chỉ khởi động được khi không có plugin cá nhân.
 export const SKIP_CODES = ['deny-unread', 'plugins-off'];
 

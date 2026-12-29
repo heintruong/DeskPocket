@@ -76,7 +76,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 </tr>
 </table>
 
-- **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại.
+- **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại. Hai việc trong cùng một repo git? Bật **Bản riêng** để việc thứ hai làm ở một git worktree của nó; xong thì bấm một nút là thay đổi về thư mục của bạn, chưa commit. File nào hai bên cùng sửa đúng một chỗ thì không gì bị đụng tới và card nêu tên file đó.
 - **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng", tìm lại được bằng chữ trong cuộc trao đổi, và mở lại được.
 - **Tiếp một phiên Claude Code:** đưa một phiên bạn đã mở ở terminal hay app Claude lên bàn thành card rồi hỏi tiếp ở đó. Card là bản tách ra, nên phiên gốc vẫn nguyên.
 - **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
@@ -152,6 +152,8 @@ src/vendor/lit-html/    thư viện vẽ lit-html 3.3.3 chép từ npm (BSD-3, n
 daemon/server.js        daemon local: phục vụ giao diện, SSE + POST
 daemon/security.js      kiểm tra Host, Origin, token, đường dẫn file, thư mục
 daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card
+daemon/apart.js         bản riêng của repo (git worktree) cho việc song song; chỗ duy nhất daemon chạy git
+daemon/bring.js         đưa thay đổi của bản riêng vào thư mục của bạn: được hết hoặc không gì đổi, không ghi xuyên symlink
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
 daemon/desk-tools.js    công cụ `document`, `list` để Claude đưa tài liệu, danh sách việc lên bàn
 daemon/mcp.js           máy chủ MCP người dùng đã cài: đọc cấu hình, luật quyền từng công cụ, che bí mật

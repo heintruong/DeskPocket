@@ -119,7 +119,7 @@ Khi `working`/`wait`, card có thêm dòng bận (`busy` của card nếu có, k
 
 **Thư mục:** mỗi card câu hỏi đầu tiên làm trong **đúng một thư mục** (hoặc không thư mục), chọn lúc gửi câu hỏi và **không đổi được** sau đó. Đầu card hiện chip 📁 tên thư mục; mọi card con dùng chung thư mục đó (`cfg.folder` được kế thừa như model), khung chi tiết của mọi card cũng ghi thư mục.
 
-**Bản riêng:** câu hỏi đầu tiên có thể làm ở một bản sao của repo (git worktree) để không phải chờ việc khác đang sửa cùng thư mục. Chỉ khi bạn bật, từng câu một. Card mang `apart {from, branch, dirty}`, còn `cfg.folder` là chỗ của bản sao; mọi nơi giao diện nói tên thư mục (chip, tìm, Đã đóng, thư mục gần đây) dùng `from`. Chip ghi tên thư mục và tên nhánh (bỏ `deskpocket/`), rê chuột thấy đủ nhánh và chỗ trên đĩa. Card đầu, trong lượt đầu, có dòng "Bản riêng lấy từ commit gần nhất, không có N file chưa commit." khi N lớn hơn 0. Card con dùng chung bản riêng của card đầu. Thư mục bản riêng mất thì card chỉ để xem. Giao diện nói "bản riêng", không nói "worktree" ngoài chú thích của nút.
+**Bản riêng:** câu hỏi đầu tiên có thể làm ở một bản sao của repo (git worktree) để không phải chờ việc khác đang sửa cùng thư mục. Chỉ khi bạn bật, từng câu một. Card mang `apart {from, branch, dirty}`, còn `cfg.folder` là chỗ của bản sao; mọi nơi giao diện nói tên thư mục (chip, tìm, Đã đóng, thư mục gần đây) dùng `from`. Chip ghi tên thư mục và tên nhánh (bỏ `deskpocket/`), rê chuột thấy đủ nhánh và chỗ trên đĩa. Card đầu, trong lượt đầu, có dòng "Bản riêng lấy từ commit gần nhất, không có N file chưa commit." khi N lớn hơn 0. Card con dùng chung bản riêng của card đầu. Thư mục bản riêng mất thì card chỉ để xem. **Đưa về:** card đứng đầu trong các card ở bản riêng có vùng riêng dưới các nút gợi ý, ẩn khi Claude đang làm (`card.bring`, `bringBox` ở `src/card-view.js`). Có thay đổi chưa đưa: nút **Đưa N file về `<thư mục>`** (không đếm được thì "Đưa kết quả về"). Thư mục đang có việc sửa: "Đang chờ tới lượt sửa ở …" kèm nút **Thôi**. Xong: "Đã đưa N file về …, chưa commit.", nút mất tới khi có thay đổi mới. Không đưa được: nói lý do, tên file (tối đa 5), rằng chưa file nào bị thay, và tên nhánh đang giữ kết quả; nút còn đó để thử lại. Giao diện nói "bản riêng", không nói "worktree" ngoài chú thích của nút.
 
 
 ## 4. Thao tác chung
@@ -270,6 +270,7 @@ export const backend = {
 // cfg = { model, mode, effort, folder, apart?, files: ['@…'] }
 //   folder: đường dẫn thư mục của card đầu nhánh, hoặc null = không thư mục (Claude không đọc, không sửa file)
 //   apart: true, chỉ ở ask và khi có folder: làm ở bản riêng. Card ra bằng desk.root({…, folder: chỗ của bản riêng, apart: {from, branch, dirty}}, on)
+//     backend.bring(card, stop, desk): đưa thay đổi về `from`; stop: thôi chờ. Tình trạng tới bằng desk.update(card, {bring}), dạng `Bring` của src/wire.js
 //   ask: cái ô soạn đang hiện, tức thanh trên cùng, hoặc cấu hình của card đã gõ `/clear`; prompt/retry: cfg của chính card.
 ```
 

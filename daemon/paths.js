@@ -14,10 +14,10 @@ export const realpath = WIN ? fs.realpathSync.native : fs.realpathSync;
 
 /**
  * Nội dung một file do repo lạ viết (trong `.git`); không có thì null, không phải file thường và nhỏ thì lỗi. Symlink thì git với daemon đọc ra hai file khác nhau được
- * (`/proc/self/cwd/…`), FIFO thì `readFileSync` đứng cả daemon. Hai cờ và `fstat` cho lúc nó bị tráo hay phình ra ngay sau `lstat`. @param {string} p
+ * (`/proc/self/cwd/…`), FIFO thì `readFileSync` đứng cả daemon. Hai cờ và `fstat` cho lúc nó bị tráo hay phình ra ngay sau `lstat`. @param {string} p @param {number} [max] byte
  */
-export function readPlain(p) {
-  const small = (/** @type {fs.Stats} */ st) => { if (!st.isFile() || st.size > 1024 * 1024) throw new Error('Không phải file thường: ' + p); return st.size; };
+export function readPlain(p, max = 1024 * 1024) {
+  const small = (/** @type {fs.Stats} */ st) => { if (!st.isFile() || st.size > max) throw new Error('Không phải file thường: ' + p); return st.size; };
   const st = fs.lstatSync(p, { throwIfNoEntry: false });
   if (!st) return null;
   small(st);
