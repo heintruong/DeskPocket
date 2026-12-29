@@ -146,9 +146,9 @@ test('20c: bộ lọc của người dùng để lại tiến trình nền giữ
 
 test('20d: daemon tắt đúng lúc ghi ref: không giết lệnh đó, không sót ref hay khóa', { skip: WIN && 'git giả là một script' }, async t => {
   const git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  for (const nth of [1, 2]) await t.test(['', 'mốc', 'nhánh'][nth], async () => {
+  for (const [name, nth] of [['mốc', 1], ['nhánh', 2], ['nhánh, do `worktree add` khóa', 3]]) await t.test(name, async () => {
     const s = set(), bin = tmp(), had = refs(s.repo), n = path.join(bin, 'n');
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; esac\nexit $rc\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; *'worktree add'*) touch '${s.repo}/.git/refs/heads/deskpocket/x.lock'; echo x >> "${n}"; sleep 20;; esac\nexit $rc\n`, { mode: 0o755 });
     const apart = createApart({ home: s.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }), job = apart.create(s.repo, 'x');
     while (!fs.existsSync(n) || fs.readFileSync(n, 'utf8').length < nth * 2) await new Promise(r => setTimeout(r, 5));
     apart.stop();

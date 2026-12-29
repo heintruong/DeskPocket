@@ -168,7 +168,10 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       await go('worktree', 'remove', '-f', '-f', dir);
       await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
       await go('worktree', 'remove', '-f', '-f', dir); // hỏng nửa chừng thì git chỉ quên nó khi thư mục đã mất
-      for (const r of refs) await git(repo, ['update-ref', '-d', r, head], undefined, { undoing: true, pin: refPin }).catch(() => {});
+      for (const r of refs) {
+        fs.rmSync(path.join(main, r + '.lock'), { force: true }); // `worktree add` khóa nhánh lúc sắp xong, bị giết đúng lúc đó thì khóa nằm lại. Nhánh vừa tạo nên không ai khác giữ
+        await git(repo, ['update-ref', '-d', r, head], undefined, { undoing: true, pin: refPin }).catch(() => {});
+      }
       try { fs.rmdirSync(path.join(main, 'worktrees')); } catch {} // chỉ mất khi rỗng, như git tự làm
     };
     try {
