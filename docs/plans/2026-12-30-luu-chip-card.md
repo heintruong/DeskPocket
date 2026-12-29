@@ -39,5 +39,5 @@ Ca 1–4 và 6–17: `daemon/test/pick.test.mjs`. Ca 5 và 18: thêm ở `script
 
 ## Phiên bản tin
 
-Thêm loại tin nên `VERSION` lên **19**: trang cũ không biết gửi `pick` thì chip vẫn mất như lỗi này, còn trang mới gặp daemon cũ thì mỗi lần
+Thêm loại tin nên `VERSION` lên **19** (vào `main` sau L1 nên bản gộp là **20**, chưa bản nào phát hành ở giữa): trang cũ không biết gửi `pick` thì chip vẫn mất như lỗi này, còn trang mới gặp daemon cũ thì mỗi lần
 đổi chip là một lần bị từ chối. Lệch bản thì trang cũ tự tải lại, như mọi lần.

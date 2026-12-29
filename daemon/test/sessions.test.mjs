@@ -8,6 +8,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copySkill, createSessions, cleanEnv, outsideCwd, secret, secretRead, risky, store as loginFile, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { createApart } from '../apart.js';
 import { GUIDE } from '../guide.js';
 import { createBlobs } from '../blobs.js';
 import { under } from '../paths.js';
@@ -1810,6 +1811,90 @@ test('CLAUDE.md riêng của người dùng: symlink tới một file .md khác 
   fs.rmSync(at); link(path.join(home, '.claude.json'), at); assert.equal(say(), GUIDE, 'chỗ cất token');
   if (WIN) return; // không có ống dẫn trong hệ thống file
   fs.rmSync(at); execFileSync('mkfifo', [at]); assert.equal(say(), GUIDE, 'ống dẫn');
+});
+
+/* ===== bản riêng (daemon/apart.js). Số ca: bảng ở docs/plans/2026-12-29-worktree.md ===== */
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+/** Thư mục nhà riêng, một repo có một commit và một file chưa commit. */
+function repoAt() {
+  const box = fs.realpathSync.native(tmp()), home = path.join(box, 'nha'), repo = path.join(box, 'du-an');
+  fs.mkdirSync(home); fs.mkdirSync(repo); fs.writeFileSync(path.join(repo, 'a.txt'), 'một');
+  git(repo, 'init', '-q'); git(repo, 'add', '-A'); git(repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  fs.writeFileSync(path.join(repo, 'moi.txt'), 'dở');
+  return { home, repo, root: path.join(home, '.deskpocket-wt'), apart: createApart({ home }) };
+}
+const refsOf = repo => git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/deskpocket', 'refs/deskpocket');
+
+test('bản riêng (25, 26, 31, 35): sửa được ngay khi thư mục chính đang bận; card con dùng chung chỗ và chờ nhau; thư mục gần đây là repo', async () => {
+  const w = repoAt(), gates = {};
+  const { s, out, calls } = setup(async function* (call, o) {
+    yield init('S' + calls.length);
+    const hook = o.hooks.PreToolUse[0].hooks[0], key = call.text.split('\n\n').at(-1);
+    await hook(pre(o.cwd), 'tu', { signal: new AbortController().signal });
+    yield { type: 'assistant', parent_tool_use_id: null, uuid: 'U' + key, message: { content: [text('đang sửa')] } };
+    await new Promise(r => { gates[key] = r; });
+    yield ok;
+  }, { apart: w.apart });
+  const cfg = { ...CFG, folder: w.repo, mode: 'edits' }, waits = id => out.some(m => m.t === 'update' && m.card === id && m.patch.busy === WAIT_FOLDER);
+  assert.deepEqual(await s.ask({ text: 'mot', cfg }), { ok: true });
+  await until(() => gates.mot, 'card đầu giữ thư mục');
+  assert.deepEqual(await s.ask({ text: 'Sửa lỗi', cfg: { ...cfg, apart: true } }), { ok: true });
+  await until(() => gates['Sửa lỗi'], 'card thứ hai sửa được');
+  const root = out.filter(m => m.t === 'root').at(-1), at = { from: w.repo, branch: 'deskpocket/sua-loi', dirty: 1 };
+  assert.deepEqual([root.data.apart, path.dirname(root.folder), calls[1].options.cwd, waits(root.id)], [at, w.root, root.folder, false]);
+  assert.ok(calls[1].text.startsWith('<workspace>') && calls[1].text.includes(at.branch) && calls[1].text.includes('1 uncommitted'), calls[1].text);
+  assert.ok(!calls[0].text.includes('<workspace>'));
+  assert.deepEqual(out.find(m => m.t === 'turn' && m.card === root.id).text, 'Sửa lỗi', 'lời dặn không hiện cho người dùng');
+  // rẽ nhánh và tách việc: cùng chỗ, cùng bản riêng, chờ nhau
+  const turn = out.find(m => m.t === 'turn' && m.card === root.id).id;
+  await s.split({ card: root.id, turn, items: [{ title: 'việc con' }] });
+  const kid = out.findLast(m => m.t === 'child');
+  assert.deepEqual(kid.data.apart, at);
+  assert.deepEqual(await s.prompt({ card: kid.id, text: 'con', cfg }), { ok: true });
+  await until(() => waits(kid.id), 'card con chờ');
+  gates['Sửa lỗi'](); await until(() => gates.con, 'card con chạy');
+  assert.equal(calls[2].options.cwd, root.folder);
+  assert.deepEqual(s.folders(), [w.repo]);
+  // `/clear` ở card đó: câu mới vẫn ở bản riêng ấy, chờ nhau, không tạo bản thứ hai; session mới nên được dặn lại
+  assert.deepEqual(await s.ask({ text: 'hỏi mới', cfg: { ...cfg, folder: root.folder } }), { ok: true });
+  const next = out.findLast(m => m.t === 'root');
+  assert.deepEqual([next.folder, next.data.apart, fs.readdirSync(w.root).length, s.folders()], [root.folder, { ...at, dirty: 0 }, 1, [w.repo]]);
+  await until(() => waits(next.id), 'card mới chờ');
+  gates.con(); await until(() => gates['hỏi mới'], 'card mới chạy');
+  assert.deepEqual([calls[3].options.cwd, calls[3].options.resume, calls[3].text.startsWith('<workspace>')], [root.folder, undefined, true]);
+  gates['hỏi mới']();
+  // lệnh chỉ được Claude Code nhận ra ở đầu tin, nên lời dặn đứng sau
+  assert.deepEqual(await s.ask({ text: '/review nhanh', cfg: { ...cfg, folder: root.folder } }), { ok: true });
+  await until(() => calls[4]?.text, 'card thứ tư chạy');
+  assert.match(calls[4].text, /^\/review nhanh\n\n<workspace>/);
+  await until(() => Object.keys(gates).some(k => k.startsWith('<workspace>')), 'lệnh chạy'); gates[Object.keys(gates).find(k => k.startsWith('<workspace>'))]();
+  gates.mot(); await s.idle();
+});
+
+test('bản riêng (27, 28, 29): giá trị lạ thì từ chối; không chọn thì không lệnh git nào chạy', async () => {
+  let made = 0;
+  const w = repoAt(), { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { apart: { create: async () => { made++; return { code: 'apart-fail' }; } } });
+  for (const apart of ['true', 1, 0, null, {}, []]) assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, folder: w.repo, apart } })).code, 'apart-bad');
+  assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, apart: true } })).code, 'apart-bad', 'Không thư mục');
+  assert.deepEqual([made, out.length], [0, 0]);
+  for (const cfg of [{ ...CFG, folder: w.repo }, { ...CFG, folder: w.repo, apart: false }]) assert.deepEqual(await s.ask({ text: 'x', cfg }), { ok: true });
+  assert.equal(made, 0);
+  assert.ok(out.filter(m => m.t === 'root').every(m => !m.folder && !m.data.apart));
+  const n = out.length;
+  assert.deepEqual(await s.ask({ text: 'x', cfg: { ...CFG, folder: w.repo, apart: true } }), { ok: false, message: 'apart-fail', code: 'apart-fail' });
+  assert.equal(out.slice(n).filter(m => m.t === 'root').length, 0);
+  await s.idle();
+});
+
+test('bản riêng (30): trang đi mất trong lúc tạo, hay file đính kèm đã hết hạn: không card nào, bản vừa tạo được gỡ', async () => {
+  const w = repoAt(), { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { apart: w.apart }), cfg = { ...CFG, folder: w.repo, apart: true };
+  const p = s.ask({ text: 'x', cfg });
+  await until(() => s.busy(), 'đang tạo');
+  s.disconnectAll(); await s.idle(); // tắt daemon cũng chờ gỡ xong
+  assert.deepEqual([refsOf(w.repo), fs.readdirSync(w.root)], ['', []]);
+  assert.equal((await p).ok, false);
+  assert.equal((await s.ask({ text: 'x', cfg, atts: [randomUUID()] })).code, 'att-gone');
+  assert.deepEqual([out.filter(m => m.t === 'root').length, refsOf(w.repo), fs.readdirSync(w.root)], [0, '', []]);
 });
 
 /* ===== /compact: bảng trong docs/plans/2026-12-29-tuong-duong-claude-code.md ===== */

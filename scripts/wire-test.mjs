@@ -8,7 +8,7 @@ assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', te
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 19);
+assert.equal(VERSION, 20);
 assert.equal(check(FROM_UI, { t: 'pick', req: 1, acct: 'claude', card: 'a', cfg: {} }), null);
 for (const k of ['acct', 'card', 'cfg']) { const m = { t: 'pick', req: 1, acct: 'claude', card: 'a', cfg: {} }; delete m[k]; assert.match(check(FROM_UI, m), new RegExp(k)); }
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);

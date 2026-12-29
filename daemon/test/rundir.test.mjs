@@ -32,6 +32,13 @@ test('sweep: chỉ xóa thư mục thật, của mình, đúng tên, của tiế
   sweep(path.join(base, 'không-có'));
 });
 
+test('sweep ở chỗ chứa bản riêng: chỉ dọn kho dựng riêng sót lại, không bao giờ đụng một bản riêng', () => {
+  const root = path.join(base, 'wt'), kept = [`dp-${dead}-a1b2c3`, `git-${dead}-a1b2c3`, `.git-${process.pid}-aaaaaa`]; // hai cái đầu: bản riêng của repo tên `dp-<số>`, `git-<số>`
+  for (const n of [...kept, `.git-${dead}-aaaaaa`]) fs.mkdirSync(path.join(root, n, 'x'), { recursive: true });
+  sweep(root, '.git');
+  assert.deepEqual(fs.readdirSync(root).sort(), kept.sort());
+});
+
 test('runDir: bị dọn thì tạo lại đúng chỗ; chỗ cũ là symlink, của người khác, hay quyền khác 0700 thì mở thư mục mới', t => {
   const a = runDir(); assert.ok(a.startsWith(process.env.TMPDIR)); assert.equal(runDir(), a);
   fs.rmSync(a, { recursive: true });

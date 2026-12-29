@@ -18,7 +18,7 @@ import { last, enqueue, claim, resumable, rejoin, repick, rewinds, ownCommand } 
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, homeOf, branchName, copyTitle, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
@@ -102,7 +102,8 @@ function addCard(o){
  const c=Object.assign({id:'c'+(++seq),turns:[],queue:[],events:[],status:'todo',charSlot:0},o);
  c.desk=par?.desk??o.desk??cur; // a card belongs to one desk for good; the backend reads this
  const dc=c.desk===cur?settings.claude:{...DEFAULTS.claude,...settings.desks[c.desk]}; // a card that lands on a hidden desk takes that desk's defaults, not those of the one on show
- c.cfg={...(o.cfg??par?.cfg??dc)};c.baseModel=par?par.cfg.model:dc.model;
+ c.cfg={...(o.cfg??par?.cfg??dc),...(o.folder&&{folder:o.folder})};delete c.folder; // folder: where a copy of the repo (`apart`) is, the backend's word
+ c.baseModel=par?par.cfg.model:dc.model;
  c.el=document.createElement('div');c.el.className=`card ${c.type}${par?'':' top'}`;c.el.dataset.id=c.id;
  c.inner=document.createElement('div');c.el.appendChild(c.inner);
  const L=layer(c.desk);L.el.appendChild(c.el);L.used=true;cards.set(c.id,c);tuck(c);if(c.desk===cur)drawEmpty(); // the desk has work on it now
@@ -662,13 +663,15 @@ board.addEventListener('wheel',e=>{
 
 /* composer */
 const comp=$('#composer'),ctext=$('#ctext');
-let cbox={atts:[]}; // its files, and `cfg` when `/clear` opened it; a new one each time it opens, so an upload that ends late lands nowhere
+let cbox={atts:[]}; // its files, `apart` when it asks for a copy of the repo of its own ("Bản riêng", for one question, never remembered), and `cfg`, `own` when `/clear` opened it (`own`: the copy that card works in); a new one each time it opens, so an upload that ends late lands nowhere
 // the folder, model… of the question you are writing: those of the card `/clear` came from, for this one question, or the desk's own, which a change here changes
 const asked=()=>cbox.cfg??settings.claude;
 const setAsked=p=>{if(cbox.cfg){Object.assign(cbox.cfg,p);syncComposer()}else set({claude:{...settings.claude,...p}})};
+const inOwn=()=>cbox.own?.folder===asked().folder?cbox.own:null; // still in that copy: the folder was not changed
 const syncComposer=()=>{
- const {model,mode,folder:f}=asked();$('#ccfg').textContent=`${label('model',model)} · ${label('mode',mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',mode);$('#ccfg').classList.toggle('risk',mode==='bypass');
- $('#cfold').innerHTML=I.folder+esc(folderName(f));$('#cfold').title=f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
+ const {model,mode,folder:f}=asked(),own=inOwn();$('#ccfg').textContent=`${label('model',model)} · ${label('mode',mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',mode);$('#ccfg').classList.toggle('risk',mode==='bypass');
+ $('#cfold').innerHTML=I.folder+esc(folderName(own?own.from:f))+(own?I.branch+esc(branchName(own)):'');$('#cfold').title=own?copyTitle(own,f):f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
+ const a1=$('#capart');a1.hidden=!f||!!own;a1.classList.toggle('own',!!cbox.apart);a1.setAttribute('aria-pressed',!!cbox.apart);
  const d=$('#cdot'),a=acct();d.textContent=a?initial(a):'';d.style.cssText=dotStyle(a);d.title=a?.name??''; // whose desk the question goes to
  paint(attsTpl(cbox.atts,true),$('#catt'));syncSend(comp);
 };
@@ -680,7 +683,7 @@ const ONLYNEW='Câu hỏi ở đây luôn là cuộc trò chuyện mới'; // `/
 // `/clear`: a new conversation set up like card `c`, which stays as it is (docs/UI-SPEC.md §4). Another card, not this one emptied: one card is one session
 function askLike(c,text){
  closeModal();openComposer();
- const {model,mode,effort,folder}=c.cfg;cbox.cfg={...settings.claude,mode,effort,folder,...(CFG.model.some(o=>o[0]===model)&&{model})}; // a model this account no longer has: the desk's own
+ const {model,mode,effort,folder}=c.cfg;cbox.cfg={...settings.claude,mode,effort,folder,...(CFG.model.some(o=>o[0]===model)&&{model})};cbox.own=c.apart&&{...c.apart,folder}; // a model this account no longer has: the desk's own
  if(text)ctext.value=[ctext.value.trim(),text].filter(Boolean).join('\n'); // it may be open already, with something in it
  syncComposer();syncTyped();
  if([...cards.values()].some(k=>(k===c||k.src===c.id)&&k.atts?.length))toast('File đính kèm vẫn ở card cũ'); // in its box, or in the one of a document pinned from it
@@ -704,13 +707,16 @@ function pickFolder(then){
 function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.length)toast(NOTEXT);return ctext.focus()}if(COMPACT.test(v))return toast(SAY['compact-none']);const own=ownCommand(v,()=>true);if(own){if(own[0]==='clear'){ctext.value=own[1];syncTyped()}return runCommand('/'+own[0],null)}if(offline())return;
  if(asked().folder===undefined&&!uploading(atts))return pickFolder(submitComposer); // like Claude Code: a folder, or explicitly none, before the first question
  if(notYet(atts,hasFolder(null)))return;
- const on=cur,like=cbox.cfg,cfg={...asked(),files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
- closeComposer();Promise.resolve(fresh(atts,on,backend.upload)).then(()=>backend.ask(v,desk,cfg,on,atts))
-  .catch(e=>{if(e.code==='att-gone')forget(atts);const own=e.code==='desk-command'&&ownCommand(v);if(conn.connected!==false)toast(own?ONLYNEW:e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=own?own[1]:v;cbox={atts,...(on===cur&&{cfg:like})};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
+ const on=cur,box=cbox,apart=!!box.apart&&!!asked().folder&&!inOwn(),cfg={...asked(),...(apart&&{apart}),files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
+ closeComposer();Promise.resolve(fresh(atts,on,backend.upload)).then(()=>{
+   const slow=apart&&setTimeout(()=>toast('Đang tạo bản riêng…'),500); // a big repo takes seconds, and there is no card yet to say so
+   return Promise.resolve(backend.ask(v,desk,cfg,on,atts)).finally(()=>clearTimeout(slow))})
+  .catch(e=>{if(e.code==='att-gone')forget(atts);const own=e.code==='desk-command'&&ownCommand(v);if(conn.connected!==false)toast(own?ONLYNEW:e.message);if(!comp.classList.contains('on')){openComposer();ctext.value=own?own[1]:v;cbox={atts,apart,...(on===cur&&{cfg:box.cfg,own:box.own})};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
 ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer()}});
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,asked(),setAsked);
 $('#cfold').onclick=()=>pickFolder();
+$('#capart').innerHTML=I.branch+'<span>Bản riêng</span>';$('#capart').setAttribute('aria-label','Bản riêng');$('#capart').title='Claude làm trên một bản sao của repo (git worktree), không phải chờ việc khác';$('#capart').onclick=()=>{cbox.apart=!cbox.apart;syncComposer();ctext.focus()};
 // a Claude Code session, from a terminal or the desktop app: a card split off from it lands on the desk, nothing runs by itself
 $('#cterm').hidden=!backend.terminal;$('#cterm').innerHTML=I.term+'Tiếp một phiên Claude Code…';
 $('#cterm').onclick=e=>{const b=e.currentTarget,on=cur;if(offline())return;
@@ -872,7 +878,7 @@ function findRows(filter){
  const rows=[],on=cur;
  for(const c of here()){
   if(c.type==='doc')continue; // đứng cạnh một việc, không phải việc
-  const note=c.type==='note',folder=note?undefined:c.cfg.folder,frame=groupOf(c)?.name;
+  const note=c.type==='note',folder=note?undefined:homeOf(c),frame=groupOf(c)?.name;
   if(filter!=='all'&&(note||stateOf(c.status).group!==filter))continue;
   rows.push({id:c.id,name:note?c.text?.trim().split('\n')[0]||'Ghi chú':cardName(c),status:note?null:c.status,
    folder:folder===undefined?null:folderName(folder),frame,

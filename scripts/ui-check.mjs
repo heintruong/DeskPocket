@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm trong "Đã đóng", phiên Claude Code (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm trong "Đã đóng", phiên Claude Code, bản riêng (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -86,7 +86,7 @@ try {
       const e=${sel},r=e?.getBoundingClientRect(),x=r&&r.left+r.width/2,y=r&&r.top+r.height/2,t=e&&document.elementFromPoint(x,y),k=t&&e.contains(t)?[r.left,r.top,r.width,r.height].join():'',now=performance.now();
       if(!k||e!==e0||k!==k0){e0=e;k0=k;at=now}else if(now-at>=${STILL})return ok([x,y]);
       requestAnimationFrame(look)}catch(e){no(e)}})()})`);
-    if (!p) throw new Error('chờ quá lâu: bấm được: ' + sel);
+    if (!p) throw new Error('chờ quá lâu: bấm được: ' + sel + ' · ' + await ev(`(()=>{const e=${sel},r=e?.getBoundingClientRect(),t=r&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return 'tab '+document.visibilityState+', '+(!e?'không có phần tử':'ở '+[r.left,r.top].map(Math.round)+', trên cùng là '+t?.outerHTML.slice(0,120))})()`));
     return p;
   };
   const clickOn = async (sel, mod) => { const p = await still(sel); await click(p[0], p[1], mod); };
@@ -193,7 +193,7 @@ try {
   await until(`!${find}.hidden`, 'ô tìm sau nút kính lúp');
   await type('jira'); await sleep(700);
   await shot('9-tim-toi');
-  await key('Escape', 'Escape', 27);
+  await key('Escape', 'Escape', 27); await sleep(300);
 
   /* cất cả nhánh rồi tìm trong "Đã đóng" bằng chữ của card con */
   const inShut = async name => {
@@ -244,6 +244,29 @@ try {
   await shot('13-card-phien-sang');
   await clickOn(`document.querySelector('#theme')`); await sleep(700);
   await shot('14-card-phien-toi');
+
+  /* bản riêng: đang ở chế độ tối, xong thì chụp lại ở chế độ sáng */
+  const n = await ev(`document.querySelectorAll('.card.work').length`), chip = `document.querySelector('.card.work .fold span~span')`;
+  await clickOn(`document.querySelector('#tb-new')`);
+  await clickOn(`document.querySelector('#capart')`); await sleep(200);
+  check('Nút Bản riêng bật được', await ev(`document.querySelector('#capart').getAttribute('aria-pressed')`) === 'true');
+  await type('sửa lỗi đăng nhập'); await sleep(200);
+  await shot('15-o-soan-ban-rieng-toi');
+  await key('Enter', 'Enter', 13);
+  await until(`document.querySelector('#toast').innerText.includes('Đang tạo bản riêng')`, 'lời báo đang tạo', 3000);
+  check('Đang tạo thì chưa có card mới', await ev(`document.querySelectorAll('.card.work').length`) === n);
+  await until(`!!${chip}`, 'card ở bản riêng');
+  check('Card ghi tên nhánh và số file không có', await ev(`${chip}.textContent==='sua-loi-dang-nhap'&&${chip}.closest('.card').innerText.includes('không có 2 file chưa commit')`), await ev(`${chip}.parentElement.innerText.replace(/\\s+/g,' ')`));
+  await sleep(1500); await shot('16-ban-rieng-toi');
+  await clickOn(`document.querySelector('#theme')`); await sleep(700);
+  await shot('17-ban-rieng-sang');
+  await clickOn(`document.querySelector('#tb-new')`); await sleep(300);
+  check('Mở ô soạn lại thì Bản riêng tắt', await ev(`document.querySelector('#capart').getAttribute('aria-pressed')`) === 'false');
+  await key('Escape', 'Escape', 27); await sleep(300);
+  await ev(`${chip}.closest('.card').querySelector('.prompt').focus()`); await type('/clear'); await key('Escape', 'Escape', 27); await key('Enter', 'Enter', 13); await sleep(500);
+  check('/clear ở card bản riêng: ô soạn vẫn ở chỗ đó, không mời tạo bản nữa', await ev(`document.querySelector('#composer').classList.contains('on')&&document.querySelector('#cfold').textContent.includes('sua-loi-dang-nhap')&&!document.querySelector('#capart').offsetParent`), await ev(`document.querySelector('#cfold').textContent`));
+  await shot('18-clear-ban-rieng-sang');
+  await key('Escape', 'Escape', 27); await sleep(300);
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);
   try { writeFileSync(join(out, 'loi.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch {}

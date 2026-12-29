@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESK_TOOLS } from './desk-tools.js';
-import { HOME, WIN, inside, remote } from './paths.js';
+import { HOME, WIN, inside, readPlain, remote } from './paths.js';
 
 /** Một tham số như người dùng thấy trên thẻ xin quyền. @param {any} v */
 export const argText = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2)) ?? '';
@@ -30,19 +30,23 @@ const MAX_REPO = 100_000; // byte của một `.mcp.json`: thẻ hỏi phải hi
 const there = (/** @type {string} */ f) => { try { return fs.statSync(f); } catch { return null; } };
 
 /**
- * `top`: gốc git chứa `cwd`, không có thì chính `cwd` · `main`: chỗ mà Claude Code lấy làm khóa trong `projects`, là repo chính khi `top` là một worktree
- * (đã đo). File `.git` do repo viết, nên chỉ tin khi repo chính cũng ghi nhận worktree này: không thì một repo lạ mượn được máy chủ của dự án khác. @param {string} cwd
+ * Chỗ git ghi về worktree `d` (`<repo>/.git/worktrees/<tên>`), null khi `d` không phải worktree. File `.git` do repo viết, nên chỉ tin khi chỗ đó cũng ghi nhận
+ * đúng `d`: không thì một repo lạ mượn được máy chủ MCP của dự án khác, hay dẫn lệnh git của daemon sang kho khác (daemon/apart.js). @param {string} d
  */
-function gitRoot(cwd) {
+export function worktreeGit(d) {
+  try {
+    const git = path.resolve(d, /^gitdir: (.+)$/m.exec(String(readPlain(path.join(d, '.git'))))?.[1].trim() ?? '');
+    return !(WIN && remote(git, d)) && keyOf(path.resolve(git, String(readPlain(path.join(git, 'gitdir'))).trim())) === keyOf(path.join(d, '.git')) ? git : null;
+  } catch { return null; }
+}
+/**
+ * `top`: gốc git chứa `cwd`, không có thì chính `cwd` · `main`: chỗ mà Claude Code lấy làm khóa trong `projects`, là repo chính khi `top` là một worktree
+ * (đã đo). @param {string} cwd
+ */
+export function gitRoot(cwd) {
   for (let d = cwd; ; d = path.dirname(d)) {
-    const s = there(path.join(d, '.git'));
-    if (s?.isFile()) {
-      try {
-        const git = path.resolve(d, /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(d, '.git'), 'utf8'))?.[1].trim() ?? ''), main = /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(git)?.[1];
-        if (main && !(WIN && remote(git, d)) && keyOf(path.resolve(git, fs.readFileSync(path.join(git, 'gitdir'), 'utf8').trim())) === keyOf(path.join(d, '.git'))) return { top: d, main };
-      } catch {}
-    }
-    if (s) return { top: d, main: d };
+    const s = there(path.join(d, '.git')), main = s?.isFile() && /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+$/.exec(worktreeGit(d) ?? '')?.[1];
+    if (s) return { top: d, main: main || d };
     if (path.dirname(d) === d) return { top: cwd, main: cwd };
   }
 }

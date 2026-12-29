@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createAccounts } from '../accounts.js';
 import { withContext, lostContext } from '../sessions.js';
 import { fixedEmpty } from '../rundir.js';
@@ -401,4 +402,25 @@ test('mở lại DeskPocket: sản phẩm loại file còn đó và tới trang;
   assert.deepEqual(h2.filter(m => m.t === 'attach').map(m => [m.id, m.kind, m.size]), [['a.png', 'image', png(1, 1, 7).length], ['moi1.ogg', 'audio', 32]]);
   const kept = h.doc().cards[0]; assert.deepEqual([kept.artifacts.length, kept.artifacts[0].size, kept.artifacts[0].versions.length], [12, png(1, 1, 7).length, 1]);
   assert.ok(readCard(kept), 'đọc lại được');
+});
+
+test('card ở bản riêng (32, 33, 34): khởi động lại, đóng rồi mở lại vẫn ở đó và nối đúng session, không dặn lại; người dùng xóa thư mục thì `apart-gone`; `apart` sai hình dạng thì card không hiện nhưng còn trong file', async () => {
+  const h = home(), repo = path.join(tmp(), 'du-an'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim();
+  fs.mkdirSync(repo); fs.writeFileSync(path.join(repo, 'a.txt'), 'x'); git('init', '-q'); git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  let w = await h.open(); assert.deepEqual(await w.ask('Việc một', { folder: repo, apart: true }), { ok: true }); await w.status('d1', 'done');
+  const { apart } = w.out.find(m => m.t === 'root').data, cwd = h.calls[0].options.cwd;
+  assert.deepEqual([apart, path.dirname(cwd)], [{ from: fs.realpathSync.native(repo), branch: 'deskpocket/viec-mot', dirty: 0 }, path.join(h.dir, '.deskpocket-wt')]);
+  await w.shut(); w = await h.open();
+  assert.deepEqual([w.card('d1').data.apart, w.card('d1').data.cfg.folder, w.card('d1').code, w.s.folders()], [apart, cwd, undefined, [apart.from]]);
+  await w.prompt('d1', 'hai'); await w.status('d1', 'done');
+  assert.deepEqual([h.calls[1].text, h.calls[1].options.cwd, h.calls[1].options.resume], ['hai', cwd, h.calls[0].sid]);
+  await w.s.idle(); await w.s.close({ card: 'd1' }); assert.equal(w.out.findLast(m => m.t === 'closed').list[0].folder, apart.from, 'Đã đóng ghi thư mục gốc');
+  assert.ok(fs.existsSync(cwd), 'đóng card không xóa bản riêng');
+  await w.s.reopen({ item: 'd1' }); assert.deepEqual(w.card('d1').data.apart, apart);
+  await w.prompt('d1', 'ba'); await until(() => h.calls[2]?.text, 'lượt ba'); assert.equal(h.calls[2].options.cwd, cwd); await w.s.idle(); await w.shut();
+  fs.renameSync(cwd, cwd + '-x'); w = await h.open(); assert.equal(w.card('d1').code, 'apart-gone'); assert.equal((await w.prompt('d1', 'x')).code, 'apart-gone');
+  assert.equal(git('rev-parse', '--verify', '-q', 'refs/heads/' + apart.branch).length, 40, 'nhánh còn'); await w.shut(); fs.renameSync(cwd + '-x', cwd);
+  for (const bad of ['x', { from: 1, branch: 'b' }, { from: '/x' }, { from: '/x', branch: 'b', dirty: '1' }]) {
+    h.edit(cs => { cs[0].apart = bad; }); w = await h.open(); assert.equal(w.card('d1'), undefined, JSON.stringify(bad)); await w.shut(); assert.deepEqual(h.doc().cards[0].apart, bad);
+  }
 });

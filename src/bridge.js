@@ -10,6 +10,18 @@ const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
 const CODES = {
   'folder-gone': 'Thư mục làm việc của card này không còn, nên card chỉ để xem. Đưa thư mục về chỗ cũ rồi tải lại trang để hỏi tiếp.',
+  'apart-gone': 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Nhánh git của nó vẫn còn trong repo, cùng những gì đã commit ở đó.',
+  'apart-bad': 'Bản riêng cần một thư mục làm việc. Chọn thư mục rồi hỏi lại.',
+  'apart-no-git': 'Máy này chưa có git, hoặc git cũ hơn bản 2.26. Cài git mới rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-repo': 'Thư mục này không phải repo git nên không tạo được bản riêng. Tắt Bản riêng để hỏi thẳng trong thư mục.',
+  'apart-empty': 'Repo này chưa có commit nào. Commit một lần rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-sub': 'Thư mục này chưa được commit nên bản riêng sẽ không có nó. Commit rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-long': 'Có file mang đường dẫn quá dài với Windows nên không tạo được bản riêng. Bật git config core.longpaths true, hoặc tắt Bản riêng.',
+  'apart-program': 'Cấu hình git của repo này tự khai chương trình riêng (bộ lọc, hook) hoặc nạp thêm file cấu hình khác, nên DeskPocket không tạo bản riêng ở đây. Hãy tắt Bản riêng.',
+  'apart-volume': 'Bản riêng chưa dùng được với repo ở ổ đĩa khác với thư mục nhà. Hãy tắt Bản riêng.',
+  'apart-name': 'Repo này có sẵn một nhánh tên deskpocket, nên git không tạo được nhánh deskpocket/… cho bản riêng. Đổi tên nhánh đó, hoặc tắt Bản riêng.',
+  'apart-remote': 'Bản riêng chưa dùng được với repo ở ổ mạng, hay repo lấy dữ liệu từ chỗ khác. Hãy tắt Bản riêng.',
+  'apart-fail': 'Không tạo được bản riêng, và repo vẫn như cũ. Hãy thử lại, hoặc tắt Bản riêng.',
   'folder-own': 'Đây là chỗ DeskPocket cất dữ liệu của chính nó nên Claude không làm việc ở đây được. Hãy hỏi trong một thư mục khác.',
   'closed-gone': 'Việc này không còn trong Đã đóng.',
   'closed-busy': 'Việc này còn đang dừng nên chưa mở lại được. Nó vẫn nằm trong Đã đóng, hãy thử lại sau vài giây.',
@@ -254,7 +266,7 @@ const ON = {
     if (m.note && m.note !== boxRead.get(m.acct)) { boxNotes.set(m.acct, m.note); tell(); }
     for (const [id, on] of coming) if (on === m.acct && !m.list.some(x => x.id === id)) { coming.delete(id); const c = byId.get(id); if (c && desk.alive(c)) desk.returned(c); } // mục đã rời kho: cả nhánh đã tới trước tin này
   },
-  root(m) { const d = cleanPatch(m.data), cfg = asked.get(m.msg)?.cfg; born(m.id, desk?.root({ ...d, id: m.id, ...(cfg && { cfg }) }, m.acct), d); }, // `cfg`: cái đã gửi cùng câu, có thể khác mặc định của bàn (`/clear`). Card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
+  root(m) { const d = cleanPatch(m.data), { apart, ...cfg } = asked.get(m.msg)?.cfg ?? {}; born(m.id, desk?.root({ ...d, id: m.id, ...(cfg.model && { cfg }), ...(typeof m.folder === 'string' && { folder: m.folder }) }, m.acct), d); }, // `cfg`: cái đã gửi cùng câu, có thể khác mặc định của bàn (`/clear`). Card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
   child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, { ...d, id: m.id }), d); },
   update(m) {
     const p = cleanPatch(m.patch);
@@ -327,7 +339,7 @@ export const backend = {
     const msg = crypto.randomUUID();
     asked.set(msg, { atts, cfg }); // `turn` có thể tới trước khi POST trả lời
     await post({ t: 'ask', acct: on, text, cfg, msg, atts: ids(atts) }).catch(e => { asked.delete(msg); throw e; });
-    if (cfg.folder) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
+    if (cfg.folder && ![...byId.values()].some(c => c.apart && c.cfg.folder === cfg.folder)) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
   },
   /** Tải một file đính kèm lên cho bàn `on` → {id, kind, size}. Daemon giữ 10 phút nếu chưa câu nào dùng. `tick(0…1)`: tiến độ của file lớn. */
   upload(file, on, tick) {
