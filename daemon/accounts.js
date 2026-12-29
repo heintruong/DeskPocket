@@ -73,7 +73,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   let sent = '';
   const OFF = { cmd: false, mcp: false };
   /** @type {null|{cmd: boolean, mcp: boolean}} */ let auto = null; // công tắc tự cho phép, chung mọi tab, mọi trang: chỉ ở RAM. null: chưa trang nào nói từ lúc bàn không có ai, nghĩa là tắt, và trang vừa vào sẽ nói
-  let linked = false; // công tắc "Kết nối": bật thì việc chạy tiếp cả khi không còn trang nào. ponytail: chỉ là một giá trị trong RAM, phần C của plan điện thoại mới cho người dùng bật
+  let linked = false; // công tắc "Kết nối": bật thì việc chạy tiếp cả khi không còn trang nào.
 
   /** @param {{id: string, name: string, color: string}} row @returns {Acct} */
   function open({ id, name, color }) {
@@ -278,8 +278,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     play: (to) => Promise.all([...accts.values()].map((a) => play(a, to))),
     /** Công tắc tự cho phép, null khi chưa trang nào nói. */
     auto: () => auto,
-    /** @param {boolean} on */
-    link(on) { linked = on; },
+    /** @param {boolean} on @param {boolean} [alone] không còn trang nào: tắt Kết nối mà trang cuối cùng vừa rời trong lúc đó, thì việc đang chạy cũng phải dừng như khi nó rời sau */
+    link(on, alone = false) { linked = on; if (alone) this.left(); },
     /** Trang cuối cùng vừa rời. Tự cho phép luôn về tắt; việc đang chạy thì theo công tắc Kết nối: bật thì chạy tiếp và quyết định chờ, không có trần giờ. */
     left() { if (linked) auto = null; else this.disconnectAll(); },
     /** Dừng và giữ mọi thứ: không còn ai xem, hoặc daemon sắp tắt. */

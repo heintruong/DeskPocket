@@ -30,7 +30,7 @@ const REMOTE_PORT = Number(flag('--remote-port') ?? (PORT < 65535 ? PORT + 1 : P
 if (!isPort(REMOTE_PORT) || REMOTE_PORT === PORT) quit('--remote-port phải là số nguyên từ 1 đến 65535 và khác --port.');
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm' };
-const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024;
+const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024, MAX_CONNS = 64; // `MAX_CONNS`: kết nối cùng lúc ở một cửa từ xa, dư cho 5 thiết bị mỗi cái 6 kết nối; người lạ gõ cửa liên tục cũng không ăn hết tài nguyên của daemon
 /**
  * CSP của app: script chỉ từ chính daemon, không gửi được gì ra ngoài. Style viết thẳng còn nhiều nên phải cho 'unsafe-inline';
  * phông lấy từ Google Fonts. `frame-src 'self'` là thứ chặn trang HTML do agent tạo tự chuyển hướng (location, meta refresh, link) để
@@ -49,16 +49,16 @@ const FRAME = {
 
 /**
  * Một cửa vào daemon. Yêu cầu thuộc cửa nào là do nó tới cổng nào, không do nó tự khai; `host`, `origin` là lớp kiểm thêm ở cửa đó. `token`: giá trị cookie `dp`, mỗi phía một cái,
- * nên cookie lấy được ở phía từ xa không dùng được ở cổng chính. `secure`: thiết bị tới bằng HTTPS, cookie chỉ đi trên HTTPS.
- * @typedef {{side: 'local'|'remote', host: (h: string|undefined) => boolean, origin: (o: string|undefined) => boolean, token: string, secure: boolean}} Door
+ * nên cookie lấy được ở phía từ xa không dùng được ở cổng chính. `at`: tên của cửa, để biết một trang vào bằng cửa nào. `secure`: thiết bị tới bằng HTTPS, cookie chỉ đi trên HTTPS.
+ * @typedef {{side: 'local'|'remote', at: string, host: (h: string|undefined) => boolean, origin: (o: string|undefined) => boolean, token: string, secure: boolean}} Door
  */
 /** Cổng chính: chỉ máy này. @type {Door} */
-const LOCAL = { side: 'local', host: (h) => checkHost(h, PORT), origin: (o) => checkOrigin(o, PORT), token: newToken(), secure: false };
+const LOCAL = { side: 'local', at: 'local', host: (h) => checkHost(h, PORT), origin: (o) => checkOrigin(o, PORT), token: newToken(), secure: false };
 const REMOTE_TOKEN = newToken();
 /** Cửa của cổng từ xa cho đúng một địa chỉ mà thiết bị gõ. @param {string} base `http://<địa chỉ mạng>:<cổng>` hoặc địa chỉ HTTPS đã khai @returns {Door} */
 function remoteDoor(base) {
   const u = new URL(base);
-  return { side: 'remote', host: (h) => h?.toLowerCase() === u.host, origin: (o) => o === u.origin, token: REMOTE_TOKEN, secure: u.protocol === 'https:' };
+  return { side: 'remote', at: base, host: (h) => h?.toLowerCase() === u.host, origin: (o) => o === u.origin, token: REMOTE_TOKEN, secure: u.protocol === 'https:' };
 }
 
 /** @param {import('node:http').ServerResponse} res @param {object} msg */
@@ -74,9 +74,10 @@ const accounts = createAccounts({
 });
 accounts.refresh();
 const remote = createRemote({
-  store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, emit: pages.emit, link: (on) => accounts.link(on),
+  store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit, link: (on) => accounts.link(on, !pages.size()),
   listen: (url, host) => new Promise((ok, no) => {
     const s = serve(remoteDoor(url));
+    s.maxConnections = MAX_CONNS;
     s.once('error', no);
     s.listen(REMOTE_PORT, host, () => {
       s.off('error', no).on('error', console.error);
@@ -101,9 +102,9 @@ function json(res, code, body) {
   res.end(body ? JSON.stringify(body) : undefined);
 }
 
-/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {(page: string) => void} live gửi tin `remote` cho trang vừa vào */
-function events(req, res, door, live) {
-  const page = pages.join((m) => send(res, m.t === 'remote' ? { ...m, side: door.side } : m));
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {string} who xem `createPages` @param {(page: string) => void} live gửi tin `remote` cho trang vừa vào */
+function events(req, res, door, who, live) {
+  const page = pages.join((m) => send(res, m.t === 'remote' ? { ...m, side: door.side } : m), who);
   if (!page) return json(res, 503); // `EventSource` không cho trang thấy mã này: trang hỏi lại bằng `POST /msg` và nhận `pages-full`
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
   send(res, { t: 'welcome', version: VERSION, page, accounts: accounts.list(), auto: accounts.auto(), ext: path.join(ROOT, 'extension') }); // `ext`: chỗ của tiện ích trên máy này, để trang đưa cho người dùng chép
@@ -139,12 +140,13 @@ const err = (code) => ({ t: 'err', req: null, message: code, code }); // lời d
 /** Trang gửi yêu cầu này. Phải đang nối: không thì không chạy gì, vì nó không thấy được kết quả. @param {import('node:http').IncomingMessage} req */
 const pageOf = (req) => String(req.headers['dp-page'] ?? '');
 
-/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door */
-function msg(req, res, door) {
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {string} who */
+function msg(req, res, door, who) {
   if (!door.origin(req.headers.origin)) return json(res, 403);
   read(req, res, MAX_BODY, (body) => {
     const page = pageOf(req);
-    if (!pages.has(page)) return json(res, 409, err(pages.full() ? 'pages-full' : 'page-gone')); // xét trước khi đọc tin: trang không vào được `/events` gửi `{}` để hỏi vì sao
+    const max = pages.full(who);
+    if (!pages.has(page, who)) return json(res, 409, max ? { ...err('pages-full'), max } : err('page-gone')); // xét trước khi đọc tin: trang không vào được `/events` gửi `{}` để hỏi vì sao
     let m;
     try { m = JSON.parse(body.toString()); } catch { return json(res, 400, { t: 'err', req: null, message: 'Tin không phải JSON' }); }
     const error = check(FROM_UI, m);
@@ -166,25 +168,25 @@ const ATT_HTTP = /** @type {Record<string, number>} */ ({ 'att-too-big': 413, 'a
 /**
  * Nhận một file đính kèm: thân là byte thô, `dp-acct` là tab, `dp-name` là tên file. Cùng các lớp với /msg (Host và cookie ở `handle`,
  * Origin và `dp-page` ở đây), xét trước khi nhận byte nào vì file có thể được ghi ra đĩa. Kho, loại và trần: daemon/blobs.js.
- * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door
+ * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {string} who
  */
-function blob(req, res, door) {
+function blob(req, res, door, who) {
   if (!door.origin(req.headers.origin)) return json(res, 403);
   const page = pageOf(req), store = accounts.blobs(req.headers['dp-acct']);
   let name = '', dead = false;
   try { name = decodeURIComponent(String(req.headers['dp-name'] ?? '')); } catch {} // tên hỏng: dùng tên chung
-  const w = pages.has(page) && store ? store.receive(name) : null;
+  const w = pages.has(page, who) && store ? store.receive(name) : null;
   const no = (/** @type {string} */ code) => { dead = true; w?.abort(); json(res.setHeader('Connection', 'close'), ATT_HTTP[code] ?? 400, err(code)); };
   req.on('data', (c) => { const code = dead || !w ? null : w.write(c); if (code) no(code); }); // bị từ chối: đọc bỏ phần còn lại để bên gửi nhận được mã lỗi
   req.on('end', () => {
     if (dead || !w) return;
-    if (!pages.has(page) || accounts.blobs(req.headers['dp-acct']) !== store) return no(pages.has(page) ? 'att-tab' : 'att-offline'); // đổi trong lúc nhận
+    if (!pages.has(page, who) || accounts.blobs(req.headers['dp-acct']) !== store) return no(pages.has(page, who) ? 'att-tab' : 'att-offline'); // đổi trong lúc nhận
     dead = true;
     const r = w.end();
     json(res, r.code ? ATT_HTTP[r.code] ?? 400 : 200, r.code ? err(r.code) : r);
   });
   req.on('close', () => { if (!dead) { dead = true; w?.abort(); } }); // bên gửi bỏ đi giữa chừng
-  if (!w) no(pages.has(page) ? 'att-tab' : 'att-offline');
+  if (!w) no(pages.has(page, who) ? 'att-tab' : 'att-offline');
 }
 
 /** Ảnh gốc do công cụ trả về (daemon/shots.js). Nội dung là của người ngoài: đúng kiểu theo chữ ký, mở riêng ra cũng không chạy được gì. @param {import('node:http').ServerResponse} res @param {string} id */
@@ -224,36 +226,43 @@ function made(req, res, rest) {
 
 /**
  * Thiết bị chưa ghép, đã bị gỡ hoặc quá hạn: chỉ có trang ghép và `POST /pair`, mọi thứ khác là 401.
- * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {string} url
+ * @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door @param {string} url @param {string|null} from
  */
-function lobby(req, res, door, url) {
+function lobby(req, res, door, url, from) {
   if (req.method === 'GET' && url === '/') return file(req, res, door, path.join(ROOT, 'src', 'pair.html'));
   if (req.method === 'GET' && url === '/src/pair.js') return file(req, res, door, path.join(ROOT, 'src', 'pair.js'));
   if (req.method !== 'POST' || url !== '/pair') return json(res, 401);
   if (!door.origin(req.headers.origin)) return json(res, 403);
-  read(req, res, MAX_PAIR, (body) => {
+  read(req, res, MAX_PAIR, async (body) => {
     let m;
     try { m = JSON.parse(body.toString()); } catch { return json(res, 400); }
-    const key = remote.claim(m?.code, m?.name);
+    const key = await remote.claim(m?.code, m?.name, from);
     if (!key) return json(res, 403);
     json(res.setHeader('Set-Cookie', cookie(door, `dpd=${key}`, `; Max-Age=${DEVICE_AGE}`)), 200, {});
   });
 }
 
+/** Header mà proxy thêm vào. */
+const PROXY = ['x-forwarded-for', 'x-forwarded-host', 'forwarded'];
+
 /** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res @param {Door} door */
 function handle(req, res, door) {
   if (!door.host(req.headers.host)) return json(res, 403);
+  if (door.side === 'local' && PROXY.some((h) => req.headers[h] !== undefined)) return json(res, 403); // proxy trỏ nhầm vào cổng chính: ở đây không có khóa thiết bị nên ai tới được proxy cũng vào được bàn
+  let who = door.at;
   const url = (req.url ?? '/').split('?')[0]; // không dùng `new URL`: đường dẫn như `//` làm nó ném lỗi
   let live = (/** @type {string} */ page) => pages.emit({ to: page, ...remote.view() });
   if (door.side === 'remote') { // khóa thiết bị đứng trước mọi thứ, kể cả file tĩnh
-    const d = remote.device(req.headers.cookie);
-    if (!d) return lobby(req, res, door, url);
+    const from = door.secure ? null : req.socket.remoteAddress ?? ''; // sau proxy thì mọi thiết bị đều tới từ 127.0.0.1, nên không xét được
+    const d = remote.device(req.headers.cookie, from);
+    if (!d) return lobby(req, res, door, url, from);
+    who += ' ' + d.id;
     remote.hold(d, res, false);
     live = () => remote.hold(d, res, true); // báo mọi trang, gồm cả nó
   }
-  if (req.method === 'GET' && url === '/events') return !hasCookie(req, door) ? json(res, 401) : fromOtherSite(req, door) ? json(res, 403) : events(req, res, door, live);
-  if (req.method === 'POST' && url === '/msg') return hasCookie(req, door) ? msg(req, res, door) : json(res, 401);
-  if (req.method === 'POST' && url === '/blob') return hasCookie(req, door) ? blob(req, res, door) : json(res, 401);
+  if (req.method === 'GET' && url === '/events') return !hasCookie(req, door) ? json(res, 401) : fromOtherSite(req, door) ? json(res, 403) : events(req, res, door, who, live);
+  if (req.method === 'POST' && url === '/msg') return hasCookie(req, door) ? msg(req, res, door, who) : json(res, 401);
+  if (req.method === 'POST' && url === '/blob') return hasCookie(req, door) ? blob(req, res, door, who) : json(res, 401);
   if (req.method !== 'GET') return json(res, 404);
   if (url.startsWith('/shot/')) return !hasCookie(req, door) ? json(res, 401) : fromOtherSite(req, door) || framed(req) ? json(res, 403) : shot(res, url.slice(6));
   if (url.startsWith('/made/')) return !hasCookie(req, door) ? json(res, 401) : fromOtherSite(req, door) ? json(res, 403) : made(req, res, url.slice(6));
@@ -289,11 +298,12 @@ let closing = false;
 async function shutdown() {
   if (closing) process.exit(1);
   closing = true;
+  pages.shut(); // trước hết: tin đang đọc dở cũng không giao thêm được việc
   server.close();
+  remote.stop();
   accounts.disconnectAll();
   accounts.stopLogins();
   server.closeAllConnections();
-  remote.stop();
   await Promise.race([accounts.idle(), new Promise((r) => setTimeout(r, 4000))]);
   process.exit(0);
 }

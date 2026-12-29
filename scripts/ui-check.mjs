@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, chế độ điện thoại, mục Kết nối (docs/UI-SPEC.md §3 luật 12, §4).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -49,7 +49,8 @@ try {
   run(process.execPath, ['daemon/server.js', '--port', String(appPort)], { PATH: E.PATH, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, TMP: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
     ...(process.platform === 'win32' && { SystemRoot: E.SystemRoot, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }) });
   await up(`http://localhost:${appPort}/`, 'daemon');
-  run(browser, ['--headless=new', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', 'about:blank']);
+  // `--use-mock-keychain`: macOS không hỏi mật khẩu Keychain cho hồ sơ tạm.
+  run(browser, ['--headless=new', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', '--use-mock-keychain', 'about:blank']);
   const tab = (await (await up(`http://127.0.0.1:${bugPort}/json/list`, 'trình duyệt')).json()).find(t => t.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('không nối được cổng gỡ lỗi')); });
@@ -80,7 +81,9 @@ try {
   const clickOn = async (sel, mod) => {
     // chờ tới khi phần tử thật sự nằm trên cùng ở chỗ sẽ bấm (màn hình chào, hiệu ứng hiện ra)
     await until(`(()=>{const e=${sel};if(!e)return false;const r=e.getBoundingClientRect(),t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!t&&(e===t||e.contains(t))})()`, 'bấm được: ' + sel);
-    const p = await center(sel); await click(p[0], p[1], mod);
+    let p = await center(sel); // còn đang trượt vào thì chờ nó đứng yên, không thì bấm trượt
+    for (let i = 0, was; i < 20 && String(was) !== String(p); i++) { was = p; await sleep(80); p = await center(sel); }
+    await click(p[0], p[1], mod);
   };
   const key = async (key, code, vk, mod = 0) => { for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, modifiers: mod }); };
   const type = text => send('Input.insertText', { text });
@@ -92,6 +95,7 @@ try {
   const grp = `document.querySelector('.grp')`, find = `document.querySelector('#find')`;
 
   await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // cửa sổ không ai thấy thì trình duyệt có lúc coi là bị che và ngừng vẽ, mà trang vẽ theo khung hình: chờ mãi không thấy gì đổi
   await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
   await send('Page.navigate', { url: `http://localhost:${appPort}/?mock` });
   await until(`!!document.querySelector('#esamp [data-s]')`, 'chip câu mẫu');
@@ -179,8 +183,77 @@ try {
   await type('jira'); await sleep(700);
   await shot('9-tim-toi');
   await key('Escape', 'Escape', 27);
+
+  /* chế độ điện thoại và mục Kết nối: mỗi cảnh một ảnh sáng, một ảnh tối. Nút đổi sáng tối nằm trong Cài đặt ở điện thoại, nên bấm nó bằng code */
+  const both = async name => {
+    for (const mode of ['light', 'dark']) {
+      await ev(`document.documentElement.dataset.mode===${JSON.stringify(mode)}||document.querySelector('#theme').click()`);
+      await until(`document.documentElement.dataset.mode===${JSON.stringify(mode)}`, 'chế độ ' + mode); await sleep(600); await shot(`${name}-${mode === 'light' ? 'sang' : 'toi'}`);
+    }
+  };
+  const open = async (width, height, phone, ready, what) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+    await send('Page.navigate', { url: `http://localhost:${appPort}/?mock` }); await sleep(500); await until(ready, what);
+  };
+  /** Thấy trọn: trong màn hình, và không bị thứ khác (ô giao việc) che ở giữa hay ở mép dưới. */
+  const inside = sel => ev(`(()=>{const e=${sel};if(!e)return false;const r=e.getBoundingClientRect(),x=r.left+r.width/2,on=y=>{const t=document.elementFromPoint(x,y);return !!t&&(e===t||e.contains(t))};
+    return r.width>0&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&on(r.top+r.height/2)&&on(r.bottom-3)})()`);
+  const row = text => `[...document.querySelectorAll('#home .hr')].find(r=>r.querySelector('.tt').textContent.toLowerCase().includes(${JSON.stringify(text)}))`;
+
+  await open(375, 812, true, `document.body.classList.contains('phone')&&!!document.querySelector('#csamp [data-s]')`, 'chế độ điện thoại');
+  await ev(`[...document.querySelectorAll('#csamp [data-s]')].find(b=>b.title.startsWith('bàn có khung')).scrollIntoView({inline:'center'})`);
+  await clickOn(`[...document.querySelectorAll('#csamp [data-s]')].find(b=>b.title.startsWith('bàn có khung'))`);
+  await until(`document.querySelectorAll('#home .hs').length>=2&&!!document.querySelector('#home .hr')`, 'danh sách chia theo khung'); await sleep(1200);
+  check('Điện thoại: danh sách chia theo khung, không tràn ngang', await ev(`document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('#home .hr')].every(r=>r.getBoundingClientRect().right<=innerWidth+1)`), await ev(`[...document.querySelectorAll('#home .hs')].map(s=>s.innerText.replace(/\\s+/g,' ')).join(' · ')`));
+  await both('10-dt-danh-sach');
+
+  const job = 'chạy lệnh cần dịch vụ khác trên máy';
+  await clickOn(`document.querySelector('#ctext')`); await type(job); await sleep(400);
+  check('Điện thoại: ô giao việc và nút gửi nằm gọn trong màn hình', await inside(`document.querySelector('#csend')`) && await inside(`document.querySelector('#ctext')`));
+  await both('11-dt-o-giao-viec');
+  await clickOn(`document.querySelector('#csend')`);
+  await until(`!!(${row(job)})?.querySelector('[data-act]')`, 'xin quyền trên dòng'); await sleep(900);
+  check('Điện thoại: việc vừa giao tự cuộn tới', await inside(`${row(job)}.querySelector('.hgo')`));
+  await ev(`[...${row(job)}.querySelectorAll('[data-act]')].at(-1).scrollIntoView({block:'end'})`); await sleep(400); // khung xin quyền cao hơn chỗ trống dưới dòng thì phải cuộn, như người dùng
+  check('Điện thoại: cuộn xuống thì thấy đủ các nút trả lời, không nút nào bị ô giao việc che', await ev(`[...${row(job)}.querySelectorAll('[data-act]')].length>=2`) && await inside(`[...${row(job)}.querySelectorAll('[data-act]')].at(-1)`), await ev(`[...${row(job)}.querySelectorAll('[data-act]')].map(b=>b.textContent.trim()).join(' · ')`));
+  await both('12-dt-xin-quyen');
+  await clickOn(`[...${row(job)}.querySelectorAll('[data-act]')].find(b=>b.textContent.trim()==='Cho phép')`);
+  await until(`${row(job)}.innerText.includes('docker compose ps')`, 'trả lời xong thì card làm tiếp và hỏi lệnh sau'); // kịch bản này có ba lệnh
+  const all = `[...${row(job)}.querySelectorAll('[data-act]')].find(b=>b.textContent.trim()==='Cho phép mọi lệnh trong card')`;
+  await ev(`${all}.scrollIntoView({block:'end'})`); await sleep(700); await clickOn(all); // chống bấm nhầm: khung vừa hiện chưa nhận câu trả lời trong 0,5 giây
+  await until(`/xong/i.test(${row(job)}.querySelector('.hm').textContent)`, 'việc chạy tới xong', 40000);
+  check('Điện thoại: trả lời xin quyền ngay trên dòng, việc chạy tiếp tới xong', true);
+  await clickOn(`${row(job)}.querySelector('.hgo')`);
+  await until(`!!document.querySelector('#mprev')?.offsetParent`, 'card mở kín màn hình'); await sleep(700);
+  check('Điện thoại: mở một card, ô hỏi tiếp trong màn hình', await inside(`document.querySelector('#modal .prompt')`));
+  await both('13-dt-card');
+  await clickOn(`document.querySelector('#mprev')`); await sleep(700);
+  check('Điện thoại: nút quay lại về danh sách', await inside(`document.querySelector('#home .hq')`));
+
+  await open(1400, 900, false, `!document.body.classList.contains('phone')&&!!document.querySelector('#customize')?.offsetParent`, 'bàn cỡ máy tính');
+  if (await ev(`!!document.querySelector('#esamp')?.offsetParent`)) await sleep(1500); // màn hình chào còn đang hiện ra
+  await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=link]')`);
+  await until(`!!document.querySelector('#s-link:not(:disabled)')`, 'mục Kết nối');
+  check('Kết nối: mặc định tắt, mạng riêng chọn sẵn, mạng thường không chọn được', await ev(`!document.querySelector('#s-link').checked&&!!document.querySelector('.nets input:checked')&&!document.querySelector('.net.off input')`), await ev(`document.querySelector('.nets').innerText.replace(/\\s+/g,' ')`));
+  await clickOn(`document.querySelector('#s-link')`);
+  const add = `[...document.querySelectorAll('.link .btn.pri')].find(b=>b.textContent.trim()==='Thêm thiết bị'&&!b.disabled)`;
+  await until(`!!${add}`, 'bật Kết nối'); await sleep(400); await both('14-ket-noi');
+  await ev(`${add}.scrollIntoView({block:'center'})`); await clickOn(add);
+  await until(`!!document.querySelector('.pairbox .qr path')`, 'mã QR');
+  await shot('15-ma-qr-toi'); // thiết bị của bản mẫu vào sau 4 giây và khung mã tự đóng: không kịp chụp hai chế độ trong một lần
+  check('Kết nối: khung Thêm thiết bị có mã QR và đường dẫn', await ev(`document.querySelector('.pairbox .purl').textContent.startsWith('http')`));
+  await until(`!!document.querySelector('.devs li')&&!document.querySelector('.pairbox')`, 'thiết bị vào thì khung mã tự đóng');
+  await ev(`document.documentElement.dataset.mode==='light'||document.querySelector('#theme').click()`); await sleep(500);
+  await clickOn(add); await until(`!!document.querySelector('.pairbox .qr path')`, 'mã QR lần hai'); await shot('15-ma-qr-sang');
+  await until(`document.querySelectorAll('.devs li').length===2`, 'thiết bị thứ hai');
+  await ev(`[...document.querySelectorAll('.link .guide')].forEach(d=>{d.open=true});document.querySelector('.link .guide').scrollIntoView()`); await sleep(400); await both('16-huong-dan');
+  await ev(`[...document.querySelectorAll('.link .guide')].at(-1).scrollIntoView({block:'end'})`); await sleep(300);
+  check('Kết nối: hướng dẫn HTTPS nói không trỏ proxy vào cổng chính', await ev(`[...document.querySelectorAll('.link .guide')].at(-1).innerText.includes('Không bao giờ trỏ proxy vào cổng chính')`));
+  await both('17-huong-dan-https');
 } catch (e) {
-  check('Kịch bản chạy hết', false, e.message);
+  // khung hình có còn được vẽ không: trang vẽ theo khung hình, nên trình duyệt ngừng vẽ thì mọi thứ trông như treo
+  const draws = await send('Runtime.evaluate', { expression: `Promise.race([new Promise(r=>requestAnimationFrame(()=>r('vẽ'))),new Promise(r=>setTimeout(()=>r('ngừng vẽ'),2000))]).then(s=>document.visibilityState+', '+s)`, awaitPromise: true, returnByValue: true }).then(r => r.result.value, () => '?');
+  check('Kịch bản chạy hết', false, `${e.message} (trang: ${draws})`);
   try { writeFileSync(join(out, 'loi.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch {}
 }
 check('Console không có lỗi', !errors.length, errors.slice(0, 5).join(' | '));

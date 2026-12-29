@@ -1,11 +1,11 @@
 // Backend thật: nối với daemon (daemon/server.js) qua SSE `/events` + `POST /msg` (docs/ARCHITECTURE.md mục 6).
 // Chỉ đổi bàn qua `desk`. Camera, nhân vật, ăn mừng suy ra từ trạng thái card ở đây; daemon không biết tới chúng.
-import { VERSION, FROM_DAEMON, MAX_FILE, MAX_PAGES, MAX_DEVICES, check, cleanPatch, uuid } from './wire.js';
+import { VERSION, FROM_DAEMON, MAX_FILE, MAX_PAGES, MAX_TABS, MAX_DEVICES, check, cleanPatch, uuid } from './wire.js';
 import { readView, readPart, mergeView, diffView, rebase, isId, hold } from './record.js';
 import { SAY, thumbOf } from './attach.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
-const FULL = `Đã đủ ${MAX_PAGES} nơi đang mở bàn này. Đóng bớt một nơi thì trang này tự vào.`;
+const FULL = `Đã đủ ${MAX_PAGES} nơi đang mở bàn này. Đóng bớt một nơi thì trang này tự vào.`, TABS = `Thiết bị này đang mở đủ ${MAX_TABS} trang DeskPocket. Đóng bớt một trang thì trang này tự vào.`;
 const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
 const CODES = {
@@ -25,6 +25,7 @@ const CODES = {
   'remote-plain': 'Mạng này không mã hóa nên chưa dùng được. Hãy chọn một mạng riêng như Tailscale.',
   'remote-port': 'Cổng dành cho thiết bị khác đang bị một chương trình khác dùng. Chạy DeskPocket với --remote-port và một số khác.',
   'remote-local': 'Việc này chỉ làm được trên máy đang chạy DeskPocket.',
+  'remote-denied': 'Hệ điều hành không cho mở cổng dành cho thiết bị khác. Chạy DeskPocket với --remote-port và một số khác.',
   'remote-full': `Đã đủ ${MAX_DEVICES} thiết bị. Gỡ bớt một thiết bị rồi thêm lại.`,
   'remote-off': 'Kết nối chưa bật, hoặc mạng đã chọn đang không có trên máy.',
   'remote-save': 'Đã đổi, nhưng không ghi được cài đặt nên lần khởi động sau sẽ về như cũ.',
@@ -121,10 +122,10 @@ function connect(quiet) { // quiet: tự thử lại, giữ nguyên thông báo 
     lost(st.connected === null ? 'Chưa nối được với DeskPocket. Đang thử lại…' : st.connected ? LOST : st.note);
     if (me.readyState !== EventSource.CLOSED) return; // lỗi mạng: EventSource tự nối lại
     // Server từ chối thì EventSource bỏ hẳn mà không nói mã nào: hỏi lại bằng một tin trống. 401 là token cũ; còn lại thì tự thử tiếp, đủ chỗ thì nói ra.
-    const r = await send({}).catch(() => null), why = r?.status === 409 ? (await r.json().catch(() => null))?.code : null;
+    const r = await send({}).catch(() => null), why = r?.status === 409 ? await r.json().catch(() => null) : null;
     if (es !== me) return;
     if (r?.status === 401) return stale();
-    if (why === 'pages-full') status({ connected: false, note: FULL });
+    if (why?.code === 'pages-full') status({ connected: false, note: why.max === MAX_TABS ? TABS : FULL });
     setTimeout(() => { if (es === me) connect(true); }, 3000);
   };
 }

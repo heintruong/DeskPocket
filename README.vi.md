@@ -93,7 +93,7 @@ DeskPocket chỉ mở cửa trong một mạng riêng đã mã hóa như [Tailsc
 2. Trong DeskPocket, mở **Cài đặt → Kết nối** rồi bật công tắc.
 3. Bấm **Thêm thiết bị**, quét mã bằng máy ảnh của điện thoại. Mỗi mã dùng một lần, trong 5 phút.
 
-HTTPS là tùy chọn, cách thêm có ngay trong mục đó. Khi công tắc đang bật, việc đang làm chạy tiếp cả khi không còn trang nào mở.
+HTTPS là tùy chọn, cách thêm có ngay trong mục đó. Trỏ proxy vào đúng cổng ghi ở đó, không bao giờ trỏ vào cổng chính của DeskPocket (5180): cổng chính không hỏi khóa thiết bị. Khi công tắc đang bật, việc đang làm chạy tiếp cả khi không còn trang nào mở.
 
 Máy không có trình duyệt thì chạy daemon với `--remote-https <địa chỉ>` và `--pair` (in đường dẫn ghép ra terminal lúc khởi động). `--remote-https` chỉ mở đường HTTPS, không mở địa chỉ mạng riêng.
 
@@ -208,7 +208,7 @@ scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khu
 scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
 scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
-scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn
+scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, chế độ điện thoại, mục Kết nối
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
 scripts/attach-test.mjs  kiểm tra file đính kèm (src/attach.js)

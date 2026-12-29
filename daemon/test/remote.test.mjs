@@ -16,7 +16,7 @@ import { netsOf, httpsOf, deviceName, createRemote } from '../remote.js';
 import { createStore } from '../store.js';
 import { guess } from '../../src/pair.js';
 
-const TAIL = '100.101.102.103', TS = 'https://mac.tail1234.ts.net', MIN = 60_000, DAY = 86_400_000;
+const PHONE = '100.64.0.9', TAIL = '100.101.102.103', TS = 'https://mac.tail1234.ts.net', MIN = 60_000, DAY = 86_400_000;
 const sha = s => createHash('sha256').update(s).digest('hex');
 const until = async (f, what) => { for (let i = 0; !await f(); i++) { assert.ok(i < 400, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 5)); } };
 
@@ -51,12 +51,13 @@ test('tên thiết bị: dọn như tên file đính kèm; trang ghép đoán t�
 /** `nets`: mạng đang có, đổi được giữa chừng · `busy`: cửa không mở được · `open`: các cửa đang mở `url@host`. */
 function fake(doc = null, o = {}) {
   const f = { doc, docs: [], said: [], links: [], open: [], t: 1e12, nets: [{ addr: TAIL, name: 'Tailscale', kind: 'private' }, { addr: '192.168.1.20', name: 'en0', kind: 'lan' }], busy: null };
-  f.remote = createRemote({ port: 5181, store: { read: async () => { if (o.unread) throw new Error('EACCES'); return { doc: f.doc, note: null }; }, write: async (k, d) => { assert.equal(k, 'remote'); if (o.shut) throw new Error('ENOSPC'); f.docs.push(structuredClone(d)); } },
+  f.remote = createRemote({ port: 5181, main: 5180, store: { read: async () => { if (o.unread) throw new Error('EACCES'); return { doc: f.doc, note: null }; }, write: async (k, d) => { assert.equal(k, 'remote-5180'); await o.slow; if (o.shut) throw new Error('ENOSPC'); f.docs.push(structuredClone(d)); } },
     emit: m => f.said.push(m), link: on => f.links.push(on), nets: () => f.nets, now: () => f.t, every: o.every,
-    listen: async (url, host) => { if (f.busy) throw Object.assign(new Error(f.busy), { code: f.busy }); const at = `${url}@${host}`; assert.ok(!f.open.some(x => x.endsWith('@' + host)), 'cùng một chỗ nghe thì cửa cũ phải đóng trước'); f.open.push(at); return async () => { f.open = f.open.filter(x => x !== at); }; } });
+    listen: async (url, host) => { await o.opening; if (f.busy) throw Object.assign(new Error(f.busy), { code: f.busy }); const at = `${url}@${host}`; assert.ok(!f.open.some(x => x.endsWith('@' + host)), 'cùng một chỗ nghe thì cửa cũ phải đóng trước'); f.open.push(at); return async () => { f.open = f.open.filter(x => x !== at); }; } });
   f.set = m => f.remote.set(m).then(r => r.ok ? 'ok' : r.code);
   f.code = () => f.remote.pair().url.split('#')[1];
-  f.join = (name = 'iPhone') => f.remote.claim(f.code(), name);
+  f.join = (name = 'iPhone', from = PHONE) => f.remote.claim(f.code(), name, from);
+  f.device = (cookie, from = PHONE) => f.remote.device(cookie, from);
   return f;
 }
 const res = () => Object.assign(new EventEmitter(), { destroy() { this.dead = true; this.emit('close'); } });
@@ -80,7 +81,7 @@ test('bật, tắt: từng dòng của bảng', async () => {
   assert.deepEqual(f.open, [`${TS}@127.0.0.1`]);
   assert.equal(await f.set({ on: true, addr: '192.168.1.20', https: TS }), 'remote-plain'); assert.deepEqual(f.open, [`${TS}@127.0.0.1`]);
 
-  f.join(); f.code();
+  await f.join(); f.code();
   assert.equal(await f.set({ on: false }), 'ok');
   assert.deepEqual([f.open, f.links.at(-1), f.remote.view().state, f.remote.view().devices.length], [[], false, 'off', 1], 'tắt: đóng cửa, giữ thiết bị');
   assert.deepEqual([f.docs.at(-1).on, f.docs.at(-1).https, f.docs.at(-1).devices.length, f.remote.pair().code], [false, TS, 1, 'remote-off']);
@@ -92,12 +93,13 @@ test('cổng từ xa đang bận: từ chối, công tắc và cửa cũ như tr
   f.busy = null; assert.equal(await f.set({ on: true, addr: TAIL }), 'ok'); f.busy = 'EADDRINUSE';
   assert.equal(await f.set({ on: true, addr: TAIL, https: TS }), 'remote-port');
   assert.deepEqual([f.open, f.remote.view().https, f.remote.view().state], [[DIRECT], null, 'on'], 'đường đang chạy không bị đụng');
+  f.busy = 'EACCES'; assert.equal(await f.set({ on: true, addr: TAIL, https: TS }), 'remote-denied', 'hệ điều hành không cho mở: mã riêng'); assert.deepEqual([f.open, f.remote.view().state], [[DIRECT], 'on']);
   const g = fake(null, { shut: true }); await g.remote.start(); assert.equal(await g.set({ on: true, addr: TAIL }), 'remote-save'); assert.deepEqual([g.open, g.remote.view().on], [[DIRECT], true], 'đã áp dụng');
   const h = fake(null, { unread: true }); await h.remote.start(); assert.equal(await h.set({ on: true, addr: TAIL }), 'remote-save'); assert.deepEqual(h.docs, [], 'file không đọc được thì không ghi đè');
 });
 
 test('lúc khởi động: mở lại như lần trước; địa chỉ không còn thì `net-gone`, tự thử lại, thiết bị giữ nguyên; địa chỉ mất giữa chừng cũng vậy', async () => {
-  const dev = { id: 'a', name: 'iPhone', hash: sha('k'), at: 1e12, seen: 1e12 };
+  const dev = { id: 'a', name: 'iPhone', hash: sha('k'), from: PHONE, at: 1e12, seen: 1e12 };
   const f = fake({ version: 1, on: true, addr: TAIL, https: null, devices: [dev] }, { every: 5 }), all = f.nets; f.nets = [];
   await f.remote.start();
   assert.deepEqual([f.remote.view().state, f.remote.view().on, f.open, f.links, f.remote.view().devices.map(d => d.id), f.remote.pair().code], ['net-gone', true, [], [true], ['a'], 'remote-off']);
@@ -107,52 +109,80 @@ test('lúc khởi động: mở lại như lần trước; địa chỉ không c
   const g = fake({ version: 1, on: true, addr: '192.168.1.20', https: TS, devices: [] }); await g.remote.start();
   assert.deepEqual([g.open, g.remote.view().state], [[`${TS}@127.0.0.1`], 'net-gone'], 'file bị sửa thành mạng không mã hóa: không mở ở đó, đường HTTPS vẫn chạy');
   for (const addr of ['0.0.0.0', '127.0.0.1', '::']) { const h = fake({ version: 1, on: true, addr, https: null, devices: [] }); await h.remote.start(); assert.deepEqual(h.open, [], addr); }
+  for (const [busy, state] of [['EADDRINUSE', 'port-busy'], ['EACCES', 'port-denied']]) { // cổng từ xa không mở được ngay lúc khởi động: công tắc và thiết bị giữ nguyên, tự thử lại
+    const h = fake({ version: 1, on: true, addr: TAIL, https: null, devices: [dev] }, { every: 5 }); h.busy = busy; await h.remote.start();
+    assert.deepEqual([h.remote.view().state, h.remote.view().on, h.open, h.links, h.remote.view().devices.length, h.remote.pair().code, h.docs], [state, true, [], [true], 1, 'remote-off', []], busy);
+    h.busy = null; await until(() => h.said.at(-1).state === 'on', 'cổng rảnh thì tự mở lại'); assert.deepEqual(h.open, [DIRECT]); await h.remote.stop();
+  }
 });
 
-test('remote.json sai kiểu: bỏ dòng hỏng, không đoán', async () => {
-  const ok = { id: 'a', name: 'x\ny', hash: sha('k'), at: 1e12, seen: 1e12 };
-  const f = fake({ version: 1, on: true, addr: 5, https: 'http://x', devices: [null, 5, 'a', {}, { ...ok, hash: 'k' }, { ...ok, hash: sha('k').toUpperCase() }, { ...ok, id: 5 }, { ...ok, id: '' }, { ...ok, name: 5 }, { ...ok, at: '1' }, { ...ok, at: null }, { ...ok, seen: undefined }, { ...ok, thêm: 1 }] });
+test('daemon đang tắt: mọi cửa đóng ngay, không chờ việc đang xếp hàng; cửa đang mở dở cũng không ở lại', async () => {
+  let go; const f = fake({ version: 1, on: true, addr: TAIL, https: null, devices: [] }); await f.remote.start(); assert.deepEqual(f.open, [DIRECT]);
+  const o = { opening: null }, g = fake(null, o); await g.remote.start(); o.opening = new Promise(r => { go = r; });
+  const opening = g.set({ on: true, addr: TAIL }); await new Promise(r => setTimeout(r, 5)); await g.remote.stop(); go(); await opening; assert.deepEqual(g.open, [], 'mở xong sau khi đã tắt: đóng lại ngay');
+  await g.set({ on: true, addr: TAIL, https: TS }); assert.deepEqual(g.open, [], 'đã tắt thì không mở nữa'); await f.remote.stop(); assert.deepEqual(f.open, []);
+});
+
+test('file lưu sai kiểu: bỏ dòng hỏng, không đoán', async () => {
+  const ok = { id: 'a', name: 'x\ny', hash: sha('k'), from: PHONE, at: 1e12, seen: 1e12 };
+  const f = fake({ version: 1, on: true, addr: 5, https: 'http://x', devices: [null, 5, 'a', {}, { ...ok, hash: 'k' }, { ...ok, hash: sha('k').toUpperCase() }, { ...ok, id: 5 }, { ...ok, id: '' }, { ...ok, name: 5 }, { ...ok, at: '1' }, { ...ok, at: null }, { ...ok, seen: undefined }, { ...ok, from: undefined }, { ...ok, from: 5 }, { ...ok, thêm: 1 }] });
   await f.remote.start();
   assert.deepEqual([f.remote.view().on, f.remote.view().devices, f.open, f.links], [false, [{ id: 'a', name: 'x y', at: 1e12, seen: 1e12, live: false }], [], [false]]);
-  assert.equal(f.remote.device('dpd=k')?.id, 'a');
+  assert.equal(f.device('dpd=k')?.id, 'a');
   for (const doc of [{ version: 1 }, { version: 1, on: 'true', addr: TAIL, devices: 'x' }, { version: 1, on: 1, addr: TAIL, devices: {} }]) { const g = fake(doc); await g.remote.start(); assert.deepEqual([g.remote.view().on, g.remote.view().devices, g.open], [false, [], []]); }
   const many = fake({ version: 1, devices: Array.from({ length: 9 }, (_, i) => ({ ...ok, id: 'd' + i })) }); await many.remote.start(); assert.equal(many.remote.view().devices.length, 5);
 });
 
 test('mã ghép: 128 bit, một lần, 5 phút, mã mới thì mã cũ chết, đổi công tắc thì chết; file chỉ có SHA-256 của khóa', async () => {
-  const f = fake(); await f.remote.start(); assert.equal(f.remote.pair().code, 'remote-off'); assert.equal(f.remote.claim('x', 'x'), null, 'chưa xin mã nào');
+  const f = fake(); await f.remote.start(); assert.equal(f.remote.pair().code, 'remote-off'); assert.equal(await f.remote.claim('x', 'x', PHONE), null, 'chưa xin mã nào');
   await f.set({ on: true, addr: TAIL });
   const p = f.remote.pair(), raw = p.url.split('#')[1];
   assert.deepEqual([p.url.split('#')[0], p.until, Buffer.from(raw, 'base64url').length], [`http://${TAIL}:5181/`, f.t + 5 * MIN, 16]);
-  for (const bad of ['', raw + 'a', raw.slice(1), raw.toUpperCase(), undefined, null, 5, {}, [raw]]) assert.equal(f.remote.claim(bad, 'x'), null, String(bad));
-  const key = f.remote.claim(raw, 'iPhone'); assert.match(key, /^[0-9a-f]{64}$/); assert.equal(f.remote.claim(raw, 'x'), null, 'dùng lại');
-  await until(() => f.docs.at(-1).devices.length, 'lưu'); assert.deepEqual(f.docs.at(-1).devices[0], { id: f.remote.view().devices[0].id, name: 'iPhone', hash: sha(key), at: f.t, seen: f.t });
-  assert.ok(!JSON.stringify([f.docs, f.said]).includes(key)); assert.ok(!JSON.stringify(f.said).includes(sha(key)), 'mã băm cũng không ra trang');
-  const old = f.code(), next = f.code(); assert.equal(f.remote.claim(old, 'x'), null, 'mã cũ'); f.t += 5 * MIN; assert.equal(f.remote.claim(next, 'x'), null, 'đúng 5 phút là hết');
-  const kept = f.code(); f.t += 5 * MIN - 1; assert.ok(f.remote.claim(kept, 'x'));
-  const gone = f.code(); await f.set({ on: true, addr: TAIL, https: TS }); assert.equal(f.remote.claim(gone, 'x'), null); assert.ok(f.remote.pair().url.startsWith(TS + '/#'), 'có HTTPS thì dùng nó');
-  while (f.remote.view().devices.length < 5) f.join(); assert.equal(f.remote.pair().code, 'remote-full');
+  for (const bad of ['', raw + 'a', raw.slice(1), raw.toUpperCase(), undefined, null, 5, {}, [raw]]) assert.equal(await f.remote.claim(bad, 'x', PHONE), null, String(bad));
+  const key = await f.remote.claim(raw, 'iPhone', PHONE); assert.match(key, /^[0-9a-f]{64}$/); assert.equal(await f.remote.claim(raw, 'x', PHONE), null, 'dùng lại');
+  assert.deepEqual(f.docs.at(-1).devices[0], { id: f.remote.view().devices[0].id, name: 'iPhone', hash: sha(key), from: PHONE, at: f.t, seen: f.t });
+  assert.ok(!JSON.stringify([f.docs, f.said]).includes(key)); assert.ok(!JSON.stringify(f.said).includes(sha(key)), 'mã băm cũng không ra trang'); assert.ok(!JSON.stringify(f.said).includes(PHONE), 'địa chỉ của thiết bị cũng không');
+  const old = f.code(), next = f.code(); assert.equal(await f.remote.claim(old, 'x', PHONE), null, 'mã cũ'); f.t += 5 * MIN; assert.equal(await f.remote.claim(next, 'x', PHONE), null, 'đúng 5 phút là hết');
+  const kept = f.code(); f.t += 5 * MIN - 1; assert.ok(await f.remote.claim(kept, 'x', PHONE));
+  const gone = f.code(); await f.set({ on: true, addr: TAIL, https: TS }); assert.equal(await f.remote.claim(gone, 'x', PHONE), null); assert.ok(f.remote.pair().url.startsWith(TS + '/#'), 'có HTTPS thì dùng nó');
+  while (f.remote.view().devices.length < 5) await f.join(); assert.equal(f.remote.pair().code, 'remote-full');
   await f.remote.handle['remote-drop']({ device: f.remote.view().devices[4].id }); assert.ok(f.remote.pair().ok, 'gỡ bớt thì ghép được');
+});
+
+test('ghép: khóa chỉ được đưa ra khi thiết bị đã nằm trên đĩa; không ghi được thì vẫn đưa', async () => {
+  let wrote; const o = {}, f = fake(null, o); await f.remote.start(); await f.set({ on: true, addr: TAIL }); o.slow = new Promise(r => { wrote = r; });
+  let key; const claiming = f.join().then(k => { key = k; }); await new Promise(r => setTimeout(r, 10)); assert.deepEqual([key, f.docs.at(-1).devices], [undefined, []], 'đĩa chậm: chưa đưa khóa');
+  wrote(); await claiming; assert.deepEqual(f.docs.at(-1).devices.map(d => d.hash), [sha(key)]);
+  o.shut = true; assert.ok(f.device(`dpd=${await f.join()}`));
+});
+
+test('khóa chỉ dùng được từ chỗ đã ghép: đúng địa chỉ ở cửa http, đúng cửa HTTPS', async () => {
+  const f = fake(); await f.remote.start(); await f.set({ on: true, addr: TAIL, https: TS });
+  const a = `dpd=${await f.join('http')}`, b = `dpd=${await f.join('https', null)}`;
+  assert.deepEqual([PHONE, TAIL, '100.64.0.10', '127.0.0.1', '', null].map(from => f.device(a, from)?.name), ['http', undefined, undefined, undefined, undefined, undefined], 'dịch vụ khác trên máy này nhận được cookie thì cũng tới từ địa chỉ khác');
+  assert.deepEqual([null, PHONE, '127.0.0.1', ''].map(from => f.device(b, from)?.name), ['https', undefined, undefined, undefined]);
+  const g = fake({ version: 1, ...f.docs.at(-1) }); await g.remote.start(); assert.deepEqual([g.device(a)?.name, g.device(a, TAIL), g.device(b, null)?.name], ['http', null, 'https'], 'chạy lại vẫn vậy');
 });
 
 test('khóa thiết bị: đúng thì nhận, sai, đã gỡ, quá 90 ngày thì không; gỡ là cắt mọi yêu cầu của đúng thiết bị đó', async () => {
   const f = fake(); await f.remote.start(); await f.set({ on: true, addr: TAIL });
-  const a = f.join('A'), b = f.join('B'), A = f.remote.device(`dp=1; dpd=${a}`), B = f.remote.device(`dpd=${b}; dp=1`);
+  const a = await f.join('A'), b = await f.join('B'), A = f.device(`dp=1; dpd=${a}`), B = f.device(`dpd=${b}; dp=1`);
   assert.deepEqual([A.name, B.name], ['A', 'B']);
-  for (const c of [undefined, '', 'dpd=', 'dpd=sai', `xdpd=${a}`, `dp=${a}`, `dpd=${sha(a)}`, `dpd=${a}0`]) assert.equal(f.remote.device(c), null, String(c));
+  for (const c of [undefined, '', 'dpd=', 'dpd=sai', `xdpd=${a}`, `dp=${a}`, `dpd=${sha(a)}`, `dpd=${a}0`]) assert.equal(f.device(c), null, String(c));
   const ea = res(), eb = res(), slow = res(); f.remote.hold(A, ea, false); f.t += 5; f.remote.hold(A, ea, true); f.remote.hold(B, eb, true); f.remote.hold(A, slow, false);
   assert.deepEqual(f.said.at(-1).devices.map(d => [d.name, d.live, d.seen]), [['A', true, f.t], ['B', true, f.t]]);
   f.t += 5; eb.emit('close'); assert.deepEqual(f.said.at(-1).devices.map(d => [d.live, d.seen]), [[true, f.t - 5], [false, f.t]], 'lần cuối thấy: lúc rời');
   assert.equal((await f.remote.handle['remote-drop']({ device: A.id })).ok, true);
-  assert.deepEqual([ea.dead, slow.dead, eb.dead, f.remote.device(`dpd=${a}`), f.remote.device(`dpd=${b}`)?.name], [true, true, undefined, null, 'B']);
+  assert.deepEqual([ea.dead, slow.dead, eb.dead, f.device(`dpd=${a}`), f.device(`dpd=${b}`)?.name], [true, true, undefined, null, 'B']);
   assert.deepEqual([f.docs.at(-1).devices.map(d => d.name), f.said.at(-1).devices.map(d => d.name)], [['B'], ['B']]);
   for (const device of ['lạ', null, {}]) assert.equal((await f.remote.handle['remote-drop']({ device })).ok, true); assert.equal(f.remote.view().devices.length, 1);
-  f.t = B.at + 90 * DAY - 1; assert.ok(f.remote.device(`dpd=${b}`)); f.t++; assert.equal(f.remote.device(`dpd=${b}`), null);
+  f.t = B.at + 90 * DAY - 1; assert.ok(f.device(`dpd=${b}`)); f.t++; assert.equal(f.device(`dpd=${b}`), null);
 });
 
-test('kho nhận khóa `remote`: ghi rồi đọc lại, chỉ chủ máy đọc được', async () => {
+test('kho nhận khóa `remote-<cổng>`: ghi rồi đọc lại, chỉ chủ máy đọc được', async () => {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-remote-')), 'x'), s = createStore(dir);
-  await s.write('remote', { on: false }); assert.deepEqual([(await s.read('remote')).doc, modeOf(path.join(dir, 'remote.json'))], [{ version: 1, on: false }, mode(0o600)]);
+  for (const k of ['remote', 'remote-', 'remote-x', 'remote-5180/x', 'remote-518000']) await assert.rejects(s.write(k, {}), /không hợp lệ/, k);
+  await s.write('remote-5180', { on: false }); assert.deepEqual([(await s.read('remote-5180')).doc, modeOf(path.join(dir, 'remote-5180.json'))], [{ version: 1, on: false }, mode(0o600)]);
   fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 });
 
@@ -166,8 +196,9 @@ after(async () => {
 });
 const newHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-far-')); homes.push(h); fs.mkdirSync(path.join(h, 'tmp')); return h; };
 /** Một daemon trong máy giả. Ba cổng: chính · từ xa (đường HTTPS) · chỗ thay cho `TAIL:<cổng từ xa>`. */
-async function daemon(home = newHome(), args = []) {
-  const [port, far, direct] = await freePorts(3), d = { home, port, far, direct, out: '', err: '' };
+async function daemon(home = newHome(), args = [], ports) {
+  ports ??= await freePorts(3); // chạy lại cùng cổng thì đọc lại cùng file `remote-<cổng>.json`
+  const [port, far, direct] = ports, d = { home, port, far, direct, out: '', err: '' };
   d.child = spawn(process.execPath, ['--import', FAKE, SERVER, ...args, '--port', String(port), '--remote-port', String(far)], { env: { ...envOf(home, path.join(home, 'tmp')), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', DP_TEST_DIRECT: String(direct) }, stdio: ['ignore', 'pipe', 'pipe'] });
   kids.push(d.child); d.child.stdout.on('data', c => { d.out += c; }); d.child.stderr.on('data', c => { d.err += c; });
   d.gone = new Promise(r => d.child.once('exit', r));
@@ -278,7 +309,7 @@ test('daemon thật: chưa ghép thì chỉ có trang ghép; ghép; gỡ thì SS
   const far = await d.enter('direct', dpd); assert.match(far.set, /^dp=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\/$/);
   await until(() => pc.last().devices[0].live, 'đang mở'); assert.equal(pc.last().side, 'local'); assert.equal(far.last().side, 'remote');
   assert.equal(far.msgs()[0].t, 'welcome', '`welcome` luôn đứng đầu');
-  const file = path.join(d.home, '.deskpocket', 'remote.json'), saved = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+  const file = path.join(d.home, '.deskpocket', `remote-${d.port}.json`), saved = () => JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual([modeOf(file), saved().devices[0].hash, fs.readFileSync(file, 'utf8').includes(dpd.slice(4))], [mode(0o600), sha(dpd.slice(4)), false]);
 
   // gỡ khi đang nối, và khi đang gửi dở một tin
@@ -300,14 +331,44 @@ test('daemon thật: chưa ghép thì chỉ có trang ghép; ghép; gỡ thì SS
   assert.deepEqual([pc.last().devices.length, saved().on, saved().devices.length], [5, false, 5]);
   await pc.say({ t: 'remote-set', on: true, addr: TAIL, https: null }); (await d.enter('direct', again.dpd)).res.destroy();
   d.child.kill('SIGKILL'); await d.gone;
-  const e = await daemon(d.home); await until(async () => await e.code('direct', '/', { headers: { cookie: again.dpd } }).catch(() => 0) === 200, 'tự mở lại');
+  const e = await daemon(d.home, [], [d.port, d.far, d.direct]); await until(async () => await e.code('direct', '/', { headers: { cookie: again.dpd } }).catch(() => 0) === 200, 'tự mở lại');
   assert.equal((await e.enter('direct', again.dpd)).last().state, 'on'); assert.equal(await e.code('direct', '/events', { headers: { cookie: p2.cookie } }), 401, '`dp` của lần chạy trước: tải lại trang là có cái mới');
+  // daemon khác, cổng khác, cùng ~/.deskpocket: không thấy thiết bị nào, và không ghi vào file của daemon này
+  const other = await daemon(d.home), desk = await other.enter('main'), was = fs.readFileSync(file, 'utf8'); assert.deepEqual([desk.last().on, desk.last().devices], [false, []]);
+  fs.writeFileSync(path.join(d.home, '.deskpocket', 'remote.json'), was); assert.equal((await desk.say({ t: 'remote-set', on: true, addr: null, https: TS })).t, 'ok'); assert.deepEqual([desk.last().devices, fs.readFileSync(file, 'utf8')], [[], was], '`remote.json` của bản cũ cũng bỏ qua');
 });
 
-test('daemon thật: remote.json hỏng thì tắt, để sang bên; hai cờ dòng lệnh', { timeout: 60000 }, async () => {
-  const home = newHome(), dir = path.join(home, '.deskpocket'); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'remote.json'), '{hỏng');
-  const d = await daemon(home, ['--pair']); await until(() => d.out.includes('Chưa có đường dẫn ghép: remote-off'), 'chưa bật'); const pc = await d.enter('main');
-  assert.deepEqual([pc.last().on, pc.last().devices, fs.readdirSync(dir).some(f => f.startsWith('remote.json.hong-'))], [false, [], true]);
+test('daemon thật: khóa thiết bị chỉ dùng được từ địa chỉ đã ghép; mã trang chỉ dùng được ở cửa và thiết bị của nó', { timeout: 60000 }, async () => {
+  const d = await daemon(), pc = await d.enter('main'); await pc.say({ t: 'remote-set', on: true, addr: TAIL, https: TS });
+  const a = await d.enter('direct', (await d.pair(pc, 'direct', 'A')).dpd), b = await d.enter('direct', (await d.pair(pc, 'direct', 'B')).dpd), c = await d.enter('https', (await d.pair(pc, 'https', 'C')).dpd);
+  for (const p of ['/events', '/msg', '/src/app.js']) assert.equal(await d.code('direct', p, { method: p === '/msg' ? 'POST' : 'GET', body: p === '/msg' ? '{}' : undefined, headers: { cookie: a.cookie, origin: d.origin('direct'), 'dp-page': a.page, 'x-test-peer': TAIL } }), 401, 'chính máy này cầm khóa của A: ' + p);
+  assert.ok((await d.req('direct', '/', { headers: { cookie: a.cookie, 'x-test-peer': '100.64.0.10' } })).text.includes('/src/pair.js'), 'lệch địa chỉ thì như chưa ghép');
+  assert.equal(await d.code('https', '/src/app.js', { headers: { cookie: a.cookie } }), 401, 'khóa của cửa http không dùng được ở cửa HTTPS'); assert.equal(await d.code('direct', '/src/app.js', { headers: { cookie: c.cookie } }), 401);
+  const all = { pc, a, b, c };
+  for (const [me, p] of Object.entries(all)) for (const [whose, q] of Object.entries(all)) {
+    const r = await p.post({ t: 'acct-list' }, { 'dp-page': q.page }); assert.deepEqual([r.code, JSON.parse(r.text).code], me === whose ? [200, undefined] : [409, 'page-gone'], `${me} dùng mã trang của ${whose}`);
+  }
+  assert.equal(await d.code('direct', '/blob', { method: 'POST', body: 'x', headers: { cookie: a.cookie, origin: d.origin('direct'), 'dp-acct': 'claude', 'dp-page': b.page } }), 409);
+  // chỉ ghi lại hành vi hiện nay, chưa phải điều mong muốn (docs/ARCHITECTURE.md mục 7, giới hạn đã biết của Kết nối): trên đường http, `GET` từ trang ở cổng khác cùng địa chỉ không có `Origin` hay `Sec-Fetch-*`, chỉ khác ở `Referer`
+  const other = await d.req('direct', '/events', { headers: { cookie: a.cookie, referer: `http://${TAIL}:9999/` }, keep: true }); assert.equal(other.code, 200); other.res.destroy();
+});
+
+test('daemon thật: cổng chính từ chối yêu cầu đi qua proxy; cửa từ xa có trần kết nối, cổng chính không bị ảnh hưởng', { timeout: 60000 }, async () => {
+  const d = await daemon(), pc = await d.enter('main'); await pc.say({ t: 'remote-set', on: true, addr: TAIL, https: TS });
+  for (const [k, v] of [['x-forwarded-for', PHONE], ['x-forwarded-host', 'mac.tail1234.ts.net'], ['forwarded', 'for=1.2.3.4'], ['X-Forwarded-For', '']]) {
+    for (const p of ['/', '/src/app.js', '/events']) assert.equal(await d.code('main', p, { headers: { cookie: pc.cookie, [k]: v } }), 403, `${k} ${p}`);
+    assert.equal((await pc.post({ t: 'acct-list' }, { [k]: v })).code, 403, k); assert.equal(await d.code('https', '/', { headers: { [k]: v } }), 200, 'cửa HTTPS thì đúng là đứng sau proxy');
+  }
+  const held = []; let refused = 0;
+  for (let i = 0; i < 80; i++) held.push(await new Promise(r => { const s = net.connect(d.direct, '127.0.0.1', () => r(s)); s.on('error', () => {}).on('close', () => refused++); }));
+  await until(() => refused === 16, 'kết nối thứ 65 trở đi bị đóng'); assert.equal((await pc.say({ t: 'acct-list' })).t, 'ok');
+  for (const s of held) s.destroy(); await until(async () => await d.code('direct', '/').catch(() => 0) === 200, 'có chỗ lại');
+});
+
+test('daemon thật: file lưu hỏng thì tắt, để sang bên; hai cờ dòng lệnh', { timeout: 60000 }, async () => {
+  const home = newHome(), dir = path.join(home, '.deskpocket'); fs.mkdirSync(dir); const ports = await freePorts(3); fs.writeFileSync(path.join(dir, `remote-${ports[0]}.json`), '{hỏng');
+  const d = await daemon(home, ['--pair'], ports); await until(() => d.out.includes('Chưa có đường dẫn ghép: remote-off'), 'chưa bật'); const pc = await d.enter('main');
+  assert.deepEqual([pc.last().on, pc.last().devices, fs.readdirSync(dir).some(f => f.startsWith(`remote-${ports[0]}.json.hong-`))], [false, [], true]);
   d.child.kill('SIGKILL'); await d.gone;
   const e = await daemon(home, ['--remote-https', TS + '/', '--pair']); await until(() => e.out.includes('#'), 'đường dẫn ghép');
   const url = /https:\S+/.exec(e.out)[0]; assert.match(url, /^https:\/\/mac\.tail1234\.ts\.net\/#[\w-]{22}$/);

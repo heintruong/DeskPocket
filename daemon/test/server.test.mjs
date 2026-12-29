@@ -191,12 +191,12 @@ test('nhiều trang: mỗi trang một `page`; tin về bàn tới mọi trang, 
   a.res.destroy(); for (let i = 0; i < 100 && (await post({ t: 'acct-list', req: 1 }, { 'dp-page': a.page })).code !== 409; i++) await new Promise(r => setTimeout(r, 5));
   assert.equal((await post({ t: 'acct-list', req: 1 }, { 'dp-page': a.page })).code, 409); assert.equal((await say(b, { t: 'acct-set', name: 'Cá nhân', color: 'peri' })).t, 'ok');
   assert.equal(seats(b), 1);
-  const more = []; for (let i = 0; i < 7; i++) more.push(await enter());
-  const ninth = await req('/events', { headers: { cookie } }); assert.equal(ninth.code, 503);
-  const why = await post({}, { 'dp-page': '' }); assert.deepEqual([why.code, JSON.parse(why.text).code], [409, 'pages-full'], 'trang bị từ chối hỏi được vì sao');
-  assert.equal((await say(b, { t: 'acct-list' })).t, 'ok', 'tám trang đang mở không bị đụng tới');
-  more[0].res.destroy(); let in9; for (let i = 0; i < 100 && in9?.code !== 200; i++) { in9 = await req('/events', { headers: { cookie }, keep: true }); if (in9.code !== 200) { in9.res.resume(); await new Promise(r => setTimeout(r, 5)); } }
-  assert.equal(in9.code, 200); for (const p of [b, in9, ...more]) p.res.destroy();
+  const more = []; for (let i = 0; i < 4; i++) more.push(await enter());
+  const sixth = await req('/events', { headers: { cookie }, keep: true }); sixth.res.destroy(); assert.equal(sixth.code, 503);
+  const why = await post({}, { 'dp-page': '' }); assert.deepEqual([why.code, JSON.parse(why.text)], [409, { t: 'err', req: null, message: 'pages-full', code: 'pages-full', max: 5 }], 'trang bị từ chối hỏi được vì sao');
+  assert.equal((await say(b, { t: 'acct-list' })).t, 'ok', 'năm trang đang mở không bị đụng tới');
+  more[0].res.destroy(); let in6; for (let i = 0; i < 100 && in6?.code !== 200; i++) { in6 = await req('/events', { headers: { cookie }, keep: true }); if (in6.code !== 200) { in6.res.resume(); await new Promise(r => setTimeout(r, 5)); } }
+  assert.equal(in6.code, 200); for (const p of [b, in6, ...more]) p.res.destroy();
   for (let i = 0; i < 100 && (await post({ t: 'acct-list', req: 1 }, { 'dp-page': b.page })).code !== 409; i++) await new Promise(r => setTimeout(r, 5));
   await alive();
 });
@@ -206,7 +206,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 18, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 19, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
   res.destroy();
   await new Promise(r => setTimeout(r, 50));

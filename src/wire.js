@@ -1,14 +1,15 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 18; // 17: nhiều trang cùng lúc, mọi `POST` mang header `dp-page` · 18: bố cục gửi từng phần, việc làm ở một trang tới mọi trang, Kết nối
+export const VERSION = 19; // 17: nhiều trang cùng lúc, mọi `POST` mang header `dp-page` · 18: bố cục gửi từng phần, việc làm ở một trang tới mọi trang, Kết nối; bản `main` cũng từng dùng 18 cho một giao thức khác · 19: `pages-full` có `max`, `port-denied`
 
 // Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
 // Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
-export const MAX_PAGES = 8, PAGE_CODES = ['pages-full', 'page-gone'];
+// `pages-full` có thêm `max`, trần đang chạm: `MAX_PAGES` là của cả bàn; `MAX_TABS` là của một thiết bị ở một cửa, vì trình duyệt chỉ mở 6 kết nối tới một địa chỉ, đủ 6 trang thì mọi `POST` treo.
+export const MAX_PAGES = 8, MAX_TABS = 5, PAGE_CODES = ['pages-full', 'page-gone'];
 
-// Thiết bị ghép được cùng lúc. Từ chối các tin `remote-…`: địa chỉ không nhận · mạng không mã hóa · cổng từ xa đang bận · tin tới từ cổng từ xa · đủ thiết bị · chưa bật, hoặc cửa chưa mở được
+// Thiết bị ghép được cùng lúc. Từ chối các tin `remote-…`: địa chỉ không nhận · mạng không mã hóa · cổng từ xa đang bận · hệ điều hành không cho mở cổng đó · tin tới từ cổng từ xa · đủ thiết bị · chưa bật, hoặc cửa chưa mở được
 // nên chưa có đường dẫn ghép · đã áp dụng nhưng không ghi được file, nên khởi động lại là mất.
-export const MAX_DEVICES = 5, REMOTE_CODES = ['remote-bad', 'remote-plain', 'remote-port', 'remote-local', 'remote-full', 'remote-off', 'remote-save'];
+export const MAX_DEVICES = 5, REMOTE_CODES = ['remote-bad', 'remote-plain', 'remote-port', 'remote-denied', 'remote-local', 'remote-full', 'remote-off', 'remote-save'];
 
 // UUID v4 cho mọi trang: `crypto.randomUUID` không có khi trang mở qua http ở địa chỉ khác localhost.
 export function uuid() {
@@ -47,7 +48,7 @@ export const FROM_DAEMON = {
   // `welcome` có thêm `page` (ở trên) và `auto`: hai công tắc {cmd, mcp} đang áp dụng, null khi chưa trang nào nói từ lúc bàn không có ai: trang này nói của nó (tin `auto`).
   // Hai trường đó không nằm trong bảng: gặp daemon bản cũ thì tin vẫn phải tới chỗ so `version`, để trang nói ra là lệch bản
   welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
-  // Kết nối, trong bản chụp và mỗi khi đổi. `state`: 'off' · 'on' · 'net-gone' (địa chỉ mạng không còn trên máy) · 'port-busy' (cổng từ xa bị chiếm); hai trạng thái sau thì daemon tự thử lại.
+  // Kết nối, trong bản chụp và mỗi khi đổi. `state`: 'off' · 'on' · 'net-gone' (địa chỉ mạng không còn trên máy) · 'port-busy' (cổng từ xa bị chiếm) · 'port-denied' (hệ điều hành không cho mở cổng đó); ba trạng thái sau thì daemon tự thử lại.
   // `devices`: [{id, name, at, seen, live}], `at` lúc ghép, `seen` lần cuối thấy (ms), `live` đang mở bàn. `side`: 'local' hoặc 'remote', trang này vào bằng cổng nào
   remote: ['on', 'addr', 'https', 'port', 'state', 'devices', 'side'],
   pages: ['n'], // số trang đang mở, cả ở máy lẫn từ thiết bị khác; mỗi khi một trang vào hay rời

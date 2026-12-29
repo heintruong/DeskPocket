@@ -33,7 +33,7 @@ const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền 
 const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
 const CF = { model: 'opus', effort: 'low', mode: 'ask', folder: null }; // cấu hình mà daemon giữ cho card
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const ME = 'trang-này', welcome = f => got('welcome', { version: 18, page: ME, accounts: two, auto: null, ...f });
+const ME = 'trang-này', welcome = f => got('welcome', { version: 19, page: ME, accounts: two, auto: null, ...f });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
@@ -460,7 +460,8 @@ code = 404; es.readyState = 2; await es.onerror(); again();
 assert.ok(!seen.includes(null) && st.connected === false);
 // đủ số trang: nói rõ vì sao, và vẫn tự thử lại
 code = 409; reply = () => ({ t: 'err', req: null, message: 'pages-full', code: 'pages-full' }); again = null; es.readyState = 2; await es.onerror();
-assert.match(st.note, /Đã đủ 8 nơi đang mở bàn này/); assert.ok(again); again(); assert.ok(!seen.includes(null)); welcome(); assert.ok(st.connected); reply = ok;
+assert.match(st.note, /Đã đủ 8 nơi đang mở bàn này/);
+reply = () => ({ t: 'err', req: null, message: 'pages-full', code: 'pages-full', max: 5 }); es.readyState = 2; await es.onerror(); assert.match(st.note, /Thiết bị này đang mở đủ 5 trang/); assert.ok(again); again(); assert.ok(!seen.includes(null)); welcome(); assert.ok(st.connected); reply = ok;
 
 // Kết nối: tin `remote` tới giao diện, ai đăng ký sau vẫn thấy tin gần nhất; các lệnh; bị từ chối thì có lời và mã; bản mock cùng hợp đồng
 {

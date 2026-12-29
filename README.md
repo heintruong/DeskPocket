@@ -93,7 +93,7 @@ DeskPocket opens itself only inside a private, encrypted network such as [Tailsc
 2. In DeskPocket, open **Cài đặt → Kết nối** (Settings → Connection) and turn on the switch.
 3. Press **Thêm thiết bị** (Add device) and scan the code with the phone's camera. A code works once, for 5 minutes.
 
-HTTPS is optional; the same page explains how to add it. While the switch is on, running work continues even with no page open.
+HTTPS is optional; the same page explains how to add it. Point the proxy at the port shown on that page, never at DeskPocket's main port (5180): the main port does not ask for a device key. While the switch is on, running work continues even with no page open.
 
 > [!WARNING]
 > A device you add can do everything you can do at this computer, including running commands. Add only your own devices, and remove a lost one on the same page.

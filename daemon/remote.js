@@ -41,21 +41,24 @@ export function httpsOf(s) {
 export const deviceName = (s) => [...oneLine(typeof s === 'string' ? s : '')].slice(0, 40).join('').trim() || 'Thiết bị';
 
 /**
- * @typedef {{id: string, name: string, hash: string, at: number, seen: number}} Device `hash`: SHA-256 của khóa; khóa chỉ nằm ở thiết bị · `at`: lúc ghép · `seen`: lần cuối nối vào
+ * @typedef {{id: string, name: string, hash: string, from: string|null, at: number, seen: number}} Device `hash`: SHA-256 của khóa; khóa chỉ nằm ở thiết bị · `from`: địa chỉ của thiết bị lúc ghép ở cửa http, khóa chỉ dùng được
+ *   từ đó; null khi ghép ở cửa HTTPS, và khóa đó chỉ dùng được ở cửa HTTPS · `at`: lúc ghép · `seen`: lần cuối nối vào
  * @typedef {{ok: boolean, code?: string, message?: string, list?: any[], url?: string, until?: number}} Reply
  */
 /** @param {any} d @returns {d is Device} */
-const isDevice = (d) => typeof d?.id === 'string' && !!d.id && typeof d.name === 'string' && typeof d.hash === 'string' && /^[0-9a-f]{64}$/.test(d.hash) && Number.isFinite(d.at) && Number.isFinite(d.seen);
+const isDevice = (d) => typeof d?.id === 'string' && !!d.id && typeof d.name === 'string' && typeof d.hash === 'string' && /^[0-9a-f]{64}$/.test(d.hash) && (d.from === null || typeof d.from === 'string') && Number.isFinite(d.at) && Number.isFinite(d.seen);
 /** @param {string} code @returns {Reply} */
 const no = (code) => ({ ok: false, code, message: code });
 
 /**
- * @param {{store: {read: Function, write: Function}, port: number, emit: (msg: any) => void, link: (on: boolean) => void,
+ * @param {{store: {read: Function, write: Function}, port: number, main: number, emit: (msg: any) => void, link: (on: boolean) => void,
  *   listen: (url: string, host: string) => Promise<() => Promise<void>>, nets?: () => ReturnType<typeof netsOf>, now?: () => number, every?: number}} o
+ * `port`: cổng từ xa · `main`: cổng chính. Mỗi cổng chính một file `remote-<cổng>.json`: hai daemon chung một file thì ghi đè nhau, thiết bị vừa gỡ ở bên này sống lại từ bên kia
  * `listen`: mở một cửa ở `host`:<cổng từ xa> cho địa chỉ `url`, trả hàm đóng cửa và mọi kết nối của nó · `link`: công tắc đang bật hay tắt · `every`: nhịp xem lại mạng, ms
  */
-export function createRemote({ store, port, emit, link, listen, nets = () => netsOf(os.networkInterfaces()), now = Date.now, every = 30_000 }) {
-  let on = false, shut = false, state = 'off';
+export function createRemote({ store, port, main, emit, link, listen, nets = () => netsOf(os.networkInterfaces()), now = Date.now, every = 30_000 }) {
+  const key = `remote-${main}`;
+  let on = false, shut = false, stopped = false, state = 'off';
   /** @type {string|null} */ let addr = null;
   /** @type {string|null} */ let https = null;
   /** @type {Device[]} */ let devices = [];
@@ -68,13 +71,13 @@ export function createRemote({ store, port, emit, link, listen, nets = () => net
 
   const direct = () => addr && `http://${addr}:${port}`;
   const live = (/** @type {string} */ id) => [...held.values()].some((h) => h.id === id && h.live);
-  const view = () => ({ t: 'remote', on, addr, https, port, state, devices: devices.map(({ hash, ...d }) => ({ ...d, live: live(d.id) })) });
+  const view = () => ({ t: 'remote', on, addr, https, port, state, devices: devices.map(({ hash, from, ...d }) => ({ ...d, live: live(d.id) })) });
   const tell = () => emit(view());
   /** Quá 90 ngày thì thôi: `Max-Age` của cookie chỉ là lời dặn cho trình duyệt. */
   const fresh = () => (devices = devices.filter((d) => now() - d.at < DEVICE_LIFE));
   /** @returns {Promise<Reply>} */
   const save = async () => {
-    try { if (shut) throw new Error('remote.json không đọc được nên không ghi đè'); await store.write('remote', { on, addr, https, devices }); return { ok: true }; }
+    try { if (shut) throw new Error(`${key}.json không đọc được nên không ghi đè`); await store.write(key, { on, addr, https, devices }); return { ok: true }; }
     catch (e) { console.error('Chưa lưu được cài đặt Kết nối:', /** @type {any} */ (e).code ?? /** @type {any} */ (e).message); return no('remote-save'); }
   };
 
@@ -86,8 +89,9 @@ export function createRemote({ store, port, emit, link, listen, nets = () => net
     if (on && https) want.push([https, '127.0.0.1']);
     let next = !on ? 'off' : addr && !there ? 'net-gone' : 'on';
     for (const [url, close] of doors) if (!want.some((w) => w[0] === url)) { doors.delete(url); await close(); }
-    for (const [url, host] of want) if (!doors.has(url)) {
-      try { doors.set(url, await listen(url, host)); } catch (e) { next = /** @type {any} */ (e).code === 'EADDRNOTAVAIL' ? 'net-gone' : 'port-busy'; }
+    for (const [url, host] of want) if (!stopped && !doors.has(url)) {
+      try { const close = await listen(url, host); if (stopped) await close(); else doors.set(url, close); }
+      catch (e) { next = /** @type {Record<string, string>} */ ({ EADDRNOTAVAIL: 'net-gone', EACCES: 'port-denied' })[/** @type {any} */ (e).code] ?? 'port-busy'; } // EACCES: Windows giữ sẵn vài dải cổng (Hyper-V, WSL), không chương trình nào mở được
     }
     state = next;
   }
@@ -106,7 +110,7 @@ export function createRemote({ store, port, emit, link, listen, nets = () => net
     }
     await sync();
     if (on && state !== 'on') { // không mở được: về lại như trước
-      const why = state === 'net-gone' ? 'remote-bad' : 'remote-port';
+      const why = state === 'net-gone' ? 'remote-bad' : state === 'port-denied' ? 'remote-denied' : 'remote-port';
       ({ on, addr, https } = was); await sync(); tell();
       return no(why);
     }
@@ -138,21 +142,24 @@ export function createRemote({ store, port, emit, link, listen, nets = () => net
         return save();
       },
     },
-    /** Đổi mã ghép lấy khóa thiết bị; null khi mã sai, hết hạn, đã dùng. @param {unknown} raw @param {unknown} name */
-    claim(raw, name) {
+    /**
+     * Đổi mã ghép lấy khóa thiết bị; null khi mã sai, hết hạn, đã dùng. Khóa chỉ được đưa ra sau khi thiết bị đã nằm trên đĩa: không thì daemon chết đúng lúc đó, điện thoại cầm một khóa không ai biết.
+     * Không ghi được (đĩa đầy) thì vẫn đưa, như mọi việc khác của Kết nối: dùng được tới khi daemon chạy lại. @param {unknown} raw @param {unknown} name @param {string|null} from xem `Device`
+     */
+    async claim(raw, name, from) {
       if (typeof raw !== 'string' || !code || now() >= code.until || !same(code.hash, sha(raw))) return null;
       code = null;
-      const key = randomBytes(32).toString('hex');
-      devices.push({ id: randomUUID(), name: deviceName(name), hash: sha(key), at: now(), seen: now() });
-      tell(); save();
-      return key;
+      const dpd = randomBytes(32).toString('hex');
+      devices.push({ id: randomUUID(), name: deviceName(name), hash: sha(dpd), from, at: now(), seen: now() });
+      tell(); await save();
+      return dpd;
     },
-    /** Thiết bị giữ khóa trong cookie `dpd`, null khi không có, sai, đã gỡ hoặc quá hạn. @param {string} [cookie] header `Cookie` */
-    device(cookie) {
-      const key = /(?:^|;\s*)dpd=([^;]*)/.exec(cookie ?? '')?.[1];
-      if (!key) return null;
-      const hash = sha(key);
-      return fresh().find((d) => same(d.hash, hash)) ?? null;
+    /** Thiết bị giữ khóa trong cookie `dpd`, null khi không có, sai, đã gỡ, quá hạn, hoặc không tới từ chỗ nó đã ghép. @param {string|undefined} cookie header `Cookie` @param {string|null} from xem `Device` */
+    device(cookie, from) {
+      const dpd = /(?:^|;\s*)dpd=([^;]*)/.exec(cookie ?? '')?.[1];
+      if (!dpd) return null;
+      const hash = sha(dpd);
+      return fresh().find((d) => same(d.hash, hash) && d.from === from) ?? null;
     },
     /** Một yêu cầu của thiết bị `d` bắt đầu chạy; gỡ thiết bị thì nó bị cắt. @param {Device} d @param {import('node:http').ServerResponse} res @param {boolean} isLive là `/events` */
     hold(d, res, isLive) {
@@ -163,14 +170,15 @@ export function createRemote({ store, port, emit, link, listen, nets = () => net
     },
     /** Đọc file lưu rồi mở lại như lần trước. File hỏng hay dòng sai kiểu thì bỏ: mất thiết bị chỉ là phải ghép lại. */
     start: () => queue(async () => {
-      const { doc } = await store.read('remote').catch(() => { shut = true; return { doc: null }; });
-      devices = (Array.isArray(doc?.devices) ? doc.devices : []).filter(isDevice).slice(0, MAX_DEVICES).map((/** @type {Device} */ d) => ({ id: d.id, name: deviceName(d.name), hash: d.hash, at: d.at, seen: d.seen }));
+      const { doc } = await store.read(key).catch(() => { shut = true; return { doc: null }; });
+      devices = (Array.isArray(doc?.devices) ? doc.devices : []).filter(isDevice).slice(0, MAX_DEVICES).map((/** @type {Device} */ d) => ({ id: d.id, name: deviceName(d.name), hash: d.hash, from: d.from, at: d.at, seen: d.seen }));
       addr = typeof doc?.addr === 'string' ? doc.addr : null;
       https = httpsOf(doc?.https);
       on = doc?.on === true && !!(addr || https);
       link(on);
       await sync(); tell();
     }),
-    stop: () => { clearInterval(again); return queue(async () => { for (const close of doors.values()) await close(); doors.clear(); }); },
+    /** Daemon đang tắt: đóng mọi cửa cùng lúc, không chờ việc đang xếp hàng. Cửa đang mở dở thì `sync` đóng lại ngay. */
+    stop() { stopped = true; clearInterval(again); const all = [...doors.values()]; doors.clear(); return Promise.all(all.map((close) => close())); },
   };
 }

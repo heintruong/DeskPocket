@@ -1,5 +1,5 @@
 // Nhiều trang cùng lúc (docs/ARCHITECTURE.md mục 6): bảng "Khi nào dừng" và bản chụp cho trang vào sau. `createPages` và `createAccounts` thật, `query` giả, thư mục nhà tạm.
-// Các dòng về HTTP (409 khi `dp-page` sai hay trang đã rời, 503 cho trang thứ 9) nằm ở server.test.mjs.
+// Các dòng về HTTP (409 khi `dp-page` sai hay trang đã rời, 503 cho trang thứ 6 ở cổng chính) nằm ở server.test.mjs, về cửa từ xa ở remote.test.mjs.
 import '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +9,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createAccounts } from '../accounts.js';
 import { createPages } from '../pages.js';
-import { MAX_PAGES } from '../../src/wire.js';
+import { EventEmitter } from 'node:events';
+import { createRemote } from '../remote.js';
+import { MAX_PAGES, MAX_TABS } from '../../src/wire.js';
 import { readCard } from '../../src/record.js';
 
 process.setMaxListeners(0);
@@ -37,8 +39,8 @@ function world(script) {
   a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, emit: pages.emit });
   const s = a.of('claude');
   /** Như `events` của daemon/server.js. */
-  const enter = async () => {
-    const got = [], id = pages.join(m => got.push(structuredClone(m))); if (!id) return null;
+  const enter = async (who = 'local') => {
+    const got = [], id = pages.join(m => got.push(structuredClone(m)), who); if (!id) return null;
     const p = { id, got, auto: a.auto(), leave: () => pages.leave(id), all: (t, f = () => true) => got.filter(m => m.t === t && f(m)), last: t => got.findLast(m => m.t === t),
       card: (c = 'd1') => got.findLast(m => m.t === 'restore' && m.id === c)?.data, status: (c = 'd1') => got.findLast(m => m.t === 'update' && m.card === c && m.patch.status)?.patch.status };
     await a.play(id); return p;
@@ -100,6 +102,39 @@ test('tắt daemon: dừng và giữ, quyết định bị từ chối, dù Kế
   assert.match((await p.s.answer({ ask: x.last('ask').ask, value: true })).message, /không còn/);
 });
 
+test('tắt daemon: từ lúc đó không trang nào vào thêm hay giao thêm được việc; trang đang mở vẫn nhận tin tới cuối', async () => {
+  const w = world(slow), a = await w.enter(); assert.ok(w.pages.has(a.id, 'local')); w.pages.shut();
+  assert.deepEqual([w.pages.has(a.id, 'local'), await w.enter(), w.pages.full('local')], [false, null, 0]); w.pages.emit({ t: 'x' }); assert.ok(a.last('x'));
+});
+
+/** Kết nối thật nối vào `w` như daemon/server.js, cửa giả. `shutting`: chờ nó rồi cửa mới đóng xong. */
+async function linked(w, o = {}) {
+  const addr = '100.101.102.103', remote = createRemote({ port: 2, main: 1, store: { read: async () => ({ doc: null }), write: async () => {} }, emit: w.pages.emit, nets: () => [{ addr, name: 'Tailscale', kind: 'private' }],
+    link: on => w.a.link(on, !w.pages.size()), listen: async () => async () => { await o.shutting; } });
+  await remote.start(); await remote.set({ on: true, addr }); return remote;
+}
+
+test('tắt Kết nối đúng lúc trang cuối cùng rời: việc đang chạy vẫn dừng và giữ, không chạy tiếp khi không ai xem', async () => {
+  let shutDoor; const o = { shutting: new Promise(r => { shutDoor = r; }) }, w = world(slow), remote = await linked(w, o), a = await w.enter();
+  await w.ask(a); await until(() => streamed(a), 'chữ'); const off = remote.set({ on: false }); await new Promise(r => setTimeout(r, 5));
+  a.leave(); assert.equal(w.stopped(), 0, 'cửa còn đang đóng: công tắc chưa tắt'); shutDoor(); assert.equal((await off).ok, true); await w.a.idle(); assert.equal(w.stopped(), 1);
+  const b = await w.enter(); assert.deepEqual([b.card().status, b.card().halted], ['stopped', true]);
+  // còn trang đang xem thì tắt không đụng tới việc
+  const v = world(slow), r2 = await linked(v), x = await v.enter(); await v.ask(x); await until(() => streamed(x), 'chữ'); await r2.set({ on: false }); assert.equal(v.stopped(), 0); v.go(); await until(() => x.status() === 'done', 'xong');
+});
+
+test('gỡ thiết bị khi lượt của nó đang chạy: nó rời ngay, lượt chạy tiếp và trang trên máy trả lời được; không còn trang nào thì vẫn chạy vì Kết nối đang bật', async () => {
+  for (const seen of [true, false]) {
+    const w = world(async function* (o, text, gate) { yield init(); yield chars('…'); await gate(); yield* perm(o); }), remote = await linked(w), pc = seen && await w.enter();
+    const d = remote.device(`dpd=${await remote.claim(remote.pair().url.split('#')[1], 'iPhone', 'x')}`, 'x'), far = await w.enter('direct ' + d.id);
+    const res = Object.assign(new EventEmitter(), { destroy() { this.emit('close'); } }); res.on('close', far.leave); remote.hold(d, res, true);
+    await w.ask(far); await until(() => streamed(far), 'chữ'); await remote.handle['remote-drop']({ device: d.id });
+    assert.deepEqual([w.pages.has(far.id, 'direct ' + d.id), w.stopped(), w.s.busy()], [false, 0, true]); w.go(); await new Promise(r => setTimeout(r, 30));
+    const p = pc || await w.enter(); await until(() => p.last('ask'), 'xin quyền'); assert.equal(far.last('ask'), undefined, 'thiết bị đã gỡ không nhận gì nữa');
+    await w.s.answer({ ask: p.last('ask').ask, value: true, note: 'ok' }); await until(() => p.status() === 'done', 'xong');
+  }
+});
+
 test('không còn trang nào: `auto` về tắt, dù Kết nối bật hay tắt; còn trang thì giữ, và trang vào sau biết nó đang thế nào', async () => {
   for (const link of [false, true]) {
     const w = world(perm); w.a.link(link); const a = await w.enter(); assert.equal(a.auto, null, 'chưa trang nào nói');
@@ -152,9 +187,16 @@ test('câu Claude chưa đọc lúc trang cuối cùng rời: trang vào sau nh�
 });
 
 test('đủ chỗ: trang thứ 9 không vào được, tám trang kia không bị đụng tới', async () => {
-  const w = world(slow), all = []; for (let i = 0; i < MAX_PAGES; i++) all.push(await w.enter());
-  assert.deepEqual([MAX_PAGES, await w.enter(), new Set(all.map(p => p.id)).size], [8, null, 8]); await w.ask(all[0]); await until(() => all.every(p => streamed(p) === 'một '), 'mọi trang cùng nhận');
+  const w = world(slow), all = []; for (let i = 0; i < MAX_PAGES; i++) all.push(await w.enter('máy ' + i));
+  assert.deepEqual([MAX_PAGES, await w.enter(), w.pages.full('local'), new Set(all.map(p => p.id)).size], [8, null, 8, 8]); await w.ask(all[0]); await until(() => all.every(p => streamed(p) === 'một '), 'mọi trang cùng nhận');
   all[3].leave(); assert.equal(w.stopped(), 0); assert.ok(await w.enter()); w.a.disconnectAll(); await w.a.idle();
+});
+
+test('một thiết bị ở một cửa mở tối đa 5 trang: trình duyệt chỉ có 6 kết nối tới một địa chỉ; nơi khác vẫn vào được; mã trang chỉ đúng với nơi đã mở nó', async () => {
+  const w = world(slow), mine = []; for (let i = 0; i < MAX_TABS; i++) mine.push(await w.enter());
+  assert.deepEqual([MAX_TABS, await w.enter(), w.pages.full('local'), w.pages.full('direct a')], [5, null, 5, 0]);
+  const far = await w.enter('direct a'); assert.deepEqual([w.pages.has(far.id, 'direct a'), w.pages.has(far.id, 'direct b'), w.pages.has(far.id, 'local'), w.pages.has(mine[0].id, 'direct a'), w.pages.has('lạ', 'local'), w.pages.has(undefined, undefined)], [true, false, false, false, false, false]);
+  mine[0].leave(); assert.equal(w.pages.full('local'), 0); assert.ok(await w.enter());
 });
 
 /* ---------- Đồng bộ giữa các trang: hai bảng phần B của docs/plans/2026-12-29-dien-thoai.md ---------- */

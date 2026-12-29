@@ -69,6 +69,7 @@ export function createRemotePage({ remote, toast, changed }) {
     if (!link.on) return nothing;
     const [color, text] = link.state === 'net-gone' ? ['butter', 'Không thấy mạng đã chọn trên máy này. Mở lại Tailscale thì DeskPocket tự nối lại, hoặc chọn mạng khác.']
       : link.state === 'port-busy' ? ['rose', `Cổng ${link.port} đang bị chương trình khác dùng. Tắt chương trình đó thì DeskPocket tự mở lại.`]
+      : link.state === 'port-denied' ? ['rose', `Hệ điều hành không cho mở cổng ${link.port}. Chạy DeskPocket với --remote-port và một số khác.`]
       : ['mint', html`Đang mở ở <code>${[link.addr && `http://${link.addr}:${link.port}`, link.https].filter(Boolean).join(' · ')}</code>`];
     return html`<p class="astat" role="status" style=${`--c:var(--${color})`}>${text}</p>`;
   };
@@ -122,6 +123,7 @@ export function createRemotePage({ remote, toast, changed }) {
         <input id="s-https" aria-describedby="s-https-d" placeholder="https://" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" .value=${typed ?? link.https ?? ''} ?disabled=${busy}
           @input=${e => { typed = e.target.value; }} @change=${() => { if (link.on && (httpsOf(typed ?? '').https !== link.https || httpsOf(typed ?? '').error)) apply({}); }}></div>
       <details class="guide"><summary><b>Cách thêm HTTPS</b></summary>
+        <p class="hint warn">Luôn trỏ vào đúng cổng <code>${link.port}</code> như dưới đây. Không bao giờ trỏ proxy vào cổng chính <code>${location.port}</code>: cổng đó không hỏi khóa thiết bị.</p>
         <h4>Với Tailscale, 2 bước</h4>
         <ol><li>Chạy lệnh này trên máy này. Nếu Tailscale chưa bật HTTPS, lệnh in ra một đường dẫn để bật.${cmd(`tailscale serve --bg ${link.port}`)}</li>
           <li>Dán địa chỉ <code>https://tên-máy.tên-mạng.ts.net</code> mà lệnh in ra vào ô ở trên.</li></ol>
