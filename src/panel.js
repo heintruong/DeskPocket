@@ -1,6 +1,6 @@
 // Settings (gear icon): a <dialog> with a list of pages: the account of the desk on show, look, permissions, browser, notifications, characters.
 import { settings, set, onChange, themes, theme, styles, packs, PACKS, pack, roster, setRoster } from './look.js';
-import { settingsHtml, row } from './desks.js';
+import { settingsHtml, usageHtml, row } from './desks.js';
 import { CFG, RISK } from './controls.js';
 import { mount } from './sprite.js';
 import { characterProblems } from './validate.js';
@@ -25,7 +25,7 @@ let refused = false; // you switched it on and closed the browser's question
 const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', chars: 'Nhân vật' };
 let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
-let shown, rest, asking = false, busy = false;
+let shown, rest, usage, asking = false, busy = false;
 
 const SWITCH = { // the switches, by data-sw
   pin: on => set({ autoPin: on }), chars: on => set({ showChars: on }), notify: setNotify,
@@ -121,7 +121,9 @@ function renderAcct() {
   t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode] });
   const first = t.content.firstElementChild; // the row of the name
   if (!inp) pane.append(first); else { first.remove(); if (inp !== document.activeElement) inp.value = a.name; }
-  if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); }
+  if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); usage = null; }
+  const use = usageHtml(a, Date.now()); // on its own: it changes after every turn, and must not close a menu that is open on this page
+  if (use !== usage) pane.querySelector('.usage').innerHTML = usage = use;
   lock();
 }
 /** The switch is on only when the browser agrees; it is asked here, on your click, and nowhere else: from the switch, or from the offer on the desk

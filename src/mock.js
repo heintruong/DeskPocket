@@ -98,12 +98,15 @@ const lastSaid = new WeakMap(); // card → its last {id, text, cfg} (Retry)
 const MODELS = [['opus', 'Opus 5.6'], ['sonnet', 'Sonnet 5.6'], ['fable', 'Fable 5.2'], ['haiku', 'Haiku 5.5']].map(([id, name]) => ({ id, name }));
 const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
 const acct = (id, name, color, more) => ({ id, name, color, main: id === 'claude', auth: false, email: null, plan: null, models: MODELS, folders: [], login: null, error: null, limits: null, ...more });
+// mức dùng mẫu: mỗi khung [kind, phần trăm, đặt lại sau mấy giờ, tên model]. Ba tài khoản cho đủ mọi dáng của tab: bình thường, gần hết (Worker, sau khi đăng nhập), đã hết (Personal, mở bằng +)
+const used = (...w) => ({ at: Date.now(), windows: w.map(([kind, used, h, name = null]) => ({ kind, name, used, resets: Date.now() + h * 3600_000, hit: used >= 100 })) });
 let accts = [
-  acct('claude', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'] }),
+  acct('claude', 'Cá nhân', 'peri', { auth: true, email: 'ban@example.com', plan: 'Claude Max', folders: ['~/Projects/deskpocket', '~/Projects/website', '~/Documents/ghi-chu'],
+    limits: used(['five_hour', 42, 3], ['seven_day', 61, 60], ['model', 30, 60, 'Opus']) }),
   acct('claude-worker', 'Worker', 'mint', { folders: ['~/Projects/website'] }),
 ];
 // the pretend disk: instances that are not open as a tab, with the sign-in each one keeps (a closed tab comes back as it was)
-const disk = new Map([['claude-personal', { auth: true, email: 'personal@example.com', plan: 'Claude Pro' }], ['claude-work', {}]]);
+const disk = new Map([['claude-personal', { auth: true, email: 'personal@example.com', plan: 'Claude Pro', limits: used(['five_hour', 100, 2], ['seven_day', 57, 90]) }], ['claude-work', {}]]);
 const logins = new Map(); // account id → timer of the pretend sign-in
 let tell = () => {};
 const publish = () => tell(accts.map(a => ({ ...a })));
@@ -138,14 +141,15 @@ const desks = {
     Object.assign(a, { login: kind, error: null });
     logins.set(a.id, setTimeout(() => { // the real one waits for the sign-in page in the browser
       stopLogin(a);
-      Object.assign(a, { auth: true, email: `${a.id.slice(7) || 'ban'}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro' });
+      Object.assign(a, { auth: true, email: `${a.id.slice(7) || 'ban'}@example.com`, plan: kind === 'console' ? 'API key' : 'Claude Pro',
+        limits: kind === 'console' ? used() : used(['five_hour', 82, 1.5], ['seven_day', 48, 90]) });
       publish();
     }, 2000));
   }),
   cancel: on(stopLogin),
   remove: on(a => { // closes the tab; the instance keeps its sign-in. ponytail: the daemon also refuses while a card runs
     if (accts.length < 2) throw new Error('Đây là tab cuối cùng nên chưa đóng được.');
-    stopLogin(a); accts = accts.filter(x => x !== a); disk.set(a.id, { auth: a.auth, email: a.email, plan: a.plan });
+    stopLogin(a); accts = accts.filter(x => x !== a); disk.set(a.id, { auth: a.auth, email: a.email, plan: a.plan, limits: a.limits });
   }),
   check: on(() => {}),
 };

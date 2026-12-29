@@ -21,7 +21,9 @@ export const FROM_UI = {
 };
 
 // Một phần tử của `accounts`: {id, name, color, main, agent: máy có Claude Code để chạy không, auth: true|false|null (đang hỏi lần đầu), email, plan, models: [{id, name}],
-// folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
+// folders, limits, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
+// `limits`: mức dùng gói. null: chưa biết · {at: lúc đo (ms), windows: [{kind: 'five_hour'|'seven_day'|'model' (tuần, riêng một model)|'other', name: tên model hoặc null,
+// used: 0…100, resets: lúc đặt lại (ms) hoặc null, hit: đã hết}]}; `windows` trống: Claude không báo giới hạn gói cho tài khoản này. Lời và ngưỡng: `usageOf` của src/desks.js.
 // Mỗi lần trang nối vào, và khi một tab vừa mở: mỗi tab một `desk` rồi một `restore` cho mỗi card đã lưu, cha trước con. Trang gỡ card cũ của bàn khi có
 // `desk`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu; `code` (tùy chọn): 'folder-gone', 'folder-own' khi card chỉ còn để xem.
 // `restore.at` (tùy chọn): chỗ của card, khi nó vừa được mở lại từ kho "Đã đóng" (lúc dựng cả bàn thì chỗ nằm trong `desk.view`).
@@ -37,7 +39,7 @@ export const FROM_DAEMON = {
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], usage: ['card', 'context'],
-  status: ['acct', 'auth', 'limits', 'queue'], desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],
+  desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'], bye: ['reason'],
 };
 
 // File đính kèm: `POST /blob`, thân là byte thô, header `dp-acct` (id tab) và `dp-name` (tên file, encodeURIComponent) → {id, kind, size}.

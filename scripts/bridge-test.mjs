@@ -29,7 +29,8 @@ const { backend } = await import('../src/bridge.js');
 let st; backend.onStatus(s => { st = s; });
 let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
-const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
+const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], limits: null, login: null, error: null, ...o });
+const USED = { at: 1, windows: [{ kind: 'five_hour', name: null, used: 42, resets: 2, hit: false }] };
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
 const welcome = () => got('welcome', { version: 16, accounts: two });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
@@ -224,17 +225,21 @@ assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, sent.at(-1).ask, sent.at(-1).
 r.answer(false); await tick();
 assert.deepEqual([sent.at(-1).acct, sent.at(-1).ask, sent.at(-1).value], ['claude', 'a1', false]);
 
-// giới hạn theo tài khoản; `status` không còn đụng tới trạng thái kết nối
-got('status', { acct: 'claude', auth: null, limits: { status: 'rejected' }, queue: null });
-assert.deepEqual([dl.map(a => a.limits), st.note], [[{ status: 'rejected' }, null], 'Đã nối với DeskPocket']);
+// mức dùng đi theo tài khoản trong `accounts`, không đụng tới trạng thái kết nối
+two[0].limits = USED; got('accounts', { list: two });
+assert.deepEqual([dl.map(a => a.limits), st.note], [[USED, null], 'Đã nối với DeskPocket']);
 
 // vừa trả lời được ở tab còn ghi chưa đăng nhập: nhờ daemon hỏi lại đúng tài khoản đó, một lần
 sent = [];
 got('update', { card: 'd2', patch: { status: 'done', body: 'x' } });
 got('update', { card: W, patch: { status: 'done', body: 'x' } }); got('update', { card: W, patch: { body: 'y' } }); await tick();
 assert.deepEqual(sent.map(m => [m.t, m.acct]), [['acct-check', B]]);
+// danh sách gửi lại vì mức dùng vừa đo, đăng nhập không đổi: không hỏi lại lần nữa; đăng nhập đổi thì lần sau lại được hỏi
+const off = o => got('accounts', { list: [two[0], { ...two[1], ...o }] }), say = async () => { got('update', { card: W, patch: { body: 'z' } }); await tick(); return sent.length; };
+off({ limits: USED }); assert.equal(await say(), 1);
+off({ auth: true }); assert.equal(await say(), 1); off({ auth: false }); assert.equal(await say(), 2);
 got('accounts', { list: [two[0], acct(B)] });
-assert.deepEqual(dl.map(a => [a.auth, a.limits]), [[true, { status: 'rejected' }], [true, null]]);
+assert.deepEqual(dl.map(a => [a.auth, a.limits]), [[true, USED], [true, null]]);
 
 // thêm tab: id lấy từ `ok`, chỉ xong khi danh sách đã có nó, dù `accounts` tới sau hay tới trước `ok`
 let added = null;
@@ -274,7 +279,7 @@ reply = m => ({ t: 'ok', req: m.req, id: 'claude-f' });
 const hung = assert.rejects(backend.desks.add('claude-f'), /Mất kết nối/); await tick(); // tab mới chưa kịp về danh sách thì đứt: không treo mãi
 sent = []; es.readyState = 0; es.onerror(); await tick();
 await hung;
-assert.deepEqual(dl.map(a => [a.id, a.limits]), [['claude', null], [B, null]], 'mất kết nối: tab còn đó, giới hạn thì xóa');
+assert.deepEqual(dl.map(a => [a.id, a.limits]), [['claude', USED], [B, null]], 'mất kết nối: tab và mức dùng còn đó');
 reply = ok;
 assert.deepEqual([st.connected, r.status, r.retry, /giữa chừng/.test(r.error), sent.length, r.queue, root.status], [false, 'error', false, true, 0, [], 'done']);
 assert.deepEqual([halt.status, halt.retry, halt.queue, halt.back], ['stopped', false, [], []], 'card đã dừng: vẫn là Đã dừng, không mời Tiếp tục, câu của nút không vào ô gõ');

@@ -34,7 +34,6 @@ const last = new WeakMap(); // trạng thái cuối daemon báo (card.status có
 const dirs = new Map();    // thư mục đang hỏi cho hộp chọn → hàm trả lời
 const lists = new Map();   // thư mục → danh sách file cho menu `@`
 let accts = null;          // tài khoản (mỗi tài khoản một tab, một bàn) như daemon báo; null: chưa nối lần nào
-const limits = new Map();  // id tài khoản → giới hạn dùng Claude daemon báo gần nhất
 const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó, mới nhất trước (daemon chỉ gửi lại danh sách khi tài khoản đổi)
 const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
 const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
@@ -60,9 +59,10 @@ function status(patch) {
   if (st.connected) st.note = 'Đã nối với DeskPocket'; // email, giới hạn, chưa đăng nhập: giao diện ghép từ tài khoản đang xem
   listener({ ...st });
 }
-const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, limits: limits.get(a.id) ?? null, saved: notes.get(a.id) ?? null, savedClosed: boxNotes.get(a.id) ?? null }))); };
+const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, saved: notes.get(a.id) ?? null, savedClosed: boxNotes.get(a.id) ?? null }))); };
 function setAccounts(list) {
-  accts = list; checked.clear();
+  for (const a of list) if (a.auth !== accts?.find(x => x.id === a.id)?.auth) checked.delete(a.id); // chỉ khi đăng nhập đổi: danh sách còn được gửi lại sau mỗi lần đo mức dùng
+  accts = list;
   const has = id => list.some(a => a.id === id);
   for (const [k, c] of byId) if (!has(c.desk)) { byId.delete(k); idOf.delete(c); } // tab đã bị xóa: daemon đã bỏ card của nó
   for (const m of [shown, looks, notes, read, shut, boxNotes, boxRead]) for (const id of [...m.keys()]) if (!has(id)) m.delete(id);
@@ -73,7 +73,7 @@ function setAccounts(list) {
 function lost(note, action = null, error = CUT, silent = false) { // silent: người dùng tự gây ra, không cần báo
   const cards = [...byId.values()], had = st.connected;
   byId = new Map(); idOf = new WeakMap(); lists.clear(); asked.clear(); // daemon bỏ mọi card khi đứt kết nối
-  limits.clear(); // danh sách tài khoản thì giữ: tab vẫn hiện
+  // danh sách tài khoản thì giữ: tab và mức dùng vẫn hiện
   for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
   adding.clear();
   status({ connected: false, note, action });
@@ -225,7 +225,6 @@ const ON = {
     es.close(); es = null; taken = true; // đóng ngay, không thì EventSource tự nối lại và giành kết nối của tab kia
     lost('DeskPocket đang mở ở tab khác', { label: 'Dùng ở tab này', run: () => connect() }, 'Đã dừng vì DeskPocket được mở ở tab khác.', true);
   },
-  status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
   // Bàn đã lưu: gỡ hết card đang có rồi dựng lại, nên nối lại bao nhiêu lần cũng không nhân đôi. Vừa đứt mạng thì chỗ sắp xếp và chữ đang gõ ở trang này mới hơn bản lưu
   desk(m) {
     const on = m.acct, own = shown.has(on) ? desk.layout(on) : null, kept = readView(m.view) ?? { cards: {}, notes: [] };
@@ -296,7 +295,7 @@ export const backend = {
   onFiles(fn) { onFiles = fn; },
   /** Tài khoản: mỗi tài khoản một tab, một bàn. Lệnh bị từ chối thì Promise bị từ chối kèm lý do. */
   desks: {
-    on(fn) { onDesks = fn; tell(); }, // fn(list) mỗi khi có gì đổi; mỗi phần tử như trong src/wire.js, thêm `limits`
+    on(fn) { onDesks = fn; tell(); }, // fn(list) mỗi khi có gì đổi; mỗi phần tử như trong src/wire.js, thêm `saved`, `savedClosed`
     /** Các instance Claude Code có trên máy mà chưa mở thành tab: ['claude', 'claude-worker'…]. */
     instances: async () => (await post({ t: 'acct-list' })).list ?? [],
     /** Mở tab cho instance `inst` (chưa có thì daemon tạo) → id của tab, khi nó đã có trong danh sách: `accounts` (SSE) có thể tới trước hoặc sau `ok` (POST). */

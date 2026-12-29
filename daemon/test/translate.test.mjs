@@ -72,16 +72,13 @@ test('auth-error: status error có /login', () => {
   assert.match(u.patch.error, /\/login/);
 });
 
-test('rate-limit: error có giờ, status limits', () => {
-  const { out } = run('rate-limit');
-  const d = new Date(1797933600 * 1000);
-  const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  assert.equal(last(out).patch.error, `Chạm giới hạn dùng Claude. Thử lại sau ${hm}.`);
-  assert.equal(last(out).patch.status, 'error');
-  const s = out.filter(m => m.t === 'status');
-  assert.equal(s.length, 1);
-  assert.equal(s[0].limits.status, 'rejected');
-  assert.equal(s[0].auth, null);
+test('rate-limit: error có giờ, khác ngày thì có cả ngày', () => {
+  const said = resetsAt => last(run(load('rate-limit').map(m => m.rate_limit_info ? { ...m, rate_limit_info: { ...m.rate_limit_info, resetsAt } } : m)).out).patch;
+  const now = new Date(), two = n => String(n).padStart(2, '0');
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 20), later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 7, 0);
+  assert.deepEqual([said(today / 1000).status, said(today / 1000).error], ['error', 'Chạm giới hạn dùng Claude. Thử lại sau 19:20.']);
+  for (const t of [today / 1000, later / 1000, undefined]) assert.doesNotMatch(said(t).error, /(tab|tài khoản|instance) khác|chuyển|còn trống|nâng gói|đổi sang/i, 'không gợi ý đổi tài khoản, như scripts/desks-test.mjs');
+  assert.equal(said(later / 1000).error, `Chạm giới hạn dùng Claude. Thử lại sau ${two(7)}:00 ngày ${later.getDate()}/${later.getMonth() + 1}.`);
 });
 
 test('rate-limit không có resetsAt', () => {
@@ -90,17 +87,6 @@ test('rate-limit không có resetsAt', () => {
     { type: 'result', subtype: 'success', is_error: true, result: 'x' },
   ]);
   assert.equal(last(out).patch.error, 'Chạm giới hạn dùng Claude. Thử lại sau.');
-});
-
-test('trở lại allowed sau cảnh báo, kể cả ở lượt sau: báo đúng một lần', () => {
-  const out = [], limitState = { sent: 'allowed' };
-  const turn = status => createTranslator({ card: 'c', emit: m => out.push(m), limitState }).feed({ type: 'rate_limit_event', rate_limit_info: { status } });
-  for (const s of ['allowed', 'rejected', 'rejected', 'allowed', 'allowed']) turn(s);
-  assert.deepEqual(out.map(m => m.limits.status), ['rejected', 'allowed']);
-});
-
-test('rate_limit_event allowed không phát status', () => {
-  assert.equal(run('chat').out.some(m => m.t === 'status'), false);
 });
 
 test('lỗi khác: error rút gọn', () => {
@@ -122,15 +108,21 @@ test('bỏ qua subagent, ghép nhiều khối chữ', () => {
   assert.equal(last(out).patch.summary, 'một');
 });
 
-test('allowed_warning: phát status, không đổi card sang lỗi; đổi giá trị thì gửi lại', () => {
-  const ev = (status, uuid) => ({ type: 'rate_limit_event', rate_limit_info: { status, resetsAt: 1797933600 }, uuid });
-  const { out } = run([ev('allowed_warning', 1), ev('allowed_warning', 2), ev('allowed', 3), ev('rejected', 4),
-    { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]);
-  const s = out.filter(m => m.t === 'status');
-  assert.deepEqual(s.map(m => m.limits.status), ['allowed_warning', 'allowed', 'rejected']);
-  const w = run([ev('allowed_warning', 1), { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]).out;
-  assert.equal(w.filter(m => m.t === 'status').length, 1);
-  assert.equal(last(w).patch.status, 'done');
+test('bị từ chối kèm lỗi của Claude: card là Lỗi, câu lỗi không thành câu trả lời, kể cả khi result ghi là thành công', () => {
+  for (const error of ['billing_error', 'rate_limit', 'unknown']) {
+    const { out } = run([{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', errorCode: 'credits_required' } },
+      { type: 'assistant', error, message: { content: [{ type: 'text', text: 'Credit balance is too low' }] }, parent_tool_use_id: null, uuid: 'a' },
+      { type: 'result', subtype: 'success', is_error: false, result: 'Credit balance is too low' }]);
+    assert.deepEqual([last(out).patch.status, last(out).patch.error, last(out).patch.body], ['error', 'Chạm giới hạn dùng Claude. Thử lại sau.', undefined]);
+  }
+});
+
+test('gần hết, hay bị từ chối giữa chừng mà vẫn trả lời xong: card xong, không phải lỗi', () => {
+  for (const status of ['allowed_warning', 'rejected']) {
+    const { out } = run([{ type: 'rate_limit_event', rate_limit_info: { status, resetsAt: 1797933600 }, uuid: 1 }, { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]);
+    assert.deepEqual([last(out).patch.status, last(out).patch.body], ['done', 'ok']);
+    assert.deepEqual(out.map(m => m.t), ['update'], 'mức dùng không đi theo card');
+  }
 });
 
 test('lastUuid: chỉ chữ hoặc tool mới là đã trả lời; kết quả tool sau đó thì tính', () => {
