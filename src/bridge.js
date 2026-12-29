@@ -178,12 +178,13 @@ const sendBig = (file, headers, tick) => new Promise((ok, no) => {
   x.onerror = no; x.send(file);
 });
 /** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
-async function to(card, msg) {
+async function to(card, msg, more) {
   const id = idOf.get(card);
   const why = backend.blocked(card);
   if (why) throw new Error(why);
-  await post({ ...msg, acct: card.desk, card: id });
+  await post({ ...msg, acct: card.desk, card: id }, more);
 }
+let picks = Promise.resolve(); // lần đổi chip gần nhất: gửi lần lượt, tin sau không về trước tin trước
 
 /* ===== daemon → bàn ===== */
 function apply(card, patch) {
@@ -349,6 +350,8 @@ export const backend = {
   prompt: (card, text, d, cfg, msg, atts = []) => to(card, { t: 'prompt', text, cfg, msg, atts: ids(atts) }), // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
   retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg, atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
   split: (card, { turn, items }) => to(card, { t: 'split', turn, items, cfg: card.cfg }), // `cfg`: chip vừa đổi thì chưa câu nào mang nó tới daemon
+  /** Chip cấu hình của card vừa đổi thành `cfg`: daemon lưu lại. `keepalive`: bấm chip rồi tải lại trang ngay thì tin vẫn đi. */
+  pick: (card, cfg) => picks = picks.catch(() => {}).then(() => to(card, { t: 'pick', cfg }, { keepalive: true })),
   shot: shotUrl, // địa chỉ ảnh gốc của một ảnh do công cụ trả về; có thể không còn
   // địa chỉ một file card làm ra; `at` đổi là file đã đổi. `card.id` là id của daemon, có cả khi `desk.restore` đang dựng card, trước lúc trang này ghi nó vào `idOf`
   made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,

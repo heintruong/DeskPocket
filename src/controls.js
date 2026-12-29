@@ -1,6 +1,6 @@
 // Claude controls: model / permission mode / effort chips, their menu, and the `/` `@` suggestions of a prompt input.
 // UI only: values are handed to the backend in `cfg` (see docs/UI-SPEC.md §4, §6).
-import { settings, set, DEFAULTS } from './look.js';
+import { settings, set, onChange, DEFAULTS } from './look.js';
 import { pasted } from './attach.js';
 import { baseName } from './path.js';
 import { find, pieces } from './find.js';
@@ -33,7 +33,8 @@ export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 
 /* one floating menu at a time, closed by a click outside or Esc */
 let open = null, opener = null, typedIn = null; // opener: the button of a pickMenu, which gets the focus back · typedIn: gets it instead when you leave with Esc
-const outside = e => { if (open && !open.contains(e.target) && !opener?.contains(e.target)) closeMenu(); }; // the opener's own click closes its menu (pickMenu)
+const isOut = el => open && !open.contains(el) && !opener?.contains(el); // the opener is not outside: its own click closes its menu, closing here first would let that click open it again
+const outside = e => { if (isOut(e.target)) closeMenu(); };
 const onKey = e => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); closeMenu(typedIn); } };
 export function closeMenu(to) {
   const back = opener; opener = typedIn = null;
@@ -62,14 +63,14 @@ export function cfgMenu(anchor, cfg, onPick, note = '', only = null) {
 }
 
 // One choice out of a short list: items = [{id, name, note}]; place: what the menu sits next to, when that is not the button. ↑ ↓ Home End move, Tab closes.
-// current: the choice in force, null for none of them, undefined when the items are things to do and not a choice. from: the box you typed the command in, if you did.
+// current: the choice in force; none given (null too): the items are things to do and not a choice, and are read out as such. from: the box you typed the command in, if you did.
 export function pickMenu(anchor, title, items, current, onPick, place = anchor, from = null) {
   if (opener === anchor) return closeMenu(); // a second click on the button
   closeMenu();
   const held = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); return e.defaultPrevented; }; // a held Enter would open, pick, open…
   anchor.onkeydown = e => { held(e); }; // returns nothing: `false` from an on… handler would cancel every key
   const m = document.createElement('div'); m.className = 'menu ui sugg'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
-  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" ${current === undefined ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${o.id === current}"`} data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
+  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" ${current == null ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${o.id === current}"`} data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
   const all = [...m.querySelectorAll('.mi')];
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
   m.onkeydown = e => {
@@ -158,7 +159,7 @@ export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
     if (to === undefined) return;
     e.preventDefault(); (l[to]?.querySelector(`[data-do="${act === 'forget' ? act : 'reopen'}"]`) ?? box).focus();
   };
-  m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && !m.contains(e.relatedTarget) && open === m) closeMenu(); });
+  m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && open === m && isOut(e.relatedTarget)) closeMenu(); });
   draw(); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
   box.focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
@@ -251,8 +252,8 @@ export function addMenu(anchor, html, parse, onPick, onError) {
 // top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
 export function initTopBar(el) {
   const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}${risky(k, c[k])}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${esc(label(k, c[k]))}<span class="car">▾</span></button>`).join(''); };
-  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }, '', b.dataset.k); };
-  draw();
+  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => set({ claude: { ...settings.claude, ...p } }), '', b.dataset.k); };
+  onChange((_, p) => p.claude && draw()); draw();
   return draw;
 }
 

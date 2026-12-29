@@ -90,6 +90,8 @@ export function createChanges(cwd) {
     infos.set(p, { key, v });
     return v;
   }
+  // ponytail: file bị ghi lại đúng cỡ cũ trong cùng một nhịp đồng hồ của ổ đĩa (Windows: tới 16 ms) thì không thấy là đã đổi. Mốc lấy trước khi lệnh
+  // chạy, nên phải có người ghi file đó ngay trước lệnh vài ms mới gặp. Muốn chắc thì phải đọc nội dung mọi file ở mỗi lần quét
   const stat = async (/** @type {string} */ p) => {
     try { const s = await fsp.lstat(path.join(root, p)); return s.isFile() ? { key: `${s.mtimeMs}:${s.size}`, born: s.birthtimeMs } : null; } catch { return null; }
   };

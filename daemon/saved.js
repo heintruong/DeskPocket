@@ -20,8 +20,6 @@ const MAX_CARD_DOC = 2 * 1024 * 1024; // mỗi card trong file; quá thì cắt 
 const names = (atts) => atts.map(({ name, kind }) => ({ name, kind }));
 /** @param {string} id */
 const num = (id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
-/** @param {Card} e */
-const cfgOf = (e) => ({ model: e.model, effort: e.effort, mode: e.mode, folder: e.folder ? e.cwd : null });
 
 /**
  * @param {{store: {read: (key: string) => Promise<any>, write: (key: string, doc: object) => Promise<void>}, key: string, delay?: number, most?: number, max?: number, now?: () => number, maxClosed?: number, mostClosed?: number}} o
@@ -72,7 +70,6 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
 
   /** Chép vào bản ghi những gì chỉ daemon biết. @param {any} c @param {Card} e */
   function facts(c, e) {
-    if (e.model) c.cfg = cfgOf(e); // chưa chạy lần nào thì giữ cấu hình lấy từ card cha lúc tách
     c.from = e.from;
     c.base = e.base;
     c.queue = [...e.pending.values(), ...e.waiting].map(({ id, text, atts }) => ({ id, text, atts: names(atts) }));
@@ -141,7 +138,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     const c = { id: m.id, parent: m.parent, status: 'todo', turns: [], queue: [], ...cleanPatch(m.data) };
     cards.set(m.id, { c, e, out: null });
     const p = m.parent && cards.get(m.parent);
-    if (p?.e) c.cfg = { ...cfgOf(p.e), folder: e.folder ? e.cwd : null }; // chỉ trong bản lưu: daemon chạy card này bằng cấu hình mà câu đầu mang theo
+    if (p?.c.cfg) c.cfg = { ...p.c.cfg, folder: e.folder ? e.cwd : null };
     // dòng danh sách đã thành card này, đúng dòng bạn bấm; so tên để không nối nhầm khi danh sách vừa bị thay
     const { turn, list, row } = e.from ?? {};
     const i = p && list !== undefined && p.c.turns.find((/** @type {any} */ x) => x.id === turn)?.lists.find((/** @type {any} */ l) => l.id === list)?.items[row ?? -1];
@@ -201,6 +198,19 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
         x.out = null;
         later(m.t === 'update' && last(x.c)?.state !== 'running' && ['done', 'error'].includes(m.patch.status));
       } catch (err) { console.error('Bản lưu bỏ qua một tin:', err); }
+    },
+    /**
+     * Cấu hình đang hiện trên chip của card `id` vừa thành `cfg` (thiếu trường nào thì trường đó giữ nguyên). Chỉ để lưu: lần đang chạy theo
+     * `mode`, `model`, `effort` của `Card`, lần sau theo `cfg` mà câu hỏi mang theo. Thư mục luôn là của card. @param {string} id @param {{model?: string, effort?: string, mode?: string}} cfg
+     */
+    pick(id, { model, effort, mode }) {
+      const x = cards.get(id);
+      if (!x?.e) return;
+      const now = { ...x.c.cfg, ...(model && { model }), ...(effort && { effort }), ...(mode && { mode }), folder: x.e.folder ? x.e.cwd : null };
+      if (now.mode !== x.c.cfg?.mode) delete x.c.lowered; // người dùng tự chọn lại rồi
+      x.c.cfg = now;
+      x.out = null;
+      later();
     },
     /** Card `id` đổi mà không có tin nào: câu mới vào hàng, tiến trình vừa thoát. @param {string} id */
     touch(id) {

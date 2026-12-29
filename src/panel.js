@@ -28,7 +28,7 @@ let shown, rest, usage, asking = false, busy = false;
 
 const SWITCH = { // the switches, by data-sw
   pin: on => set({ autoPin: on }), chars: on => set({ showChars: on }), notify: setNotify,
-  live: on => { set({ live: on }); askLive(); },
+  live: on => set({ live: on }),
   cmd: on => set({ auto: { ...settings.auto, cmd: on } }), mcp: on => set({ auto: { ...settings.auto, mcp: on } }),
 };
 
@@ -80,8 +80,8 @@ export function initPanel(h) {
   }, true);
   el.addEventListener('close', () => { if (!open() && el.contains(document.getElementById('toast'))) closed(); }); // the browser closed it by itself
   globalThis.navigator?.permissions?.query({ name: 'notifications' }).then(s => { s.onchange = render; }, () => {}); // allowed or blocked in the browser itself: the switch follows
-  // redrawn when a setting changed, here or elsewhere; not while you drag the volume or type a character's name, nor for what a widget stores, nor under the browser's question (notifyTip)
-  onChange((_, patch) => { if (!('volume' in patch || 'characters' in patch || 'widgets' in patch || 'notifyTip' in patch)) render(); });
+  // redrawn when a setting changed, here or in another tab (`remote`: always, your hand is not on it); not while you drag the volume or type a character's name, nor for what a widget stores, nor under the browser's question (notifyTip)
+  onChange((_, patch, remote) => { if ('live' in patch && open() && tab === 'browser') askLive(); else if (remote || !('volume' in patch || 'characters' in patch || 'widgets' in patch || 'notifyTip' in patch)) render(); });
 }
 
 const open = () => !!el?.open;
