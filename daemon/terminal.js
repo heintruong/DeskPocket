@@ -56,12 +56,19 @@ export function cardOf({ info, messages, status, cfg }) {
     }
   }
   let turns = parts.filter((p) => p.s.k === 'ask' || p.rest.some((m) => m.type === 'assistant'));
-  const end = turns.at(-1)?.rest.at(-1), whole = end?.type === 'assistant' && ['end_turn', 'stop_sequence'].includes(end.message.stop_reason);
+  const whole = (/** @type {typeof parts[0]|undefined} */ p) => { const end = p?.rest.at(-1); return end?.type === 'assistant' && ['end_turn', 'stop_sequence'].includes(end.message.stop_reason); };
+  const halted = (/** @type {typeof parts[0]} */ p) => p.rest.some((x) => x.type === 'user' && said(x)?.k === 'stop');
+  // Câu gõ thêm khi Claude đang làm câu `i`: Claude đọc nó giữa chừng rồi làm cả hai, nên hai lượt là một việc
+  const joined = (/** @type {number} */ i) => !!turns[i + 1]?.m.isQueuedCommand && !whole(turns[i]) && !halted(turns[i]);
   // Terminal đang làm dở câu cuối: card không mang theo, không thì Claude ở hai nơi cùng làm một việc. Không biết terminal ra sao thì coi như đang làm
-  const busy = turns.length > 0 && !whole && !['idle', 'off'].includes(status ?? '');
+  const busy = turns.length > 0 && !whole(turns.at(-1)) && !['idle', 'off'].includes(status ?? '');
   // Đang chạy một `/lệnh` chưa có trả lời: nó không thành lượt, nhưng ghi chú trên card vẫn phải nói là có việc chưa xong
   const late = ['busy', 'waiting'].includes(status ?? '') && parts.at(-1) !== turns.at(-1);
-  if (busy) turns.pop();
+  if (busy) {
+    let at = turns.length - 1;
+    while (at > 0 && joined(at - 1)) at--;
+    turns.length = at;
+  }
   if (!turns.length) return null;
   if (turns.length > MAX_TURNS) { turns = turns.slice(-MAX_TURNS); cutOff = true; }
   const cwd = info.cwd ?? '', name = info.customTitle || info.firstPrompt || turns[0].s.text || info.summary || '';
@@ -69,16 +76,18 @@ export function cardOf({ info, messages, status, cfg }) {
   const c = { id: '', type: 'work', title: name && short(name), status: 'done', turns: [], queue: [],
     origin: { from: busy || late ? 'terminal-busy' : status === null || status === 'off' ? 'terminal' : 'terminal-open', turn: turns[turns.length - 1].m.uuid }, ...(cutOff && { trimmed: true }),
     cfg: { model: cfg.model, effort: cfg.effort, mode: 'ask', folder: cwd } }; // quyền của terminal không theo sang
-  for (const { m, s, rest } of turns) {
-    // dòng `✕` mang 80 chữ đầu của kết quả công cụ bị lỗi: không chép vào bản lưu
-    const tr = createTranslator({ card: '', emit: (x) => { if (x.t !== 'log' || !x.line.startsWith('✕')) apply(c, x); }, cwd });
+  for (const [i, p] of turns.entries()) {
+    const { m, s, rest } = p;
+    // dòng `✕` mang 80 chữ đầu của kết quả công cụ bị lỗi: không chép vào bản lưu. Ảnh công cụ trả về không được cất ở đây nên cũng không nhắc tới
+    const tr = createTranslator({ card: '', emit: (x) => { if (x.t !== 'shot' && (x.t !== 'log' || !x.line.startsWith('✕'))) apply(c, x); }, cwd });
     apply(c, { t: 'turn', id: m.uuid, text: s.text, atts: s.atts });
     for (const x of rest) try { tr.feed(x); } catch {} // tin sai hình dạng: bỏ riêng nó
     // dừng ở lời gọi công cụ hay kết quả của nó: terminal bị đóng giữa lúc làm, không để lại dấu đã dừng
-    const uuid = tr.lastUuid(), end = rest.at(-1), stopped = rest.some((x) => x.type === 'user' && said(x)?.k === 'stop') || !!end && blocks(end).some((b) => b.type === 'tool_use' || b.type === 'tool_result');
+    const uuid = tr.lastUuid(), end = rest.at(-1), stopped = halted(p) || !!end && blocks(end).some((b) => b.type === 'tool_use' || b.type === 'tool_result');
     if (uuid) tr.feed({ type: 'result', subtype: 'success', is_error: false, result: '' });
     const t = /** @type {any} */ (last(c));
-    if (!uuid || stopped) finish(c, 'stopped');
+    if (joined(i)) finish(c, 'done'); // câu trả lời nằm ở lượt sau
+    else if (!uuid || stopped) finish(c, 'stopped');
     if (uuid) Object.assign(t, { sid: info.sessionId, lastUuid: uuid, cut: true });
   }
   c.status = /** @type {any} */ (last(c)).state;

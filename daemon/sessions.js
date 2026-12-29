@@ -1368,6 +1368,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       try { r = await terminal.read(session, cfg); } catch (err) { return badTerm(err); }
       if (g !== gen) return fail(LEFT);
       if (r.code || !saved) return failCode(r.code ?? 'term-fail');
+      // Windows: Claude Code ghi thư mục đúng chữ hoa thường người dùng gõ (`cd c:\repo`, đo 29/12), mà `sameFolder` cần đường dẫn thật. Khác hơn thế (junction, symlink) thì không đổi
+      if (WIN) try { const c = r.card.cfg, to = realpath(c.folder); if (to.toLowerCase() === c.folder.toLowerCase()) c.folder = to; } catch {}
       const id = prefix + 'd' + (n = Math.max(n, saved.top()) + 1);
       try { emit(saved.adopt({ ...r.card, id }, wake, codeOf)); } catch (err) { cards.delete(id); return badTerm(err); }
       return { ok: true, id };

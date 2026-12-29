@@ -87,6 +87,27 @@ test('terminal bị đóng giữa lúc làm: lượt cuối là đã dừng, v�
   for (const l of [m, m.slice(0, 3)]) { const c = make(l); assert.deepEqual([c.status, c.turns[0].body, c.turns[0].lastUuid, c.turns[0].logs], ['stopped', 'để xem', l.at(-1).uuid, ['› Bash x']]); assert.ok(!JSON.stringify(c).includes('BI-MAT')); }
   assert.equal(make([ask('một'), reply('A', null)]).status, 'done', 'bản Claude Code cũ không ghi stop_reason');
 });
+const joinedIn = () => [ask('một'), reply('A'), ask('hai'), use('Bash', { command: 'x' }), gave('x'), ask('ba', { isQueuedCommand: true }), use('Bash', { command: 'y' })];
+test('23: gõ thêm câu khi Claude đang làm, terminal đang bận: cả việc đó không theo sang', () => {
+  const m = joinedIn(); for (const s of ['busy', 'waiting', null]) { const c = make(m, s); assert.deepEqual([brief(c), c.turns[0].lastUuid, c.status, c.origin.from], [[['một', 'A', 'done']], m[1].uuid, 'done', 'terminal-busy']); }
+  assert.deepEqual(brief(make([...m, gave('y'), ask('bốn', { isQueuedCommand: true }), ask('năm', { isQueuedCommand: true })], 'busy')), [['một', 'A', 'done']], 'gõ thêm nhiều câu');
+  assert.equal(make(m.slice(2), 'busy'), null, 'không còn gì để hiện');
+});
+test('23: câu trước đã dừng hẳn, hay đã trả lời xong, thì ở lại dù câu sau còn dở', () => {
+  const stop = ask('[Request interrupted by user]'), m = joinedIn();
+  assert.deepEqual(brief(make([...m.slice(0, 5), stop, ...m.slice(5)], 'busy')).at(-1), ['hai', '', 'stopped']);
+  assert.deepEqual(brief(make([...m.slice(0, 5), stop, ask('ba'), use('Bash', { command: 'y' })], 'busy')).at(-1), ['hai', '', 'stopped']);
+  assert.deepEqual(brief(make([...m.slice(0, 5), reply('B'), ...m.slice(5)], 'busy')).at(-1), ['hai', 'B', 'done']);
+});
+test('24: gõ thêm câu khi Claude đang làm, rồi xong: câu trước không phải đã dừng', () => {
+  const m = [...joinedIn(), gave('y'), reply('C')]; for (const s of ['idle', 'off']) assert.deepEqual([brief(make(m, s)), make(m, s).status], [[['một', 'A', 'done'], ['hai', '', 'done'], ['ba', 'C', 'done']], 'done']);
+  assert.deepEqual(brief(make([ask('một'), ask('hai', { isQueuedCommand: true }), reply('B')])), [['một', null, 'done'], ['hai', 'B', 'done']], 'câu trước chưa có gì');
+  assert.deepEqual(brief(make(joinedIn())), [['một', 'A', 'done'], ['hai', '', 'done'], ['ba', '', 'stopped']], 'terminal bị đóng giữa lúc làm');
+});
+test('25: ảnh công cụ trả về: không ghi chú gì về ảnh', () => {
+  const png = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } }, c = make([ask('chụp'), use('mcp__web__shot', {}), gave([png]), reply('xong')]);
+  assert.deepEqual([brief(c), c.turns[0].shots ?? [], c.turns[0].logs.length], [[['chụp', 'xong', 'done']], [], 1]); assert.ok(!JSON.stringify(c).includes('shot-bad'));
+});
 test('terminal đang bận với một /lệnh chưa có trả lời: ghi chú nói có việc chưa xong, không mất lượt nào', () => {
   const m = [ask('một'), reply('A'), ask('<command-name>/review</command-name>')]; assert.deepEqual([make(m, 'busy').origin.from, brief(make(m, 'busy')), make(m, 'idle').origin.from], ['terminal-busy', [['một', 'A', 'done']], 'terminal-open']);
 });
@@ -157,12 +178,18 @@ test('thư mục của phiên không còn, hay nằm trong ~/.deskpocket: card c
   assert.deepEqual(w.cards().map(m => m.code), ['folder-gone', 'folder-own']); assert.equal((await w.ask('d1', 'x')).code, 'folder-gone'); await w.shut();
 });
 
+test('thư mục gõ khác chữ hoa thường (Windows): card dùng đường dẫn thật và hỏi tiếp được; symlink, junction thì vẫn không', async () => {
+  const w = await desk(), link = path.join(w.home, 'noi'); fs.symlinkSync(w.work, link, 'junction');
+  await w.open(session(w.home, WIN ? w.work.toLowerCase() : w.work).id); await w.open(session(w.home, link).id);
+  assert.deepEqual(w.cards().map(m => [m.code, m.data.cfg.folder]), [[undefined, w.work], ['folder-gone', link]]); await w.shut();
+});
+
 test('Claude Code thật: đưa lên, mở lại app rồi hỏi hai câu: Claude nhớ chuyện cũ, phiên gốc không thêm dòng nào; phiên của card không vào danh sách', { timeout: 60_000 }, async () => {
   const home = tmp(), reqs = [], model = await api([j => { reqs.push(JSON.stringify(j.messages)); return null; }]), tmpd = path.join(home, 'tmp'); fs.mkdirSync(tmpd);
   const env = { ...envOf(home, tmpd), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: KEY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, sessions = [];
   const query = x => { if (x.options.tools.length) sessions.push(x.options); return x.options.tools.length ? real({ ...x, options: { ...x.options, env } }) : probe; };
   const run = (f, a, o, cb) => execFile(f, a, o, cb); // cả `claude agents --json` thật
-  const w = await desk({ home, query, run }), s = session(home, w.work, { texts: ['QA mot', 'QB hai'] }), was = fs.readFileSync(s.file, 'utf8');
+  const w = await desk({ home, query, run }), s = session(home, WIN ? w.work.toLowerCase() : w.work, { texts: ['QA mot', 'QB hai'] }), was = fs.readFileSync(s.file, 'utf8');
   assert.equal((await w.list()).list[0].status, null); assert.equal((await w.open(s.id)).id, 'd1'); await w.shut();
   const v = await desk({ home, query, run }), over = n => until(() => v.out.filter(m => m.t === 'update' && ['done', 'error'].includes(m.patch.status)).length === n, 'lượt ' + n, 25000);
   assert.deepEqual(await v.ask('d1', 'QC ba'), { ok: true }); await over(1); assert.deepEqual(await v.ask('d1', 'QD bon'), { ok: true }); await over(2);
