@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12, 02:45. Đã gộp vào `main`: N1, N2, L3, L4 giai đoạn 1 và 2, L2 giai đoạn 1, V7, L1 giai đoạn 1 (`VERSION` 20; test qua hết trên macOS). Đang làm: L1 bước sandbox macOS; L4 giai đoạn 3a (sửa theo review); các việc lặt vặt (V9 sửa theo review); N3 đang đo.
+**Cập nhật lần cuối:** 30/12, 03:50. Đã gộp vào `main`: N1, N2, N3 (kết quả đo), L1 giai đoạn 1, L2 giai đoạn 1, L3, L4 giai đoạn 1 và 2, V1, V2, V3, V5, V6, V7, V9 (`VERSION` 21; test qua hết trên macOS). Đang làm: L1 bước sandbox macOS (review cho gộp, sửa bốn việc nhỏ) rồi giai đoạn 2; L4 giai đoạn 3a (sửa theo review lần hai) rồi V10; việc lặt vặt còn V8 và năm điểm thấp; N3 sửa lỗi bàn không nghỉ.
 
 ## Cách dùng file này
 
@@ -34,7 +34,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 |---|---|---|---|
 | N1 | Tìm việc cũ trên bàn và trong kho "Đã đóng" | Nhỏ | Xong 30/12 |
 | N2 | Gợi ý bật thông báo ngay lần đầu | Nhỏ | Xong 30/12; còn chờ chủ dự án bấm thử trên Chrome |
-| N3 | Đo độ mượt khi bàn có 50–100 card | Nhỏ | Đang làm (30/12) |
+| N3 | Đo độ mượt khi bàn có 50–100 card | Nhỏ | Đo xong 30/12; đang sửa lỗi bàn không nghỉ; ba việc tối ưu chờ chủ dự án |
 | N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
@@ -66,7 +66,10 @@ Thông điệp chính của sản phẩm là "biết việc nào cần bạn, v�
 ### N3. Đo độ mượt khi bàn có 50–100 card
 
 - **Vì sao:** giật và bừa là lời chê phổ biến nhất với app dạng canvas. Có số đo thì mới nói được "chạy mượt trên Windows" như một điểm mạnh.
-- **Trạng thái:** đang làm (chủ dự án giao 30/12), nhánh riêng. Đo bàn có 50, 100, 200 card trên macOS và Windows, ra số đo và danh sách chỗ chậm; chỉ đo, chưa tối ưu. Kết quả sẽ nằm ở `plans/2026-12-30-do-do-muot.md`, script đo ở `scripts/perf-check.mjs`.
+- **Trạng thái:** đo xong, gộp vào `main` 30/12: [kết quả](plans/2026-12-30-do-do-muot.md), script `scripts/perf-check.mjs`.
+- **Kết quả chính:** trên Mac M5, bàn 100 và 200 card giữ 60 khung/giây ở mọi thao tác. Trên Dev PC Windows (không màn hình, vẽ bằng phần mềm, tức điều kiện xấu hơn máy thật): kéo dời bàn chỉ 19 đến 21 khung/giây. Chỗ chậm lớn nhất là bàn không bao giờ nghỉ: không card nào chạy mà trình duyệt vẫn tốn 75% một lõi trên Mac, vì chấm chạy trên đường nối chỉ bị ẩn chứ hiệu ứng vẫn chạy.
+- **Đang sửa (30/12):** lỗi bàn không nghỉ (khuyến nghị 1), coi là sửa lỗi, hình ảnh giữ y như cũ.
+- **Chờ chủ dự án:** ba việc tối ưu còn lại (lưới nền bị tô lại mỗi khung khi kéo dời trên máy vẽ yếu, có thể đổi hình ảnh rất nhẹ; gom việc cuộn khi dựng bàn lớn; đường nối chỉ ghi lại khi đổi), và một lần chạy `node scripts/perf-check.mjs --headed` trên máy Windows có người ngồi trước để có số thật của máy đồng nghiệp.
 - **Lưu ý:** máy của đồng nghiệp dùng Windows chỉ có 16 GB RAM, nên đo trên máy đó mới có nghĩa.
 
 ### N4. Dọn bàn một nút
@@ -147,13 +150,16 @@ Không thuộc mục nào ở trên. Mỗi dòng là một việc nhỏ chờ x�
 
 | Mã | Việc | Tìm ra khi | Trạng thái |
 |---|---|---|---|
-| V1 | Danh sách "Đã đóng" đang mở mà bấm chuột vào nút "Đã đóng" thì không đóng (`focusout` đóng trước, cú bấm mở lại). `Esc` vẫn đóng được. Có sẵn ở `main` | Làm N1, 29/12 | Đang sửa (30/12) |
-| V2 | `scripts/ui-check.mjs` chập chờn: thỉnh thoảng một cú bấm đầu kịch bản không ăn, trên cả Mac và Windows. Nghi `clickOn` không chờ phần tử đứng yên; chưa chứng minh | Làm N1, 29/12 | Đang sửa (30/12) |
-| V3 | Cài đặt lưu ở `localStorage` theo kiểu tab ghi sau cùng thắng: hai tab DeskPocket cùng mở thì theme, âm lượng… có thể ghi đè nhau. Riêng phần thông báo đã được N2 sửa | Review N2, 29/12 | Đang sửa (30/12) |
+| V1 | Danh sách "Đã đóng" đang mở mà bấm chuột vào nút "Đã đóng" thì không đóng (`focusout` đóng trước, cú bấm mở lại). `Esc` vẫn đóng được. Có sẵn ở `main` | Làm N1, 29/12 | Xong 30/12 |
+| V2 | `scripts/ui-check.mjs` chập chờn: thỉnh thoảng một cú bấm đầu kịch bản không ăn, trên cả Mac và Windows. Nghi `clickOn` không chờ phần tử đứng yên; chưa chứng minh | Làm N1, 29/12 | Xong 30/12 |
+| V3 | Cài đặt lưu ở `localStorage` theo kiểu tab ghi sau cùng thắng: hai tab DeskPocket cùng mở thì theme, âm lượng… có thể ghi đè nhau. Riêng phần thông báo đã được N2 sửa | Review N2, 29/12 | Xong 30/12 |
 | V4 | Sau khi một card đã nén (`/compact`, L4), quay về bản 16 làm card đó bị ẩn và "Dọn hết" của bản cũ có thể xóa nó. Cần ghi vào ghi chú phát hành | Review L4, 29/12 | Chờ ghi khi phát hành |
-| V5 | `daemon/test/changes.test.mjs:202` lúc đỏ lúc xanh trên Windows: `changes.js` nhận ra file đổi bằng giờ sửa và cỡ, mà hai ảnh trong bài cùng 29 byte. Cho hai ảnh khác cỡ là ổn định | Làm L4, 29/12 | Đang sửa (30/12) |
-| V6 | Đổi chip chế độ quyền của một card mà chưa gửi câu nào, rồi tải lại trang: card về mức của lần chạy trước (có thể rộng hơn mức vừa chọn). Sửa thì cần một tin từ trang sang daemon mỗi lần đổi chip. Phần card tách ra đã sửa trong L4 | Review L4, 30/12 | Đang sửa (30/12) |
+| V5 | `daemon/test/changes.test.mjs:202` lúc đỏ lúc xanh trên Windows: `changes.js` nhận ra file đổi bằng giờ sửa và cỡ, mà hai ảnh trong bài cùng 29 byte. Cho hai ảnh khác cỡ là ổn định | Làm L4, 29/12 | Xong 30/12 |
+| V6 | Đổi chip chế độ quyền của một card mà chưa gửi câu nào, rồi tải lại trang: card về mức của lần chạy trước (có thể rộng hơn mức vừa chọn). Sửa thì cần một tin từ trang sang daemon mỗi lần đổi chip. Phần card tách ra đã sửa trong L4 | Review L4, 30/12 | Xong 30/12 |
 | V7 | Danh sách "Tiếp một phiên ở terminal…" có cả phiên của app Claude desktop và phiên có thư mục không có trên máy. Chủ dự án chốt 30/12: giữ mọi phiên, đổi tên mục thành "Tiếp một phiên Claude Code…", ẩn phiên thiếu thư mục | Thử L2, 30/12 | Xong 30/12 |
 | V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Đang sửa (30/12) |
-| V9 | Skill cá nhân trong `~/.claude/skills` có symlink trỏ tới `~/.claude.json` thì daemon chép luôn nội dung file đó sang bản chép cho card, và Claude đọc được mà không hỏi: vòng qua luật cấm đọc chỗ cất token. Đã tái hiện trên macOS với thư mục nhà giả | Đo L4 3a, 30/12 | Đang sửa (30/12), ưu tiên đầu |
+| V9 | Skill cá nhân trong `~/.claude/skills` có symlink trỏ tới `~/.claude.json` thì daemon chép luôn nội dung file đó sang bản chép cho card, và Claude đọc được mà không hỏi: vòng qua luật cấm đọc chỗ cất token. Đã tái hiện trên macOS với thư mục nhà giả | Đo L4 3a, 30/12 | Xong 30/12 |
 | V10 | Máy có cấu hình quản lý của công ty: ở đó `managedSettings` của daemon bị bỏ, nên skill của repo lạ có `allowed-tools` ghi file không hỏi. Mới mô phỏng bằng cách bỏ `managedSettings`, chưa thử trên máy như vậy | Đo L4 3a, 30/12 | Chủ dự án giao 30/12: phiên L4 sửa sau 3a, dùng lại phép lọc của 3a cho skill của dự án và skill cá nhân |
+| V11 | Card có thể tự sửa `.claude/settings.json` của dự án để gỡ luật cấm cho lần chạy sau (hỏi ở "Hỏi từng lần" và "Tự nhận sửa file", không hỏi ở "Bỏ qua quyền"; lệnh ngoài sandbox ghi được không hỏi). Có nên coi file đó là tên cần hỏi ở mọi chế độ không | Review L4 3a, 30/12 | Chờ chủ dự án |
+| V12 | V6 đổi một hành vi có chủ ý: chip vừa nâng lên "Bỏ qua quyền" mà chưa gửi câu nào nay cũng sống qua lần tải lại trang (trước đây về mức cũ); khởi động lại daemon thì vẫn hạ | Review V6, 30/12 | Chờ chủ dự án xem |
+| V13 | Skill cá nhân quản lý bằng symlink từng file (kiểu stow) hoặc trỏ vào `~/.claude/plugins/…` nay bị bỏ vì V9 siết việc chép; daemon báo tên skill bị bỏ ở terminal. Có nới để nhận lại không | Review V9, 30/12 | Chờ chủ dự án |
