@@ -101,6 +101,10 @@ assert.deepEqual([sent.at(-1).t, sent.at(-1).card, sent.at(-1).turn, sent.at(-1)
     reply = m => ({ t: 'err', req: m.req, message: 'Sai.' }); go[0](); await assert.rejects(all[0], /Sai\./); await tick(); assert.equal(go.length, 2); reply = fine;
     go[1](); await all[1]; await tick(); go[2](); await all[2]; globalThis.fetch = real;
     assert.deepEqual(sent.slice(n).map(m => [m.t, m.acct, m.card]), Array(3).fill(['pick', 'claude', 'd2'])); assert.deepEqual(sent.slice(n).map(m => m.cfg), ['bypass', 'edits', 'plan'].map(mode => ({ ...r.cfg, mode }))); }
+  // daemon đã nhận mà câu trả lời bị mất: gửi lại đúng tin đó một lần. Lần hai cũng mất thì thôi; lần sau vẫn gửi được
+  { const real = globalThis.fetch, n = sent.length; let cut = 1; globalThis.fetch = async (u, o) => { const a = await real(u, o); if (cut-- > 0) throw new TypeError('đứt'); return a; };
+    await backend.pick(r, { ...r.cfg }); assert.deepEqual(sent.slice(n).map(m => [m.t, m.cfg.mode]), [['pick', r.cfg.mode], ['pick', r.cfg.mode]]);
+    cut = 2; await assert.rejects(backend.pick(r, { ...r.cfg }), /Không gửi được/); assert.equal(sent.length, n + 4); await backend.pick(r, { ...r.cfg }); assert.equal(sent.length, n + 5); globalThis.fetch = real; }
   r.cfg = was; }
 
 // xin quyền: trả lời gửi đúng ask; nhân vật gõ tiếp dù card đã chuyển working trước

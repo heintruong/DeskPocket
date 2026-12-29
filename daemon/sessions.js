@@ -81,18 +81,19 @@ const nameFor = (t) => 'DeskPocket · ' + short(oneLine(t));
 
 /** Skill trong thư mục `src`: tên → thư mục thật. Có `root` (skill của dự án) thì thư mục hay SKILL.md nằm ngoài `root` (qua symlink), hay SKILL.md trỏ tới chỗ
  * cất đăng nhập (`root` có thể là thư mục nhà), bị bỏ riêng skill đó; không có (skill riêng của người dùng) thì SKILL.md phải nằm trong chính thư mục của skill.
- * @param {string} src @param {string|null} [root] @param {(n: string, why: string) => void} [drop] nghe skill bị bỏ */
-function skillsOf(src, root = null, drop = () => {}) {
+ * @param {string} src @param {string|null} [root] @param {(n: string, why: string) => void} [drop] nghe skill bị bỏ @param {() => Set<string>} [login] SKILL.md của dự án là liên kết cứng tới một file trong đó thì cũng bỏ */
+function skillsOf(src, root = null, drop = () => {}, login = () => new Set()) {
   /** @type {Map<string, string>} */ const out = new Map();
   /** @type {string[]} */ let names = [];
   try { names = fs.readdirSync(src); } catch {} // chưa có, hoặc không phải thư mục
   for (const n of names) {
     const dir = path.join(src, n), md = path.join(dir, 'SKILL.md');
     try {
-      if (!fs.statSync(md).isFile()) continue;
-      if (root && (!inside(dir, root) || store(realpath(md)))) drop(n, 'nằm ngoài dự án');
+      const st = fs.statSync(md, { bigint: true });
+      if (!st.isFile()) continue;
+      if (root && (!inside(dir, root) || store(realpath(md)) || st.nlink > 1n && login().has(idOf(st)))) drop(n, 'nằm ngoài dự án');
       else if (!inside(md, root ?? dir)) drop(n, 'SKILL.md là symlink trỏ ra ngoài thư mục của skill');
-      else out.set(n, realpath(dir));
+      else out.set(n, native(dir));
     } catch {}
   }
   return out;
@@ -102,49 +103,71 @@ const hashOf = (/** @type {string} */ s) => crypto.createHash('sha256').update(s
 /** Chỗ chép skill riêng của người dùng có thư mục cấu hình `user`. @param {string} user */
 const ownSkills = (user) => path.join(runDir(), 'skills-' + hashOf(user));
 const idOf = (/** @type {fs.BigIntStats} */ s) => `${s.dev}:${s.ino}`; // bigint: số thường làm tròn mất mã file của Windows
-/** Các file cất đăng nhập của mọi instance ở thư mục nhà `home`, kể cả bản sao lưu, theo `idOf`: nhận ra một liên kết cứng tới chúng. @param {string} home @returns {Set<string>} */
+/** Các file cất đăng nhập, khóa (`settings*.json`) và lịch sử câu hỏi của mọi instance ở thư mục nhà `home`, kể cả bản sao lưu, theo `idOf`: nhận ra một liên kết
+ * cứng tới chúng. @param {string} home @returns {Set<string>} */
 function loginFiles(home) {
   /** @type {Set<string>} */ const out = new Set();
   const list = (/** @type {string} */ d) => { try { return fs.readdirSync(d); } catch { return []; } };
   for (const d of [home, ...list(home).filter((n) => /^\.claude(-|$)/i.test(n)).flatMap((n) => [path.join(home, n), path.join(home, n, 'backups')])])
-    for (const n of list(d)) if (/^\.(claude|credentials)\.json/i.test(n)) try { out.add(idOf(fs.statSync(path.join(d, n), { bigint: true }))); } catch {}
+    for (const n of list(d)) if (/^(\.(claude|credentials)\.json|settings.*\.json$|history\.jsonl)/i.test(n)) try { out.add(idOf(fs.statSync(path.join(d, n), { bigint: true }))); } catch {}
   return out;
 }
 const MAX_ITEMS = 10_000, MAX_SKILL = 200 * 1024 * 1024; // mỗi skill. Chép là việc đồng bộ, và symlink rẽ nhánh thì nhân đôi qua mỗi tầng
 class TooBig extends Error {}
+const native = fs.realpathSync.native; // đúng chữ hoa chữ thường trên đĩa, như `process.cwd()`
 /**
  * Chép skill ở `root` sang `to`, symlink thành nội dung. Bản chép được đọc mà không hỏi, còn luật cấm đọc chỗ cất token xét theo đường dẫn nên không theo tới
  * đó: thứ gì trỏ ra ngoài `root` thì bỏ, là liên kết cứng tới chỗ cất token (`login`) thì bỏ, và chỉ nhận file thường với thư mục.
- * `root` phải là đường dẫn thật và **không** được giải lại ở đây: skill có thể nằm trong dự án mà lệnh của card đang ghi, và lệnh đó đổi được `root` thành symlink.
- * @param {string} root @param {string} to @param {Set<string>} [login]
+ * `root` phải là đường dẫn thật (`native`) và **không** được giải lại ở đây: skill có thể nằm trong dự án mà lệnh của card đang ghi, và lệnh đó tráo được `root`
+ * hay thư mục con thành symlink bất cứ lúc nào, kể cả qua lại giữa hai lần hỏi đĩa. Nên không tin tên: vào hẳn thư mục (`chdir`), hỏi hệ điều hành đang đứng ở đâu,
+ * rồi mở file bằng tên trần từ đó; đã đứng trong thư mục thì tráo đường dẫn không đổi được gì. Hàm này đồng bộ nên không ai khác thấy thư mục hiện tại đổi.
+ * Windows thì chỉ hỏi lại sau khi mở, tức còn khe: ở đó không có sandbox, lệnh của card tự đọc được chỗ cất token rồi.
+ * @param {string} root @param {string} to @param {() => Set<string>} [login] hỏi lại được: Claude Code ghi file đăng nhập bằng cách thay file mới
+ * @returns {number} số mục bị bỏ: trỏ ra ngoài, không đọc được, không phải file thường
  */
-export function copySkill(root, to, login = new Set()) {
-  let items = MAX_ITEMS, room = MAX_SKILL;
-  const buf = Buffer.allocUnsafe(256 * 1024);
+export function copySkill(root, to, login = () => new Set()) {
+  let items = MAX_ITEMS, room = MAX_SKILL, left = 0;
+  const buf = Buffer.allocUnsafe(256 * 1024), secrets = login();
+  const enter = (/** @type {string} */ dir) => { if (WIN) return; process.chdir(dir); if (process.cwd() !== dir) throw Object.assign(new Error('Thư mục vừa bị đổi: ' + dir), { code: 'ESTALE' }); };
+  /** Mở file thật `abs` nằm trong `root`; null: không nhận. @param {string} abs */
+  const open = (abs) => {
+    try { enter(path.dirname(abs)); } catch { return null; }
+    const f = openFile(WIN ? abs : path.basename(abs));
+    if (!f) return null;
+    try {
+      const id = idOf(fs.fstatSync(f.fd, { bigint: true }));
+      if (f.st.nlink > 1) for (const x of login()) secrets.add(x);
+      if (!secrets.has(id) && (!WIN || native(abs) === abs && idOf(fs.statSync(abs, { bigint: true })) === id)) return f;
+    } catch {}
+    fs.closeSync(f.fd);
+    return null;
+  };
   /** @param {string} dir @param {string} to @param {string[]} up các thư mục đang chép dở: symlink trỏ ngược lên chúng là một vòng */
   const walk = (dir, to, up) => {
+    let names;
+    try { enter(dir); names = fs.readdirSync(WIN ? dir : '.'); } catch (e) { if (dir === root) throw e; left++; return; }
     fs.mkdirSync(to, { recursive: true, mode: 0o700 });
-    for (const n of fs.readdirSync(dir)) {
+    for (const n of names) {
       if (--items < 0) throw new TooBig(`quá ${MAX_ITEMS} mục`);
       const at = path.join(dir, n), into = path.join(to, n);
       let abs, st;
-      try { abs = realpath(at); if (!abs.startsWith(root + path.sep)) continue; st = fs.statSync(abs); } catch { continue; } // symlink gãy
-      if (st.isDirectory()) { if (!up.includes(abs)) walk(abs, into, [...up, abs]); continue; }
-      const f = openFile(abs);
-      if (!f) continue;
+      try { abs = native(at); st = abs.startsWith(root + path.sep) || up.includes(abs) ? fs.statSync(abs) : null; } catch {} // symlink gãy
+      if (st?.isDirectory()) { if (!up.includes(abs)) walk(abs, into, [...up, abs]); continue; }
+      const f = st && open(abs);
+      if (!f) { left++; continue; }
       try {
-        // đường dẫn bị đổi giữa lúc xét và lúc mở thì file đang mở không phải file vừa xét
-        const id = idOf(fs.fstatSync(f.fd, { bigint: true }));
-        if (login.has(id) || realpath(abs) !== abs || idOf(fs.statSync(abs, { bigint: true })) !== id) continue;
         if (f.st.size > room) throw new TooBig(`quá ${MAX_SKILL / 1024 / 1024} MB`);
         const w = fs.openSync(into, 'wx', f.st.mode & 0o777);
         try {
           for (let k; (k = fs.readSync(f.fd, buf)); fs.writeSync(w, buf, 0, k)) if ((room -= k) < 0) throw new TooBig(`quá ${MAX_SKILL / 1024 / 1024} MB`);
         } finally { fs.closeSync(w); }
-      } catch (e) { if (/** @type {any} */ (e).code !== 'ENOENT') throw e; } finally { fs.closeSync(f.fd); }
+      } finally { fs.closeSync(f.fd); }
     }
   };
-  walk(root, to, [root]);
+  let was = path.parse(root).root;
+  try { was = process.cwd(); } catch {} // thư mục daemon đang đứng đã bị xóa
+  try { walk(root, to, [root]); } finally { if (!WIN) process.chdir(was); }
+  return left;
 }
 /** @type {Map<string, {at: number, big: string|null}>} */ const copied = new Map(); // chỗ chép → giờ của SKILL.md lúc đó; `big`: quá lớn nên không chép
 /** @type {Map<string, string>} */ const told = new Map(); // chỗ chép → lý do đã ghi ra terminal
@@ -161,7 +184,6 @@ function userSkills(user) {
     const to = path.join(ownSkills(user), n);
     if (told.get(to) !== why) { told.set(to, why); console.error(`Bỏ skill riêng "${oneLine(n)}" (${path.basename(user)}): ${why}.`); }
   };
-  /** @type {Set<string>|undefined} */ let login;
   for (const [n, real] of skillsOf(path.join(user, 'skills'), null, drop)) {
     const to = path.join(ownSkills(user), n);
     if (store(real) || under(user, real)) { drop(n, 'thư mục của skill nằm ở, hoặc chứa, chỗ Claude Code cất đăng nhập'); continue; }
@@ -169,7 +191,8 @@ function userSkills(user) {
       const at = fs.statSync(path.join(real, 'SKILL.md')).mtimeMs, was = copied.get(to);
       if (was?.at !== at || !was.big && !fs.existsSync(path.join(to, 'SKILL.md'))) {
         copied.delete(to); fs.rmSync(to, { recursive: true, force: true });
-        copySkill(real, to, login ??= loginFiles(path.dirname(user)));
+        const left = copySkill(real, to, () => loginFiles(path.dirname(user)));
+        if (left) console.error(`Skill riêng "${oneLine(n)}" (${path.basename(user)}): bỏ ${left} mục trỏ ra ngoài thư mục của skill hoặc không đọc được.`);
         copied.set(to, { at, big: null });
       } else if (was.big) { drop(n, was.big); continue; }
       out.set(n, realpath(path.join(to, 'SKILL.md')) && realpath(to)); told.delete(to);
@@ -186,8 +209,8 @@ function userSkills(user) {
 /** Skill mà card ở `cwd` dùng được: riêng của người dùng, rồi của dự án (trùng tên thì của dự án thắng). Làm việc ở thư mục nhà thì `.claude` của "dự án" chính là
  * thư mục cấu hình của tab: chỉ còn skill riêng. @param {string} cwd @param {string|null|undefined} user */
 const skillsFor = (cwd, user) => {
-  const own = user ? userSkills(user) : [], at = path.join(cwd, '.claude');
-  return new Map([...own, ...(user && fs.existsSync(at) && under(at, user) ? [] : skillsOf(path.join(at, 'skills'), cwd))]);
+  const own = user ? userSkills(user) : [], at = path.join(cwd, '.claude'), login = () => user ? loginFiles(path.dirname(user)) : new Set();
+  return new Map([...own, ...(user && fs.existsSync(at) && under(at, user) ? [] : skillsOf(path.join(at, 'skills'), cwd, undefined, login))]);
 };
 /**
  * CLAUDE.md riêng của người dùng, thứ Claude Code ở terminal đọc cho mọi dự án (duyệt 27/12: thiếu nó thì card không biết người dùng quen dùng công cụ nào).

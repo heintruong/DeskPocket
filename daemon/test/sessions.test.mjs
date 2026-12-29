@@ -20,7 +20,7 @@ const load = n => readFileSync(new URL(`./fixtures/${n}.jsonl`, import.meta.url)
   .map(l => JSON.parse(l));
 const tick = () => new Promise(r => setImmediate(r));
 async function until(f, what = 'điều kiện') {
-  for (let i = 0; i < 500; i++) { if (f()) return; await tick(); }
+  for (const end = Date.now() + 10_000; Date.now() < end; await tick()) if (f()) return; // theo giờ, không theo số vòng: lượt có đọc ghi đĩa, mà 500 vòng trên Windows chỉ là 0,15 giây
   assert.fail('Chờ mãi không thấy ' + what);
 }
 const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: true, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
@@ -868,9 +868,9 @@ test('store: lệnh nhắc tới chỗ cất đăng nhập của Claude Code b�
 test('secretRead, inAttached: mẫu dài mấy cũng xét xong nhanh', () => {
   const root = tmp(), cwd = path.join(root, 'w'), dir = path.join(root, 'att'); for (const d of [cwd, dir]) fs.mkdirSync(d);
   const long = ['{a,b}'.repeat(8) + '/a'.repeat(2000), '{a,b}'.repeat(5) + '/a'.repeat(400), '{a,b}'.repeat(9) + ' '.repeat(900) + 'x', ...['*', '[', '@(', '(|', ' ', '{', '{a,', '/', '*/..x'].flatMap(c => [4000, 1000].map(n => c.repeat(n / c.length)))];
-  const t = performance.now(); // bình thường cả vòng dưới 1 giây; bản cũ mất hơn 30 giây ở mẫu đầu
+  const t = process.cpuUsage(); // giờ CPU, không phải giờ đồng hồ: máy đang bận thì không tính. Bình thường vài giây; bản cũ mất hơn 30 giây ở mẫu đầu
   for (const pattern of long) { secretRead('Glob', { pattern }, cwd); inAttached('Glob', { path: dir, pattern }, cwd, dir); }
-  assert.ok(performance.now() - t < 10000, `${Math.round(performance.now() - t)} ms`);
+  const { user, system } = process.cpuUsage(t); assert.ok(user + system < 10e6, `${Math.round((user + system) / 1000)} ms`);
   assert.equal(secretRead('Glob', { pattern: long[0] }, cwd), true, 'không xét hết được thì coi như riêng tư');
 });
 
@@ -1755,8 +1755,37 @@ const lines = f => { const was = console.error, out = []; console.error = (...a)
 test('chép skill: thư mục của skill bị đổi thành symlink giữa chừng thì không lấy gì ở chỗ mới', () => {
   const home = tmp(), user = path.join(home, '.claude'), skill = path.join(home, 'repo/skill'), to = path.join(tmp(), 'ra');
   put(user, '.credentials.json', 'TOKEN'); put(user, 'SKILL.md', 'x'); put(home, 'repo/khac'); link(user, skill);
-  copySkill(skill, to);
-  assert.deepEqual(files(to), {});
+  if (WIN) copySkill(skill, to); else assert.throws(() => copySkill(skill, to), { code: 'ESTALE' }); // userSkills: bỏ skill, lượt sau thử lại
+  assert.deepEqual(fs.existsSync(to) ? files(to) : {}, {});
+});
+
+test('chép skill: tráo qua lại giữa các lần hỏi đĩa, theo đúng nhịp xấu nhất, cũng không lấy được file ở chỗ khác; thư mục hiện tại của daemon trở lại như cũ', { skip: WIN }, () => {
+  // `realpath` luôn thấy thư mục thật, còn mở và `stat` thì thấy chỗ cất token: nhịp mà một lệnh tráo thư mục liên tục có lúc trúng
+  for (const sub of ['', 'phu']) for (const when of ['mở', 'vào']) {
+    const home = realpathSync(tmp()), user = path.join(home, '.claude'), skill = path.join(home, 'repo/skill'), dir = path.join(skill, sub), aside = dir + '-that', to = path.join(tmp(), 'ra'), was = process.cwd();
+    put(skill, 'SKILL.md', 'x'); put(dir, 'history.jsonl', 'của skill'); put(user, 'SKILL.md', 'BIMAT'); put(user, 'history.jsonl', 'BIMAT'); put(user, '.credentials.json', 'TOKEN'); put(dir, '.credentials.json', 'giả');
+    const real = { open: fs.openSync, stat: fs.statSync, cd: process.chdir }, evil = f => (...a) => {
+      if (path.isAbsolute(String(a[0])) && !(a[0] + path.sep).startsWith(dir + path.sep)) return f(...a);
+      fs.renameSync(dir, aside); fs.symlinkSync(user, dir); try { return f(...a); } finally { fs.unlinkSync(dir); fs.renameSync(aside, dir); } };
+    if (when === 'mở') { fs.openSync = evil(real.open); fs.statSync = evil(real.stat); } else process.chdir = evil(real.cd);
+    try { copySkill(skill, to); } catch (e) { assert.equal(e.code, 'ESTALE'); } finally { fs.openSync = real.open; fs.statSync = real.stat; process.chdir = real.cd; }
+    if (when === 'mở') assert.deepEqual(files(to), { 'SKILL.md': 'x', [path.join(sub, 'history.jsonl')]: 'của skill', [path.join(sub, '.credentials.json')]: 'giả' }, 'đã đứng trong thư mục thật thì vẫn chép đủ');
+    if (fs.existsSync(to)) assert.ok(!Object.values(files(to)).some(x => /BIMAT|TOKEN/.test(x)), JSON.stringify(files(to))); assert.equal(process.cwd(), was);
+  }
+});
+
+test('chép skill: file đăng nhập vừa được ghi lại thành file mới trong lúc chép thì liên kết cứng tới nó vẫn bị nhận ra', () => {
+  const home = tmp(), user = path.join(home, '.claude'), skill = path.join(home, 'skill'), to = path.join(tmp(), 'ra'); let k = 0;
+  put(skill, 'SKILL.md', 'x'); put(user, '.credentials.json', 'TOKEN'); fs.linkSync(path.join(user, '.credentials.json'), path.join(skill, 'a'));
+  const id = f => { const s = fs.statSync(f, { bigint: true }); return `${s.dev}:${s.ino}`; };
+  assert.equal(copySkill(skill, to, () => new Set(k++ ? [id(path.join(user, '.credentials.json'))] : [])), 1, 'lần hỏi đầu chưa có nó'); assert.deepEqual(files(to), { 'SKILL.md': 'x' });
+});
+
+test('SKILL.md của dự án là liên kết cứng tới file cất đăng nhập thì bỏ skill đó', () => {
+  const home = tmp(), user = path.join(home, '.claude'), dir = tmp(), S = n => path.join(dir, '.claude/skills', n, 'SKILL.md');
+  put(home, '.claude.json', 'TOKEN'); put(user, 'settings.json', '{"env":{"K":"KHOA"}}'); put(dir, 'kho/s.md', 'dùng chung');
+  for (const [from, n] of [[path.join(home, '.claude.json'), 'a'], [path.join(user, 'settings.json'), 'b'], [path.join(dir, 'kho/s.md'), 'c']]) { fs.mkdirSync(path.dirname(S(n)), { recursive: true }); fs.linkSync(from, S(n)); }
+  assert.deepEqual(Object.keys(skillsIn(dir, user)), ['c']);
 });
 
 test('thư mục làm việc là thư mục nhà: skill trong thư mục cấu hình của tab là skill riêng (chép), không phải của dự án; SKILL.md trỏ tới chỗ cất token thì bỏ ở mọi tab', t => {
@@ -1771,19 +1800,27 @@ test('thư mục làm việc là thư mục nhà: skill trong thư mục cấu h
 
 test('skill riêng có liên kết cứng tới chỗ cất token của một instance: bỏ file đó; liên kết cứng khác (pnpm) vẫn chép', () => {
   const home = tmp(), user = path.join(home, '.claude'), S = (...p) => path.join(user, 'skills/s', ...p);
-  put(home, '.claude.json', 'TOKEN'); put(user, '.credentials.json', 'TOKEN'); put(home, '.claude-b/.claude.json', 'TOKEN'); put(home, 'kho/a.js', 'mã'); put(S(), 'SKILL.md', 'tốt');
-  for (const [from, n] of [['.claude.json', 'a'], ['.claude/.credentials.json', 'b'], ['.claude-b/.claude.json', 'c'], ['kho/a.js', 'd']]) fs.linkSync(path.join(home, from), S(n));
+  put(home, '.claude.json', 'TOKEN'); put(user, '.credentials.json', 'TOKEN'); put(home, '.claude-b/.claude.json', 'TOKEN'); put(home, 'kho/a.js', 'mã'); put(S(), 'SKILL.md', 'tốt'); put(user, 'history.jsonl', 'BIMAT'); put(user, 'settings.local.json', 'KHOA');
+  for (const [from, n] of [['.claude.json', 'a'], ['.claude/.credentials.json', 'b'], ['.claude-b/.claude.json', 'c'], ['.claude/history.jsonl', 'e'], ['.claude/settings.local.json', 'f'], ['kho/a.js', 'd']]) fs.linkSync(path.join(home, from), S(n));
   assert.deepEqual(files(skillsIn(tmp(), user).s), { 'SKILL.md': 'tốt', d: 'mã' });
   fs.linkSync(path.join(home, '.claude.json'), path.join(user, 'CLAUDE.md'));
   assert.equal(optionsFor({ cwd: tmp(), folder: true, user }, CFG).systemPrompt, GUIDE, 'CLAUDE.md cũng vậy');
 });
 
-test('skill riêng chép hỏng giữa chừng thì không để lại bản dở; hết hỏng thì lượt sau có', { skip: WIN || process.getuid?.() === 0 }, () => {
-  const dir = tmp(), user = path.join(tmp(), '.claude'), S = path.join(user, 'skills/s');
-  put(S, 'SKILL.md', 'tốt'); put(S, 'z/a.md', 'phụ'); fs.chmodSync(path.join(S, 'z'), 0);
-  const said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(skillsIn(dir, user), {}, 'lần ' + i); });
-  fs.chmodSync(path.join(S, 'z'), 0o755);
-  assert.deepEqual([said.length, files(skillsIn(dir, user).s)], [1, { 'SKILL.md': 'tốt', 'z/a.md': 'phụ' }]);
+test('skill riêng chép hỏng giữa chừng thì không để lại bản dở; hết hỏng thì lượt sau có', () => {
+  const dir = tmp(), user = path.join(tmp(), '.claude'), S = path.join(user, 'skills/s'), write = fs.writeSync; let n = 0;
+  put(S, 'SKILL.md', 'tốt'); put(S, 'z/a.md', 'phụ');
+  fs.writeSync = (...a) => { if (n++ % 2) throw Object.assign(new Error('đĩa đầy'), { code: 'ENOSPC' }); return write(...a); };
+  let said; try { said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(skillsIn(dir, user), {}, 'lần ' + i); }); } finally { fs.writeSync = write; }
+  assert.equal(said.length, 1); assert.match(said[0], /ENOSPC/); assert.deepEqual(files(skillsIn(dir, user).s), { 'SKILL.md': 'tốt', 'z/a.md': 'phụ' });
+});
+
+test('skill riêng có mục trỏ ra ngoài hoặc không đọc được: vẫn dùng được, terminal của daemon có một dòng nêu số mục bị bỏ', t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), S = path.join(user, 'skills/s'), root = process.getuid?.() === 0;
+  put(S, 'SKILL.md', 'tốt'); put(S, 'a/x.md', 'x'); put(home, 'ngoai/y.md', 'NGOAI'); assert.ok(link(path.join(home, 'ngoai'), path.join(S, 'ra'))); link(S, path.join(S, 'a/vong')); // vòng thì không thiếu gì
+  if (!WIN) { put(S, 'khoa/z.md', 'z'); put(S, 'kin.md', 'z'); fs.chmodSync(path.join(S, 'khoa'), 0); fs.chmodSync(path.join(S, 'kin.md'), 0); t.after(() => fs.chmodSync(path.join(S, 'khoa'), 0o755)); }
+  const said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(Object.keys(skillsIn(dir, user)), ['s']); });
+  assert.equal(said.length, 1, said.join('\n')); assert.match(said[0], new RegExp(`"s".*${WIN || root ? 1 : 3} mục`));
 });
 
 test('skill riêng quá lớn (symlink rẽ nhánh nhân đôi, hay quá nhiều byte) thì bỏ skill đó, skill bên cạnh vẫn còn', { timeout: 60_000 }, () => {
