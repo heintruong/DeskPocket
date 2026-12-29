@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApart } from '../apart.js';
+import { runDir } from '../rundir.js';
 import { commit, git, put, real, refs, refuses, set, tmp, trees } from './fixtures/repos.mjs';
 import { readServers } from '../mcp.js';
 
@@ -146,15 +147,29 @@ test('20c: bộ lọc của người dùng để lại tiến trình nền giữ
 
 test('20d: daemon tắt đúng lúc ghi ref: không giết lệnh đó, không sót ref hay khóa', { skip: WIN && 'git giả là một script' }, async t => {
   const git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
-  for (const [name, nth] of [['mốc', 1], ['nhánh', 2], ['nhánh, do `worktree add` khóa', 3]]) await t.test(name, async () => {
+  for (const [name, nth] of [['nhánh', 1], ['nhánh, do `worktree add` khóa', 2], ['mốc', 3]]) await t.test(name, async () => {
     const s = set(), bin = tmp(), had = refs(s.repo), n = path.join(bin, 'n');
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; *'worktree add'*) touch '${s.repo}/.git/refs/heads/deskpocket/x.lock'; echo x >> "${n}"; sleep 20;; esac\nexit $rc\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; *'worktree add'*) ${nth === 2 ? `l='${s.repo}/.git/refs/heads/deskpocket/x.lock'; touch "$l"; trap 'rm "$l"; touch "${bin}/term"; exit 143' TERM; echo x >> "${n}"; sleep 20 & wait` : `echo x >> "${n}"`};; esac\nexit $rc\n`, { mode: 0o755 });
     const apart = createApart({ home: s.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }), job = apart.create(s.repo, 'x');
     while (!fs.existsSync(n) || fs.readFileSync(n, 'utf8').length < nth * 2) await new Promise(r => setTimeout(r, 5));
     apart.stop();
     assert.deepEqual(await job, { code: 'apart-fail' });
+    if (nth === 2) assert.ok(fs.existsSync(path.join(bin, 'term')), 'xin dừng trước, để git tự gỡ khóa');
     assert.equal(refs(s.repo), had); assert.deepEqual(fs.readdirSync(path.join(s.repo, '.git'), { recursive: true }).filter(f => f.endsWith('.lock')), []);
   });
+});
+
+test('20e: kho dựng riêng: dọn ngay sau mỗi lần; Linux, `/tmp` là ổ khác thì dựng ở thư mục nhà, repo ở ổ khác nhà thì từ chối', async t => {
+  const left = () => fs.readdirSync(runDir()).filter(f => f.includes('git-')), s = set();
+  assert.ok((await s.apart.create(s.repo, 'x')).cwd); assert.deepEqual(left(), []);
+  const s2 = set(); git(s2.repo, 'config', 'filter.la.smudge', 'cat'); await refuses(s2, 'apart-program'); assert.deepEqual(left(), []);
+  const shm = '/dev/shm';
+  if (!fs.existsSync(shm) || fs.statSync(shm).dev === fs.statSync(os.tmpdir()).dev) return;
+  const box = fs.mkdtempSync(path.join(shm, 'dp-apart-')); t.after(() => fs.rmSync(box, { recursive: true, force: true }));
+  const far = path.join(box, 'repo'), b = set(); fs.cpSync(b.repo, far, { recursive: true }); fs.mkdirSync(path.join(box, 'nha'));
+  assert.deepEqual(await b.apart.create(far, 'x'), { code: 'apart-volume' });
+  const a = await createApart({ home: path.join(box, 'nha') }).create(far, 'x'); assert.ok(a.cwd, a.code);
+  assert.equal(fs.readdirSync(path.join(box, 'nha', '.deskpocket-wt')).length, 1);
 });
 
 test('21: tên repo có dấu cách, chữ tiếng Việt, dấu nháy', async () => {

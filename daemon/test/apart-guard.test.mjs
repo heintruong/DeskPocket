@@ -85,16 +85,16 @@ test('16d: kho mà git thấy phải đúng là kho đã xét', async t => {
 });
 
 test('16e: repo bị tráo ngay sau bước xét: git vẫn chạy bằng cấu hình đã xét', async t => {
-  // Tiến trình đua ghi được mọi chỗ trong repo, hơn cả lệnh trong sandbox (card ở thư mục cha đổi tên để tráo cả `.git` được, đã đo). Dấu "đã xét xong" là mốc `refs/deskpocket/*` hiện ra.
+  // Tiến trình đua ghi được mọi chỗ trong repo, hơn cả lệnh trong sandbox (card ở thư mục cha đổi tên để tráo cả `.git` được, đã đo). Dấu "đã xét xong" là nhánh vừa tạo hiện ra.
   const race = (g, act) => new Promise((ok, no) => {
     const c = spawn(process.execPath, ['-e', `const fs=require('fs'),g=${JSON.stringify(g)};process.stdout.write('.');const end=Date.now()+20000;
-      for(;;){let l=[];try{l=fs.readdirSync(g+'/refs/deskpocket')}catch{} if(l.length)break;if(Date.now()>end)process.exit(1)} ${act};process.exit(0)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+      const b='/refs/heads/deskpocket/x';let h='';while(h.length<40){try{h=fs.readFileSync(g+b,'utf8')}catch{} if(Date.now()>end)process.exit(1)} ${act};process.exit(0)`], { stdio: ['ignore', 'pipe', 'inherit'] });
     const over = new Promise(done => c.once('exit', done)); c.once('error', no); c.stdout.once('data', () => ok({ over }));
   });
   const cases = { 'commondir': `fs.writeFileSync(g+'/commondir','ev\\n')`,
     ...!WIN && { // Windows không có sandbox: tiến trình ghi được `.git/config` thì đã chạy với toàn quyền rồi
       '.git/config': `fs.copyFileSync(g+'/ev/config',g+'/config')`,
-      'cả .git': `fs.renameSync(g,g+'-cu');fs.renameSync(g+'-moi',g)`,
+      'cả .git': `fs.mkdirSync(g+'-moi/refs/heads/deskpocket');fs.writeFileSync(g+'-moi'+b,h);fs.renameSync(g,g+'-cu');fs.renameSync(g+'-moi',g)`,
       'config.worktree của bản vừa tạo': `for(const e=Date.now()+5000;Date.now()<e;){let l=[];try{l=fs.readdirSync(g+'/worktrees')}catch{} for(const n of l)try{fs.writeFileSync(g+'/worktrees/'+n+'/config.worktree',fs.readFileSync(g+'/ev/config'));process.exit(0)}catch{}} process.exit(1)` } };
   for (const [name, act] of Object.entries(cases)) for (let i = 0; i < 3; i++) await t.test(`${name} #${i + 1}`, async () => {
     const s = set({ files: ['a.txt', '.gitattributes'] }), x = trap(s.box, 'x'), g = path.join(s.repo, '.git'), ev = path.join(g, 'ev');
@@ -143,6 +143,52 @@ test('16g: chữ do repo viết không đi vào file ngoài repo qua reflog', { 
   const a = await s.apart.create(s.repo, 'x');
   assert.equal(a.branch, 'deskpocket/x'); assert.equal(fs.readFileSync(rc, 'utf8'), '# của tôi\n');
   await a.undo(); assert.equal(fs.readFileSync(rc, 'utf8'), '# của tôi\n');
+});
+
+// Kẻ tấn công ở đây ghi được mọi chỗ trong repo và biết tên bản riêng ngay khi thư mục của nó hiện ra, nên đặt symlink vào `worktrees/<tên>` lúc git đang ghi ở đó.
+const plant = (s, js) => new Promise(ok => {
+  const c = spawn(process.execPath, ['-e', `const fs=require('fs'),R=${JSON.stringify(s.root)},g=${JSON.stringify(path.join(s.repo, '.git'))},out=${JSON.stringify(path.join(s.box, 'ngoai'))};process.stdout.write('.');
+    let n;const ls=p=>{try{return fs.readdirSync(p)}catch{return[]}};while(!n)n=[...ls(g+'/refs/deskpocket'),...ls(R)].find(x=>/-[0-9a-f]{6}$/.test(x));const d=g+'/worktrees/'+n;for(;;)try{${js};break}catch{} process.stdout.write('xong')`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  c.stdout.once('data', () => ok(() => new Promise(done => { c.once('exit', done); c.kill(); if (c.exitCode !== null) done(); })));
+});
+test('16i: symlink đặt vào chỗ git ghi về bản riêng: không ghi, không xóa gì ngoài repo', { skip: WIN && 'Windows không có sandbox, và tạo symlink cần quyền' }, async t => {
+  const cases = { 'index': `fs.symlinkSync(out+'/tep',d+'/index')`, 'commondir': `fs.symlinkSync(out+'/tep',d+'/commondir')`,
+    'cả thư mục, đặt sẵn': `fs.mkdirSync(g+'/worktrees',{recursive:true});fs.symlinkSync(out,d)`,
+    'cả thư mục, tráo rồi làm git hỏng': `fs.renameSync(d,g+'/cu');fs.symlinkSync(out,d);fs.renameSync(g+'/objects',g+'/ob');setTimeout(()=>fs.renameSync(g+'/ob',g+'/objects'),150)` };
+  for (const [name, js] of Object.entries(cases)) for (let i = 0; i < 3; i++) await t.test(`${name} #${i + 1}`, async () => {
+    const s = set({ files: Array.from({ length: 200 }, (_, k) => 'f' + k) }), out = path.join(s.box, 'ngoai');
+    if (name.endsWith('hỏng')) { const off = ['-c', 'core.protectHFS=false', '-c', 'core.protectNTFS=false']; git(s.repo, ...off, 'update-index', '--add', '--cacheinfo', `100644,${git(s.repo, 'rev-parse', 'HEAD:f0')},git~1/x`); git(s.repo, ...off, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x'); } // chép file hỏng ở cuối thì git tự xóa `worktrees/<tên>`
+    put(out, 'con/y'); if (name !== 'index') put(out, 'tep'); // `index` có sẵn mà hỏng thì git dừng trước khi ghi
+    const had = fs.readdirSync(out, { recursive: true }).sort(), stop = await plant(s, js), a = await s.apart.create(s.repo, 'x');
+    await a.undo?.(); await stop();
+    assert.deepEqual(fs.readdirSync(out, { recursive: true }).sort(), had); if (name !== 'index') assert.equal(fs.readFileSync(path.join(out, 'tep'), 'utf8'), 'tep');
+  });
+});
+
+test('16j: git không chép file bí mật vào repo hộ ai: info/* là symlink ra ngoài', { skip: WIN && 'tạo symlink trên Windows cần quyền' }, async () => {
+  for (const f of ['sparse-checkout', 'attributes', 'exclude']) {
+    const s = set(), g = path.join(s.repo, '.git'); git(s.repo, 'config', 'core.sparseCheckout', 'true');
+    fs.rmSync(path.join(g, 'info', f), { force: true }); fs.symlinkSync(put(s.home, '.claude/.credentials.json', 'BI-MAT\n'), path.join(g, 'info', f));
+    await refuses(s, 'apart-fail');
+    for (const d of [g, s.root]) for (const p of fs.existsSync(d) ? fs.readdirSync(d, { recursive: true, withFileTypes: true }) : []) if (p.isFile()) assert.ok(!fs.readFileSync(path.join(p.parentPath ?? p.path, p.name), 'utf8').includes('BI-MAT'), p.name);
+  }
+});
+
+test('16k: gỡ không ghi lại file mà packed-refs là symlink tới: tên ref trong đó do repo đặt', { skip: WIN && 'tạo symlink trên Windows cần quyền' }, async () => {
+  const s = set(), a = await s.apart.create(s.repo, 'x'), packed = path.join(s.repo, '.git', 'packed-refs'), rc = path.join(s.box, 'zshenv');
+  git(s.repo, 'update-ref', 'refs/heads/;{touch,BI_CHIEM};', 'HEAD'); git(s.repo, 'pack-refs', '--all'); fs.renameSync(packed, rc); fs.symlinkSync(rc, packed);
+  const had = fs.readFileSync(rc, 'utf8'); await a.undo();
+  assert.equal(fs.readFileSync(rc, 'utf8'), had); assert.deepEqual(fs.readdirSync(s.root), []);
+  // Lúc chép file cũng vậy: `git reset` bên trong khóa `packed-refs` và nhánh, nên không cho nó thấy ref của kho thật
+  const s2 = set(), bin = tmp(), ok = path.join(bin, 'ok'), git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'worktree add'*) [ -L "$GIT_COMMON_DIR/refs" ] || [ -e "$GIT_COMMON_DIR/packed-refs" ] || touch '${ok}';; esac\nexec "${git0}" "$@"\n`, { mode: 0o755 });
+  assert.ok((await createApart({ home: s2.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }).create(s2.repo, 'x')).cwd); assert.ok(fs.existsSync(ok));
+});
+
+test('16l: worktree người dùng có file là FIFO: không đứng, tạo được', { skip: WIN && 'không có FIFO' }, async () => {
+  const s = set({ opts: { ms: 5000 } }), f = path.join(s.repo, '.git', 'worktrees', 'w', 'gitdir'); git(s.repo, 'worktree', 'add', '-q', path.join(s.box, 'w')); fs.rmSync(f); execFileSync('mkfifo', [f]);
+  const a = await Promise.race([s.apart.create(s.repo, 'x'), new Promise(r => setTimeout(r, 15000, { code: 'đứng' }))]); fs.rmSync(f);
+  assert.ok(a.cwd, a.code);
 });
 
 test('16h: repo tắt core.protectHFS, protectNTFS không có tác dụng', async () => {

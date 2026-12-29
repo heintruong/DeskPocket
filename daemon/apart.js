@@ -22,7 +22,7 @@ const REFUSED = /^(filter\..*\.(clean|smudge|process)|hook\..*\.command|include(
 const FAR = /[\\/]{2}|\?\?/; // chữ dẫn tới ổ mạng hay thiết bị trên Windows: `//máy/x`, `\\máy\x`, `\??\UNC\…`
 const LFS_OFF = ['clean=', 'smudge=', 'process=', 'required=false'].flatMap((v) => ['-c', 'filter.lfs.' + v]); // git-lfs của người dùng vẫn mở chương trình mà cấu hình của repo chỉ ra (`lfs.extension.*`, `lfs.customtransfer.*`)
 const OLD = [2, 26]; // cũ hơn thì không nhận
-const SHARED = ['objects', 'refs', 'packed-refs', 'reftable', 'worktrees', 'info', 'shallow']; // phần của kho mà mọi worktree dùng chung và git cần lúc này; thiếu `logs` là cố ý, xem `vet`
+const SHARED = ['objects', 'refs', 'packed-refs', 'reftable', 'shallow']; // phần của kho thật mà chỗ dựng trỏ tới bằng symlink. Phần git ghi vào hay chép nội dung (`worktrees`, `info`, `logs`) thì không, xem `stand`
 
 /** Không tạo được, kèm mã cho giao diện (APART_CODES của src/wire.js). */
 class No extends Error { constructor(/** @type {string} */ code) { super(code); this.code = code; } }
@@ -56,14 +56,18 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       let size = 0, late = false;
       /** @type {Buffer[][]} */ const got = [[], []];
       const letGo = () => { c.stdout.destroy(); c.stderr.destroy(); };
-      const stop = () => { // cả nhóm: `git worktree add` mở thêm một `git` để chép file
+      const kill = (/** @type {NodeJS.Signals} */ how) => { try { process.kill(-(/** @type {number} */ (c.pid)), how); } catch {} }; // cả nhóm: `git worktree add` mở thêm một `git` để chép file
+      const stop = () => {
         late = true;
         if (c.exitCode !== null || c.signalCode) return letGo(); // PID đó có thể đã là của chương trình khác
-        try { WIN ? spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => c.kill()) : process.kill(-(/** @type {number} */ (c.pid)), 'SIGKILL'); } catch {}
+        if (WIN) return void spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => c.kill());
+        kill('SIGTERM'); // để `git` tự gỡ file `.lock` của nó
+        const hard = setTimeout(() => { kill('SIGKILL'); letGo(); }, 1000);
+        c.once('close', () => { clearTimeout(hard); kill('SIGKILL'); }); // chờ ống đóng chứ không chỉ chờ `git` thoát: con của nó còn đang gỡ khóa
       };
       const t = setTimeout(stop, Math.max(0, end - Date.now()));
       if (!undoing && args[0] !== 'update-ref') live.add(stop); // `update-ref` xong trong vài mili giây, giết giữa chừng thì sót ref hay `.lock`
-      c.once('exit', () => setTimeout(letGo, late ? 0 : 1000)); // bộ lọc của người dùng để lại tiến trình nền thì nó còn giữ ống; `git` đã xong thì đừng chờ nó
+      c.once('exit', () => setTimeout(letGo, 1000)); // bộ lọc của người dùng để lại tiến trình nền thì nó còn giữ ống; `git` đã xong thì đừng chờ nó
       [c.stdout, c.stderr].forEach((s, i) => s.on('data', (b) => { if ((size += b.length) > MAX_OUT) stop(); else got[i].push(b); }));
       c.once('error', (x) => { clearTimeout(t); live.delete(stop); no(new No(/** @type {any} */ (x).code === 'ENOENT' ? 'apart-no-git' : 'apart-fail')); });
       c.once('close', (code) => {
@@ -82,13 +86,33 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     return at && { dir, git: at };
   }
 
+  /** Chỗ chứa mọi bản riêng, tạo khi cần. */
+  const ownRoot = () => { fs.mkdirSync(root, { recursive: true, mode: 0o700 }); if (!sameFolder(root)) throw new No('apart-fail'); return root; };
+
   /**
-   * Xét repo ở `repo`, và chụp lại cấu hình đã xét. Phải xong **trước** lệnh git đầu tiên ở repo: `rev-parse` thôi cũng đã đi theo `include.path`, và trên Windows đi tới một ổ
-   * mạng là gửi thông tin đăng nhập (đã đo từng hướng). Vì thế chỉ đọc bằng Node và `git config --file`.
-   *
-   * Xét xong rồi để git đọc lại từ repo thì vẫn hở: một lệnh trong sandbox tráo được `commondir`, và khi card đứng ở thư mục cha thì đổi tên để tráo được cả `.git` (đã đo). Nên git chạy
-   * với một kho chung dựng riêng trong `runDir`, chỗ sandbox không ghi được: `config` là bản đã xét, phần còn lại là symlink tới kho thật, tráo thì chỉ đổi được dữ liệu. Không có `logs`:
-   * reflog của nhánh mới không đi vào repo, nơi file đó có thể là symlink ra ngoài. Windows không có sandbox để mà thoát, và tạo symlink ở đó cần quyền: chỉ ghim đường dẫn.
+   * Kho chung dựng riêng cho một lần tạo hay gỡ, ở chỗ lệnh trong sandbox không ghi được. Xét repo xong rồi để `git` đọc và ghi thẳng ở đó thì vẫn hở: một lệnh đang chạy tráo được
+   * `commondir`, cả `.git` (đã đo), hay đặt symlink vào `worktrees/<tên>` để `git` ghi, xóa file ngoài repo. Nên `config` và `info` là bản đã đọc, `worktrees` là thư mục thật ở đây, xong
+   * mới chuyển sang kho thật; không có `logs`, nên reflog của nhánh mới cũng ở lại đây. Ghi qua symlink chỉ còn `update-ref`: tráo `refs` thì ra ngoài được một file chỉ có mã commit, tên do daemon đặt.
+   * Windows không có sandbox để mà thoát, và tạo symlink ở đó cần quyền: chỉ dùng chỗ này để xét. @param {string} main @param {Buffer|string} config @param {string[]} [shared]
+   */
+  function stand(main, config, shared = SHARED) {
+    const near = (/** @type {string} */ d) => WIN || fs.statSync(d).dev === fs.statSync(main).dev; // cùng ổ thì mới chuyển được bằng một lần đổi tên. Linux: `/tmp` thường là ổ riêng
+    const at = near(runDir()) ? runDir() : ownRoot();
+    if (!near(at)) throw new No('apart-volume');
+    const hold = fs.mkdtempSync(path.join(at, '.git-'));
+    fs.writeFileSync(path.join(hold, 'config'), config);
+    if (!WIN) {
+      for (const n of shared) fs.symlinkSync(path.join(main, n), path.join(hold, n));
+      for (const d of ['worktrees', 'info']) fs.mkdirSync(path.join(hold, d));
+      fs.writeFileSync(path.join(hold, 'HEAD'), 'ref: refs/heads/.invalid\n'); // git đòi có, và không nhận symlink
+    }
+    return hold;
+  }
+  const drop = (/** @type {string} */ dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {} };
+
+  /**
+   * Xét repo ở `repo` và dựng kho chung từ bản đã xét. Phải xong **trước** lệnh git đầu tiên ở repo: `rev-parse` thôi cũng đã đi theo `include.path`, và trên Windows đi tới một ổ
+   * mạng là gửi thông tin đăng nhập (đã đo từng hướng). Vì thế chỉ đọc bằng Node và `git config --file`. Người gọi dọn `hold`.
    * @param {string} repo @param {number} end
    */
   async function vet(repo, end) {
@@ -105,37 +129,43 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     if (WIN && st.isSymbolicLink()) throw new No('apart-remote');
     const to = fs.statSync(dot).isDirectory() ? dot : /^gitdir: (.+)$/.exec(line(dot) ?? '')?.[1];
     if (!to) throw new No('apart-repo');
-    const dir = realpath(path.resolve(repo, to)), main = realpath(path.resolve(dir, line(dir, 'commondir') ?? '.'));
+    const gitDir = realpath(path.resolve(repo, to)), main = realpath(path.resolve(gitDir, line(gitDir, 'commondir') ?? '.'));
     if (WIN) {
       if (line(main, 'objects', 'info', 'alternates')) throw new No('apart-remote'); // kho đó lại trỏ tiếp được tới kho khác
       let trees = /** @type {string[]} */ ([]); try { trees = fs.readdirSync(path.join(main, 'worktrees')); } catch {}
       for (const t of trees) for (const f of ['gitdir', 'commondir']) line(main, 'worktrees', t, f); // `worktree add` hỏi tới từng cái
     }
-    const hold = fs.mkdtempSync(path.join(runDir(), 'git-')), conf = path.join(hold, 'config'), own = path.join(hold, 'config.worktree'); // ponytail: để tới khi daemon tắt, vì `undo` còn dùng; vài KB mỗi bản riêng
-    const config = (/** @type {string} */ f, /** @type {string[]} */ ...a) => git(HERE, ['config', '--file', f, '--no-includes', ...a], end);
-    fs.writeFileSync(conf, readPlain(path.join(main, 'config')) ?? '');
-    let split = false; // sparse-checkout bật cái này: mỗi worktree thêm một file cấu hình, nằm trong repo
-    if ((await config(conf, '--type=bool', '--get', 'extensions.worktreeConfig')).out.trim() === 'true') {
-      split = true;
-      fs.writeFileSync(own, readPlain(path.join(dir, 'config.worktree')) ?? '');
-      for (const k of ['core.bare', 'core.worktree']) await config(own, '--unset-all', k); // chỉ đúng với worktree gốc
-      await config(conf, '--unset-all', 'extensions.worktreeConfig');
-      fs.appendFileSync(conf, Buffer.concat([Buffer.from('\n'), fs.readFileSync(own)]));
-    }
-    const cfg = await config(conf, '-z', '--list');
-    if (cfg.code) throw new No('apart-fail');
-    for (const item of cfg.out.split('\0')) {
-      const [key, ...value] = item.split('\n');
-      if (REFUSED.test(key)) throw new No('apart-program');
-      if (key === 'extensions.worktreeconfig' && value[0] !== 'false') throw new No('apart-fail'); // còn sót thì git lại đọc `config.worktree` trong repo
-      if (WIN && /^(core|extensions)\./.test(key) && FAR.test(value.join('\n'))) throw new No('apart-remote'); // excludesFile, attributesFile, worktree, refStorage…
-    }
-    if (!WIN) {
-      for (const n of SHARED) fs.symlinkSync(path.join(main, n), path.join(hold, n));
-      fs.writeFileSync(path.join(hold, 'HEAD'), 'ref: refs/heads/.invalid\n'); // git đòi có, và không nhận symlink
-    }
-    return { dir, main, hold, own: split ? own : null, pin: { GIT_DIR: dir, GIT_COMMON_DIR: WIN ? main : hold, GIT_WORK_TREE: repo } };
+    const hold = stand(main, readPlain(path.join(main, 'config')) ?? '');
+    try {
+      const conf = path.join(hold, 'config'), own = path.join(hold, 'config.worktree');
+      const config = (/** @type {string} */ f, /** @type {string[]} */ ...a) => git(HERE, ['config', '--file', f, '--no-includes', ...a], end);
+      // sparse-checkout bật `worktreeConfig`: mỗi worktree thêm một file cấu hình, nằm trong repo
+      const split = (await config(conf, '--type=bool', '--get', 'extensions.worktreeConfig')).out.trim() === 'true';
+      if (split) {
+        fs.writeFileSync(own, readPlain(path.join(gitDir, 'config.worktree')) ?? '');
+        for (const k of ['core.bare', 'core.worktree']) await config(own, '--unset-all', k); // chỉ đúng với worktree gốc
+        await config(conf, '--unset-all', 'extensions.worktreeConfig');
+        fs.appendFileSync(conf, Buffer.concat([Buffer.from('\n'), fs.readFileSync(own)]));
+      }
+      const cfg = await config(conf, '-z', '--list');
+      if (cfg.code) throw new No('apart-fail');
+      for (const item of cfg.out.split('\0')) {
+        const [key, ...value] = item.split('\n');
+        if (REFUSED.test(key)) throw new No('apart-program');
+        if (key === 'extensions.worktreeconfig' && value[0] !== 'false') throw new No('apart-fail'); // còn sót thì git lại đọc `config.worktree` trong repo
+        if (WIN && /^(core|extensions)\./.test(key) && FAR.test(value.join('\n'))) throw new No('apart-remote'); // excludesFile, attributesFile, worktree, refStorage…
+      }
+      // Daemon tự đọc: `git worktree add` chép `sparse-checkout` sang bản riêng, mà nó là symlink tới chỗ cất token thì token vào nơi lệnh trong sandbox đọc được
+      for (const [d, f] of [[main, 'attributes'], [main, 'exclude'], [gitDir, 'sparse-checkout']]) {
+        const text = readPlain(path.join(d, 'info', f));
+        if (text && !WIN) fs.writeFileSync(path.join(hold, 'info', f), text);
+      }
+      const look = { GIT_DIR: gitDir, GIT_COMMON_DIR: WIN ? main : hold, GIT_WORK_TREE: repo };
+      // `look`: lệnh chỉ đọc, cần HEAD và index của worktree đang đứng. `act`: lệnh ghi, không đụng `gitDir`; git tìm chỗ ghi ref và reflog theo GIT_DIR, bỏ qua GIT_COMMON_DIR
+      return { gitDir, main, hold, own: split && !WIN ? own : null, look, act: actIn(hold, look) };
+    } catch (err) { drop(hold); throw err; }
   }
+  const actIn = (/** @type {string} */ hold, /** @type {Record<string, string>} */ look) => WIN ? look : { ...look, GIT_DIR: hold, GIT_COMMON_DIR: hold };
 
   /** @param {string} from đã qua `resolveFolder` @param {string} title @returns {Promise<Apart>} */
   async function make(from, title) {
@@ -143,59 +173,77 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     const end = Date.now() + ms, repo = gitRoot(from).top;
     const v = /(\d+)\.(\d+)/.exec((await git(HERE, ['--version'], end)).out);
     if (!v || Number(v[1]) < OLD[0] || (Number(v[1]) === OLD[0] && Number(v[2]) < OLD[1])) throw new No('apart-no-git');
-    const { dir: gitDir, main, hold, own, pin } = await vet(repo, end), run = (/** @type {string[]} */ ...a) => git(repo, a, end, { pin });
     if (`${from}${path.sep}`.startsWith(path.join(repo, '.git') + path.sep)) throw new No('apart-repo');
+    const kho = await vet(repo, end);
+    try { return await build(from, title, repo, kho, end); } finally { drop(kho.hold); }
+  }
+
+  /** @param {string} from @param {string} title @param {string} repo @param {Awaited<ReturnType<typeof vet>>} kho @param {number} end @returns {Promise<Apart>} */
+  async function build(from, title, repo, { gitDir, main, hold, own, look, act }, end) {
     // Lệnh duy nhất chưa ghim, để git tự tìm kho và tự xét chủ của thư mục (`safe.directory`, bỏ qua khi có GIT_DIR). Nó đọc cấu hình mà không chạy chương trình nào.
     const top = await git(repo, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], end);
     if (top.code) throw new No(/not a git repository|work tree/.test(top.err) ? 'apart-repo' : 'apart-fail');
     // khác là `core.worktree` chỉ đi nơi khác, hay git thấy một kho không phải kho đã xét
     if (top.out.split(/\r?\n/).slice(0, 3).some((p, i) => realpath(path.resolve(repo, p)) !== realpath([repo, gitDir, main][i]))) throw new No('apart-fail');
-    const head = (await run('rev-parse', '-q', '--verify', 'HEAD^{commit}')).out.trim();
+    const head = (await git(repo, ['rev-parse', '-q', '--verify', 'HEAD^{commit}'], end, { pin: look })).out.trim();
     if (!head) throw new No('apart-empty');
     // submodule có cấu hình riêng, chưa xét, nên không vào
-    const st = await run('status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all');
+    const st = await git(repo, ['status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all'], end, { pin: look });
     if (st.code) throw new No('apart-fail');
 
-    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-    if (!sameFolder(root)) throw new No('apart-fail');
-    const name = `${slug(path.basename(repo), 24)}-${crypto.randomBytes(3).toString('hex')}`, dir = path.join(root, name), mark = 'refs/deskpocket/' + name;
-    const isNew = async (/** @type {string} */ ref) => (await git(repo, ['update-ref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: refPin })).code === 0; // chỉ khi chưa có
+    ownRoot();
+    const name = `${slug(path.basename(repo), 24)}-${crypto.randomBytes(3).toString('hex')}`, dir = path.join(root, name), trees = path.join(main, 'worktrees'), mark = 'refs/deskpocket/' + name;
+    const isNew = async (/** @type {string} */ ref) => (await git(repo, ['update-ref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: act })).code === 0; // chỉ khi chưa có
     /** @type {string[]} */ const refs = [];
-    const refPin = WIN ? pin : { ...pin, GIT_DIR: hold }; // git tìm chỗ ghi ref và reflog theo GIT_DIR, bỏ qua GIT_COMMON_DIR
-    /** Hạn riêng: chạy cả khi đã hết giờ. Ref chỉ xóa khi còn trỏ đúng commit xuất phát. */
+    const config = fs.readFileSync(path.join(hold, 'config'));
+    /** Có thể gọi rất lâu sau khi `hold` đã dọn, nên dựng lại. Không bao giờ ném lỗi. Hạn riêng: chạy cả khi đã hết giờ. Ref chỉ xóa khi còn trỏ đúng commit xuất phát. */
     const undo = async () => {
-      const go = (/** @type {string[]} */ ...a) => git(repo, a, undefined, { undoing: true, pin }).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
-      await go('worktree', 'remove', '-f', '-f', dir);
+      const until = Date.now() + 15_000;
       await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-      await go('worktree', 'remove', '-f', '-f', dir); // hỏng nửa chừng thì git chỉ quên nó khi thư mục đã mất
-      for (const r of refs) {
-        fs.rmSync(path.join(main, r + '.lock'), { force: true }); // `worktree add` khóa nhánh lúc sắp xong, bị giết đúng lúc đó thì khóa nằm lại. Nhánh vừa tạo nên không ai khác giữ
-        await git(repo, ['update-ref', '-d', r, head], undefined, { undoing: true, pin: refPin }).catch(() => {});
-      }
-      try { fs.rmdirSync(path.join(main, 'worktrees')); } catch {} // chỉ mất khi rỗng, như git tự làm
+      // Xóa ref thì git ghi lại cả `packed-refs`, đi theo symlink, mà tên ref trong đó do repo đặt (đã đo): không trỏ tới nó. Ai vừa gói ref thì nhánh còn lại, không hại gì
+      let again = '';
+      try {
+        again = stand(main, config, SHARED.filter((n) => n !== 'packed-refs'));
+        // Xóa thẳng trong repo thì đi theo symlink đặt ở đó được; đổi tên thì chỉ dời chính cái symlink. Windows: có thể khác ổ, và không có sandbox
+        try { WIN ? drop(path.join(trees, name)) : fs.renameSync(path.join(trees, name), path.join(again, 'bo')); } catch {}
+        try { fs.rmdirSync(trees); } catch {} // chỉ mất khi rỗng, như git tự làm
+        for (const r of refs) {
+          if (WIN) fs.rmSync(path.join(main, r + '.lock'), { force: true }); // ở đây `git` bị giết ngang nên không tự gỡ khóa. Nhánh vừa tạo nên không ai khác giữ
+          await git(repo, ['update-ref', '-d', r, head], until, { undoing: true, pin: actIn(again, look) }).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
+        }
+      } catch {} finally { if (again) drop(again); }
     };
     try {
-      fs.mkdirSync(path.join(main, 'worktrees'), { recursive: true }); // git không tạo được nó qua symlink
-      if (!await isNew(mark)) throw new No('apart-fail');
-      refs.push(mark);
       const branch = await (naming = naming.catch(() => {}).then(async () => {
         const want = 'deskpocket/' + slug(title, 40);
         for (let n = 1; n < 1000; n++) {
           const b = n > 1 ? `${want}-${n}` : want;
           if (await isNew('refs/heads/' + b)) return b;
-          if ((await run('show-ref', '--verify', '-q', 'refs/heads/' + b)).code) break; // không phải vì trùng tên
+          if ((await git(repo, ['show-ref', '--verify', '-q', 'refs/heads/' + b], end, { pin: act })).code) break; // không phải vì trùng tên
         }
         throw new No('apart-fail');
       }));
       refs.push('refs/heads/' + branch);
-      const add = await run('worktree', 'add', '-q', dir, branch);
+      // Trong lúc chép, `git` khóa nhánh và `packed-refs`: dừng giữa chừng là sót khóa trong repo (1 trên 2.400 lần), còn symlink thì dẫn khóa ra ngoài. Nên nó chỉ thấy một `refs` riêng, có đúng nhánh vừa tạo.
+      const at = (/** @type {string} */ f) => path.join(hold, f);
+      if (!WIN) {
+        fs.unlinkSync(at('packed-refs')); fs.renameSync(at('refs'), at('refs-that'));
+        fs.mkdirSync(at('refs/heads/deskpocket'), { recursive: true }); fs.writeFileSync(at('refs/heads/' + branch), head + '\n');
+      }
+      const add = await git(repo, ['worktree', 'add', '-q', dir, branch], end, { pin: act });
       if (add.code) throw new No(/file ?name too long/i.test(add.err) ? 'apart-long' : 'apart-fail');
       if (!WIN) {
-        const link = path.join(dir, '.git'), text = fs.readFileSync(link, 'utf8');
-        if (text.includes(hold)) fs.writeFileSync(link, text.replace(hold, () => main)); // git cũ ghi đường dẫn của kho dựng riêng
-        const at = own && worktreeGit(dir);
-        if (at) fs.copyFileSync(own, path.join(at, 'config.worktree'), fs.constants.COPYFILE_EXCL); // git tự chép khi repo bật `worktreeConfig`, mà kho dựng riêng thì tắt. EXCL: không ghi qua symlink
+        fs.rmSync(at('refs'), { recursive: true }); fs.renameSync(at('refs-that'), at('refs'));
+        const made = at('worktrees/' + fs.readdirSync(at('worktrees'))[0]);
+        if (own) fs.copyFileSync(own, path.join(made, 'config.worktree')); // git tự chép khi repo bật `worktreeConfig`, mà kho dựng riêng thì tắt
+        fs.writeFileSync(path.join(dir, '.git'), `gitdir: ${path.join(trees, name)}\n`);
+        fs.mkdirSync(trees, { recursive: true });
+        if (!fs.lstatSync(trees).isDirectory()) throw new No('apart-fail');
+        fs.renameSync(made, path.join(trees, name)); // tên này tới giờ mới hiện ra trong repo; có ai đặt sẵn gì ở đó thì hỏng, không ghi đè
       }
+      if (!await isNew(mark)) throw new No('apart-fail');
+      refs.push(mark);
+      if (closed) throw new No('apart-fail'); // daemon tắt đúng lúc ghi mốc: lệnh đó không bị dừng
       let cwd;
       try { cwd = realpath(path.join(dir, path.relative(repo, from))); } catch { throw new No('apart-sub'); } // thư mục con chưa từng commit
       if (cwd !== dir && !cwd.startsWith(dir + path.sep) || !ours(cwd)) throw new No('apart-sub'); // trong commit nó là symlink, hay là file
