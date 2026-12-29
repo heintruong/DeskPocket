@@ -92,7 +92,7 @@ export function drawEdges(){
   const id='e-'+c.id;seen.add(id);
   let g=edgeEls.get(id);
   if(!g){g=document.createElementNS(NS,'g');
-   g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"><animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion></circle>`;
+   g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"/>`;
    layer(c.desk).svg.appendChild(g);edgeEls.set(id,g);
    if(!c.still){g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}}
   const x1=p.x+pw,y1=p.y+36,x2=c.x,y2=c.y+36;
@@ -100,7 +100,10 @@ export function drawEdges(){
   const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
   const cls=['eg'];if(c.type==='doc')cls.push('doc'); // dashed: a thing to look at, not work
   if(g.dataset.fresh)cls.push('fresh');
-  if(stateOf(c.status).flow)cls.push('active');
+  const on=!!stateOf(c.status).flow;if(on)cls.push('active');
+  // the running dot moves only while the edge is active: an animation runs on when nobody can see it, and the page would never rest. No `begin`: every dot keeps
+  // to the clock of the <svg>, so it is where it would have been, whenever it is put in
+  if(on!==g.classList.contains('active'))g.querySelector('.flow').innerHTML=on?`<animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion>`:'';
   if(g.classList.contains('fading'))cls.push('fading');
   if(c.tucked)cls.push('tucked');
   g.setAttribute('class',cls.join(' '));
