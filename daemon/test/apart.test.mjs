@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApart } from '../apart.js';
 import { runDir } from '../rundir.js';
-import { commit, git, put, real, refs, refuses, set, tmp, trees } from './fixtures/repos.mjs';
+import { BOX, between, commit, git, put, real, refs, refuses, set, tmp, trees } from './fixtures/repos.mjs';
 import { readServers } from '../mcp.js';
 
 // Bản riêng: tạo, đặt tên, gỡ. Số ca là số dòng của bảng ở docs/plans/2026-12-29-worktree.md; các ca về repo không đáng tin ở apart-guard.test.mjs.
@@ -104,7 +104,7 @@ test('18: Windows, đường dẫn quá 260 ký tự', { skip: !WIN && 'giới h
 });
 
 test('20b: daemon tắt giữa lúc chép file: git dừng ngay, bản đang tạo được gỡ, không nhận lần mới', async t => {
-  const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig'), on = path.join(s.box, 'dang-chep').replaceAll('\\', '/');
+  const s = set({ files: ['a.txt', '.gitattributes'], opts: { box: '' } }), file = path.join(os.homedir(), '.gitconfig'), on = path.join(s.box, 'dang-chep').replaceAll('\\', '/');
   t.after(() => fs.rmSync(file, { force: true }));
   put(s.repo, '.gitattributes', '*.txt filter=cham\n'); commit(s.repo);
   git(s.repo, 'config', '--global', 'filter.cham.smudge', `echo $$ > '${on}'; sleep 60; cat`);
@@ -126,16 +126,15 @@ test('20: quá giờ: git dừng hẳn, không để lại gì', async t => {
   const s = set({ opts: { ms: 1 } });
   await refuses(s, 'apart-fail');
   await t.test('giữa lúc chép file', { skip: WIN && 'git giả là một script' }, async () => {
-    const bin = tmp(), git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim(), pid = path.join(bin, 'pid');
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *"worktree add"*) sleep 60 & echo $! > "${pid}"; wait;; esac\nexit $rc\n`, { mode: 0o755 });
-    s.apart = createApart({ home: s.home, ms: 3000, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } });
+    const bin = tmp(), pid = path.join(bin, 'pid');
+    s.apart = createApart({ home: s.home, ms: 3000, ...between(bin, `"$REAL" "$@"; rc=$?\ncase "$*" in *"worktree add"*) sleep 60 & echo $! > "${pid}"; wait;; esac\nexit $rc`) });
     await refuses(s, 'apart-fail');
     assert.throws(() => process.kill(Number(fs.readFileSync(pid, 'utf8')), 0), { code: 'ESRCH' }, 'cả tiến trình con');
   });
 });
 
 test('20c: bộ lọc của người dùng để lại tiến trình nền giữ ống: không chờ nó', async t => {
-  const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig'), pid = path.join(s.box, 'pid').replaceAll('\\', '/');
+  const s = set({ files: ['a.txt', '.gitattributes'], opts: { box: '' } }), file = path.join(os.homedir(), '.gitconfig'), pid = path.join(s.box, 'pid').replaceAll('\\', '/');
   const js = put(s.box, 'nen.cjs', `const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},30000)'],{detached:true,stdio:['ignore','ignore','inherit']});require('fs').writeFileSync(${JSON.stringify(pid)},String(c.pid));c.unref()`).replaceAll('\\', '/');
   t.after(() => { fs.rmSync(file, { force: true }); try { process.kill(Number(fs.readFileSync(pid, 'utf8'))); } catch {} });
   put(s.repo, '.gitattributes', '*.txt filter=nen\n'); commit(s.repo);
@@ -146,11 +145,10 @@ test('20c: bộ lọc của người dùng để lại tiến trình nền giữ
 });
 
 test('20d: daemon tắt đúng lúc ghi ref: không giết lệnh đó, không sót ref hay khóa', { skip: WIN && 'git giả là một script' }, async t => {
-  const git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
   for (const [name, nth] of [['nhánh', 1], ['nhánh, do `worktree add` khóa', 2], ['mốc', 3]]) await t.test(name, async () => {
     const s = set(), bin = tmp(), had = refs(s.repo), n = path.join(bin, 'n');
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; *'worktree add'*) ${nth === 2 ? `l='${s.repo}/.git/refs/heads/deskpocket/x.lock'; touch "$l"; trap 'rm "$l"; touch "${bin}/term"; exit 143' TERM; echo x >> "${n}"; sleep 20 & wait` : `echo x >> "${n}"`};; esac\nexit $rc\n`, { mode: 0o755 });
-    const apart = createApart({ home: s.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }), job = apart.create(s.repo, 'x');
+    const opts = between(bin, `"$REAL" "$@"; rc=$?\ncase "$*" in *update-ref*) echo x >> "${n}"; sleep .3;; *'worktree add'*) ${nth === 2 ? `l='${s.repo}/.git/refs/heads/deskpocket/x.lock'; touch "$l"; trap 'rm "$l"; touch "${bin}/term"; exit 143' TERM; echo x >> "${n}"; sleep 20 & wait` : `echo x >> "${n}"`};; esac\nexit $rc`);
+    const apart = createApart({ home: s.home, ...opts }), job = apart.create(s.repo, 'x');
     while (!fs.existsSync(n) || fs.readFileSync(n, 'utf8').length < nth * 2) await new Promise(r => setTimeout(r, 5));
     apart.stop();
     assert.deepEqual(await job, { code: 'apart-fail' });
@@ -168,7 +166,7 @@ test('20e: kho dựng riêng: dọn ngay sau mỗi lần; Linux, `/tmp` là ổ 
   const box = fs.mkdtempSync(path.join(shm, 'dp-apart-')); t.after(() => fs.rmSync(box, { recursive: true, force: true }));
   const far = path.join(box, 'repo'), b = set(); fs.cpSync(b.repo, far, { recursive: true }); fs.mkdirSync(path.join(box, 'nha'));
   assert.deepEqual(await b.apart.create(far, 'x'), { code: 'apart-volume' });
-  const a = await createApart({ home: path.join(box, 'nha') }).create(far, 'x'); assert.ok(a.cwd, a.code);
+  const a = await createApart({ home: path.join(box, 'nha'), box: BOX }).create(far, 'x'); assert.ok(a.cwd, a.code);
   assert.equal(fs.readdirSync(path.join(box, 'nha', '.deskpocket-wt')).length, 1);
 });
 
