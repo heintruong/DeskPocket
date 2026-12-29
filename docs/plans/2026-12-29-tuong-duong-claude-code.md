@@ -389,7 +389,11 @@ Chưa thử: máy công ty thật, plugin do tài khoản đồng bộ về, Lin
 5. Chép hỏng nhất thời thì mất plugin tới khi cấu hình đổi. Nay thử lại; riêng plugin quá lớn thì không.
 6. Tab khác `claude` mở thư mục nhà thì đọc `~/.claude/settings.json` như của dự án. Nay không đọc.
 
-Thêm: phép chép chạy không đồng bộ. Ở đúng trần 5.000 mục, bản cũ làm daemon đứng 0,7 giây (macOS); bản mới đứng tối đa 7 ms.
+Thêm: phép chép chạy không đồng bộ. Ở đúng trần 5.000 mục, bản cũ làm daemon đứng 0,7 giây (macOS); bản mới đứng tối đa 7 ms trên macOS, 61 ms trên Windows. Chép 1.000 file mất 0,2 giây trên macOS, 1,8 giây trên Windows; 4.900 file mất 0,9 và 22 giây (Windows đo lúc máy đang tải nặng). Chép chạy sẵn khi daemon khởi động, nên chỉ lượt hỏi ngay lúc đó mới phải chờ.
+
+Chỉ APFS coi dấu Kelvin và chữ ſ là `k`, `s`. NTFS thì không, nhưng cách sửa không dựa vào điều đó.
+
+Giới hạn còn lại: liên kết cứng trong thư mục plugin tới một file ở ngoài thì không nhận ra được (giống V9); lệnh chạy ngoài sandbox, và lệnh trên Windows, vẫn ghi được vào chỗ bản chép.
 
 #### Chờ chủ dự án
 
