@@ -1168,7 +1168,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   }
 
   /**
-   * Bản riêng cho một việc mới. Trang đi mất trong lúc tạo thì gỡ ngay: không card nào biết tới nó. Tắt daemon thì chờ việc này như chờ một lượt.
+   * Bản riêng cho một việc mới. Trang đi mất trong lúc tạo thì gỡ ngay: không card nào biết tới nó. Tắt daemon thì lệnh git bị dừng (`stop` của daemon/apart.js) rồi `idle` chờ gỡ xong.
    * @param {string} from @param {string} title @param {number} g `gen` lúc nhận câu
    */
   function copyOf(from, title, g) {
@@ -1201,8 +1201,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   return {
     /** @param {{text: string, cfg: any, msg: string, atts?: any}} m `msg`: UUID do trình duyệt đặt, là id của lượt · `atts`: id các file đính kèm */
     async ask({ text, cfg, msg, atts = [] }) {
-      const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID) ?? ([undefined, false].includes(cfg.apart) || (cfg.apart === true && cfg.folder !== null) ? null : 'Bản riêng không hợp lệ.'), g = gen;
+      const no = bad(cfg, text) ?? (goodId(msg) ? null : BAD_ID) , g = gen;
       if (no) return fail(no);
+      if (![undefined, false].includes(cfg.apart) && (cfg.apart !== true || cfg.folder === null)) return failCode('apart-bad');
       await saved?.ready; // bàn cũ được phát lại trước, card mới đứng sau và mang id mới
       const r = await resolveFolder(cfg.folder);
       if (g !== gen) return fail(LEFT);

@@ -1758,8 +1758,8 @@ test('bản riêng (25, 26, 31, 35): sửa được ngay khi thư mục chính �
 test('bản riêng (27, 28, 29): giá trị lạ thì từ chối; không chọn thì không lệnh git nào chạy', async () => {
   let made = 0;
   const w = repoAt(), { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { apart: { create: async () => { made++; return { code: 'apart-fail' }; } } });
-  for (const apart of ['true', 1, 0, null, {}, []]) assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, folder: w.repo, apart } })).ok, false);
-  assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, apart: true } })).ok, false, 'Không thư mục');
+  for (const apart of ['true', 1, 0, null, {}, []]) assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, folder: w.repo, apart } })).code, 'apart-bad');
+  assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, apart: true } })).code, 'apart-bad', 'Không thư mục');
   assert.deepEqual([made, out.length], [0, 0]);
   for (const cfg of [{ ...CFG, folder: w.repo }, { ...CFG, folder: w.repo, apart: false }]) assert.deepEqual(await s.ask({ text: 'x', cfg }), { ok: true });
   assert.equal(made, 0);
