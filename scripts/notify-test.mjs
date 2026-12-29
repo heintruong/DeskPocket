@@ -118,4 +118,23 @@ assert.deepEqual([l.title, l.body, l.tag], ['Mất kết nối với DeskPocket'
 l.onclick(); // không có việc gì để mở: chỉ đưa cửa sổ ra trước
 assert.equal(focused, 2);
 
+/* ---- bật: ý muốn được ghi ngay lúc bấm. Chrome cho phép muộn (qua biểu tượng ở thanh địa chỉ, sau khi tải lại trang…) thì thông báo vẫn chạy ---- */
+globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} } };
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+await import('../src/themes/clean.js'); // cài đặt nào đổi cũng vẽ lại theme
+const { setNotify } = await import('../src/panel.js'), { settings } = await import('../src/look.js');
+const late = () => shouldNotify('working', 'done', { away: true, on: settings.notify.on && permission() === 'granted', kinds: settings.notify });
+let reply;
+Notification.permission = 'default';
+Notification.requestPermission = () => new Promise(r => { reply = r; });
+const asked = setNotify(true, ALL); // bảng hỏi còn mở
+assert.deepEqual([settings.notify, settings.notifyTip], [{ on: true, ...ALL }, false]);
+assert.equal(late(), null); // chưa có quyền: chưa báo
+reply('default'); assert.equal(await asked, 'default'); // bạn đóng bảng hỏi
+assert.equal(late(), null);
+Notification.permission = 'granted'; // rồi cho phép ở thanh địa chỉ
+assert.equal(late(), 'done');
+assert.equal(await setNotify(false), 'granted');
+assert.equal(late(), null); // tắt là tắt, dù còn quyền
+
 console.log('OK: thông báo');
