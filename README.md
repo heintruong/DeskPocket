@@ -87,13 +87,17 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 
 ## Use it from your phone
 
-DeskPocket opens itself only inside a private, encrypted network such as [Tailscale](https://tailscale.com/download), never on plain Wi-Fi.
+DeskPocket opens itself inside a private, encrypted network such as [Tailscale](https://tailscale.com/download), never on plain Wi-Fi. With an HTTPS address of your own, it can also be reached there.
 
 1. Install Tailscale on this computer and on the phone, signed in to the same account.
 2. In DeskPocket, open **Cài đặt → Kết nối** (Settings → Connection) and turn on the switch.
 3. Press **Thêm thiết bị** (Add device) and scan the code with the phone's camera. A code works once, for 5 minutes.
 
 HTTPS is optional; the same page explains how to add it. Point the proxy at the port shown on that page, never at DeskPocket's main port (5180): the main port does not ask for a device key. While the switch is on, running work continues even with no page open.
+
+A public domain lets the whole internet knock on that port: only the device key and the 5-minute code stand between a stranger and running commands on your computer. Keep it behind a private network, or add a sign-in at the proxy.
+
+On a machine with no browser, start the daemon with `--remote-https <address>` and `--pair` (prints the pairing link in the terminal at startup). `--remote-https` opens only the HTTPS way in, not an address on the private network.
 
 > [!WARNING]
 > A device you add can do everything you can do at this computer, including running commands. Add only your own devices, and remove a lost one on the same page.

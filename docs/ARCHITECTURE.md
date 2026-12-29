@@ -88,7 +88,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | `src/layout.js` | Tự xếp chỗ (`settle`, `shift`, `subBottom`), đường nối (`drawEdges`, `orth`), lịch vẽ mỗi khung hình một lần (`relayout`), phép tính của khung (`boxOf`, `dropFrame`, `tidy`) | Không biết nội dung card |
 | `src/find.js` | Khớp chữ khi tìm card, thuần: bỏ dấu (`plain`, hộp chọn thư mục dùng chung), mọi từ phải có mặt, khớp ở tên đứng trước, đoạn trích, chỗ tô chữ khớp |
 | `src/search.js` | Ô tìm card: ô gõ, nút lọc, danh sách kết quả, phím. `src/app.js` đưa các dòng vào (`findRows`), khớp chữ là việc của `src/find.js` |
-| `src/phone.js` | Màn hình chính của chế độ điện thoại: mục lục của bàn. Cùng các dòng với ô tìm card; chia khung và thứ tự là `shelves` trong `src/find.js`. `src/app.js` quyết định lúc nào vào chế độ (`syncPhone`) và cờ `phone.on` của `src/state.js` |
+| `src/phone.js` | Màn hình chính của chế độ điện thoại: mục lục của bàn. Cùng các dòng với ô tìm card; chia khung và thứ tự là `shelves` trong `src/find.js`. `src/app.js` quyết định lúc nào vào chế độ (`syncPhone`), cờ `phone.on` của `src/state.js`, và nút Back của máy (`syncBack`: một `MutationObserver` thấy hộp thoại, menu hay card mở ra thì giữ đúng một mục trong lịch sử trình duyệt; thêm hộp thoại mới thì không phải khai gì) |
 | `src/remote.js` | Mục Kết nối trong Cài đặt: công tắc, mạng, mã QR (`src/vendor/uqr/`), thiết bị, hướng dẫn |
 | `src/groups.js` | Khung có tên gom việc: danh sách khung của từng bàn, ghi và dựng lại, id nào vào và rời khung, card nào đang ẩn trong khung gập (`tuck`), vẽ khung và xấp | Không bắt kéo thả, không dời card: `app.js` làm, kể cả khi bấm nút gập, mở, xếp theo tên (`onGroup`). Backend không biết khung |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
@@ -153,6 +153,7 @@ export const radio = {
   id: 'radio',                    // cũng là class (.w-radio) và khóa trong settings.widgets
   css: `.w-radio{…}`,
   mount(el, { saved, save }) {…}, // el: khung trống đã nằm đúng chỗ · saved: cài đặt đã lưu · save(patch): lưu thêm
+                                  // trả về {hush} nếu có thứ tự chạy tiếp (nhạc…): được gọi khi vào chế độ điện thoại, vì lúc đó tiện ích không hiện
 };
 ```
 

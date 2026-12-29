@@ -130,7 +130,7 @@ function renderAcct() {
     shown = a.id; rest = inp = null; pane.innerHTML = '';
   }
   const t = document.createElement('template');
-  t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode], login: !phone.on && link.side() !== 'remote', tabs: !phone.on });
+  t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode], login: link.side() !== 'remote', tabs: !phone.on });
   const first = t.content.firstElementChild; // the row of the name
   if (!inp) pane.append(first); else { first.remove(); if (inp !== document.activeElement) inp.value = a.name; }
   if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); }

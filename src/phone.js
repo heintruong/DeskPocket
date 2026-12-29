@@ -2,7 +2,7 @@
 // làm mọi việc; khớp chữ, chia khung và thứ tự là việc của src/find.js. Không đổi gì trên bàn: gập mở và thứ tự ở đây là của riêng thiết bị này.
 //   createHome({rows, frames, tail, sprite, shifted, resume, known}) → {el, draw(), reset(), expect(), focus()}
 //   rows(filter): như createSearch của src/search.js · frames() → [{id, name, folded}] theo thứ tự trên bàn · tail(c): HTML phần quyết định trả lời được ngay trên dòng, '' nếu không có
-//   sprite(c) → {cv, set(tư thế)} · shifted(): các dòng vừa đổi chỗ · resume() → {n, go} việc bị dừng lúc tắt · known(): đã biết trên bàn có gì chưa
+//   sprite(c) → {cv, set(tư thế)} · shifted(): các dòng vừa đổi chỗ, chưa nhận câu trả lời nào · resume() → {n, go} việc bị dừng lúc tắt · known(): đã biết trên bàn có gì chưa
 import { render, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 import { settings, set } from './look.js';

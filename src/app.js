@@ -501,19 +501,20 @@ const ACT={
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
 // a repeated click does nothing, and a decision takes no answer until you had time to see it. Saying no, Stop and ✕ need no such wait.
 // With the connection down an answer or a Stop would go nowhere: the box stays, the notice says why.
-const SEE=500,ANSWER=['allow','allowcard','allowall','pick','pickgo','approve'];let answered=-SEE;
+const SEE=500,ANSWER=['allow','allowcard','allowall','pick','pickgo','approve'];let answered=-SEE,moved=-SEE; // moved: when the rows of the list on a phone last changed places
 function act(c,b,e){
  const a=b.dataset.act,d=c.decide;
  if(e.detail>1||ANSWER.includes(a)&&performance.now()-Math.max(answered,d?.opened??0)<SEE)return e.preventDefault(); // a checkbox must not flip either
+ if(b.closest('#home')&&performance.now()-moved<SEE)return e.preventDefault(); // another row is under your finger now: not even a no
  if([...ANSWER,'deny','stop'].includes(a)&&offline())return;
  ACT[a]?.(c,b);
  if(d&&c.decide!==d)answered=performance.now();
 }
 document.addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter'&&e.target.closest?.('[data-act],.grp button'))e.preventDefault()},true); // Enter held down is one click
 world.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const c=cardOf(b);if(c)act(c,b,e)});
-function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that ends a Vietnamese syllable does neither
+function promptKey(e,c){ // Enter sends, Shift+Enter is a new line; Enter that ends a Vietnamese syllable does neither. Typing with a finger there is no Shift+Enter: Enter is the new line, the button sends
  if(e.key!=='Enter'||e.isComposing||e.shiftKey||!c)return;const t=e.target,v=t.value?.trim();
- if(t.matches('.prompt')){e.preventDefault();sendBox(c,v)}else if(v)zoneKey(t,c,v);
+ if(t.matches('.prompt')){if(fingers())return;e.preventDefault();sendBox(c,v)}else if(v)zoneKey(t,c,v);
 }
 world.addEventListener('keydown',e=>promptKey(e,cardOf(e.target)));
 world.addEventListener('toggle',()=>relayout(),true); // a <details> opened: its card is taller now
@@ -710,7 +711,7 @@ function submitComposer(){const v=ctext.value.trim(),{atts}=cbox;if(!v){if(atts.
  const on=cur,cfg={...settings.claude,files:v.match(/@[^\s@]+/gu)||[]}; // the desk on show when you press send
  closeComposer();if(phone.on){ctext.blur();home.expect()}Promise.resolve(fresh(atts,on,backend.upload)).then(()=>backend.ask(v,desk,cfg,on,atts))
   .catch(e=>{if(e.code==='att-gone')forget(atts);if(conn.connected!==false)toast(e.message);if(phone.on?!ctext.value.trim()&&!cbox.atts.length:!comp.classList.contains('on')){openComposer();ctext.value=v;cbox={atts};syncComposer();syncTyped()}})} // refused (a wrong folder…): say why, give the question back
-ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();submitComposer()}});
+ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!fingers()){e.preventDefault();submitComposer()}});
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,settings.claude,p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()});
 $('#cfold').onclick=()=>pickFolder();
@@ -782,7 +783,7 @@ const syncMode=()=>{$('#theme').innerHTML=document.documentElement.dataset.mode=
 $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'?'light':'dark'});
 onChange(syncMode);syncMode();
 let far=false; // this page is on another device: it came in by the remote port
-$('#customize').innerHTML=I.gear;$('#customize').onclick=()=>{arm();togglePanel()};
+$('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
 initPanel({button:$('#customize'),remote:backend.remote,side:s=>{far=s==='remote';files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
  live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
  cfg:p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}, // a default for new cards, picked on the account page
@@ -816,7 +817,7 @@ function drawNotice(){
  const n=notice(conn,acct()),dot=$('#conn'),el=$('#notice'),b=$('button',el);
  dot.title=n.text;dot.setAttribute('aria-label',n.text);dot.style.setProperty('--c',`var(--${n.color})`);
  el.hidden=!n.show;$('span',el).textContent=n.text;
- const away=n.action==='login'&&(phone.on||far);if(away)$('span',el).textContent+=' Đăng nhập trên máy đang chạy DeskPocket.'; // the sign-in page opens there
+ const away=n.action==='login'&&far;if(away)$('span',el).textContent+=' Đăng nhập trên máy đang chạy DeskPocket.'; // the sign-in page opens there
  const a=away?null:n.action==='login'||n.action==='agent'?{label:n.action==='login'?'Đăng nhập':'Xem cách cài',run:()=>togglePanel(true,'acct')}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
  b.hidden=!a;if(a){b.textContent=a.label;b.onclick=a.run}
 }
@@ -827,7 +828,7 @@ backend.onAuto?.(a=>{if(a.cmd!==settings.auto.cmd||a.mcp!==settings.auto.mcp)set
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
-mountWidgets($('#dock'));
+const hushWidgets=mountWidgets($('#dock'));
 
 /* account tabs: one desk each. Work goes on while a desk is hidden; its tab then shows what needs you (drawAgenda) */
 const tabs=$('#tabs');let tabHTML='';
@@ -852,7 +853,7 @@ function pull(which){ // these cards leave at once, no effects; the backend know
  syncSel();if(mcard&&!alive(mcard))closeModal();
 }
 function dropDesk(id){takeDown(id);dropGroups(id);layers.get(id).el.remove();layers.delete(id)} // its account is gone
-tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?(arm(),togglePanel(undefined,'acct')):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
+tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
 // `+`: a tab for a Claude Code instance, one that is on the machine or a new one. Locked while the backend answers: a double click opens one
 $('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return p.catch(e=>toast(e.message)).finally(()=>{b.disabled=false})};
  wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list,acct()?.agent!==false),newInstance,
@@ -934,7 +935,7 @@ for(const [t,ev] of [[window,'focus'],[document,'visibilitychange']])t.addEventL
 for(const [t,ev] of [[window,'focus'],[window,'blur'],[document,'visibilitychange']])t.addEventListener(ev,notify.look);notify.look();
 function ping(c){c.el.classList.remove('ping');void c.el.offsetWidth;c.el.classList.add('ping');setTimeout(()=>c.el.classList.remove('ping'),1200)}
 function goTo(c){ // every way to a card ends here: the search, G, the strip, a notification
- if(!alive(c))return;if(phone.on){arm();return openModal(c)}unfoldFor(c);agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
+ if(!alive(c))return;if(phone.on)return openModal(c);unfoldFor(c);agOpen=null;c.fresh=false;drawAgenda();ensureVisible(c);
  ping(c);
 }
 agenda.addEventListener('click',e=>{
@@ -947,32 +948,47 @@ agenda.addEventListener('click',e=>{
 agenda.addEventListener('keydown',e=>promptKey(e,cards.get(e.target.closest('[data-id]')?.dataset.id)));
 /* phone (src/phone.js): the list of the desk stands where the desk was; a card opens over it, whole screen. Nothing on the desk moves */
 const home=createHome({rows:findRows,frames:()=>groupNames(cur),tail:agAsk,sprite:c=>mount(()=>({pack:pack(),char:charAt(c.charSlot)}),'idle','mini'),
- shifted:()=>{answered=performance.now()}, // another decision may be under your finger now: it takes no answer yet
+ shifted:()=>{moved=performance.now()},
  resume:()=>({n:cutOff().length,go:()=>offline()||resumeAll()}),known:()=>layer(cur).known});
 home.el.addEventListener('click',e=>{const b=e.target.closest('[data-act]'),c=b&&cards.get(b.closest('[data-id]')?.dataset.id);if(c)act(c,b,e)});
 home.el.addEventListener('keydown',e=>promptKey(e,cards.get(e.target.closest('[data-id]')?.dataset.id)));
-// the phone's own Back: one entry in the history stands for "something is open", whatever it is; back takes one step and puts the entry there again while something still is
-let armed=false;
-function arm(){if(phone.on&&!armed){armed=true;history.pushState({dp:1},'')}}
-function stepBack(){
- const d=$('dialog[open]');closeMenu();
- if(d)return d.id==='panel'?togglePanel(false):d.close();
- if(!mcard)return;mcard.confirm?.cancel();mArt?openModal(mcard,null):closeModal();
+// the phone's own Back: one entry in the history stands for "something is open", whatever it is. Back takes one step; the entry is put there again while something
+// still is, and taken away when the last thing was closed in another way, or the next Back would do nothing. Nobody has to say what they open: it is seen here
+let armed=history.state?.dp===1,leaving=false; // leaving: our own history.back() is on its way
+const isUp=()=>phone.on&&!!(mcard||$('dialog[open],body>.menu'));
+function syncBack(){
+ if(leaving||isUp()===armed)return;
+ if(armed){leaving=true;history.back()}else{armed=true;history.pushState({dp:1},'')}
 }
-addEventListener('popstate',()=>{if(!armed)return;armed=false;stepBack();if(mcard||$('dialog[open]'))arm()});
-const narrow=matchMedia('(max-width:639.98px),(max-height:500px) and (pointer:coarse)'); // a phone lying on its side too
+function stepBack(){
+ const m=$('body>.menu'),d=[...document.querySelectorAll('dialog[open]')].at(-1);
+ if(m){closeMenu();if(m.isConnected)document.activeElement?.blur();return} // the `/` and `@` lists go with the focus
+ if(d)return d.id==='panel'?togglePanel(false):d.close();
+ if(!mcard)return;if(mcard.confirm)return mcard.confirm.cancel();mArt?openModal(mcard,null):closeModal();
+}
+addEventListener('popstate',()=>{const mine=armed&&!leaving;leaving=false;armed=history.state?.dp===1;if(mine&&!armed)stepBack();syncBack()});
+{const eye=new MutationObserver(syncBack);eye.observe(document.body,{childList:true});eye.observe($('#modal'),{attributeFilter:['class']});eye.observe($('#panel'),{attributeFilter:['open']})}
+const touch=matchMedia('(pointer:coarse)'),keyed=()=>!!document.activeElement?.matches('textarea,[contenteditable],input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=file])');
+function fingers(){return phone.on&&touch.matches} // you type on a keyboard drawn on the screen
+// a phone lying on its side too, but not a tablet: its keyboard leaves as little height
+const narrow=matchMedia('(max-width:639.98px),(max-width:999.98px) and (max-height:500px) and (pointer:coarse)');
 function syncPhone(){
- if(narrow.matches===phone.on)return;
+ if(narrow.matches===phone.on||touch.matches&&keyed())return; // the keyboard changes the height: wait until it is gone
  phone.on=narrow.matches;document.body.classList.toggle('phone',phone.on);
- closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);
+ closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);ctext.enterKeyHint=fingers()?'enter':'send';
+ if(phone.on)hushWidgets(); // they are out of sight, with the button that stops the music
  phone.on?$('#cchips').append($('#cfgbar')):$('#conn').before($('#cfgbar')); // the chips for a new question stand with its box
  comp.classList.toggle('on',phone.on||!!ctext.value.trim()||!!cbox.atts.length);syncComposer();syncPanel();
  if(!phone.on){agHTML='';cards.forEach(c=>autoPin(c));applyCam()}
- drawNotice();drawAgenda();relayout();if(mcard)openModal(mcard);
+ drawNotice();drawAgenda();relayout();if(mcard)openModal(mcard);syncBack();
 }
 narrow.addEventListener('change',syncPhone);
-// what the keyboard leaves of the screen (iOS draws it over the page, and may push the page up): the layout of a phone stands in that part
-function syncView(){const v=visualViewport;if(!v||v.scale>1.01)return;const s=document.documentElement.style;s.setProperty('--vt',v.offsetTop+'px');s.setProperty('--vh',v.height+'px');document.body.classList.toggle('kb',innerHeight-v.height>120)}
+document.addEventListener('focusout',()=>setTimeout(syncPhone,500)); // once the keyboard has gone down
+// what the keyboard leaves of the screen: the layout of a phone stands in that part. iOS draws the keyboard over the page, and may push the page up; Android makes
+// the page itself lower, so the keyboard is seen by the tallest this width has been (the width changes when the phone is turned)
+const tall={};
+function syncView(){const v=visualViewport;if(!v||v.scale>1.01)return;const s=document.documentElement.style;s.setProperty('--vt',v.offsetTop+'px');s.setProperty('--vh',v.height+'px');
+ const w=innerWidth;tall[w]=Math.max(tall[w]??0,innerHeight,v.height);document.body.classList.toggle('kb',touch.matches&&keyed()&&tall[w]-v.height>120)}
 if(window.visualViewport){visualViewport.addEventListener('resize',syncView);visualViewport.addEventListener('scroll',syncView);syncView()}
 new ResizeObserver(()=>document.documentElement.style.setProperty('--ch',comp.offsetHeight+'px')).observe(comp); // the list ends where the box for a new question begins
 new ResizeObserver(()=>{const h=$('#notice').offsetHeight;document.documentElement.style.setProperty('--nh',(h&&h+6)+'px')}).observe($('#notice')); // and starts below a notice, which stays for as long as it is true

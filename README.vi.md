@@ -87,13 +87,15 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 
 ## Dùng trên điện thoại
 
-DeskPocket chỉ mở cửa trong một mạng riêng đã mã hóa như [Tailscale](https://tailscale.com/download), không mở ra Wi-Fi thường.
+DeskPocket mở cửa trong một mạng riêng đã mã hóa như [Tailscale](https://tailscale.com/download), không mở ra Wi-Fi thường. Có địa chỉ HTTPS của riêng bạn thì vào được cả ở địa chỉ đó.
 
 1. Cài Tailscale trên máy này và trên điện thoại, đăng nhập cùng một tài khoản.
 2. Trong DeskPocket, mở **Cài đặt → Kết nối** rồi bật công tắc.
 3. Bấm **Thêm thiết bị**, quét mã bằng máy ảnh của điện thoại. Mỗi mã dùng một lần, trong 5 phút.
 
 HTTPS là tùy chọn, cách thêm có ngay trong mục đó. Trỏ proxy vào đúng cổng ghi ở đó, không bao giờ trỏ vào cổng chính của DeskPocket (5180): cổng chính không hỏi khóa thiết bị. Khi công tắc đang bật, việc đang làm chạy tiếp cả khi không còn trang nào mở.
+
+Tên miền công khai thì cả internet gõ được vào cổng đó: giữa người lạ và quyền chạy lệnh trên máy bạn chỉ có khóa thiết bị và mã 5 phút. Nên đặt nó sau một mạng riêng, hoặc thêm một lớp đăng nhập ở proxy.
 
 Máy không có trình duyệt thì chạy daemon với `--remote-https <địa chỉ>` và `--pair` (in đường dẫn ghép ra terminal lúc khởi động). `--remote-https` chỉ mở đường HTTPS, không mở địa chỉ mạng riêng.
 

@@ -191,14 +191,44 @@ try {
       await until(`document.documentElement.dataset.mode===${JSON.stringify(mode)}`, 'chế độ ' + mode); await sleep(600); await shot(`${name}-${mode === 'light' ? 'sang' : 'toi'}`);
     }
   };
+  const size = (width, height, phone) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
   const open = async (width, height, phone, ready, what) => {
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: phone ? 2 : 1, mobile: phone });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: phone }); await size(width, height, phone);
     await send('Page.navigate', { url: `http://localhost:${appPort}/?mock` }); await sleep(500); await until(ready, what);
   };
   /** Thấy trọn: trong màn hình, và không bị thứ khác (ô giao việc) che ở giữa hay ở mép dưới. */
   const inside = sel => ev(`(()=>{const e=${sel};if(!e)return false;const r=e.getBoundingClientRect(),x=r.left+r.width/2,on=y=>{const t=document.elementFromPoint(x,y);return !!t&&(e===t||e.contains(t))};
     return r.width>0&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&on(r.top+r.height/2)&&on(r.bottom-3)})()`);
   const row = text => `[...document.querySelectorAll('#home .hr')].find(r=>r.querySelector('.tt').textContent.toLowerCase().includes(${JSON.stringify(text)}))`;
+
+  const phoneOn = `document.body.classList.contains('phone')`, ctext = `document.querySelector('#ctext')`;
+  /** Nút Back của máy. */
+  const back = async () => { await ev(`history.back()`); await sleep(400); };
+  const clean = `history.state?.dp!==1`; // không còn gì đang mở thì cũng không còn mục lịch sử thừa: Back kế tiếp không bị nuốt
+
+  /* cửa sổ hẹp lại trên chính máy đó: chuột và bàn phím thật, bàn đang có card và đang phát radio */
+  const tallness = `JSON.stringify([...document.querySelectorAll('.card.work')].map(c=>c.offsetHeight))`, rplay = `document.querySelector('.w-radio .r-play')`;
+  await ev(`Object.defineProperty(HTMLMediaElement.prototype,'src',{set(){},configurable:true});HTMLMediaElement.prototype.play=()=>Promise.resolve();0`); // không tải nhạc thật
+  await clickOn(rplay); const music = await ev(`${rplay}.title`), high = await ev(tallness);
+  await size(375, 812, false); await until(phoneOn, 'cửa sổ hẹp vào chế độ điện thoại'); await sleep(500);
+  check('Cửa sổ hẹp: radio đang phát thì dừng', music === 'Tạm dừng' && await ev(`${rplay}.title`) === 'Phát', music);
+  check('Cửa sổ hẹp: card ẩn trên bàn không đổi chiều cao', await ev(tallness) === high, high);
+  await clickOn(ctext); await type('một câu hỏi'); await key('Enter', 'Enter', 13); await sleep(400);
+  check('Cửa sổ hẹp, bàn phím thật: Enter vẫn gửi', await ev(`${ctext}.value===''`));
+  await clickOn(`[...document.querySelectorAll('#tabs [data-desk]')].at(-1)`); await sleep(500);
+  check('Cửa sổ hẹp trên chính máy đó, chưa đăng nhập: có nút Đăng nhập', await inside(`document.querySelector('#notice button')`), await ev(`document.querySelector('#notice').innerText.replace(/\s+/g,' ')`));
+  await clickOn(`document.querySelector('#notice button')`); await sleep(500);
+  check('Cửa sổ hẹp: trang Tài khoản cũng đăng nhập được', await ev(`!!document.querySelector('#panel [data-do=login]')`));
+  await back(); check('Back đóng Cài đặt mở từ lời báo', await ev(`!document.querySelector('#panel').open&&${clean}`));
+  await clickOn(`document.querySelector('#tabs [data-desk]')`); await sleep(300);
+
+  /* máy tính bảng nằm ngang: bàn phím ảo làm trang thấp đi, bàn vẫn là bàn */
+  for (const [w, h, low] of [[1100, 760, 400], [960, 600, 300]]) {
+    await open(w, h, true, `!!document.querySelector('#tb-new')?.offsetParent`, 'bàn cỡ máy tính bảng');
+    await clickOn(`document.querySelector('#tb-new')`); await sleep(300); await size(w, low, true); await sleep(900);
+    check(`Máy tính bảng ${w}×${h}: bàn phím ảo mở ra thì vẫn là bàn`, await ev(`matchMedia('(pointer:coarse)').matches&&document.activeElement===${ctext}&&!${phoneOn}`));
+    await size(w, h, true);
+  }
 
   await open(375, 812, true, `document.body.classList.contains('phone')&&!!document.querySelector('#csamp [data-s]')`, 'chế độ điện thoại');
   await ev(`[...document.querySelectorAll('#csamp [data-s]')].find(b=>b.title.startsWith('bàn có khung')).scrollIntoView({inline:'center'})`);
@@ -211,12 +241,45 @@ try {
   await clickOn(`document.querySelector('#ctext')`); await type(job); await sleep(400);
   check('Điện thoại: ô giao việc và nút gửi nằm gọn trong màn hình', await inside(`document.querySelector('#csend')`) && await inside(`document.querySelector('#ctext')`));
   await both('11-dt-o-giao-viec');
+  const enter = async () => { for (const t of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type: t, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(t === 'keyDown' && { text: '\r' }) }); };
+  await enter();
+  check('Điện thoại: Enter là xuống dòng, không gửi', await ev(`${ctext}.value===${JSON.stringify(job + '\n')}&&${ctext}.enterKeyHint==='enter'`), await ev(`JSON.stringify(${ctext}.value)`));
+  await size(375, 480, true); await sleep(400); // Android: bàn phím làm cả trang thấp đi, không chỉ phần nhìn thấy
+  check('Điện thoại: bàn phím ảo mở ra thì trang biết, ô giao việc nằm ngay trên nó', await ev(`document.body.classList.contains('kb')`) && await inside(`document.querySelector('#csend')`));
+  await size(375, 812, true); await sleep(400);
+  check('Điện thoại: bàn phím đóng lại', await ev(`!document.body.classList.contains('kb')`));
+
+  /* Back của máy đóng mọi thứ đang mở, chữ đang gõ còn nguyên */
+  await ev(`import('/src/mock.js').then(m=>{m.backend.browse=async()=>({path:'/nha/du-an',home:'/nha',list:['web','app']})})`); // bản mẫu không duyệt thư mục được
+  const kept = `${ctext}?.value.startsWith(${JSON.stringify(job)})`;
+  await clickOn(`document.querySelector('#cfold')`); await until(`!!document.querySelector('body>.menu [data-browse]')`, 'menu thư mục'); await back();
+  check('Back đóng menu thư mục', await ev(`!document.querySelector('body>.menu')&&${kept}&&${clean}`));
+  await clickOn(`document.querySelector('#cfold')`); await clickOn(`document.querySelector('body>.menu [data-browse]')`);
+  await until(`!!document.querySelector('.fpick[open] .fr')`, 'hộp chọn thư mục'); await both('18-dt-chon-thu-muc'); await back();
+  check('Back đóng hộp Chọn thư mục khác', await ev(`!document.querySelector('.fpick')&&${kept}&&${clean}`));
+  await clickOn(`document.querySelector('#customize')`); await sleep(400);
+  const finger = sel => ev(`JSON.stringify([...document.querySelectorAll(${JSON.stringify(sel)})].map(e=>{const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,hit=d=>{const t=document.elementFromPoint(x,y+d);return !!t&&(e===t||e.contains(t))};return hit(-21)&&hit(21)}))`);
+  await clickOn(`document.querySelector(".pn-tab[data-tab=acct]")`); await sleep(300);
+  check("Điện thoại: ô màu tài khoản đủ 44px cho ngón tay", /^\[(true,?)+\]$/.test(await finger(".acol")), await finger(".acol"));
+  await both('19-dt-tai-khoan');
+  await send('Browser.grantPermissions', { permissions: ['notifications'] });
+  await clickOn(`document.querySelector('.pn-tab[data-tab=notify]')`); await clickOn(`document.querySelector('#panel [data-sw=notify]')`);
+  await until(`!!document.querySelector('.kinds .tick')`, 'các ô Báo khi');
+  check('Điện thoại: các ô Báo khi đủ 44px cho ngón tay', /^\[(true,?)+\]$/.test(await finger('.kinds .tick')), await finger('.kinds .tick'));
+  await shot('20-dt-thong-bao-toi');
+  await clickOn(`document.querySelector('#panel [data-close]')`); await sleep(400);
+  check('Đóng Cài đặt bằng ✕: không để lại mục lịch sử thừa', await ev(`!document.querySelector('#panel').open&&${clean}`));
   await clickOn(`document.querySelector('#csend')`);
   await until(`!!(${row(job)})?.querySelector('[data-act]')`, 'xin quyền trên dòng'); await sleep(900);
   check('Điện thoại: việc vừa giao tự cuộn tới', await inside(`${row(job)}.querySelector('.hgo')`));
   await ev(`[...${row(job)}.querySelectorAll('[data-act]')].at(-1).scrollIntoView({block:'end'})`); await sleep(400); // khung xin quyền cao hơn chỗ trống dưới dòng thì phải cuộn, như người dùng
   check('Điện thoại: cuộn xuống thì thấy đủ các nút trả lời, không nút nào bị ô giao việc che', await ev(`[...${row(job)}.querySelectorAll('[data-act]')].length>=2`) && await inside(`[...${row(job)}.querySelectorAll('[data-act]')].at(-1)`), await ev(`[...${row(job)}.querySelectorAll('[data-act]')].map(b=>b.textContent.trim()).join(' · ')`));
   await both('12-dt-xin-quyen');
+  const filter = i => `document.querySelectorAll('.hh .seg button')[${i}]`;
+  await ev(`${filter(1)}.click();${row(job)}.querySelector('[data-act=deny]').click()`); await sleep(300); // danh sách vừa đổi, dưới ngón tay là dòng khác
+  check('Điện thoại: danh sách vừa đổi chỗ thì chưa nhận cả Từ chối', await ev(`!!${row(job)}.querySelector('[data-act=deny]')`));
+  await ev(`${filter(0)}.click()`); await sleep(700);
+  await ev(`${row(job)}.querySelector('[data-act=deny]').scrollIntoView({block:'end'})`);
   await clickOn(`[...${row(job)}.querySelectorAll('[data-act]')].find(b=>b.textContent.trim()==='Cho phép')`);
   await until(`${row(job)}.innerText.includes('docker compose ps')`, 'trả lời xong thì card làm tiếp và hỏi lệnh sau'); // kịch bản này có ba lệnh
   const all = `[...${row(job)}.querySelectorAll('[data-act]')].find(b=>b.textContent.trim()==='Cho phép mọi lệnh trong card')`;
@@ -227,8 +290,16 @@ try {
   await until(`!!document.querySelector('#mprev')?.offsetParent`, 'card mở kín màn hình'); await sleep(700);
   check('Điện thoại: mở một card, ô hỏi tiếp trong màn hình', await inside(`document.querySelector('#modal .prompt')`));
   await both('13-dt-card');
+  const ask = `document.querySelector('#modal .prompt')`;
+  await clickOn(ask); await type('dòng một'); await enter(); await type('dòng hai');
+  check('Điện thoại: Enter trong ô hỏi tiếp của card cũng là xuống dòng', await ev(`${ask}.value==='dòng một\\ndòng hai'`), await ev(`JSON.stringify(${ask}.value)`));
+  await shot('21-dt-hoi-tiep-toi'); await ev(`${ask}.value='';${ask}.dispatchEvent(new Event('input',{bubbles:true}))`);
   await clickOn(`document.querySelector('#mprev')`); await sleep(700);
-  check('Điện thoại: nút quay lại về danh sách', await inside(`document.querySelector('#home .hq')`));
+  check('Điện thoại: nút quay lại về danh sách, Back kế tiếp không bị nuốt', await inside(`document.querySelector('#home .hq')`) && await ev(clean));
+  await clickOn(`${row(job)}.querySelector('.hgo')`); await until(`!!document.querySelector('#mprev')?.offsetParent`, 'mở lại card'); await sleep(500);
+  await clickOn(`document.querySelector('#modal [data-act=close]')`); await until(`!!document.querySelector('#modal .confirm')`, 'hộp hỏi cất'); await back();
+  check('Back khi đang hỏi cất: chỉ bỏ câu hỏi, card còn mở', await ev(`!document.querySelector('.confirm')&&!!document.querySelector('#mprev')?.offsetParent`));
+  await back(); check('Back nữa thì về danh sách', await inside(`document.querySelector('#home .hq')`) && await ev(clean));
 
   await open(1400, 900, false, `!document.body.classList.contains('phone')&&!!document.querySelector('#customize')?.offsetParent`, 'bàn cỡ máy tính');
   if (await ev(`!!document.querySelector('#esamp')?.offsetParent`)) await sleep(1500); // màn hình chào còn đang hiện ra
@@ -250,6 +321,16 @@ try {
   await ev(`[...document.querySelectorAll('.link .guide')].at(-1).scrollIntoView({block:'end'})`); await sleep(300);
   check('Kết nối: hướng dẫn HTTPS nói không trỏ proxy vào cổng chính', await ev(`[...document.querySelectorAll('.link .guide')].at(-1).innerText.includes('Không bao giờ trỏ proxy vào cổng chính')`));
   await both('17-huong-dan-https');
+
+  /* chỉ còn địa chỉ HTTPS (tên miền riêng), ô HTTPS còn chữ sai */
+  await ev(`import('/src/mock.js').then(m=>m.backend.remote.set({on:true,addr:null,https:'https://desk.example.com'}))`); await sleep(300);
+  const net = `document.querySelector('.nets input')`, box = `document.querySelector('#s-https')`;
+  await ev(`${box}.value='desk.example.com';${box}.dispatchEvent(new Event('input'));${net}.scrollIntoView({block:'center'})`); await clickOn(`${net}.closest('label')`); await sleep(400);
+  check('Kết nối: đổi mạng bị từ chối thì lựa chọn về như cũ', await ev(`!${net}.checked`), await ev(`document.querySelector('#toast').innerText`));
+  await ev(`${add}.scrollIntoView({block:'center'})`); await clickOn(add); await until(`!!document.querySelector('.pairbox .qr path')`, 'mã QR của địa chỉ HTTPS');
+  check('Kết nối: mã của tên miền riêng không đòi mạng Tailscale', await ev(`!document.querySelector('.pairbox .hint').innerText.includes('Tailscale')`), await ev(`document.querySelector('.pairbox .hint').innerText`));
+  await ev(`document.querySelector('#s-link').scrollIntoView({block:'center'})`); await clickOn(`document.querySelector('#s-link')`); await sleep(400);
+  check('Kết nối: ô HTTPS còn chữ sai vẫn tắt được', await ev(`!document.querySelector('#s-link').checked&&!document.querySelector('.link .astat')&&${box}.value==='desk.example.com'`));
 } catch (e) {
   // khung hình có còn được vẽ không: trang vẽ theo khung hình, nên trình duyệt ngừng vẽ thì mọi thứ trông như treo
   const draws = await send('Runtime.evaluate', { expression: `Promise.race([new Promise(r=>requestAnimationFrame(()=>r('vẽ'))),new Promise(r=>setTimeout(()=>r('ngừng vẽ'),2000))]).then(s=>document.visibilityState+', '+s)`, awaitPromise: true, returnByValue: true }).then(r => r.result.value, () => '?');

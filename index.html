@@ -855,13 +855,13 @@ body.no-chars .hr:not(.shut) .hc{display:none}
 /* what you press with a finger */
 body.phone :is(#home,#modal,#composer,#qbar) .btn{min-height:44px;padding:0 16px;font-size:14px}
 body.phone :is(#home,#modal) .opt{min-height:44px;justify-content:center;font-size:14px}body.phone :is(#home,#modal) .opt small{font-size:12.5px}
-body.phone .btns{gap:8px}body.phone :is(#home,#modal) .btns{flex-wrap:wrap}body.phone :is(#home,#modal) .btns .pri{flex:1 0 auto}
-body.phone .other input{height:44px}
+body.phone :is(#home,#modal,#panel) .btns{gap:8px}body.phone :is(#home,#modal) .btns{flex-wrap:wrap}body.phone :is(#home,#modal) .btns .pri{flex:1 0 auto}
+body.phone :is(#home,#modal) .other input{height:44px}
 body.phone #modal :is(.ico,.send){width:44px;height:44px;border-radius:12px}body.phone #modal .ico svg{width:18px;height:18px}
-body.phone :is(.art,.kids button,.wl .btn,.tobottom,.stop,.vers button){min-height:44px}
+body.phone :is(#home,#modal) :is(.art,.kids button,.wl .btn,.tobottom,.stop,.vers button){min-height:44px}
 body.phone #modal :is(.mchip,.stop){height:44px;margin:0;padding:0 10px;border-radius:12px;font-size:12.5px}
-body.phone .fork{opacity:1;height:44px;margin:-6px 0;padding:0 10px}body.phone .tfoot{height:auto}
-body.phone .ops summary{display:flex;align-items:center;min-height:44px}
+body.phone #modal .fork{opacity:1;height:44px;margin:-6px 0;padding:0 10px}body.phone #modal .tfoot{height:auto}
+body.phone #modal .ops summary{display:flex;align-items:center;min-height:44px}
 /* the box for a new question, always there */
 body.phone #composer{left:0;right:0;top:calc(var(--vt,0px) + var(--vh,100dvh));transform:translateY(-100%);width:auto;padding:8px calc(12px + var(--sar)) calc(8px + var(--sab)) calc(12px + var(--sal));border-radius:18px 18px 0 0;border-top:1px solid var(--hair);transition:none;display:grid;grid-template-columns:minmax(0,1fr) auto}
 body.phone #composer>*{grid-column:1/-1}
@@ -891,9 +891,9 @@ body.phone .pb.chat :is(.md,.stream),body.phone .mres .md{font-size:15px}body.ph
 body.phone .panel .pf{max-height:calc(var(--vh,100dvh)*.62);padding:8px calc(12px + var(--sar)) calc(8px + var(--sab)) calc(12px + var(--sal));gap:8px}
 body.phone .panel{grid-template:auto minmax(0,1fr) auto/minmax(0,1fr)}
 body.phone.kb .panel .pf>:is(.todos,.arts,.kids){display:none} /* little is left of the screen: what you type, and what waits on you */
-body.phone .promptbox{padding:3px 3px 3px 10px;border-radius:14px;gap:2px}body.phone .promptbox .prompt{padding:10px 4px}body.phone .promptbox:has(.mchip){flex-wrap:wrap;padding:3px}body.phone .promptbox:has(.mchip) .prompt{order:-1;flex:1 0 100%;padding:10px 9px 4px}body.phone #modal .promptbox .mchip{margin:0 auto 0 0}
+body.phone #modal .promptbox{padding:3px 3px 3px 10px;border-radius:14px;gap:2px}body.phone #modal .promptbox .prompt{padding:10px 4px}body.phone #modal .promptbox:has(.mchip){flex-wrap:wrap;padding:3px}body.phone #modal .promptbox:has(.mchip) .prompt{order:-1;flex:1 0 100%;padding:10px 9px 4px}body.phone #modal .promptbox .mchip{margin:0 auto 0 0}
 body.phone :is(#mback,#mpin){display:none}
-body.phone .dv{grid-template-columns:minmax(0,1fr)}body.phone .dvl{position:static;flex-direction:row;overflow-x:auto}body.phone .dvl button{flex:none;height:44px}
+body.phone #modal .dv{grid-template-columns:minmax(0,1fr)}body.phone #modal .dvl{position:static;flex-direction:row;overflow-x:auto}body.phone #modal .dvl button{flex:none;height:44px}
 body.phone .confirm{position:fixed;top:auto;right:12px;left:12px;bottom:calc(12px + var(--sab));width:auto;padding:16px}
 body.phone .confirm .cq{font-size:14px;margin-bottom:14px}body.phone .confirm .btn{min-height:48px}
 /* notices, menus, dialogs */
@@ -907,7 +907,8 @@ body.phone #panel{width:100vw;height:var(--vh,100dvh);margin:var(--vt,0) 0 0;bor
 body.phone #panel .fh{padding:calc(6px + var(--sat)) 6px 6px calc(16px + var(--sal))}body.phone :is(#panel,.fpick) .fh .ico{width:44px;height:44px}
 body.phone .pn-body{padding-bottom:calc(18px + var(--sab))}
 body.phone #panel :is(.btn,.pn-tab,.seg button,.set>select){min-height:44px}body.phone .set>.switch{position:relative;margin:11px 0}body.phone .set>.switch::after{content:"";position:absolute;inset:-11px -4px}
-body.phone .pn-tab{padding:0 14px}body.phone .set{flex-wrap:wrap}body.phone .set>input:not([type=checkbox],[type=range]){width:100%;height:44px}body.phone .guide>summary{padding:11px 0}body.phone .acol{width:36px;height:36px}
+body.phone .pn-tab{padding:0 14px}body.phone .set{flex-wrap:wrap}body.phone .set>input:not([type=checkbox],[type=range]){width:100%;height:44px}body.phone .guide>summary{padding:11px 0}body.phone .acol{position:relative;width:36px;height:36px}body.phone .acol::after{content:"";position:absolute;inset:-6px} /* 44px to the finger; its border does not count */
+body.phone #panel .tick{height:44px;font-size:14px}
 body.phone .fpick{width:100vw;height:var(--vh,100dvh);margin:var(--vt,0) 0 0;border-radius:0}body.phone .fpick .fr{height:44px}body.phone .fpick .ff{padding-bottom:calc(12px + var(--sab))}body.phone .fpick .btn{min-height:44px}
 @media (prefers-reduced-motion:reduce){.hs .tri{transition:none}}
 </style>

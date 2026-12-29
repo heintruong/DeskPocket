@@ -56,6 +56,7 @@ function mount(el, { saved, save }) {
   $('.r-next', el).onclick = () => radio.step(1);
   play.onclick = () => radio.toggle();
   draw();
+  return { hush() { if (radio.on) radio.toggle(); } };
 }
 
 export const radio = { id: 'radio', css, mount };
