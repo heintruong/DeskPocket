@@ -664,7 +664,7 @@ const comp=$('#composer'),ctext=$('#ctext');
 let cbox={atts:[]}; // its files, and `cfg` when `/clear` opened it; a new one each time it opens, so an upload that ends late lands nowhere
 // the folder, model… of the question you are writing: those of the card `/clear` came from, for this one question, or the desk's own, which a change here changes
 const asked=()=>cbox.cfg??settings.claude;
-const setAsked=p=>{if(cbox.cfg)Object.assign(cbox.cfg,p);else{set({claude:{...settings.claude,...p}});drawTop()}syncComposer()};
+const setAsked=p=>{if(cbox.cfg){Object.assign(cbox.cfg,p);syncComposer()}else set({claude:{...settings.claude,...p}})};
 const syncComposer=()=>{
  const {model,mode,folder:f}=asked();$('#ccfg').textContent=`${label('model',model)} · ${label('mode',mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',mode);$('#ccfg').classList.toggle('risk',mode==='bypass');
  $('#cfold').innerHTML=I.folder+esc(folderName(f));$('#cfold').title=f??(f===null?'Không thư mục':'Chọn thư mục làm việc cho câu hỏi này');$('#cfold').classList.toggle('need',f===undefined);
@@ -674,6 +674,7 @@ const syncComposer=()=>{
 function openComposer(){
  if(comp.classList.contains('on'))return ctext.focus(); // already open (the find box was over it): what you were writing stays
  comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
+onChange((_,p)=>p.claude&&syncComposer());
 const ONLYNEW='Câu hỏi ở đây luôn là cuộc trò chuyện mới'; // `/clear` typed in the composer
 // `/clear`: a new conversation set up like card `c`, which stays as it is (docs/UI-SPEC.md §4). Another card, not this one emptied: one card is one session
 function askLike(c,text){
@@ -794,7 +795,7 @@ $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'
 onChange(syncMode);syncMode();
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
 initPanel({button:$('#customize'),live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
- cfg:p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}, // a default for new cards, picked on the account page
+ cfg:p=>set({claude:{...settings.claude,...p}}), // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
  const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);
  const n=addCard({type:'work',x:p.x,y:p.y,ref:'XEM-THỬ',title:'Xem thử vòng đời',summary:'xuất hiện → mọi trạng thái → ăn mừng → gồng → biến mất',assignee:{name:'Bạn',color:'peri'},file:'src/life.js'});

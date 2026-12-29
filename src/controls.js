@@ -1,6 +1,6 @@
 // Claude controls: model / permission mode / effort chips, their menu, and the `/` `@` suggestions of a prompt input.
 // UI only: values are handed to the backend in `cfg` (see docs/UI-SPEC.md §4, §6).
-import { settings, set, DEFAULTS } from './look.js';
+import { settings, set, onChange, DEFAULTS } from './look.js';
 import { pasted } from './attach.js';
 import { baseName } from './path.js';
 import { find, pieces } from './find.js';
@@ -248,8 +248,8 @@ export function addMenu(anchor, html, parse, onPick, onError) {
 // top bar: the defaults a new (hand-made) card starts from. Returns a redraw function.
 export function initTopBar(el) {
   const draw = () => { const c = settings.claude; el.innerHTML = Object.keys(CFG).map(k => `<button class="cfgc${k === 'model' ? ' acc' : ''}${risky(k, c[k])}" data-k="${k}" title="${modeTitle(`${HEAD[k]} mặc định cho card mới`, k === 'mode' && c[k])}">${esc(label(k, c[k]))}<span class="car">▾</span></button>`).join(''); };
-  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => { set({ claude: { ...settings.claude, ...p } }); draw(); }, '', b.dataset.k); };
-  draw();
+  el.onclick = e => { const b = e.target.closest('.cfgc'); if (b) cfgMenu(b, settings.claude, p => set({ claude: { ...settings.claude, ...p } }), '', b.dataset.k); };
+  onChange((_, p) => p.claude && draw()); draw();
   return draw;
 }
 
