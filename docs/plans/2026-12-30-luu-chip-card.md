@@ -18,7 +18,7 @@ trên chip*. Hai thứ khác nhau từ lúc người dùng đổi chip tới lú
 | 2 | Card đang chạy ở `ask`, `pick` lên `bypass` | Lần đang chạy vẫn hỏi như cũ, `setPermissionMode` và `setModel` không được gọi; tải lại trang thì chip là `bypass` |
 | 3 | Card đang chạy ở `bypass`, `pick` xuống `ask` | Lần đang chạy không đổi (đúng lời "áp dụng từ câu kế tiếp" ở menu); tải lại trang thì chip là `ask` |
 | 4 | Đang chạy, câu chờ mang cấu hình A, sau đó `pick` B, rồi Claude đọc câu chờ | Câu chờ chạy bằng A; bản lưu là B |
-| 5 | `pick` nhiều lần liên tiếp | Lần cuối thắng; trang gửi lần lượt từng tin, mỗi tin mang cấu hình mới nhất lúc gửi |
+| 5 | `pick` nhiều lần liên tiếp | Lần cuối thắng; trang gửi lần lượt từng tin, mỗi tin mang cấu hình của lần bấm đó |
 | 6 | `pick` rồi gửi câu mang cấu hình khác | Bản lưu theo câu vừa gửi |
 | 7 | Card không tồn tại, card đã đóng, card của tab khác | Từ chối "không còn"; mọi bản lưu và kho "Đã đóng" giữ nguyên |
 | 8 | `cfg` sai: không phải object, thiếu trường, chế độ, model hoặc mức suy nghĩ lạ, `__proto__` | Từ chối, bản lưu giữ nguyên |
@@ -32,8 +32,10 @@ trên chip*. Hai thứ khác nhau từ lúc người dùng đổi chip tới lú
 | 16 | Duyệt kế hoạch với "Tự nhận sửa file" | Bản lưu là `edits`, như chip trên trang |
 | 17 | `pick`, đóng card, mở lại từ "Đã đóng" | Mức vừa chọn, qua luật `wake` như mọi card mở lại |
 | 18 | Trang gọi `backend.pick` khi card chỉ để xem hoặc đã mất ở daemon | Promise bị từ chối kèm lý do, giao diện báo |
+| 19 | Đổi chip lúc mất kết nối hoặc tab khác đang dùng bàn | Giao diện báo lý do, chip về mức cuối cùng daemon đã giữ, lời báo `lowered` cũng trở lại |
+| 20 | Hai lần đổi liên tiếp, một hoặc cả hai lần bị từ chối | Chip đứng ở lần cuối được giữ; không lần nào thì về mức ban đầu |
 
-Ca 1–4 và 6–17: `daemon/test/pick.test.mjs`. Ca 5 và 18: thêm ở `scripts/bridge-test.mjs`.
+Ca 1–4 và 6–17: `daemon/test/pick.test.mjs`. Ca 5 và 18: thêm ở `scripts/bridge-test.mjs`. Ca 19, 20: `repick` trong `scripts/turns-test.mjs`.
 
 ## Phiên bản tin
 

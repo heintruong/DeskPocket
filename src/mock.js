@@ -7,7 +7,7 @@
 //   backend.split(card, {turn, items}, desk)   user branched from a turn (items empty), or made cards out of rows of a list
 //   backend.stop(card, desk)                   user pressed Stop
 //   backend.retry(card, desk, cfg, atts)       user pressed Retry on a card in error
-//   backend.pick(card)                         user changed the model, mode or effort chip of a card (already in card.cfg): keep it
+//   backend.pick(card, cfg)                    user changed the model, mode or effort chip of a card to `cfg`: keep it. Rejected: the chip goes back
 //   backend.commands / backend.files           what the `/` and `@` menus list (data only)
 //   backend.desks / backend.folders(desk)      the accounts (one tab and one desk each) and each desk's recent folders
 //   backend.close / backend.closed             a closed branch is kept, listed, opened again or forgotten (the daemon does it with files)

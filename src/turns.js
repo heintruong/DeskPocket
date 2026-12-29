@@ -62,6 +62,22 @@ export function unqueue(c, id) {
   return out.filter(x => !x.auto);
 }
 
+// You changed the chip of a card to `p` (model, mode, effort). The backend has to keep it (`send(cfg)` → Promise): refused, the chip goes back to the last one
+// it did keep, so the chip never shows a permission mode that a reload would not bring back. Changes in a row go one by one; a later one stays on show.
+export async function repick(c, p, send) {
+  const kept = c.kept ??= { cfg: { ...c.cfg }, lowered: c.lowered, n: 0 }; // what the backend has, while changes are on their way
+  Object.assign(c.cfg, p); if (p.mode) delete c.lowered;
+  const mine = { cfg: { ...c.cfg }, lowered: c.lowered }; kept.n++;
+  try { await send(mine.cfg); Object.assign(kept, mine); }
+  finally {
+    if (!--kept.n) {
+      delete c.kept;
+      for (const k of ['model', 'mode', 'effort']) if (c.cfg[k] === mine.cfg[k]) c.cfg[k] = kept.cfg[k]; // set by something else since: that stays
+      if (kept.lowered && c.cfg.mode === kept.cfg.mode) c.lowered = kept.lowered;
+    }
+  }
+}
+
 // A list Claude made belongs to the turn it was made in: {id, title, items: [{title, detail, ref, card, asked}], sel}.
 // The same id again in that turn replaces it; a row that already has a card keeps it. `card`: the id of the card a row became.
 export const same = (a, b) => a.title === b.title && (a.ref || '') === (b.ref || '') && (a.detail || '') === (b.detail || '');

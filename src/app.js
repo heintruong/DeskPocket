@@ -14,7 +14,7 @@ import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount, setNotify } from './panel.js';
 import { md } from './md.js';
-import { last, enqueue, claim, resumable, rejoin, rewinds, ownCommand } from './turns.js';
+import { last, enqueue, claim, resumable, rejoin, repick, rewinds, ownCommand } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
@@ -413,7 +413,7 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
    toast(e.message)}); // refused: say why, give the text and the files back
 }
 // the running turn keeps its settings until you say something: the backend only hears of new ones with your next text
-const pick=(c,p)=>{Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c);backend.pick?.(c)?.catch(e=>toast(e.message))}; // the chip of a card: the backend keeps it, the next question carries it
+const pick=(c,p)=>{const kept=repick(c,p,cfg=>backend.pick?.(c,cfg));render(c);kept.catch(e=>{if(alive(c))render(c);toast(e.message)})}; // the chip of a card: the backend keeps it (refused: back to the one it has), the next question carries it
 const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu kế tiếp bạn gửi':'';
 const cfgOf=(c,text='')=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[]});
 /* files along with a question (src/attach.js): `c` is the card whose box they go to, null the composer */
