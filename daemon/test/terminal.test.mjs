@@ -199,6 +199,26 @@ test('Claude Code thật: đưa lên, mở lại app rồi hỏi hai câu: Claud
   await v.shut(); model.close();
 });
 
+test('card từ terminal đã đóng: tìm được theo câu hỏi, câu trả lời; lệnh của bàn thì từ chối', async () => {
+  const w = await desk(), s = session(w.home, w.work); await w.open(s.id); const d = w.a.of('claude');
+  for (const t of ['/clear', '/rewind', '/new x']) assert.equal((await w.ask('d1', t)).code, 'desk-command');
+  await d.close({ card: 'd1' }); const { list } = await d['closed-texts']({}); assert.deepEqual(list.map(x => x.texts), [['TL hai', 'một', 'TL một', 'hai', 'TL hai']]); assert.ok(!JSON.stringify(list).includes(s.id)); await w.shut();
+});
+
+test('Claude Code thật: /compact ở card từ terminal nén bản tách rồi hỏi tiếp được; /rewind về giữa phiên thì Claude không biết câu sau; phiên gốc nguyên vẹn', { timeout: 60_000 }, async () => {
+  const home = tmp(), reqs = [], model = await api([j => { reqs.push(JSON.stringify(j.messages)); return null; }]), tmpd = path.join(home, 'tmp'); fs.mkdirSync(tmpd);
+  const env = { ...envOf(home, tmpd), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: KEY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, runs = [];
+  const query = x => { if (!x.options.tools.length) return probe; runs.push(x.options); return real({ ...x, options: { ...x.options, env } }); };
+  const w = await desk({ home, query }), s = session(home, w.work, { texts: ['QA mot', 'QB hai', 'QC ba'] }), was = fs.readFileSync(s.file, 'utf8');
+  const over = n => until(() => w.out.filter(m => m.t === 'update' && ['done', 'error'].includes(m.patch.status)).length === n, 'lượt ' + n, 25000), at = i => [runs[i].resume, runs[i].forkSession, runs[i].resumeSessionAt];
+  await w.open(s.id); const turns = w.cards()[0].data.turns; assert.equal((await w.ask('d1', '/compact')).ok, true); await over(1); await w.ask('d1', 'QD bon'); await over(2);
+  assert.deepEqual(w.out.filter(m => m.t === 'compact').map(m => m.state), ['done']); assert.deepEqual(at(0).slice(0, 2), [s.id, true]); assert.notEqual(runs[1].resume, s.id); assert.equal(runs[1].forkSession, undefined);
+  const k = reqs.length; assert.deepEqual(await w.a.of('claude').split({ card: 'd1', turn: turns[0].id, items: [], cfg: { model: 'haiku', effort: 'low', mode: 'ask' } }), { ok: true });
+  const kid = w.out.findLast(m => m.t === 'child').id; await w.ask(kid, 'QE lai'); await over(3);
+  assert.deepEqual(at(2).slice(0, 2), [s.id, true]); assert.ok(['QA', 'QE'].every(q => reqs.at(-1).includes(q)) && !['QB', 'QC', 'QD'].some(q => reqs.slice(k).some(r => r.includes(q))));
+  assert.deepEqual(w.out.filter(m => m.patch?.error), []); assert.equal(fs.readFileSync(s.file, 'utf8'), was); await w.shut(); model.close();
+});
+
 test('Claude Code thật, phiên còn việc nền chưa xong: câu đầu không báo xong sớm, và Dừng thì dừng thật', { timeout: 60_000 }, async t => {
   const home = tmp(), tmpd = path.join(home, 'tmp'); fs.mkdirSync(tmpd); const file = path.join(home, 'repo', 'moi.txt'), model = await api([() => ['Write', { file_path: file, content: 'x' }], () => ['Write', { file_path: file, content: 'x' }]]);
   const env = { ...envOf(home, tmpd), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: KEY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, raw = [];

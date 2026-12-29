@@ -54,6 +54,8 @@ function answer(t){
  return t.ans={src,run,tail,done:bs.map((b,i)=>old[i]?.b===b?old[i]:{b,h:md(b)})};
 }
 // What Claude did in a turn, in order: tools and decisions. Running: the last lines (all of them in the panel). Over: folded.
+const COMPACTED={done:'✓ Đã nén ngữ cảnh',none:'· Chưa có gì để nén',failed:'✕ Chưa nén được, cuộc trò chuyện còn nguyên'};
+const compactLine=x=>logLine(x.auto?'· Claude đã tự nén ngữ cảnh':COMPACTED[x.state]);
 const ASKED={plan:'Kế hoạch',choice:'Câu hỏi',perm:'Xin quyền'};
 const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}</div>${
  e.kind==='plan'?`<div class="planbox md">${md(e.plan)}</div>`
@@ -61,16 +63,16 @@ const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}<
  :permBody(e)}</div>`;
 function ops(t,all){
  const run=t.state==='running',rows=[];let e=0;
- const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(!run)rows.push(askBody(x))}};
+ const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(x.k==='compact')rows.push(compactLine(x));else if(!run)rows.push(askBody(x))}};
  t.logs.forEach((l,i)=>{till(i);rows.push(logLine(l))});till(Infinity);
  if(run)return rows.length?`<div class="log">${rows.slice(all?0:-6).join('')}</div>`:'';
  const n=t.logs.filter(l=>l[0]==='›').length,d=t.events.filter(x=>x.k==='decide').length;
- if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('');
+ if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('')+t.events.filter(x=>x.k==='compact').map(compactLine).join('');
  return `<details class="ops"><summary>${[n&&`${n} thao tác`,d&&`${d} quyết định`].filter(Boolean).join(' · ')}</summary><div class="log">${rows.join('')}</div></details>`;
 }
 function endNote(c,t){ // how a turn that is over ended, when it did not just end well; boxed: errBox says it already
  if(t.state==='running')return '';
- if(t.state==='done'&&!t.body&&t!==last(c))return c.trimmed?'': logLine('· Claude trả lời gộp ở lượt sau'); // it read your next text half way and answered both there
+ if(t.state==='done'&&!t.body&&t!==last(c)&&!t.events.some(x=>x.k==='compact'&&!x.auto))return c.trimmed?'': logLine('· Claude trả lời gộp ở lượt sau'); // it read your next text half way and answered both there
  const l=t.logs.at(-1),boxed=l==='✕ Đã dừng'&&t===last(c)&&c.status==='stopped',h=l&&l[0]!=='›'&&!boxed?logLine(l):'';
  return h+(t.error&&!(t===last(c)&&c.status==='error')?logLine('✕ '+t.error):'');
 }

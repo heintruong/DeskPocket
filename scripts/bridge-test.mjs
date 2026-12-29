@@ -19,7 +19,7 @@ const desk = {
   update: (c, p) => { if (p.status && p.status !== 'wait') answer?.(false); Object.assign(c, p); settle(c, p); },
   lost(cs, { error, silent }) { losses.push([cs.length, silent]); for (const c of cs) this.update(c, { status: 'error', busy: null, error, retry: false }); },
   shot: (c, s) => calls.push(['shot', c, s]), log: (c, l) => calls.push(['log', l]), stream: (c, t) => calls.push(['stream', t]),
-  mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
+  compact: (c, x) => { calls.push(['compact', c, x]); c.turns?.at(-1)?.events.push({ k: 'compact', ...x }); }, mood: (c, s) => calls.push(['mood', s]), celebrate: () => calls.push(['celebrate']),
   turn: (c, t) => { calls.push(['turn', c, t]); begin(c, t); }, unsent: (c, id) => { calls.push(['unsent', c]); (c.back ??= []).push(...unqueue(c, id).map(q => q.text)); },
   permission: (c, d) => new Promise(r => { answer = c.answer = r; perm = d; }),
   choose: (c, d) => new Promise(r => { answer = r; perm = d; }), approve: (c, d) => new Promise(r => { answer = r; perm = d; }),
@@ -29,13 +29,14 @@ const { backend } = await import('../src/bridge.js');
 let st; backend.onStatus(s => { st = s; });
 let dl = null; backend.desks.on(l => { dl = l; });
 const B = 'claude-worker'; // tài khoản thứ hai: card của nó có tiền tố `<id>-`
-const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], login: null, error: null, ...o });
+const acct = (id, o) => ({ id, name: id, color: 'peri', main: id === 'claude', auth: true, email: 'a@b.c', plan: 'Max', models: [], folders: ['/x'], limits: null, login: null, error: null, ...o });
+const USED = { at: 1, windows: [{ kind: 'five_hour', name: null, used: 42, resets: 2, hit: false }] };
 const two = [acct('claude'), acct(B, { auth: false, email: null, folders: [] })];
-const welcome = () => got('welcome', { version: 17, accounts: two });
+const welcome = () => got('welcome', { version: 18, accounts: two });
 assert.equal(backend.extDir(), null, 'chưa nối: chưa biết thư mục của tiện ích');
 assert.deepEqual([st.connected, dl, backend.folders('claude')], [null, null, []], 'chưa nối: chưa có danh sách tài khoản');
 welcome(); await backend.ready;
-got('welcome', { version: 17, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
+got('welcome', { version: 18, accounts: two, ext: '/dp/extension' }); assert.equal(backend.extDir(), '/dp/extension'); welcome(); assert.equal(backend.extDir(), null, 'daemon không nói thì không đoán');
 assert.deepEqual([st, dl.map(a => [a.id, a.auth, a.limits])], [{ connected: true, note: 'Đã nối với DeskPocket', action: null }, [['claude', true, null], [B, false, null]]]);
 
 // công tắc tự cho phép: tắt thì nối vào không nói gì; đổi thì báo ngay; đang bật thì mỗi lần nối lại báo lại, vì daemon không nhớ
@@ -54,10 +55,16 @@ assert.deepEqual([sent.at(-1).t, sent.at(-1).folder], ['dirs', null]);
 reply = m => ({ t: 'err', req: m.req, message: 'Không có.' });
 await assert.rejects(backend.browse('/z'), /Không có/);
 reply = m => ({ t: 'ok', req: m.req });
-got('root', { acct: 'claude', id: 'd1', data: { type: 'work', title: 'Hỏi', status: 'working' } });
+got('root', { acct: 'claude', msg: 'm', id: 'd1', data: { type: 'work', title: 'Hỏi', status: 'working' } });
 got('child', { id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', meta: 'Nhánh từ: Hỏi', cfg: 'lạ' } });
 const [root, r] = live;
 assert.deepEqual([root.type, r.cfg, root.desk], ['work', undefined, 'claude'], 'trường ngoài CARD_FIELDS bị bỏ');
+
+// card mới giữ cấu hình đã gửi cùng câu, không lấy mặc định của bàn: nếu không, câu thứ hai có thể chạy ở chế độ quyền khác
+{ const cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder: null }; await backend.ask('hỏi', desk, cfg, 'claude');
+  got('root', { acct: 'claude', id: 'd90', msg: sent.at(-1).msg, data: { type: 'work', status: 'working', cfg: 'lạ' } });
+  const c = [...live].at(-1); assert.deepEqual([c.id, c.cfg], ['d90', cfg]); live.delete(c);
+  const k = live.size, w = warns.length; got('root', { acct: 'claude', id: 'd91', data: { type: 'work' } }); assert.deepEqual([live.size, warns.length], [k, w + 1], 'thiếu `msg` thì báo, không lặng lẽ lấy mặc định của bàn'); warns.pop(); }
 
 // lượt: `turn` tới đúng card; `unsent` trả câu chưa đọc về đúng card
 got('turn', { card: 'd2', id: 'u1', text: 'câu' }); got('turn', { card: 'lạ', id: 'u2', text: 'x' });
@@ -72,6 +79,10 @@ assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, sent.at(-1).card, sent.at(-1)
 assert.equal(backend.blocked(r), null);
 await backend.split(r, { turn: 'u1', items: [] }, desk);
 assert.deepEqual([sent.at(-1).t, sent.at(-1).card, sent.at(-1).turn, sent.at(-1).items], ['split', 'd2', 'u1', []]);
+// chip vừa đổi mà chưa gửi câu nào: mọi cách tách card đều mang cấu hình đang hiện, daemon mới lưu đúng cho card con
+{ const was = r.cfg; r.cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder: null };
+  for (const items of [[], [{ title: 'Việc' }]]) { await backend.split(r, { turn: 'u1', items }, desk); assert.deepEqual(sent.at(-1).cfg, r.cfg); }
+  r.cfg = was; }
 
 // xin quyền: trả lời gửi đúng ask; nhân vật gõ tiếp dù card đã chuyển working trước
 got('update', { card: 'd2', patch: { status: 'wait' } });
@@ -116,6 +127,18 @@ got('update', { card: 'd2', patch: { status: 'working' } });
 got('update', { card: 'd2', patch: { status: 'done', body: 'x' } });
 assert.ok(calls.some(c => c[0] === 'celebrate'));
 
+// nén ngữ cảnh: mã thành lời ở đây, sự kiện tới đúng card; xong thì không ăn mừng vì chẳng có câu trả lời nào. Bị từ chối thì có lời
+{ const n = calls.filter(c => c[0] === 'celebrate').length, turns = [...r.turns];
+  got('turn', { card: 'd2', id: 'nén', text: '/compact' }); got('update', { card: 'd2', patch: { status: 'working', busy: 'compacting' } }); assert.equal(r.busy, 'đang nén ngữ cảnh…');
+  got('compact', { card: 'd2', state: 'done', auto: false }); got('compact', { card: 'lạ', state: 'done', auto: false });
+  assert.deepEqual(calls.filter(c => c[0] === 'compact'), [['compact', r, { state: 'done', auto: false }]]);
+  got('update', { card: 'd2', patch: { status: 'done', busy: null, body: '' } }); assert.equal(calls.filter(c => c[0] === 'celebrate').length, n);
+  // lượt thường không có chữ nào (Claude chỉ gọi công cụ), kể cả khi Claude tự nén giữa chừng: vẫn ăn mừng
+  got('turn', { card: 'd2', id: 'im', text: 'làm đi' }); got('update', { card: 'd2', patch: { status: 'working' } }); got('compact', { card: 'd2', state: 'done', auto: true });
+  got('update', { card: 'd2', patch: { status: 'done', busy: null, body: '' } }); assert.equal(calls.filter(c => c[0] === 'celebrate').length, n + 1);
+  const was = reply; reply = m => ({ t: 'err', req: m.req, message: 'compact-none', code: 'compact-none' });
+  await assert.rejects(backend.prompt(r, '/compact', desk, {}, 'u8'), e => e.message === SAY['compact-none']); reply = was; r.turns = turns; }
+
 got('log', { card: 'd2', line: '› Read a' }); got('stream', { card: 'd2', text: 'chữ' });
 assert.deepEqual(calls.slice(-2), [['log', '› Read a'], ['stream', 'chữ']]);
 
@@ -151,7 +174,7 @@ for (const c of ['att-too-big', 'att-huge', 'att-full', 'att-offline', 'att-tab'
 const A = [{ id: 'b1', name: 'ảnh 1.png' }];
 await backend.ask('xem', desk, {}, 'claude', A);
 assert.deepEqual(sent.at(-1).atts, ['b1']);
-got('root', { acct: 'claude', id: 'd9', data: { type: 'work' } });
+got('root', { acct: 'claude', msg: 'm', id: 'd9', data: { type: 'work' } });
 got('turn', { card: 'd9', id: sent.at(-1).msg, text: 'xem' });
 assert.equal(calls.filter(c => c[0] === 'turn').at(-1)[2].atts, A);
 await backend.prompt(r, 'nữa', desk, {}, 'u9', A); assert.deepEqual(sent.at(-1).atts, ['b1']);
@@ -206,7 +229,7 @@ assert.deepEqual(sent.map(m => [m.t, m.turn, m.items]), [['split', 'u1', [rows[0
 const W = B + '-d1';
 await backend.ask('hỏi', desk, { folder: '/w' }, B);
 assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, backend.folders(B), backend.folders('claude')], ['ask', B, ['/w'], ['/y', '/x']]);
-got('root', { acct: B, id: W, data: { type: 'work', title: 'Hỏi', status: 'working' } });
+got('root', { acct: B, msg: 'm', id: W, data: { type: 'work', title: 'Hỏi', status: 'working' } });
 const w = [...live].at(-1);
 assert.equal(w.desk, B);
 await backend.prompt(w, 'thêm', desk, {}, 'u7');
@@ -224,17 +247,21 @@ assert.deepEqual([sent.at(-1).t, sent.at(-1).acct, sent.at(-1).ask, sent.at(-1).
 r.answer(false); await tick();
 assert.deepEqual([sent.at(-1).acct, sent.at(-1).ask, sent.at(-1).value], ['claude', 'a1', false]);
 
-// giới hạn theo tài khoản; `status` không còn đụng tới trạng thái kết nối
-got('status', { acct: 'claude', auth: null, limits: { status: 'rejected' }, queue: null });
-assert.deepEqual([dl.map(a => a.limits), st.note], [[{ status: 'rejected' }, null], 'Đã nối với DeskPocket']);
+// mức dùng đi theo tài khoản trong `accounts`, không đụng tới trạng thái kết nối
+two[0].limits = USED; got('accounts', { list: two });
+assert.deepEqual([dl.map(a => a.limits), st.note], [[USED, null], 'Đã nối với DeskPocket']);
 
 // vừa trả lời được ở tab còn ghi chưa đăng nhập: nhờ daemon hỏi lại đúng tài khoản đó, một lần
 sent = [];
 got('update', { card: 'd2', patch: { status: 'done', body: 'x' } });
 got('update', { card: W, patch: { status: 'done', body: 'x' } }); got('update', { card: W, patch: { body: 'y' } }); await tick();
 assert.deepEqual(sent.map(m => [m.t, m.acct]), [['acct-check', B]]);
+// danh sách gửi lại vì mức dùng vừa đo, đăng nhập không đổi: không hỏi lại lần nữa; đăng nhập đổi thì lần sau lại được hỏi
+const off = o => got('accounts', { list: [two[0], { ...two[1], ...o }] }), say = async () => { got('update', { card: W, patch: { body: 'z' } }); await tick(); return sent.length; };
+off({ limits: USED }); assert.equal(await say(), 1);
+off({ auth: true }); assert.equal(await say(), 1); off({ auth: false }); assert.equal(await say(), 2);
 got('accounts', { list: [two[0], acct(B)] });
-assert.deepEqual(dl.map(a => [a.auth, a.limits]), [[true, { status: 'rejected' }], [true, null]]);
+assert.deepEqual(dl.map(a => [a.auth, a.limits]), [[true, USED], [true, null]]);
 
 // thêm tab: id lấy từ `ok`, chỉ xong khi danh sách đã có nó, dù `accounts` tới sau hay tới trước `ok`
 let added = null;
@@ -265,7 +292,7 @@ got('accounts', { list: two });
 
 // đứt mạng khi đang xin quyền: quyết định bị hủy, không gửi câu trả lời; card nói rõ và không mời Thử lại; câu chờ về ô gõ
 r.queue = [{ id: 'u5', text: 'chờ' }]; root.status = 'done';
-got('root', { acct: 'claude', id: 'd9', data: { type: 'work', status: 'working' } }); const halt = [...live].at(-1);
+got('root', { acct: 'claude', msg: 'm', id: 'd9', data: { type: 'work', status: 'working' } }); const halt = [...live].at(-1);
 got('turn', { card: 'd9', id: 'u7', text: 'việc' }); got('update', { card: 'd9', patch: { status: 'done' } }); // Dừng
 enqueue(halt, { id: 'u8', text: 'Tiếp tục', auto: true });
 got('update', { card: 'd2', patch: { status: 'wait' } });
@@ -274,7 +301,7 @@ reply = m => ({ t: 'ok', req: m.req, id: 'claude-f' });
 const hung = assert.rejects(backend.desks.add('claude-f'), /Mất kết nối/); await tick(); // tab mới chưa kịp về danh sách thì đứt: không treo mãi
 sent = []; es.readyState = 0; es.onerror(); await tick();
 await hung;
-assert.deepEqual(dl.map(a => [a.id, a.limits]), [['claude', null], [B, null]], 'mất kết nối: tab còn đó, giới hạn thì xóa');
+assert.deepEqual(dl.map(a => [a.id, a.limits]), [['claude', USED], [B, null]], 'mất kết nối: tab và mức dùng còn đó');
 reply = ok;
 assert.deepEqual([st.connected, r.status, r.retry, /giữa chừng/.test(r.error), sent.length, r.queue, root.status], [false, 'error', false, true, 0, [], 'done']);
 assert.deepEqual([halt.status, halt.retry, halt.queue, halt.back], ['stopped', false, [], []], 'card đã dừng: vẫn là Đã dừng, không mời Tiếp tục, câu của nút không vào ô gõ');
@@ -292,7 +319,7 @@ backend.files('/y'); await tick();
 assert.equal(sent.at(-1).t, 'files', 'nối lại thì hỏi lại danh sách file');
 
 // tab khác chiếm: đóng hẳn, chỉ nối lại khi bấm
-got('root', { acct: 'claude', id: 'd31', data: { type: 'work', status: 'working' } }); got('root', { acct: B, id: 'd32', data: { type: 'work', status: 'wait' } });
+got('root', { acct: 'claude', msg: 'm', id: 'd31', data: { type: 'work', status: 'working' } }); got('root', { acct: B, msg: 'm', id: 'd32', data: { type: 'work', status: 'wait' } });
 const pair = [...live].slice(-2);
 const old = es; got('bye', { reason: 'other-tab' });
 assert.deepEqual([losses.at(-1), pair.map(c => c.status)], [[2, true], ['error', 'error']], 'tab khác chiếm: card vẫn thành lỗi, nhưng không báo');
@@ -361,7 +388,7 @@ backend.desks.seen('claude'); assert.equal(dl.find(a => a.id === 'claude').saved
 { const n = () => sent.filter(m => m.t === 'view').length; let drop = true; await new Promise(r => setTimeout(r, 1100));
   sent = []; look.notes.push({ x: 1, y: 1, text: 'rớt' }); reply = m => { if (m.t === 'view' && drop) { drop = false; throw new Error('mạng'); } return ok(m); };
   await until(() => n() >= 2, 'gửi lại bố cục'); reply = ok; await new Promise(r => setTimeout(r, 1100)); assert.equal(n(), 2);
-  const c = live.size; for (const id of ['"><img>', 'c1', 'd' + '1'.repeat(16)]) { got('root', { acct: 'claude', id, data: { type: 'work' } }); assert.match(warns.at(-1), /id lạ/); } assert.equal(live.size, c); look.notes.pop(); }
+  const c = live.size; for (const id of ['"><img>', 'c1', 'd' + '1'.repeat(16)]) { got('root', { acct: 'claude', msg: 'm', id, data: { type: 'work' } }); assert.match(warns.at(-1), /id lạ/); } assert.equal(live.size, c); look.notes.pop(); }
 got('desk', { acct: 'claude', view: { cards: 'x' }, note: null }); assert.deepEqual(cleared.at(-1)[1].notes, [], 'bố cục hỏng không làm hỏng bàn');
 // đóng card cũ vẫn báo cho daemon; lời ghi quyết định đi cùng câu trả lời
 bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(-1).t, sent.at(-1).card], ['close', 'd1']);
@@ -380,13 +407,17 @@ bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(
   got('closed', { acct: 'claude', list: [] }); assert.equal(me().savedClosed, 'closed-unread'); backend.desks.seen('claude'); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), [null, null]);
   // mã về file kho đi kèm danh sách, kể cả khi lời báo đã đọc: khung cần nó để không coi việc đã cất là mất (src/groups.js)
   { let n = 0; backend.closed.on((on, l, note) => { n = note; }); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.equal(n, 'closed-unread', 'tab này đã đọc lời báo ở trên: mã vẫn tới'); got('closed', { acct: 'claude', list: [] }); assert.equal(n, null); }
+  // chữ để tìm trong kho: trả nguyên danh sách; bị từ chối thì Promise hỏng, trang tự tìm theo tên
+  reply = m => ({ t: 'ok', req: m.req, list: [{ id: 'd1', texts: ['a'] }] }); assert.deepEqual([await backend.closed.texts(B), sent.at(-1).t, sent.at(-1).acct], [[{ id: 'd1', texts: ['a'] }], 'closed-texts', B]);
+  reply = m => ({ t: 'err', req: m.req, message: 'x' }); await assert.rejects(backend.closed.texts(B)); reply = ok;
+  { const real = globalThis.fetch; globalThis.fetch = async () => { throw new TypeError('mất mạng'); }; await assert.rejects(backend.closed.texts(B), /Không gửi được/); globalThis.fetch = real; }
   // không cất được thì từ chối: card ở lại bàn
   bring(); reply = m => ({ t: 'err', req: m.req, message: 'closed-shut', code: 'closed-shut' }); await assert.rejects(backend.close(back.at(-2)[0]), /vẫn ở trên bàn/); reply = ok;
   await backend.closed.forget('claude', null); assert.deepEqual([sent.at(-1).t, sent.at(-1).item], ['forget', null]);
   reply = m => ({ t: 'err', req: m.req, message: 'closed-gone', code: 'closed-gone' }); await assert.rejects(backend.closed.reopen('claude', 'd9'), /không còn trong Đã đóng/); reply = ok;
   const c = back.at(-2)[0]; es.readyState = 0; es.onerror(); await assert.rejects(backend.close({ ...c, type: 'work' }), /mất kết nối/); assert.equal(await backend.close({ type: 'note' }), null); welcome(); bring(); }
 { let say; desk.permission = (c, d, told) => new Promise(r => { say = v => { told('Bạn đã cho phép'); r(v); }; });
-  got('root', { acct: 'claude', id: 'd7', data: { type: 'work', status: 'wait' } }); assert.equal([...live].at(-1).id, 'd7');
+  got('root', { acct: 'claude', msg: 'm', id: 'd7', data: { type: 'work', status: 'wait' } }); assert.equal([...live].at(-1).id, 'd7');
   got('ask', { acct: 'claude', ask: 'a7', card: 'd7', kind: 'perm', data: {} }); say(true); await tick();
   const a = sent.findLast(m => m.t === 'answer'); assert.deepEqual([a.ask, a.value, a.note], ['a7', true, 'Bạn đã cho phép']); }
 

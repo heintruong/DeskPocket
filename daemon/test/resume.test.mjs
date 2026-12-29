@@ -215,6 +215,7 @@ test('đóng tab rồi mở lại: card còn và hỏi tiếp được', async (
 
 test('lời khi session không còn: đúng chữ, chỉ lượt dừng hoặc lỗi mới là "cancelled", kèm phần đầu câu trả lời gần nhất; trần 20 lượt và 50.000 ký tự', () => {
   const t = (text, f) => ({ text, files: 0, state: 'done', ...f });
+  assert.equal(lostContext([], 'mới'), 'mới', 'không có câu cũ nào thì không có khối bối cảnh');
   assert.equal(lostContext([t('a', { body: 'cũ' }), t('b\nc', { body: 'gần\nnhất' }), t('d', { state: 'stopped' })], 'mới'), `[Claude Code no longer has this part of the conversation, so you cannot see your earlier replies. These are the messages the user sent in it, oldest first. Most of them were already answered: do not redo that work, use them only as background for the new message.]
 
 > a

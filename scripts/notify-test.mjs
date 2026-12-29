@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks notifications and the page title (src/notify.js) with a fake Notification: node scripts/notify-test.mjs
 import assert from 'node:assert/strict';
-import { shouldNotify, lostNews, tabTitle, away, permission, askPermission, show, drop, clear } from '../src/notify.js';
+import { shouldNotify, lostNews, tabTitle, canTip, topNews, addMissed, away, permission, askPermission, show, drop, clear } from '../src/notify.js';
 
 const ALL = { need: true, error: true, done: true }, HERE = { away: false, on: true, kinds: ALL }, GONE = { away: true, on: true, kinds: ALL };
 const run = (states, o) => states.slice(1).map((s, i) => shouldNotify(states[i], s, o));
@@ -39,6 +39,20 @@ for (const [what, n, o, want] of [
 /* ---- bảng 2 của plan ---- */
 for (const [need, fresh, want] of [[0, 0, 'DeskPocket'], [1, 0, '(1) DeskPocket'], [0, 2, '(2) DeskPocket'], [1, 2, '(3) DeskPocket']])
   assert.equal(tabTitle('DeskPocket', need, fresh), want);
+
+/* ---- lời gợi ý bật thông báo: hai bảng của plan 2026-12-29-goi-y-bat-thong-bao ---- */
+for (const [tip, on, permission, want] of [
+  [true, false, 'default', true], [true, false, 'granted', true], [true, false, 'denied', false], [true, false, 'none', false],
+  [true, true, 'granted', false], [true, true, 'default', false], [false, false, 'default', false],
+]) assert.equal(canTip({ tip, on, permission }), want, `canTip ${tip} ${on} ${permission}`);
+for (const [kinds, want] of [[[], null], [['done'], 'done'], [['done', 'error'], 'error'], [['done', 'error', 'need'], 'need'], [['x'], null]])
+  assert.equal(topNews(new Set(kinds)), want, `topNews ${kinds}`);
+for (const [kinds, kind, back, want] of [
+  [[], 'need', true, ['need']], // lần lỡ đầu tiên
+  [['need'], 'done', false, ['need', 'done']], // cùng một đợt đi vắng: cộng dồn
+  [['need'], 'error', true, ['error']], // đã quay lại rồi đi đợt mới: chuyện cũ bỏ
+  [['done'], 'done', false, ['done']],
+]) { const was = new Set(kinds); assert.deepEqual([...addMissed(was, kind, back)], want, `addMissed ${kinds} ${kind} ${back}`); assert.deepEqual([...was], kinds); }
 
 /* ---- lớp bọc Notification ---- */
 assert.equal(permission(), 'none'); // trình duyệt không hỗ trợ

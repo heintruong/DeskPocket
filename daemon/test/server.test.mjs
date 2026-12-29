@@ -146,6 +146,8 @@ test('không có trang nào đang nối thì không nhận tin; nối rồi thì
   assert.equal((await post(m)).code, 200);
   for (const bad of ['{', 'null', '[]', '{"t":"constructor","req":1}', '{"t":"folders","req":1}', '{"t":"busy","req":1}', '{"t":"close","card":"x","req":1}']) assert.equal((await post(bad)).code, 400, bad);
   for (const acct of ['lạ', 'main', '__proto__', 'constructor', ['claude'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
+  assert.deepEqual(JSON.parse((await post({ t: 'closed-texts', acct: 'claude', req: 2 })).text), { t: 'ok', req: 2, list: [] });
+  assert.equal((await post({ t: 'closed-texts', req: 2 })).code, 400, 'thiếu acct'); assert.match((await post({ t: 'closed-texts', acct: 'lạ', req: 2 })).text, /Tab này không còn/);
   assert.match((await post({ t: 'acct-login', acct: 'claude', kind: 'x', req: 2 })).text, /không hợp lệ/);
   assert.match((await post({ t: 'acct-remove', acct: 'claude', req: 3 })).text, /tab cuối cùng/);
   assert.equal((await post({ t: 'acct-logout', acct: 'claude', req: 4 })).code, 400, 'không còn tin đăng xuất');
@@ -172,7 +174,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 17, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 18, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
   res.destroy();
   await new Promise(r => setTimeout(r, 50));

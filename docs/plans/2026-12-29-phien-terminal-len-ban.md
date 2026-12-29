@@ -201,7 +201,7 @@ Giai đoạn 1 đụng `src/controls.js`, `src/bridge.js`, `src/mock.js` và `sr
 
 **Đã kiểm, bằng chạy thử** (Claude Code thật, API model giả, thư mục nhà tạm; không đụng `~/.claude*` hay `~/.deskpocket` thật):
 
-- Hai bảng ở trên thành 36 ca trong `daemon/test/terminal.test.mjs`. Hai ca chạy Claude Code thật: đưa lên, mở lại app, hỏi hai câu, phiên gốc giữ nguyên từng byte; và phiên còn việc nền chưa xong, hỏi rồi bấm Dừng. `node scripts/test.mjs` qua hết trên macOS và Windows; `locks-real.test.mjs` không sửa dòng nào.
+- Hai bảng ở trên thành 38 ca trong `daemon/test/terminal.test.mjs`. Hai ca chạy Claude Code thật: đưa lên, mở lại app, hỏi hai câu, phiên gốc giữ nguyên từng byte; và phiên còn việc nền chưa xong, hỏi rồi bấm Dừng. `node scripts/test.mjs` qua hết trên macOS và Windows; `locks-real.test.mjs` không sửa dòng nào.
 - Terminal thật đang mở, trên cả hai máy: câu hỏi trong card không sang terminal, câu hỏi ở terminal không sang card, câu đang làm dở không theo sang, phiên gốc không có dòng nào do daemon ghi. Trên Windows danh sách hết 339 ms, đưa lên hết 508 ms; trên macOS 126 ms và 190 ms.
 - Giao diện, sáng và tối, console không lỗi: danh sách dài, lọc, bàn phím, danh sách trống, card nhiều lượt, card chỉ để xem, tải lại trang. `scripts/ui-check.mjs` có thêm bước này và qua hết trên macOS và Windows.
 
@@ -211,6 +211,8 @@ Giai đoạn 1 đụng `src/controls.js`, `src/bridge.js`, `src/mock.js` và `sr
 - Tin báo việc nền hiện thành câu người dùng hỏi; terminal bị đóng giữa lúc làm thì lượt dở hiện "Đã xong"; một tin sai hình dạng làm hỏng cả lần đọc.
 
 **Review độc lập lần hai tìm ra, đã sửa** (ca 23 đến 25): câu gõ thêm giữa chừng làm nửa việc đang chạy theo sang card và hiện "Đã dừng"; ghi chú sai về ảnh của công cụ; trên Windows, thư mục gõ khác chữ hoa thường làm card báo mất thư mục (Claude Code ghi đúng chữ đã gõ, đo trên Dev PC).
+
+**Gộp với `main` có N1, N2, L3, L4 (30/12).** `VERSION` thành 18. `/compact`, `/clear`, `/rewind` ở card từ terminal chạy như card thường; `/rewind` không mời quay lại trước lượt đầu khi card đã bị cắt phần đầu, vì trước nó còn chuyện không nằm trên card. Card từ terminal đã đóng tìm được theo nội dung trong "Đã đóng". Hai ca test mới, một ca chạy Claude Code thật.
 
 **Thử với Claude thật (30/12, chủ dự án đồng ý; Haiku, macOS).** Dữ liệu DeskPocket nằm ở thư mục tạm (`dir` của `createAccounts`), `~/.deskpocket` thật không đổi. MCP riêng của người dùng không bật trong lần thử này. Mỗi card hỏi hai câu, không dùng công cụ nào.
 

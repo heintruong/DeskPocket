@@ -3,7 +3,7 @@
 import { settings, set, DEFAULTS } from './look.js';
 import { pasted } from './attach.js';
 import { baseName } from './path.js';
-import { find } from './find.js';
+import { find, pieces } from './find.js';
 
 export const CFG = {
   model:  [['opus', 'Opus'], ['sonnet', 'Sonnet'], ['fable', 'Fable'], ['haiku', 'Haiku']], // until the account's own list arrives: setModels
@@ -32,12 +32,12 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 export const label = (k, v) => CFG[k].find(o => o[0] === v)?.[1] ?? v;
 
 /* one floating menu at a time, closed by a click outside or Esc */
-let open = null, opener = null; // opener: the button of a pickMenu, which gets the focus back
+let open = null, opener = null, typedIn = null; // opener: the button of a pickMenu, which gets the focus back · typedIn: gets it instead when you leave with Esc
 const outside = e => { if (open && !open.contains(e.target) && !opener?.contains(e.target)) closeMenu(); }; // the opener's own click closes its menu (pickMenu)
-const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); } };
-export function closeMenu() {
-  const back = opener; opener = null;
-  if (back) { back.setAttribute('aria-expanded', 'false'); if (open?.contains(document.activeElement)) back.focus(); }
+const onKey = e => { if (e.key === 'Escape' && !e.isComposing) { e.stopPropagation(); closeMenu(typedIn); } };
+export function closeMenu(to) {
+  const back = opener; opener = typedIn = null;
+  if (back) { back.setAttribute('aria-expanded', 'false'); if (open?.contains(document.activeElement)) (to?.isConnected ? to : back).focus(); }
   open?.remove(); open = null;
   document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onKey, true);
 }
@@ -45,7 +45,7 @@ function show(menu, anchor, below = true) {
   if (!menu.isConnected) document.body.append(menu); // re-appending would replay the menu's entrance animation
   const r = anchor.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
   const x = Math.max(8, Math.min(r.left, innerWidth - w - 8));
-  const y = below && r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+  const y = Math.max(8, Math.min(below && r.bottom + 6 + h < innerHeight ? r.bottom + 6 : r.top - 6 - h, innerHeight - h - 8)); // in sight even when the anchor is not
   menu.style.left = x + 'px'; menu.style.top = y + 'px';
 }
 
@@ -62,13 +62,14 @@ export function cfgMenu(anchor, cfg, onPick, note = '', only = null) {
 }
 
 // One choice out of a short list: items = [{id, name, note}]; place: what the menu sits next to, when that is not the button. ↑ ↓ Home End move, Tab closes.
-export function pickMenu(anchor, title, items, current, onPick, place = anchor) {
+// current: the choice in force, null for none of them, undefined when the items are things to do and not a choice. from: the box you typed the command in, if you did.
+export function pickMenu(anchor, title, items, current, onPick, place = anchor, from = null) {
   if (opener === anchor) return closeMenu(); // a second click on the button
   closeMenu();
   const held = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); return e.defaultPrevented; }; // a held Enter would open, pick, open…
   anchor.onkeydown = e => { held(e); }; // returns nothing: `false` from an on… handler would cancel every key
   const m = document.createElement('div'); m.className = 'menu ui sugg'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
-  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" role="menuitemradio" aria-checked="${o.id === current}" data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
+  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" ${current === undefined ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${o.id === current}"`} data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
   const all = [...m.querySelectorAll('.mi')];
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
   m.onkeydown = e => {
@@ -78,7 +79,7 @@ export function pickMenu(anchor, title, items, current, onPick, place = anchor) 
     if (to !== undefined) { e.preventDefault(); all[to].focus(); }
     e.stopPropagation(); // the desk's own shortcuts wait
   };
-  show(m, place); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
+  show(m, place); open = m; opener = anchor; typedIn = from; anchor.setAttribute('aria-expanded', 'true');
   (m.querySelector('.on') || all[0]).focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
@@ -106,25 +107,37 @@ export function tidyMenu(anchor, by, onGo) {
 }
 
 // What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Deleting takes two presses; a double click is not two (AGAIN).
-// ↑ ↓ Home End move between rows, Tab between buttons and out. → update(list): the list changed; does nothing once the menu is gone
+// The box on top finds words in it (src/find.js). texts(x): what to search in that row besides its name · note(): what cannot be searched right now, or ''.
+// ↑ ↓ Home End move between rows, ↑ from the first one goes back to the box, Tab between buttons and out.
+// → update(list): the list or its words changed; does nothing once the menu is gone
 const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
 export const ago = (at, now = Date.now(), fresh = 'vừa cất') => { const m = Math.floor((now - at) / 60000); return m < 1 ? fresh : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
 const AGAIN = 300; // ms the confirm words must have been there before a press counts as the second one
-export function closedMenu(anchor, list, { reopen, forget }) {
+const lit = (s, q) => pieces(s, q).map(([t, hit]) => hit ? `<mark>${esc(t)}</mark>` : esc(t)).join('');
+export function closedMenu(anchor, list, { reopen, forget, texts, note }) {
   if (opener === anchor) { closeMenu(); return () => {}; }
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui shut'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Đã đóng');
   let armed = null, timer = 0, since = 0; // since: when the button began to say "Bấm lần nữa"
+  let typing = 0; // the wait after a key
   const say = (b, on) => { b.classList.toggle('sure', on); b.textContent = on ? 'Bấm lần nữa' : b.dataset.t; b.setAttribute('aria-label', on ? `Bấm lần nữa để ${b.dataset.l[0].toLowerCase()}${b.dataset.l.slice(1)}` : b.dataset.l); };
   const calm = () => { clearTimeout(timer); if (armed) say(armed, false); armed = null; };
   const btn = (act, t, l) => `<button class="btn" data-do="${act}" data-t="${t}" data-l="${esc(l)}" aria-label="${esc(l)}">${t}</button>`;
-  const rows = () => [...m.querySelectorAll('li')];
-  const draw = l => {
-    armed = null; clearTimeout(timer);
-    m.innerHTML = '<div class="mh" aria-hidden="true">Đã đóng</div><ul>' + l.map(x => { const n = x.name || 'Việc mới';
-      return `<li data-id="${esc(x.id)}"><div><span title="${esc(n)}">${esc(n)}</span><small title="${esc(x.folder ?? '')}">${x.count > 1 ? `${x.count} card · ` : ''}${esc(folderName(x.folder))} · ${ago(x.at)}</small></div>${btn('reopen', 'Mở lại', `Mở lại: ${n}`)}${btn('forget', 'Xóa hẳn', `Xóa hẳn: ${n}`)}</li>`; }).join('')
-      + `</ul><div class="mfoot">${btn('all', 'Dọn hết', `Dọn hết ${l.length} mục, không mở lại được`)}</div>`;
+  m.innerHTML = `<div class="mtop"><div class="mh" aria-hidden="true">Đã đóng</div><input type="text" placeholder="Tìm theo tên, thư mục, nội dung" aria-label="Tìm trong Đã đóng" spellcheck="false" autocomplete="off"></div><ul></ul><p role="status"></p><div class="mfoot">${btn('all', 'Dọn hết', 'Dọn hết')}</div>`;
+  const [box, ul, p, all] = ['input', 'ul', 'p', '[data-do=all]'].map(q => m.querySelector(q));
+  const rows = () => [...ul.children];
+  const draw = () => {
+    clearTimeout(typing); typing = 0; calm();
+    const q = box.value.trim(), by = new Map(list.map(x => [x.id, x]));
+    const hits = find(q, list.map(x => ({ id: x.id, name: x.name || 'Việc mới', texts: texts(x) })));
+    ul.innerHTML = hits.map(({ id, snippet }) => { const x = by.get(id), n = x.name || 'Việc mới', f = folderName(x.folder);
+      return `<li data-id="${esc(id)}"><div><span title="${esc(n)}">${lit(n, q)}</span><small title="${esc(x.folder ?? '')}">${x.count > 1 ? `${x.count} card · ` : ''}${lit(f, q)} · ${ago(x.at)}</small></div>${btn('reopen', 'Mở lại', `Mở lại: ${n}`)}${btn('forget', 'Xóa hẳn', `Xóa hẳn: ${n}`)}${snippet && snippet !== f ? `<small class="sn">${lit(snippet, q)}</small>` : ''}</li>`; }).join('');
+    p.textContent = [q && !hits.length ? 'Không thấy việc nào khớp.' : '', q ? note() : ''].filter(Boolean).join(' ');
+    all.parentElement.hidden = !!q; // it clears everything, not just the rows you see
+    all.dataset.l = `Dọn hết ${list.length} mục, không mở lại được`; say(all, false);
+    m.style.minHeight = q ? m.style.minHeight : ''; show(m, anchor, false); m.style.minHeight = m.offsetHeight + 'px'; // while you type it may grow, not shrink: the box stays put
   };
+  box.oninput = () => { clearTimeout(typing); typing = setTimeout(() => { if (open !== m) return; draw(); m.scrollTop = 0; }, 120); }; // closed meanwhile: drawing would put it back on the page
   m.onclick = e => {
     const b = e.target.closest('[data-do]'); if (!b) return;
     const id = b.closest('li')?.dataset.id;
@@ -134,22 +147,28 @@ export function closedMenu(anchor, list, { reopen, forget }) {
     calm(); armed = b; since = performance.now(); say(b, true); timer = setTimeout(calm, 4000);
   };
   m.onkeydown = e => {
-    if (e.repeat && ['Enter', ' '].includes(e.key)) e.preventDefault(); // a held key is one press
-    const l = rows(), i = l.indexOf(document.activeElement.closest('li')), n = l.length, act = document.activeElement.dataset.do;
-    const to = { ArrowDown: Math.min(i + 1, n - 1), ArrowUp: i < 0 ? n - 1 : Math.max(i - 1, 0), Home: 0, End: n - 1 }[e.key];
-    if (to !== undefined) { e.preventDefault(); l[to].querySelector(`[data-do="${act === 'forget' ? act : 'reopen'}"]`).focus(); }
     e.stopPropagation(); // the desk's own shortcuts wait
+    if (e.isComposing) return;
+    if (e.repeat && ['Enter', ' '].includes(e.key) && e.target !== box) e.preventDefault(); // a held key is one press
+    const inBox = e.target === box;
+    if (inBox && !['ArrowDown', 'Tab'].includes(e.key)) return; // the rest is for the text
+    if (typing) draw(); // before the focus moves to a row: drawn later, the row would go from under it
+    const l = rows(), i = l.indexOf(document.activeElement.closest('li')), n = l.length, act = document.activeElement.dataset.do;
+    const to = { ArrowDown: Math.min(i + 1, n - 1), ArrowUp: i < 0 ? n - 1 : i - 1, Home: 0, End: n - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault(); (l[to]?.querySelector(`[data-do="${act === 'forget' ? act : 'reopen'}"]`) ?? box).focus();
   };
   m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && !m.contains(e.relatedTarget) && open === m) closeMenu(); });
-  draw(list); show(m, anchor); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
-  m.querySelector('button').focus();
+  draw(); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
+  box.focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
   return l => {
     if (open !== m) return;
     if (!l.length) return closeMenu();
+    if (l === list && !box.value.trim()) return; // only the words came, and nothing is searched: a button that waits for its second press keeps waiting
     const a = document.activeElement, i = m.contains(a) ? rows().indexOf(a.closest('li')) : -1, act = a.dataset?.do, top = m.scrollTop;
-    draw(l); show(m, anchor); m.scrollTop = top;
-    if (i >= 0) rows()[Math.min(i, l.length - 1)].querySelector(`[data-do="${act}"]`).focus({ preventScroll: true }); else if (act) m.querySelector('[data-do="all"]').focus();
+    list = l; draw(); m.scrollTop = top;
+    if (i >= 0) (rows()[Math.min(i, rows().length - 1)]?.querySelector(`[data-do="${act}"]`) ?? box).focus({ preventScroll: true });
   };
 }
 
