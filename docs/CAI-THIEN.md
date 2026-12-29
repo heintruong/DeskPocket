@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12, 03:50. Đã gộp vào `main`: N1, N2, N3 (kết quả đo), L1 giai đoạn 1, L2 giai đoạn 1, L3, L4 giai đoạn 1 và 2, V1, V2, V3, V5, V6, V7, V9 (`VERSION` 21; test qua hết trên macOS). Đang làm: L1 bước sandbox macOS (review cho gộp, sửa bốn việc nhỏ) rồi giai đoạn 2; L4 giai đoạn 3a (sửa theo review lần hai) rồi V10; việc lặt vặt còn V8 và năm điểm thấp; N3 sửa lỗi bàn không nghỉ.
+**Cập nhật lần cuối:** 30/12, 04:40. Đã gộp vào `main` (`VERSION` 22; test qua hết trên macOS): N1, N2, N3 (đo và sửa lỗi bàn không nghỉ), L1 giai đoạn 1 và bước sandbox macOS, L2 giai đoạn 1, L3, L4 giai đoạn 1, 2 và 3a, V1, V2, V3, V5, V6, V7, V8, V9. Đang làm: L1 giai đoạn 2 (nút "Đưa về"); L4 V10 (lọc skill của dự án và cá nhân).
 
 ## Cách dùng file này
 
@@ -34,14 +34,14 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 |---|---|---|---|
 | N1 | Tìm việc cũ trên bàn và trong kho "Đã đóng" | Nhỏ | Xong 30/12 |
 | N2 | Gợi ý bật thông báo ngay lần đầu | Nhỏ | Xong 30/12; còn chờ chủ dự án bấm thử trên Chrome |
-| N3 | Đo độ mượt khi bàn có 50–100 card | Nhỏ | Đo xong 30/12; đang sửa lỗi bàn không nghỉ; ba việc tối ưu chờ chủ dự án |
+| N3 | Đo độ mượt khi bàn có 50–100 card | Nhỏ | Xong 30/12 (đo, và sửa lỗi bàn không nghỉ); ba việc tối ưu chờ chủ dự án |
 | N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
-| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 xong 30/12; đang làm bước sandbox macOS, rồi giai đoạn 2 |
+| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 và bước sandbox macOS xong 30/12; đang làm giai đoạn 2 |
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
-| L4 | Lấp khoảng trống so với Claude Code | Lớn | Giai đoạn 1 và 2 xong 30/12; 3a đang sửa theo review |
+| L4 | Lấp khoảng trống so với Claude Code | Lớn | Giai đoạn 1, 2 và 3a xong 30/12; đang làm V10 |
 | L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
@@ -68,7 +68,7 @@ Thông điệp chính của sản phẩm là "biết việc nào cần bạn, v�
 - **Vì sao:** giật và bừa là lời chê phổ biến nhất với app dạng canvas. Có số đo thì mới nói được "chạy mượt trên Windows" như một điểm mạnh.
 - **Trạng thái:** đo xong, gộp vào `main` 30/12: [kết quả](plans/2026-12-30-do-do-muot.md), script `scripts/perf-check.mjs`.
 - **Kết quả chính:** trên Mac M5, bàn 100 và 200 card giữ 60 khung/giây ở mọi thao tác. Trên Dev PC Windows (không màn hình, vẽ bằng phần mềm, tức điều kiện xấu hơn máy thật): kéo dời bàn chỉ 19 đến 21 khung/giây. Chỗ chậm lớn nhất là bàn không bao giờ nghỉ: không card nào chạy mà trình duyệt vẫn tốn 75% một lõi trên Mac, vì chấm chạy trên đường nối chỉ bị ẩn chứ hiệu ứng vẫn chạy.
-- **Đang sửa (30/12):** lỗi bàn không nghỉ (khuyến nghị 1), coi là sửa lỗi, hình ảnh giữ y như cũ.
+- **Đã sửa (30/12):** lỗi bàn không nghỉ (khuyến nghị 1): chấm chạy chỉ có khi đường nối đang hoạt động. CPU cả trình duyệt lúc đứng yên, bàn 200 card không card nào chạy: Mac 73,7% → 0,5% một lõi, Dev PC 160% → 0,8%. Khi có card đang chạy thì gần như không đổi, vì viền thở của card vẫn làm trang vẽ liên tục. Phiên điều phối cho sửa khi chủ dự án vắng, thành một commit riêng để đảo được; chỉ tự đọc bản sửa, chưa qua review độc lập.
 - **Chờ chủ dự án:** ba việc tối ưu còn lại (lưới nền bị tô lại mỗi khung khi kéo dời trên máy vẽ yếu, có thể đổi hình ảnh rất nhẹ; gom việc cuộn khi dựng bàn lớn; đường nối chỉ ghi lại khi đổi), và một lần chạy `node scripts/perf-check.mjs --headed` trên máy Windows có người ngồi trước để có số thật của máy đồng nghiệp.
 - **Lưu ý:** máy của đồng nghiệp dùng Windows chỉ có 16 GB RAM, nên đo trên máy đó mới có nghĩa.
 
@@ -100,9 +100,9 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 ### L1. Việc song song trong cùng một repo
 
 - **Vì sao:** thông điệp chính là "nhiều việc cùng lúc", nhưng hai việc sửa file trong cùng thư mục hiện phải xếp hàng. Các công cụ cùng loại coi git worktree là thứ phải có.
-- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-worktree.md)): ô soạn có nút "Bản riêng", việc được hỏi trong một git worktree do daemon tạo ở `~/.deskpocket-wt` nên không phải chờ thư mục. Người dùng chọn, không bao giờ tự động; bản riêng bắt đầu từ commit gần nhất. Đang làm bước sandbox cho `git` của bản riêng trên macOS, rồi giai đoạn 2 (nút "Đưa về").
+- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-worktree.md)): ô soạn có nút "Bản riêng", việc được hỏi trong một git worktree do daemon tạo ở `~/.deskpocket-wt` nên không phải chờ thư mục. Người dùng chọn, không bao giờ tự động; bản riêng bắt đầu từ commit gần nhất. Bước sandbox cho `git` của bản riêng trên macOS cũng xong, gộp 30/12: reviewer tắt các lớp xét rồi thử riêng sandbox, nó chặn ghi ra ngoài repo, đọc chỗ cất bí mật, mạng và chạy chương trình khác; `sandbox-exec` hỏng thì daemon từ chối tạo chứ không chạy trần. Đang làm giai đoạn 2 (nút "Đưa về").
 - **Bảo mật:** qua bốn lượt review độc lập; ba lượt đầu tìm ra các đường chạy lệnh, xóa và đọc ngoài repo, đều đã đóng (script tấn công của cả bốn lượt không còn tái hiện). Daemon xét cấu hình của repo trước mọi lệnh `git`, từ chối repo có `include`, chương trình tự khai hay symlink ở chỗ nhạy cảm, và chạy `git` ở một chỗ dựng riêng rồi mới chuyển vào repo.
-- **Giới hạn đã chấp nhận:** Windows không có lớp sandbox, chỉ có lớp xét rồi từ chối (chủ dự án chốt 30/12: "Bật cả Windows"). Trên macOS và Linux, repo ở ổ đĩa khác thư mục nhà bị từ chối tạo bản riêng. Chưa đủ để phát hành cho người khác cho tới khi có bước sandbox trên macOS.
+- **Giới hạn đã chấp nhận:** Windows không có lớp sandbox, chỉ có lớp xét rồi từ chối (chủ dự án chốt 30/12: "Bật cả Windows"). Trên macOS và Linux, repo ở ổ đĩa khác thư mục nhà bị từ chối tạo bản riêng. Người dùng có hook hay bộ lọc khai trong `~/.gitconfig` thì không tạo được bản riêng trên macOS (lời báo nói rõ là do cấu hình git của máy). Chưa có nút xóa bản riêng: phải dùng `git worktree remove` (thuộc giai đoạn 4, chưa duyệt).
 - **Chờ chủ dự án xem:** `/clear` ở card bản riêng giữ câu mới trong chính bản riêng đó (chưa ai chốt); hạn mỗi bài trong `scripts/test.mjs` nới từ 120 lên 240 giây vì các bài của bản riêng chạy `git` thật.
 - **Chưa duyệt:** giai đoạn 3 và 4. Hai điểm chờ quyết sau khi dùng thử: card con có bản riêng không (đổi một luật ở UI-SPEC mục 3), và máy chủ `.mcp.json` đã đồng ý ở repo gốc có dùng luôn ở bản riêng không (nới một lớp bảo mật). [ARCHITECTURE.md](ARCHITECTURE.md) mục 2 ghi "Git worktree để sau".
 
@@ -124,7 +124,8 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
   - `/compact`: xong. Nén thật trong card, xếp hàng, Dừng và rẽ nhánh được; card báo cả khi Claude Code tự nén.
   - `/clear`, `/rewind`: xong. `/clear` mở ô "Hỏi Claude" với đúng thư mục, model, chế độ của card, card cũ ở nguyên; `/rewind` mở card nhánh từ ngay trước câu được chọn, card cũ và file trên đĩa không đổi. `/new`, `/reset` làm như `/clear`, trừ khi có skill trùng tên.
   - Kèm theo: sửa một lỗi quyền có sẵn (card tách ra chép mức quyền của lần chạy trước thay vì mức đang hiện trên chip).
-  - Plugin cá nhân (nạp phần chữ: skill, lệnh) và luật cấm `permissions.deny` của `settings.json` dự án: giai đoạn 3a, chủ dự án duyệt hướng 29/12. Đã đo 30/12, chưa code. Đo ra một điều khác lúc duyệt: plugin nạp nguyên bản thì skill có `allowed-tools: Write` ghi file không hỏi, kể cả ngoài thư mục làm việc; phiên L4 đề xuất chép plugin qua một phép lọc chỉ giữ các khóa đã biết. Chủ dự án duyệt 30/12 ("Duyệt bản chép có lọc"); đang code. Luật cấm trong `settings.local.json` và `~/.claude/settings.json`: chưa làm. Luật cấm của dự án chỉ siết, đúng giả định.
+  - Plugin cá nhân và luật cấm của dự án (giai đoạn 3a): xong, gộp 30/12. Skill và lệnh của plugin người dùng tự cài và bật được nạp qua một bản chép có lọc (chỉ giữ các khóa đã biết; không `allowed-tools`, hook, máy chủ MCP, `bin/`, và không giữ `model`, `effort`); `permissions.deny` trong `.claude/settings.json` của dự án được cộng sau luật cấm của DeskPocket, có tác dụng cả ở bản riêng, trần 200 luật. Qua hai lượt review độc lập với Claude Code thật. Luật cấm trong `settings.local.json` và `~/.claude/settings.json`: chưa làm.
+  - V10 (skill của dự án và skill cá nhân cũng qua phép lọc, cho máy có cấu hình quản lý của công ty): plan `plans/2026-12-30-loc-skill.md` trên nhánh, phiên điều phối đã duyệt vì chỉ siết; đang code.
   - Hook cá nhân: **không làm lúc này** (chốt 29/12). Hook chạy ngoài sandbox và đổi được lệnh sau khi daemon đã xét. Xem lại khi có người cần một hook cụ thể.
 
 ### L5. Cài đặt nhẹ hơn
@@ -157,9 +158,11 @@ Không thuộc mục nào ở trên. Mỗi dòng là một việc nhỏ chờ x�
 | V5 | `daemon/test/changes.test.mjs:202` lúc đỏ lúc xanh trên Windows: `changes.js` nhận ra file đổi bằng giờ sửa và cỡ, mà hai ảnh trong bài cùng 29 byte. Cho hai ảnh khác cỡ là ổn định | Làm L4, 29/12 | Xong 30/12 |
 | V6 | Đổi chip chế độ quyền của một card mà chưa gửi câu nào, rồi tải lại trang: card về mức của lần chạy trước (có thể rộng hơn mức vừa chọn). Sửa thì cần một tin từ trang sang daemon mỗi lần đổi chip. Phần card tách ra đã sửa trong L4 | Review L4, 30/12 | Xong 30/12 |
 | V7 | Danh sách "Tiếp một phiên ở terminal…" có cả phiên của app Claude desktop và phiên có thư mục không có trên máy. Chủ dự án chốt 30/12: giữ mọi phiên, đổi tên mục thành "Tiếp một phiên Claude Code…", ẩn phiên thiếu thư mục | Thử L2, 30/12 | Xong 30/12 |
-| V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Đang sửa (30/12) |
+| V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Xong 30/12 |
 | V9 | Skill cá nhân trong `~/.claude/skills` có symlink trỏ tới `~/.claude.json` thì daemon chép luôn nội dung file đó sang bản chép cho card, và Claude đọc được mà không hỏi: vòng qua luật cấm đọc chỗ cất token. Đã tái hiện trên macOS với thư mục nhà giả | Đo L4 3a, 30/12 | Xong 30/12 |
-| V10 | Máy có cấu hình quản lý của công ty: ở đó `managedSettings` của daemon bị bỏ, nên skill của repo lạ có `allowed-tools` ghi file không hỏi. Mới mô phỏng bằng cách bỏ `managedSettings`, chưa thử trên máy như vậy | Đo L4 3a, 30/12 | Chủ dự án giao 30/12: phiên L4 sửa sau 3a, dùng lại phép lọc của 3a cho skill của dự án và skill cá nhân |
+| V10 | Máy có cấu hình quản lý của công ty: ở đó `managedSettings` của daemon bị bỏ, nên skill của repo lạ có `allowed-tools` ghi file không hỏi. Mới mô phỏng bằng cách bỏ `managedSettings`, chưa thử trên máy như vậy | Đo L4 3a, 30/12 | Đang làm (30/12), phiên L4; plan đã duyệt |
 | V11 | Card có thể tự sửa `.claude/settings.json` của dự án để gỡ luật cấm cho lần chạy sau (hỏi ở "Hỏi từng lần" và "Tự nhận sửa file", không hỏi ở "Bỏ qua quyền"; lệnh ngoài sandbox ghi được không hỏi). Có nên coi file đó là tên cần hỏi ở mọi chế độ không | Review L4 3a, 30/12 | Chờ chủ dự án |
 | V12 | V6 đổi một hành vi có chủ ý: chip vừa nâng lên "Bỏ qua quyền" mà chưa gửi câu nào nay cũng sống qua lần tải lại trang (trước đây về mức cũ); khởi động lại daemon thì vẫn hạ | Review V6, 30/12 | Chờ chủ dự án xem |
 | V13 | Skill cá nhân quản lý bằng symlink từng file (kiểu stow) hoặc trỏ vào `~/.claude/plugins/…` nay bị bỏ vì V9 siết việc chép; daemon báo tên skill bị bỏ ở terminal. Có nới để nhận lại không | Review V9, 30/12 | Chờ chủ dự án |
+| V14 | Nút "Tách ra" bấm trượt khi card còn đang dài ra theo chữ (6/8 lần khi thử tay). Lỗi thật của app, không chỉ của `ui-check` | Làm V2, 30/12 | Chưa sửa |
+| V15 | `scripts/ui-check.mjs` đôi khi không xóa được hồ sơ Edge tạm trên Windows (`EPERM`), để lại thư mục `deskpocket-edge-*` trong Temp | Thử N2 trên Windows, 30/12 | Chưa sửa |
