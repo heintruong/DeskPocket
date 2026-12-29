@@ -24,7 +24,7 @@ const STOPPED = /^\[Request interrupted by user[^\]]*\]$/;
  * @param {any} m @returns {{k: 'ask'|'maybe'|'stop', text: string, atts: {name: string, kind: string}[]}|null}
  */
 function said(m) {
-  if (m.isCompactSummary || m.is_meta) return null;
+  if (m.isCompactSummary || m.is_meta || (m.origin?.kind && m.origin.kind !== 'human')) return null; // `origin`: vd. báo việc nền đã xong; Claude trả lời nó thì lời đó thuộc câu trước
   const list = blocks(m), raw = typeof m.message.content === 'string' ? m.message.content : list.filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
   const text = raw.replace(/<(system-reminder|ide_\w+)>[\s\S]*?<\/\1>/g, '').trim();
   const atts = list.filter((b) => b.type === 'image' || b.type === 'document').map((b) => b.type === 'image' ? { name: 'image', kind: 'image' } : { name: 'document', kind: 'pdf' });
@@ -32,7 +32,7 @@ function said(m) {
   const sh = /^<bash-input>([\s\S]*?)<\/bash-input>/.exec(text), cmd = /<command-name>([\s\S]*?)<\/command-name>/.exec(text);
   if (sh) return { k: 'maybe', text: '! ' + sh[1].trim(), atts };
   if (cmd && text.startsWith('<command-')) return { k: 'maybe', text: [cmd[1].trim(), /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1].trim()].filter(Boolean).join(' '), atts };
-  if (/^<(bash-std|local-command-)/.test(text)) return null;
+  if (/^<(bash-std|local-command-|task-notification>)/.test(text)) return null;
   return text || atts.length ? { k: 'ask', text, atts } : null;
 }
 
@@ -59,19 +59,23 @@ export function cardOf({ info, messages, status, cfg }) {
   const end = turns.at(-1)?.rest.at(-1), whole = end?.type === 'assistant' && ['end_turn', 'stop_sequence'].includes(end.message.stop_reason);
   // Terminal đang làm dở câu cuối: card không mang theo, không thì Claude ở hai nơi cùng làm một việc. Không biết terminal ra sao thì coi như đang làm
   const busy = turns.length > 0 && !whole && !['idle', 'off'].includes(status ?? '');
+  // Đang chạy một `/lệnh` chưa có trả lời: nó không thành lượt, nhưng ghi chú trên card vẫn phải nói là có việc chưa xong
+  const late = ['busy', 'waiting'].includes(status ?? '') && parts.at(-1) !== turns.at(-1);
   if (busy) turns.pop();
   if (!turns.length) return null;
   if (turns.length > MAX_TURNS) { turns = turns.slice(-MAX_TURNS); cutOff = true; }
   const cwd = info.cwd ?? '', name = info.customTitle || info.firstPrompt || turns[0].s.text || info.summary || '';
   /** @type {any} */
   const c = { id: '', type: 'work', title: name && short(name), status: 'done', turns: [], queue: [],
-    origin: { from: busy ? 'terminal-busy' : status === null || status === 'off' ? 'terminal' : 'terminal-open', turn: turns[turns.length - 1].m.uuid }, ...(cutOff && { trimmed: true }),
+    origin: { from: busy || late ? 'terminal-busy' : status === null || status === 'off' ? 'terminal' : 'terminal-open', turn: turns[turns.length - 1].m.uuid }, ...(cutOff && { trimmed: true }),
     cfg: { model: cfg.model, effort: cfg.effort, mode: 'ask', folder: cwd } }; // quyền của terminal không theo sang
   for (const { m, s, rest } of turns) {
-    const tr = createTranslator({ card: '', emit: (x) => apply(c, x), cwd });
+    // dòng `✕` mang 80 chữ đầu của kết quả công cụ bị lỗi: không chép vào bản lưu
+    const tr = createTranslator({ card: '', emit: (x) => { if (x.t !== 'log' || !x.line.startsWith('✕')) apply(c, x); }, cwd });
     apply(c, { t: 'turn', id: m.uuid, text: s.text, atts: s.atts });
-    for (const x of rest) tr.feed(x);
-    const uuid = tr.lastUuid(), stopped = rest.some((x) => x.type === 'user' && said(x)?.k === 'stop');
+    for (const x of rest) try { tr.feed(x); } catch {} // tin sai hình dạng: bỏ riêng nó
+    // dừng ở lời gọi công cụ hay kết quả của nó: terminal bị đóng giữa lúc làm, không để lại dấu đã dừng
+    const uuid = tr.lastUuid(), end = rest.at(-1), stopped = rest.some((x) => x.type === 'user' && said(x)?.k === 'stop') || !!end && blocks(end).some((b) => b.type === 'tool_use' || b.type === 'tool_result');
     if (uuid) tr.feed({ type: 'result', subtype: 'success', is_error: false, result: '' });
     const t = /** @type {any} */ (last(c));
     if (!uuid || stopped) finish(c, 'stopped');

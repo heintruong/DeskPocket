@@ -1027,9 +1027,14 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         },
       }, { ...cfg, mode: e.mode }) }));
       let begun = false; // Claude Code đã mở được session
+      let read = false; // Claude Code đã đọc câu đầu
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
+          if (m.type === 'user' && m.isReplay) read = true;
+          // Phiên nối tiếp còn việc nền chưa xong: Claude Code báo việc đó dừng rồi phát một `result` rỗng trước khi đọc câu đầu. Coi nó là kết quả của
+          // câu thì card báo xong khi Claude còn chưa làm, và Dừng hay đóng trang không dừng được gì (đo 29/12)
+          if (m.type === 'result' && !read && m.origin?.kind === 'task-notification') continue;
           if (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init')) begun = true;
           if (m.type === 'system' && m.subtype === 'init') {
             e.taken = true;

@@ -149,6 +149,10 @@ Khi làm xong thì ghi điều này vào `docs/ARCHITECTURE.md` mục 7, cạnh 
 | 16 | `cfg.mode` là `bypass` | Card ở `ask` |
 | 17 | Tin sai hình dạng (`message` là `null`, thiếu `content`) | Bỏ tin đó, không ném |
 | 18 | Không có tên phiên | Tên lấy từ câu hỏi đầu |
+| 19 | Tin báo việc nền đã xong (`origin.kind` khác `human`) và câu trả lời cho nó | Không thành lượt; câu trả lời vào lượt trước |
+| 20 | Đã dừng hoặc rảnh, lượt cuối dừng ở lời gọi công cụ hay kết quả của nó | Lượt cuối `stopped`, vẫn có `lastUuid` |
+| 21 | Công cụ báo lỗi | Không có dòng `✕`: nó mang chữ của kết quả công cụ |
+| 22 | Đang bận với một `/lệnh` chưa có trả lời | Không mất lượt nào, ghi chú nói có câu chưa xong |
 
 ### Bảng `term-list`, `term-open`
 
@@ -189,3 +193,18 @@ Giai đoạn 1 đụng `src/controls.js`, `src/bridge.js`, `src/mock.js` và `sr
 - Trình duyệt tích hợp, sáng và tối, console không lỗi: danh sách dài, danh sách trống, card nhiều lượt, card chỉ để xem.
 - Một lần với Haiku thật: hỏi chuyện cũ, xem Claude có nhớ không. Phần này dùng một phiên trong `~/.claude` thật, nên hỏi chủ dự án trước khi chạy.
 - Tài liệu sửa cùng lúc: `docs/ARCHITECTURE.md` (mục 5, 6, 7), `docs/UI-SPEC.md` (mục 4, 5), hai file README.
+
+## Kết quả giai đoạn 1 (29/12)
+
+**Đã kiểm, bằng chạy thử** (Claude Code thật, API model giả, thư mục nhà tạm; không đụng `~/.claude*` hay `~/.deskpocket` thật):
+
+- Hai bảng ở trên thành 31 ca trong `daemon/test/terminal.test.mjs`. Hai ca chạy Claude Code thật: đưa lên, mở lại app, hỏi hai câu, phiên gốc giữ nguyên từng byte; và phiên còn việc nền chưa xong, hỏi rồi bấm Dừng. `node scripts/test.mjs` qua hết trên macOS và Windows; `locks-real.test.mjs` không sửa dòng nào.
+- Terminal thật đang mở, trên cả hai máy: câu hỏi trong card không sang terminal, câu hỏi ở terminal không sang card, câu đang làm dở không theo sang, phiên gốc không có dòng nào do daemon ghi. Trên Windows danh sách hết 339 ms, đưa lên hết 508 ms; trên macOS 126 ms và 190 ms.
+- Giao diện, sáng và tối, console không lỗi: danh sách dài, lọc, bàn phím, danh sách trống, card nhiều lượt, card chỉ để xem, tải lại trang. `scripts/ui-check.mjs` có thêm bước này và qua hết trên macOS và Windows.
+
+**Review trước khi gộp tìm ra, đã sửa** (các ca 19 đến 22 là từ đây):
+
+- Phiên còn việc nền chưa xong (dev server chẳng hạn): câu đầu trong card báo xong với câu trả lời rỗng, Claude vẫn chạy và nút Dừng không dừng được. Sửa ở `run` trong `daemon/sessions.js`, chỗ mọi card cùng đi qua.
+- Tin báo việc nền hiện thành câu người dùng hỏi; terminal bị đóng giữa lúc làm thì lượt dở hiện "Đã xong"; một tin sai hình dạng làm hỏng cả lần đọc.
+
+**Chưa kiểm:** Claude thật (cần chủ dự án cho đọc một phiên trong `~/.claude` thật); phiên của app Claude desktop, phiên nền `claude --bg`, phiên có việc hẹn giờ; phiên do bản Claude Code cũ tạo.

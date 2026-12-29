@@ -75,6 +75,21 @@ test('14: 80 lượt: 50 lượt cuối', () => { const c = make(Array.from({ le
 test('15: quá 2 MB thì cắt lịch sử cũ, câu trả lời cuối ở lại', () => { const c = make(Array.from({ length: 30 }, (_, i) => [ask('c' + i), reply('y'.repeat(200000) + i)]).flat()); assert.ok(sizeOf(c) <= 2 * 1024 * 1024); assert.ok(c.trimmed && c.turns.at(-1).body.endsWith('29')); });
 test('16: chế độ quyền luôn là hỏi từng lần', () => assert.equal(make([ask('một', { permissionMode: 'bypassPermissions' }), reply('A')], 'off', {}, { mode: 'bypass' }).cfg.mode, 'ask'));
 test('17: tin sai hình dạng thì bỏ, không ném', () => assert.deepEqual(brief(make([null, {}, { type: 'user', message: null }, { type: 'user', message: {} }, ask([null, 3, { type: 'text' }]), ask('một'), { type: 'assistant', message: { content: 5 } }, reply('A')])), [['một', 'A', 'done']]));
+test('17: khối lạ trong câu trả lời hay cạnh kết quả công cụ cũng chỉ bỏ tin đó', () => {
+  for (const bad of [msg('assistant', 'chữ'), msg('assistant', [null]), msg('assistant', [{ type: 'tool_use' }]), msg('user', [null, { type: 'tool_result', tool_use_id: 'x' }])]) assert.deepEqual(brief(make([ask('một'), bad, reply('A')])), [['một', 'A', 'done']]);
+});
+test('báo việc nền đã xong không phải câu của người dùng; Claude trả lời nó thì vào câu trước', () => {
+  const xml = '<task-notification>\n<task-id>b1</task-id></task-notification>', want = [['một', 'A\n\nB', 'done'], ['hai', 'C', 'done']];
+  for (const more of [{ origin: { kind: 'task-notification' } }, {}]) assert.deepEqual(brief(make([ask('một', { origin: { kind: 'human' } }), reply('A'), ask(xml, more), reply('B'), ask('hai'), reply('C')])), want);
+});
+test('terminal bị đóng giữa lúc làm: lượt cuối là đã dừng, vẫn nối được; lời lỗi của công cụ không vào bản ghi', () => {
+  const m = [ask('một'), reply('để xem', null), use('Bash', { command: 'x' }), msg('user', [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error: true, content: '401 token=BI-MAT' }])];
+  for (const l of [m, m.slice(0, 3)]) { const c = make(l); assert.deepEqual([c.status, c.turns[0].body, c.turns[0].lastUuid, c.turns[0].logs], ['stopped', 'để xem', l.at(-1).uuid, ['› Bash x']]); assert.ok(!JSON.stringify(c).includes('BI-MAT')); }
+  assert.equal(make([ask('một'), reply('A', null)]).status, 'done', 'bản Claude Code cũ không ghi stop_reason');
+});
+test('terminal đang bận với một /lệnh chưa có trả lời: ghi chú nói có việc chưa xong, không mất lượt nào', () => {
+  const m = [ask('một'), reply('A'), ask('<command-name>/review</command-name>')]; assert.deepEqual([make(m, 'busy').origin.from, brief(make(m, 'busy')), make(m, 'idle').origin.from], ['terminal-busy', [['một', 'A', 'done']], 'terminal-open']);
+});
 test('18: tên lấy từ tên phiên, rồi câu đầu', () => { const m = [ask('câu hỏi'), reply('A')]; assert.deepEqual([make(m, 'off', { customTitle: 'tên riêng' }).title, make(m, 'off', { firstPrompt: undefined }).title], ['Tên riêng', 'Câu hỏi']); });
 test('lời báo lỗi của Claude Code không phải câu trả lời; nhắc của hệ thống không hiện', () => {
   const e = reply('API Error'); e.message.model = '<synthetic>';
@@ -155,6 +170,22 @@ test('Claude Code thật: đưa lên, mở lại app rồi hỏi hai câu: Claud
   assert.deepEqual([sessions[0].resume, sessions[0].forkSession, sessions[0].permissionMode, sessions[1].forkSession], [s.id, true, 'default', undefined]); assert.notEqual(sessions[1].resume, s.id);
   assert.equal(fs.readFileSync(s.file, 'utf8'), was); assert.deepEqual((await v.list()).list.map(r => r.id), [s.id]);
   await v.shut(); model.close();
+});
+
+test('Claude Code thật, phiên còn việc nền chưa xong: câu đầu không báo xong sớm, và Dừng thì dừng thật', { timeout: 60_000 }, async t => {
+  const home = tmp(), tmpd = path.join(home, 'tmp'); fs.mkdirSync(tmpd); const file = path.join(home, 'repo', 'moi.txt'), model = await api([() => ['Write', { file_path: file, content: 'x' }], () => ['Write', { file_path: file, content: 'x' }]]);
+  const env = { ...envOf(home, tmpd), ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: KEY, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }, raw = [];
+  const query = x => { if (!x.options.tools.length) return probe; const q = real({ ...x, options: { ...x.options, env } }), all = q[Symbol.asyncIterator].bind(q); q[Symbol.asyncIterator] = async function* () { for await (const m of { [Symbol.asyncIterator]: all }) { if (m.type === 'result') raw.push(m.origin?.kind); yield m; } }; return q; };
+  const w = await desk({ home, query }); t.after(async () => { model.close(); await Promise.race([w.shut(), new Promise(r => setTimeout(r, 5000).unref())]); });
+  const s = session(home, w.work, { texts: ['QA mot'] }), rows = fs.readFileSync(s.file, 'utf8').trim().split('\n').map(l => JSON.parse(l)); // QA → Bash chạy nền → trả lời
+  const use = structuredClone(rows[1]), got = { ...structuredClone(rows[0]), uuid: randomUUID(), parentUuid: null, toolUseResult: { stdout: '', stderr: '', interrupted: false, isImage: false, backgroundTaskId: 'b8tti2lx8' } };
+  Object.assign(use, { uuid: randomUUID() }); use.message = { ...use.message, id: 'mnen', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_nen', name: 'Bash', input: { command: 'sleep 300', run_in_background: true } }] };
+  got.parentUuid = use.uuid; got.message = { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_nen', content: 'Command running in background with ID: b8tti2lx8.', is_error: false }] }; rows[1].parentUuid = got.uuid;
+  fs.writeFileSync(s.file, [rows[0], use, got, rows[1]].map(r => JSON.stringify(r) + '\n').join(''));
+  await w.open(s.id); const n = w.out.length, since = () => w.out.slice(n), ends = () => since().filter(m => ['done', 'error'].includes(m.patch?.status));
+  assert.deepEqual(await w.ask('d1', 'QB ghi file'), { ok: true }); await until(() => since().some(m => m.t === 'ask'), 'hỏi quyền ghi file', 25000);
+  assert.deepEqual(raw, ['task-notification'], 'Claude Code vẫn phát kết quả rỗng này: không còn thì bỏ được chỗ xử lý nó'); assert.deepEqual(ends(), [], 'chưa xong thì không báo xong');
+  await w.a.of('claude').stop({ card: 'd1' }); assert.equal(ends().length, 1); await w.shut(); assert.ok(!fs.existsSync(file)); assert.ok(!since().some(m => m.t === 'turn' && m.text.includes('QA')));
 });
 
 test('tiến trình đọc chạy với môi trường của tab', async () => {
