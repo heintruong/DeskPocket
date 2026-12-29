@@ -14,7 +14,7 @@ import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
 import { initPanel, togglePanel, drawAccount, setNotify } from './panel.js';
 import { md } from './md.js';
-import { last, enqueue, claim, resumable, rejoin, rewinds, ownCommand } from './turns.js';
+import { last, enqueue, claim, resumable, rejoin, repick, rewinds, ownCommand } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
@@ -414,6 +414,7 @@ function onPrompt(c,text,typed,atts=typed&&c?.atts||[],auto,mute){
    toast(e.message)}); // refused: say why, give the text and the files back
 }
 // the running turn keeps its settings until you say something: the backend only hears of new ones with your next text
+const pick=(c,p)=>{const kept=repick(c,p,cfg=>backend.pick?.(c,cfg));render(c);kept.catch(e=>{if(alive(c))render(c);toast(e.message)})}; // the chip of a card: the backend keeps it (refused: back to the one it has), the next question carries it
 const later=c=>stateOf(c.status).busy?'Claude đang chạy: áp dụng từ câu kế tiếp bạn gửi':'';
 const cfgOf=(c,text='')=>({...c.cfg,files:text.match(/@[^\s@]+/gu)||[]});
 /* files along with a question (src/attach.js): `c` is the card whose box they go to, null the composer */
@@ -476,7 +477,7 @@ const ACT={
  retry:c=>{if(blocked(c))return;const atts=last(c)?.atts??[],go=()=>c.status==='error'?backend.retry?.(c,desk,cfgOf(c),atts):null; // the same turn again: desk.turn with its id starts it over
   forget(atts);(atts.length?fresh(atts,c.desk,backend.upload).then(go):go())?.catch(e=>toast(e.message))}, // Claude had read its files, so the daemon no longer has them
  resume:c=>{if(resumable(c))onPrompt(c,RESUME,false,[],true)}, // not `typed`: the text and files in the box stay there
- cfg:(c,b)=>cfgMenu(b,c.cfg,p=>{Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)},later(c)),
+ cfg:(c,b)=>cfgMenu(b,c.cfg,p=>pick(c,p),later(c)),
 };
 // Every button goes through here. A double-click must not answer the next decision, which opens right under the pointer:
 // a repeated click does nothing, and a decision takes no answer until you had time to see it. Saying no, Stop and ✕ need no such wait.
@@ -665,7 +666,7 @@ const comp=$('#composer'),ctext=$('#ctext');
 let cbox={atts:[]}; // its files, `apart` when it asks for a copy of the repo of its own ("Bản riêng", for one question, never remembered), and `cfg`, `own` when `/clear` opened it (`own`: the copy that card works in); a new one each time it opens, so an upload that ends late lands nowhere
 // the folder, model… of the question you are writing: those of the card `/clear` came from, for this one question, or the desk's own, which a change here changes
 const asked=()=>cbox.cfg??settings.claude;
-const setAsked=p=>{if(cbox.cfg)Object.assign(cbox.cfg,p);else{set({claude:{...settings.claude,...p}});drawTop()}syncComposer()};
+const setAsked=p=>{if(cbox.cfg){Object.assign(cbox.cfg,p);syncComposer()}else set({claude:{...settings.claude,...p}})};
 const inOwn=()=>cbox.own?.folder===asked().folder?cbox.own:null; // still in that copy: the folder was not changed
 const syncComposer=()=>{
  const {model,mode,folder:f}=asked(),own=inOwn();$('#ccfg').textContent=`${label('model',model)} · ${label('mode',mode)}`;$('#ccfg').title=modeTitle('Model và chế độ cho câu hỏi này',mode);$('#ccfg').classList.toggle('risk',mode==='bypass');
@@ -677,6 +678,7 @@ const syncComposer=()=>{
 function openComposer(){
  if(comp.classList.contains('on'))return ctext.focus(); // already open (the find box was over it): what you were writing stays
  comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
+onChange((_,p)=>p.claude&&syncComposer());
 const ONLYNEW='Câu hỏi ở đây luôn là cuộc trò chuyện mới'; // `/clear` typed in the composer
 // `/clear`: a new conversation set up like card `c`, which stays as it is (docs/UI-SPEC.md §4). Another card, not this one emptied: one card is one session
 function askLike(c,text){
@@ -756,8 +758,8 @@ function commands(){return [
  {name:'/clear',hint:'Hỏi câu mới, cùng thư mục và model'},{name:'/rewind',hint:'Quay lại trước một câu đã hỏi'},...(backend.commands||[])]}
 function runCommand(name,c,text){
  const anchor=c?(mcard===c&&modal.querySelector('[data-act=cfg]'))||c.el.querySelector('[data-act=cfg]'):$('#ccfg');
- if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:asked(),p=>{if(c){Object.assign(c.cfg,p);if(p.mode)delete c.lowered;render(c)}else setAsked(p)},c&&later(c));
- if(name==='/plan'){if(c){c.cfg.mode='plan';delete c.lowered;render(c);if(later(c))return toast('Plan mode từ câu kế tiếp')}else setAsked({mode:'plan'});return toast('Đã bật Plan mode')}
+ if(name==='/model')return anchor&&cfgMenu(anchor,c?c.cfg:asked(),p=>c?pick(c,p):setAsked(p),c&&later(c));
+ if(name==='/plan'){if(c){pick(c,{mode:'plan'});if(later(c))return toast('Plan mode từ câu kế tiếp')}else setAsked({mode:'plan'});return toast('Đã bật Plan mode')}
  if(name==='/compact')return c?onPrompt(c,name,false,[],true):toast(SAY['compact-none']); // `auto`: picked, not typed, so it does not come back to the box
  if(name==='/clear')return c?askLike(c,text):toast(ONLYNEW);
  if(name==='/rewind')return c?anchor&&rewindMenu(c,anchor):toast('Mở một card đang trò chuyện rồi gõ /rewind ở đó');
@@ -800,7 +802,7 @@ $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'
 onChange(syncMode);syncMode();
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
 initPanel({button:$('#customize'),live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
- cfg:p=>{set({claude:{...settings.claude,...p}});drawTop();syncComposer()}, // a default for new cards, picked on the account page
+ cfg:p=>set({claude:{...settings.claude,...p}}), // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
  const p=toWorld(board.clientWidth/2-110,board.clientHeight/2-60);
  const n=addCard({type:'work',x:p.x,y:p.y,ref:'XEM-THỬ',title:'Xem thử vòng đời',summary:'xuất hiện → mọi trạng thái → ăn mừng → gồng → biến mất',assignee:{name:'Bạn',color:'peri'},file:'src/life.js'});

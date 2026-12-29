@@ -16,19 +16,33 @@ export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'aut
   auto: { cmd: false, mcp: false }, // allowed without asking on every card: commands, tools of MCP servers (the daemon is told by src/app.js)
   live: true, // show the browser tab an agent is testing (src/live.js); it only does something once the extension is installed, and installing that is the yes
   desk: 'claude', desks: {} }; // the desk (account tab, named after its Claude Code instance) on show; `claude` is that desk's, the other desks' wait in `desks` (showDesk in src/app.js)
-let saved = {};
-try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-export const settings = { ...DEFAULTS, ...saved };
-if (Array.isArray(settings.characters) || !settings.characters) settings.characters = {}; // pre-pack format → start fresh
-settings.claude = { ...DEFAULTS.claude, ...settings.claude };
-settings.notify = { ...DEFAULTS.notify, ...settings.notify };
-settings.auto = { ...DEFAULTS.auto, ...settings.auto };
-if (typeof settings.desk !== 'string' || !settings.desks || typeof settings.desks !== 'object') Object.assign(settings, { desk: 'claude', desks: {} });
-if (settings.desk === 'main') settings.desk = 'claude'; // saved before tabs were instances: the machine's own sign-in was `main`
-if (settings.desks.main) { settings.desks = { claude: settings.desks.main, ...settings.desks }; delete settings.desks.main; }
-if (!settings.widgets || typeof settings.widgets !== 'object') settings.widgets = {};
-if ('radio' in settings) { settings.widgets = { radio: { channel: settings.radio }, ...settings.widgets }; delete settings.radio; } // the channel was a setting of its own before widgets
-if (settings.pack !== 'auto' && !PACKS[settings.pack]) settings.pack = 'auto'; // the saved pack was removed → follow the theme
+/** What is stored, made whole: defaults filled in, what older versions stored turned into today's shape. */
+export function whole(saved) {
+  const s = { ...DEFAULTS, ...saved };
+  if (Array.isArray(s.characters) || !s.characters) s.characters = {}; // pre-pack format → start fresh
+  s.claude = { ...DEFAULTS.claude, ...s.claude };
+  s.notify = { ...DEFAULTS.notify, ...s.notify };
+  s.auto = { ...DEFAULTS.auto, ...s.auto };
+  if (typeof s.desk !== 'string' || !s.desks || typeof s.desks !== 'object') Object.assign(s, { desk: 'claude', desks: {} });
+  if (s.desk === 'main') s.desk = 'claude'; // saved before tabs were instances: the machine's own sign-in was `main`
+  if (s.desks.main) { s.desks = { claude: s.desks.main, ...s.desks }; delete s.desks.main; }
+  if (!s.widgets || typeof s.widgets !== 'object') s.widgets = {};
+  if ('radio' in s) { s.widgets = { radio: { channel: s.radio }, ...s.widgets }; delete s.radio; } // the channel was a setting of its own before widgets
+  if (s.pack !== 'auto' && !PACKS[s.pack]) s.pack = 'auto'; // the saved pack was removed → follow the theme
+  return s;
+}
+/** What another tab of this browser stored, as the tab that shows `desk` takes it: everything but the desk on show, which each tab has its own of.
+ *  `claude` is the one of the desk on show, so it changes places with the one in `desks`. */
+export function theirs(saved, desk) {
+  const s = whole(saved);
+  if (s.desk === desk) return s;
+  const desks = { ...s.desks, [s.desk]: s.claude };
+  return { ...s, desk, desks, claude: { ...DEFAULTS.claude, ...desks[desk] } };
+}
+const read = text => { try { const s = JSON.parse(text); return s && typeof s === 'object' ? s : null; } catch { return null; } };
+let saved = null;
+try { saved = read(localStorage.getItem(KEY)); } catch {}
+export const settings = whole(saved);
 
 export const themes = {};
 export function defineTheme(t) { themes[t.id] = t; }
@@ -36,23 +50,20 @@ export const theme = () => themes[settings.theme] || Object.values(themes)[0];
 export const pick = k => settings[k] === 'auto' ? theme().defaults[k] : settings[k];
 
 const subs = new Set();
+/** f(settings, patch, remote): after every change. remote: another tab made it, nobody here has a hand on the control. Never calls `set`: two tabs would answer each other for ever. */
 export const onChange = f => subs.add(f);
+const changed = (patch, remote = false) => { apply(); subs.forEach(f => f(settings, patch, remote)); };
 export function set(patch) {
   Object.assign(settings, patch);
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch {}
-  apply();
-  subs.forEach(f => f(settings, patch));
+  changed(patch);
 }
 
-// Another tab of this browser answered about notifications: this one must not ask again, nor write the old answer back with its next `set`.
-// ponytail: only these two; the other settings still go to whichever tab writes last
+// Another tab of this browser stored its settings: taken over and shown like a change made here, and not stored again. Without it the next `set` here would write the old ones back
 globalThis.addEventListener?.('storage', e => {
-  if (e.key !== KEY || !e.newValue) return;
-  let s; try { s = JSON.parse(e.newValue); } catch { return; }
-  const now = { notify: { ...DEFAULTS.notify, ...s?.notify }, notifyTip: s?.notifyTip ?? DEFAULTS.notifyTip };
-  if (JSON.stringify(now) === JSON.stringify({ notify: settings.notify, notifyTip: settings.notifyTip })) return;
-  Object.assign(settings, now);
-  subs.forEach(f => f(settings, { notify: now.notify }));
+  const s = e.key === KEY && read(e.newValue); if (!s) return;
+  const patch = Object.fromEntries(Object.entries(theirs(s, settings.desk)).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(settings[k])));
+  if (Object.keys(patch).length) { Object.assign(settings, patch); changed(patch, true); }
 });
 
 export function apply() {

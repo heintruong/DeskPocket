@@ -95,6 +95,12 @@ assert.deepEqual([sent.at(-1).t, sent.at(-1).card, sent.at(-1).turn, sent.at(-1)
 // chip vừa đổi mà chưa gửi câu nào: mọi cách tách card đều mang cấu hình đang hiện, daemon mới lưu đúng cho card con
 { const was = r.cfg; r.cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder: null };
   for (const items of [[], [{ title: 'Việc' }]]) { await backend.split(r, { turn: 'u1', items }, desk); assert.deepEqual(sent.at(-1).cfg, r.cfg); }
+  // đổi chip: gửi ngay cái đang hiện; đổi liên tiếp thì lần lượt từng tin, tin sau đợi tin trước xong; một lần bị từ chối không chặn lần sau
+  { const real = globalThis.fetch, fine = reply, go = [], n = sent.length; globalThis.fetch = (u, o) => { assert.equal(o.keepalive, true); return new Promise(k => go.push(k)).then(() => real(u, o)); };
+    const all = ['bypass', 'edits', 'plan'].map(mode => { Object.assign(r.cfg, { mode }); return backend.pick(r, { ...r.cfg }); }); await tick(); assert.equal(go.length, 1);
+    reply = m => ({ t: 'err', req: m.req, message: 'Sai.' }); go[0](); await assert.rejects(all[0], /Sai\./); await tick(); assert.equal(go.length, 2); reply = fine;
+    go[1](); await all[1]; await tick(); go[2](); await all[2]; globalThis.fetch = real;
+    assert.deepEqual(sent.slice(n).map(m => [m.t, m.acct, m.card]), Array(3).fill(['pick', 'claude', 'd2'])); assert.deepEqual(sent.slice(n).map(m => m.cfg), ['bypass', 'edits', 'plan'].map(mode => ({ ...r.cfg, mode }))); }
   r.cfg = was; }
 
 // xin quyền: trả lời gửi đúng ask; nhân vật gõ tiếp dù card đã chuyển working trước
@@ -326,7 +332,7 @@ es.onerror(); await tick();
 assert.equal(losses.length, 1, 'thử nối lại mà vẫn hỏng: không báo thêm');
 welcome(); assert.ok(st.connected);
 assert.match(backend.blocked(r), /không còn ở DeskPocket/, 'giao diện chặn trước khi xóa chữ đang gõ');
-for (const f of [() => backend.retry(r, desk, {}), () => backend.prompt(r, 'q', desk, {}, 'u6'), () => backend.split(r, { turn: 'u1', items: [] }, desk)]) await assert.rejects(f, /không còn ở DeskPocket/);
+for (const f of [() => backend.retry(r, desk, {}), () => backend.prompt(r, 'q', desk, {}, 'u6'), () => backend.split(r, { turn: 'u1', items: [] }, desk), () => backend.pick(r)]) await assert.rejects(f, /không còn ở DeskPocket/);
 assert.equal(sent.length, 0);
 backend.files('/y'); await tick();
 assert.equal(sent.at(-1).t, 'files', 'nối lại thì hỏi lại danh sách file');
