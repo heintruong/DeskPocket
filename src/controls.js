@@ -96,7 +96,9 @@ export function tidyMenu(anchor, by, onGo) {
     if (!b.dataset.by) { closeMenu(); if (b.dataset.do === 'go') onGo(by); return; }
     by = b.dataset.by; for (const x of m.querySelectorAll('[data-by]')) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }
   };
-  m.onkeydown = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); e.stopPropagation(); }; // Enter held down on the desk's button opens this and no more; the desk's own shortcuts wait
+  const held = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
+  anchor.onkeydown = e => { held(e); }; // returns nothing: `false` from an on… handler would cancel every key
+  m.onkeydown = e => { held(e); e.stopPropagation(); }; // Enter held down opens this and no more, and does not open it again once the desk is tidied; the desk's own shortcuts wait
   show(m, anchor, false); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
   m.querySelector('.pri').focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });

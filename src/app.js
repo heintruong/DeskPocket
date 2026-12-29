@@ -579,7 +579,7 @@ function showHead(g){ // the name of a frame, or its pile, on screen
 }
 function tidyUp(g){
  const l=groupTops(g),at=around(groupCards(g));
- for(const {id,x,y} of tidy(l.map(c=>({id:c.id,name:nameOf(c),...around(branchOf(c))})),GAP)){const c=cards.get(id);moveTo(c,at.x+x,at.y+y);c.moved=false} // a gap apart: they keep out of each other's way again
+ for(const {id,x,y} of tidy(l.map(c=>({id:c.id,name:nameOf(c),...around(branchOf(c))})),GAP)){const c=cards.get(id);moveTo(c,at.x+x,at.y+y);c.moved=true} // placed: `settle` goes by the bottom of a whole branch in the same column, work outside the frame too, and would throw one column of the grid far down
  giveRoom(g);
 }
 onGroup((g,what)=>what==='tidy'?tidyUp(g):fold(g,what==='fold'));
@@ -603,7 +603,8 @@ function tidyDesk(by){
  }
  redraw();fitView();
  toast('Đã sắp xếp lại bàn',{label:'Hoàn tác',run(){
-  // by id: the cards may be new objects by now (the desk came back after a reconnect). A card that came after the tidying goes back with the card it hangs on
+  // by id: the cards may be new objects by now (the desk came back after a reconnect). A card that came after the tidying goes back with the card it hangs on.
+  // ponytail: a note gets a new id when the desk comes back, so after a reconnect notes stay where the grid put them; match them by their order if that ever bites
   const by=new Map(),back=c=>by.get(c.id)??(cards.has(c.parent)?back(cards.get(c.parent)):{dx:0,dy:0});
   for(const [id,o] of was){const c=cards.get(id);if(c)by.set(id,{dx:o.x-c.x,dy:o.y-c.y,moved:o.moved})}
   for(const c of [...cards.values()].filter(c=>c.desk===on)){const d=back(c);c.x+=d.dx;c.y+=d.dy;if(by.has(c.id))c.moved=d.moved;place(c)}
@@ -652,7 +653,9 @@ const syncComposer=()=>{
  const d=$('#cdot'),a=acct();d.textContent=a?initial(a):'';d.style.cssText=dotStyle(a);d.title=a?.name??''; // whose desk the question goes to
  paint(attsTpl(cbox.atts,true),$('#catt'));syncSend(comp);
 };
-function openComposer(){comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
+function openComposer(){
+ if(comp.classList.contains('on'))return ctext.focus(); // already open (the find box was over it): what you were writing stays
+ comp.classList.add('on');ctext.value='';comp.classList.remove('typed');cbox={atts:[]};syncComposer();setTimeout(()=>ctext.focus(),50)}
 function closeComposer(){comp.classList.remove('on')}
 function pickFolder(then){
  const f=settings.claude.folder,use=f=>{set({claude:{...settings.claude,folder:f}});syncComposer();then?.()};

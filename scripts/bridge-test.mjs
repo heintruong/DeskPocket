@@ -372,7 +372,7 @@ bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(
   const me = () => dl.find(a => a.id === 'claude'), codes = () => [me().saved, me().savedClosed]; got('desk', { acct: 'claude', view: kept, note: 'unread' }); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), ['unread', 'closed-unread']);
   got('closed', { acct: 'claude', list: [] }); assert.equal(me().savedClosed, 'closed-unread'); backend.desks.seen('claude'); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.deepEqual(codes(), [null, null]);
   // mã về file kho đi kèm danh sách, kể cả khi lời báo đã đọc: khung cần nó để không coi việc đã cất là mất (src/groups.js)
-  { let n = 0; backend.closed.on((on, l, note) => { n = note; }); got('closed', { acct: B, list: [], note: 'closed-unread' }); assert.equal(n, 'closed-unread'); got('closed', { acct: B, list: [] }); assert.equal(n, null); }
+  { let n = 0; backend.closed.on((on, l, note) => { n = note; }); got('closed', { acct: 'claude', list: [], note: 'closed-unread' }); assert.equal(n, 'closed-unread', 'tab này đã đọc lời báo ở trên: mã vẫn tới'); got('closed', { acct: 'claude', list: [] }); assert.equal(n, null); }
   // không cất được thì từ chối: card ở lại bàn
   bring(); reply = m => ({ t: 'err', req: m.req, message: 'closed-shut', code: 'closed-shut' }); await assert.rejects(backend.close(back.at(-2)[0]), /vẫn ở trên bàn/); reply = ok;
   await backend.closed.forget('claude', null); assert.deepEqual([sent.at(-1).t, sent.at(-1).item], ['forget', null]);

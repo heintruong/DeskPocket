@@ -257,3 +257,18 @@ Hai lượt review độc lập trên PR #8, đọc `AGENTS.md` và `docs/` ở 
 **Chờ chủ dự án duyệt riêng:** `AGENTS.md` mục 2 thêm dòng `node scripts/ui-check.mjs`, lái Edge hoặc Chrome không giao diện với hồ sơ tạm. Luật ở `main` là không dùng Chrome để thử DeskPocket trừ khi được yêu cầu.
 
 Đã kiểm sau khi sửa: `node scripts/test.mjs` qua hết 20 bài trên macOS và Windows; `scripts/ui-check.mjs` qua 15 bước trên Dev PC; trên mock đã thử ô soạn ở lại khi mở ô tìm, Bỏ khung rồi Hoàn tác, sắp xếp rồi Hoàn tác.
+
+### Review lần hai, trên commit sửa (29/12)
+
+Một lượt review độc lập đọc lại từng dòng của bảng trên. Chín dòng đúng; các điểm còn lại đã sửa:
+
+| Phát hiện | Sửa |
+|---|---|
+| "Xếp theo tên" trong khung sau khi đổi thành "chưa kéo" bị `settle` ném một cột của lưới xuống xa, vì `settle` đẩy theo đáy cả nhánh của việc đứng trên cùng cột, kể cả việc ngoài khung. Lỗi do chính commit sửa gây ra | Trả về "đã kéo", đúng như plan đã duyệt. Việc rời sau "Sắp xếp lại bàn" vẫn tính là chưa kéo |
+| Câu đang soạn vẫn mất: tìm xong, bấm `N` hay "Hỏi Claude" để viết tiếp thì ô soạn bị xóa | Ô soạn đang mở thì mở lại chỉ đưa con trỏ về, không xóa |
+| Ca mới của `scripts/bridge-test.mjs` dùng nhầm tab chưa đọc lời báo, nên qua cả khi code sai | Dùng đúng tab đã đọc; đã thử làm hỏng code và ca này bắt được |
+| Giữ `Enter`: xếp xong thì ô sắp xếp mở lại ngay | Nút lưới cũng bỏ qua `Enter` lặp |
+
+**Giới hạn còn lại, đã ghi trong code:** Hoàn tác sắp xếp sau khi nối lại không đưa ghi chú về chỗ cũ (ghi chú có id mới mỗi lần bàn dựng lại). Việc rời dài ra không đẩy xấp và khung có card đã kéo ở hàng dưới. Ô soạn ở giữa màn hình có thể che card vừa tìm tới.
+
+Đã kiểm sau lượt sửa này: `node scripts/test.mjs` qua hết 20 bài trên macOS; trên Windows qua 4 trong 5 lần chạy, lần hỏng không lặp lại và không giữ được nhật ký nên chưa biết bài nào; `scripts/ui-check.mjs` qua 15 bước trên Dev PC; trên mock đã thử soạn dở, tìm, chọn kết quả, bấm `N`: câu còn nguyên.
