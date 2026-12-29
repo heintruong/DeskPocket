@@ -99,7 +99,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     const near = (/** @type {string} */ d) => WIN || fs.statSync(d).dev === fs.statSync(main).dev; // cùng ổ thì mới chuyển được bằng một lần đổi tên. Linux: `/tmp` thường là ổ riêng
     const at = near(runDir()) ? runDir() : ownRoot();
     if (!near(at)) throw new No('apart-volume');
-    const hold = fs.mkdtempSync(path.join(at, '.git-'));
+    const hold = fs.mkdtempSync(path.join(at, `.git-${process.pid}-`)); // dấu chấm đầu: `sweep` dọn theo tên này trong `~/.deskpocket-wt`, nên không bản riêng nào được trùng
     fs.writeFileSync(path.join(hold, 'config'), config);
     if (!WIN) {
       for (const n of shared) fs.symlinkSync(path.join(main, n), path.join(hold, n));
@@ -193,7 +193,14 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
 
     ownRoot();
     const name = `${slug(path.basename(repo), 24)}-${crypto.randomBytes(3).toString('hex')}`, dir = path.join(root, name), trees = path.join(main, 'worktrees'), mark = 'refs/deskpocket/' + name;
-    const isNew = async (/** @type {string} */ ref) => (await git(repo, ['update-ref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: act })).code === 0; // chỉ khi chưa có
+    /** Chỗ sắp ghi trong kho thật phải đúng là nó: `refs/heads/deskpocket` là symlink thì git tạo file ở nơi symlink dẫn tới. Tráo ngay sau bước này thì vẫn lọt; Node không có `renameat` để đóng hẳn. */
+    const still = () => {
+      for (const d of ['', 'worktrees', 'refs', 'refs/heads', 'refs/heads/deskpocket', 'refs/deskpocket', 'reftable']) {
+        const p = path.join(main, d);
+        if (fs.lstatSync(p, { throwIfNoEntry: false }) ? realpath(p) !== p : !d) throw new No('apart-fail'); // symlink cụt thì `realpath` ném lỗi, cũng là từ chối
+      }
+    };
+    const isNew = async (/** @type {string} */ ref) => (still(), await git(repo, ['update-ref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: act })).code === 0; // chỉ khi chưa có
     /** @type {string[]} */ const refs = [];
     const config = fs.readFileSync(path.join(hold, 'config'));
     /** Có thể gọi rất lâu sau khi `hold` đã dọn, nên dựng lại. Không bao giờ ném lỗi. Hạn riêng: chạy cả khi đã hết giờ. Ref chỉ xóa khi còn trỏ đúng commit xuất phát. */
@@ -208,6 +215,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         try { WIN ? drop(path.join(trees, name)) : fs.renameSync(path.join(trees, name), path.join(again, 'bo')); } catch {}
         try { fs.rmdirSync(trees); } catch {} // chỉ mất khi rỗng, như git tự làm
         for (const r of refs) {
+          still();
           if (WIN) fs.rmSync(path.join(main, r + '.lock'), { force: true }); // ở đây `git` bị giết ngang nên không tự gỡ khóa. Nhánh vừa tạo nên không ai khác giữ
           await git(repo, ['update-ref', '-d', r, head], until, { undoing: true, pin: actIn(again, look) }).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
         }
@@ -221,6 +229,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
           if (await isNew('refs/heads/' + b)) return b;
           if ((await git(repo, ['show-ref', '--verify', '-q', 'refs/heads/' + b], end, { pin: act })).code) break; // không phải vì trùng tên
         }
+        if (!(await git(repo, ['show-ref', '--verify', '-q', 'refs/heads/deskpocket'], end, { pin: act })).code) throw new No('apart-name'); // có nhánh tên đó thì git không tạo được `deskpocket/…`
         throw new No('apart-fail');
       }));
       refs.push('refs/heads/' + branch);
@@ -237,9 +246,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         const made = at('worktrees/' + fs.readdirSync(at('worktrees'))[0]);
         if (own) fs.copyFileSync(own, path.join(made, 'config.worktree')); // git tự chép khi repo bật `worktreeConfig`, mà kho dựng riêng thì tắt
         fs.writeFileSync(path.join(dir, '.git'), `gitdir: ${path.join(trees, name)}\n`);
-        fs.mkdirSync(trees, { recursive: true });
-        if (!fs.lstatSync(trees).isDirectory()) throw new No('apart-fail');
-        fs.renameSync(made, path.join(trees, name)); // tên này tới giờ mới hiện ra trong repo; có ai đặt sẵn gì ở đó thì hỏng, không ghi đè
+        still(); fs.mkdirSync(trees, { recursive: true }); still();
+        fs.renameSync(made, path.join(trees, name)); // tên này tới giờ mới hiện ra trong repo; có ai đặt sẵn gì ở đó thì hỏng, không ghi đè. `isNew` dưới đây xét lại ngay
       }
       if (!await isNew(mark)) throw new No('apart-fail');
       refs.push(mark);

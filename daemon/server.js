@@ -231,4 +231,4 @@ server.on('error', (e) => {
   console.error(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e));
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => { sweep(); console.log(`DeskPocket: http://localhost:${PORT}`); });
+server.listen(PORT, '127.0.0.1', () => { sweep(); sweep(path.join(os.homedir(), '.deskpocket-wt'), '.git'); console.log(`DeskPocket: http://localhost:${PORT}`); });

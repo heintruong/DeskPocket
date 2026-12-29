@@ -92,7 +92,7 @@ test('13: năm lần tạo cùng lúc, cùng tên', async () => {
   assert.equal(new Set(l.map(x => x.cwd)).size, 5);
 });
 
-test('14: repo đã có nhánh tên deskpocket', async () => { const s = set(); git(s.repo, 'branch', 'deskpocket'); await refuses(s, 'apart-fail'); });
+test('14: repo đã có nhánh tên deskpocket', async () => { const s = set(); git(s.repo, 'branch', 'deskpocket'); await refuses(s, 'apart-name'); git(s.repo, 'pack-refs', '--all'); await refuses(s, 'apart-name'); });
 
 test('18: Windows, đường dẫn quá 260 ký tự', { skip: !WIN && 'giới hạn của Windows' }, async () => {
   const s = set();

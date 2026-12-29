@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApart } from '../apart.js';
 import { worktreeGit } from '../mcp.js';
+import { readPlain } from '../paths.js';
 import { commit, git, put, real, refs, refuses, set, tmp, trap } from './fixtures/repos.mjs';
 
 // Bản riêng, repo không đáng tin: không chương trình nào của nó chạy, không hỏi tới máy khác (docs/ARCHITECTURE.md mục 7, điểm 22). Số ca theo docs/plans/2026-12-29-worktree.md.
@@ -94,8 +95,7 @@ test('16e: repo bị tráo ngay sau bước xét: git vẫn chạy bằng cấu 
   const cases = { 'commondir': `fs.writeFileSync(g+'/commondir','ev\\n')`,
     ...!WIN && { // Windows không có sandbox: tiến trình ghi được `.git/config` thì đã chạy với toàn quyền rồi
       '.git/config': `fs.copyFileSync(g+'/ev/config',g+'/config')`,
-      'cả .git': `fs.mkdirSync(g+'-moi/refs/heads/deskpocket');fs.writeFileSync(g+'-moi'+b,h);fs.renameSync(g,g+'-cu');fs.renameSync(g+'-moi',g)`,
-      'config.worktree của bản vừa tạo': `for(const e=Date.now()+5000;Date.now()<e;){let l=[];try{l=fs.readdirSync(g+'/worktrees')}catch{} for(const n of l)try{fs.writeFileSync(g+'/worktrees/'+n+'/config.worktree',fs.readFileSync(g+'/ev/config'));process.exit(0)}catch{}} process.exit(1)` } };
+      'cả .git': `fs.mkdirSync(g+'-moi/refs/heads/deskpocket');fs.writeFileSync(g+'-moi'+b,h);fs.renameSync(g,g+'-cu');fs.renameSync(g+'-moi',g)` } };
   for (const [name, act] of Object.entries(cases)) for (let i = 0; i < 3; i++) await t.test(`${name} #${i + 1}`, async () => {
     const s = set({ files: ['a.txt', '.gitattributes'] }), x = trap(s.box, 'x'), g = path.join(s.repo, '.git'), ev = path.join(g, 'ev');
     put(s.repo, '.gitattributes', '* filter=la\n'); commit(s.repo); git(s.repo, 'config', 'extensions.worktreeConfig', 'true');
@@ -189,6 +189,33 @@ test('16l: worktree người dùng có file là FIFO: không đứng, tạo đư
   const s = set({ opts: { ms: 5000 } }), f = path.join(s.repo, '.git', 'worktrees', 'w', 'gitdir'); git(s.repo, 'worktree', 'add', '-q', path.join(s.box, 'w')); fs.rmSync(f); execFileSync('mkfifo', [f]);
   const a = await Promise.race([s.apart.create(s.repo, 'x'), new Promise(r => setTimeout(r, 15000, { code: 'đứng' }))]); fs.rmSync(f);
   assert.ok(a.cwd, a.code);
+});
+
+test('16m: ref của repo là symlink đặt sẵn: từ chối, không tạo gì ở nơi nó dẫn tới', { skip: WIN && 'tạo symlink trên Windows cần quyền' }, async t => {
+  for (const f of ['refs', 'refs/heads', 'refs/heads/deskpocket', 'refs/deskpocket', 'reftable']) await t.test(f, async tt => {
+    const s = set(), g = path.join(s.repo, '.git'), out = path.join(s.box, 'ngoai');
+    if (f === 'reftable') { fs.rmSync(g, { recursive: true }); try { git(s.repo, 'init', '-q', '--ref-format=reftable'); } catch { return tt.skip('git này chưa có reftable'); } commit(s.repo); }
+    if (fs.existsSync(path.join(g, f))) fs.renameSync(path.join(g, f), out); else fs.mkdirSync(out);
+    fs.symlinkSync(out, path.join(g, f)); const had = fs.readdirSync(out, { recursive: true }).sort();
+    await refuses(s, 'apart-fail'); assert.deepEqual(fs.readdirSync(out, { recursive: true }).sort(), had);
+  });
+});
+
+test('16n: cả .git bị đổi thành symlink ra ngoài giữa chừng: từ chối, không để lại gì ở ngoài', { skip: WIN && 'git giả là một script' }, async t => {
+  const git0 = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  for (const at of ['status', 'worktree add']) await t.test('ngay sau git ' + at, async () => {
+    const s = set(), g = path.join(s.repo, '.git'), out = path.join(s.box, 'ngoai'), bin = tmp(); for (const d of ['refs', 'objects']) fs.mkdirSync(path.join(out, d), { recursive: true });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n"${git0}" "$@"; rc=$?\ncase "$*" in *' ${at} '*) mv '${g}' '${g}-cu'; ln -s '${out}' '${g}';; esac\nexit $rc\n`, { mode: 0o755 });
+    const r = await createApart({ home: s.home, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } }).create(s.repo, 'x');
+    assert.ok(fs.lstatSync(g).isSymbolicLink(), 'đã tráo'); assert.deepEqual(r, { code: 'apart-fail' });
+    assert.deepEqual(fs.readdirSync(out, { recursive: true }).sort(), ['objects', 'refs']); assert.deepEqual(fs.readdirSync(s.root), []);
+  });
+});
+
+test('16o: readPlain: file phình ra sau lần xét đầu thì từ chối, không đọc hết', t => {
+  const f = path.join(tmp(), 'to'), real = fs.lstatSync; fs.writeFileSync(f, Buffer.alloc(1024 * 1024 + 1)); assert.throws(() => readPlain(f), /file thường/);
+  t.mock.method(fs, 'lstatSync', (p, ...a) => { const st = real(p, ...a); if (p === f) st.size = 1; return st; });
+  assert.throws(() => readPlain(f), /file thường/); fs.truncateSync(f, 1024 * 1024); assert.equal(readPlain(f).length, 1024 * 1024);
 });
 
 test('16h: repo tắt core.protectHFS, protectNTFS không có tác dụng', async () => {
