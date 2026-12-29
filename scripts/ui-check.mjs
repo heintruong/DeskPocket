@@ -148,9 +148,16 @@ try {
   /* menu của khung */
   await clickOn(`${grp}.querySelector('.gh .ico:not(.fold-g)')`);
   await until(`!!document.querySelector('.menu .mi[data-id=tidy]')`, 'menu của khung');
+  const roles = `JSON.stringify([...document.querySelectorAll('.menu[role=menu] .mi')].map(b=>b.getAttribute('role')+' '+b.getAttribute('aria-checked')))`;
+  check('Mục của menu khung là hành động, không phải lựa chọn', await ev(roles) === '["menuitem null","menuitem null"]', await ev(roles));
   await shot('5-menu-sang');
   await clickOn(`document.querySelector('.menu .mi[data-id=tidy]')`); await sleep(800);
   check('Xếp theo tên chạy, khung còn nguyên', await ev(`!!${grp}&&!${grp}.hidden`));
+  await clickOn(`document.querySelector('.r-disc')`); await until(`!!document.querySelector('.menu[role=menu] .mi')`, 'menu kênh nhạc');
+  const channels = JSON.parse(await ev(roles));
+  check('Menu kênh nhạc là lựa chọn, đúng một kênh đang chọn', channels.every(r => r.startsWith('menuitemradio ')) && channels.filter(r => r.endsWith(' true')).length === 1, channels.join(', '));
+  await clickOn(`document.querySelector('.r-disc')`); await sleep(300);
+  check('Bấm lại vào nút mở thì menu đóng', await ev(`!document.querySelector('.menu')`));
 
   /* sắp xếp lại bàn: cần từ hai thứ, nên thêm một ghi chú */
   await clickOn(`document.querySelector('#tb-note')`); await sleep(500);

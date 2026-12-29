@@ -62,14 +62,14 @@ export function cfgMenu(anchor, cfg, onPick, note = '', only = null) {
 }
 
 // One choice out of a short list: items = [{id, name, note}]; place: what the menu sits next to, when that is not the button. ↑ ↓ Home End move, Tab closes.
-// current: the choice in force, null for none of them, undefined when the items are things to do and not a choice. from: the box you typed the command in, if you did.
+// current: the choice in force; none given (null too): the items are things to do and not a choice, and are read out as such. from: the box you typed the command in, if you did.
 export function pickMenu(anchor, title, items, current, onPick, place = anchor, from = null) {
   if (opener === anchor) return closeMenu(); // a second click on the button
   closeMenu();
   const held = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); return e.defaultPrevented; }; // a held Enter would open, pick, open…
   anchor.onkeydown = e => { held(e); }; // returns nothing: `false` from an on… handler would cancel every key
   const m = document.createElement('div'); m.className = 'menu ui sugg'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
-  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" ${current === undefined ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${o.id === current}"`} data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
+  m.innerHTML = `<div class="mh" aria-hidden="true">${esc(title)}</div>` + items.map(o => `<button class="mi${o.id === current ? ' on' : ''}" ${current == null ? 'role="menuitem"' : `role="menuitemradio" aria-checked="${o.id === current}"`} data-id="${esc(o.id)}">${esc(o.name)}<small>${esc(o.note)}</small></button>`).join('');
   const all = [...m.querySelectorAll('.mi')];
   m.onclick = e => { const b = e.target.closest('.mi'); if (b) { closeMenu(); onPick(b.dataset.id); } };
   m.onkeydown = e => {
