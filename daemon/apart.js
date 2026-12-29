@@ -1,7 +1,7 @@
 // @ts-check
 // Bản riêng: một git worktree cho một việc, để việc sửa file trong cùng repo không phải chờ nhau. Đây là chỗ duy nhất daemon chạy `git`.
 // `git` chạy ngoài sandbox của Claude Code, trên repo có thể không đáng tin, mà cấu hình của repo chạy được chương trình. Trên macOS nó có sandbox riêng (`boxed`). Luật: docs/ARCHITECTURE.md mục 7, điểm 22.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { plain } from '../src/find.js';
 import { gitRoot, worktreeGit } from './mcp.js';
 import { find } from './mcp-run.js';
-import { WIN, oddName, readPlain, realpath } from './paths.js';
+import { PRIVATE_NAMES, WIN, oddName, readPlain, realpath } from './paths.js';
 import { runDir } from './rundir.js';
 import { sameFolder } from './security.js';
 
@@ -31,9 +31,9 @@ class No extends Error { constructor(/** @type {string} */ code) { super(code); 
 const slug = (s, max) => { const all = plain(s).replace(/[^a-z0-9]+/g, '-').replace(/^-/, ''), t = (all.length > max && all.slice(0, max + 1).replace(/-[^-]*$/, '') || all).slice(0, max).replace(/-$/, ''); return !t || oddName(t) ? 'viec' : t; }; // `con`, `nul`: thiết bị trên Windows
 
 // Chỗ cất bí mật trong thư mục nhà mà `git` không được đọc: nó chép được nội dung file sang bản riêng, nơi agent đọc được. Thêm `.claude*`, xem `boxed`
-const SECRET = ['.ssh', '.aws', '.gnupg', '.netrc', '.git-credentials', '.config/gh', '.kube', '.docker', '.npmrc', 'Library/Keychains'];
+const SECRET = [...PRIVATE_NAMES, '.config/gh', '.config/git/credentials', '.config/gcloud', '.azure', '.kube', '.docker', '.codex', '.deskpocket', 'Library/Keychains'];
 /**
- * Tham số cho `sandbox-exec` (macOS) để chạy đúng một `git`: không mở được chương trình nào khác (bộ lọc, hook, `sh`), không mạng, chỉ ghi vào `write`, không đọc chỗ cất bí mật.
+ * Tham số cho `sandbox-exec` (macOS) để chạy đúng một `git`: không mở được chương trình nào khác (bộ lọc, hook, `sh`), không mạng, không dừng được tiến trình ở ngoài, chỉ ghi vào `write`, không đọc chỗ cất bí mật.
  * Hệ điều hành xét đường dẫn thật, nên symlink không đi vòng được. Đường dẫn vào bằng `-D`, không ghép vào hồ sơ: tên thư mục do người khác đặt không sửa được luật.
  * Chỉ phủ `git`. Thao tác file bằng Node của daemon không nằm trong này. @param {string} bin @param {string} home
  * @param {string[]} write đường dẫn thật đã chốt lúc xét. Đừng tính lại ở đây: `.git` vừa bị tráo thành symlink thì nơi nó dẫn tới lại thành chỗ được ghi (ca S5c)
@@ -45,6 +45,7 @@ export function boxed(bin, home, write) {
   const no = [...new Set([...SECRET, '.claude', ...own].map((n) => path.join(home, n)).flatMap((p) => [p, real(p)]))]; // `~/.ssh` hay là symlink vào repo dotfiles
   const all = (/** @type {string} */ k, /** @type {string[]} */ l) => l.map((_, i) => `(subpath (param "${k}${i}"))`).join(' ');
   const rules = ['(version 1)', '(allow default)', '(deny process-exec*)', '(allow process-exec* (literal (param "BIN")))', '(deny network*)',
+    '(deny signal)', '(allow signal (target same-sandbox))', // `git worktree add` bị dừng thì tự dừng con của nó
     '(deny file-write*)', `(allow file-write* (literal "/dev/null") ${all('W', write)})`,
     `(deny file-read-data ${all('NO', no)} (prefix (param "JSON")) (prefix (param "DASH")))`];
   const vars = { BIN: real(bin), JSON: path.join(home, '.claude.json'), DASH: path.join(home, '.claude-'), ...Object.fromEntries([...write.map((p, i) => ['W' + i, p]), ...no.map((p, i) => ['NO' + i, p])]) };
@@ -59,12 +60,19 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
   /** @type {Promise<any>} */ let naming = Promise.resolve(); // đặt tên nhánh từng lần một
   /** @type {Set<() => void>} */ const live = new Set(); // cách dừng từng lệnh git đang chạy, trừ lệnh gỡ
   let closed = false, bin = '';
+  /** @type {Promise<boolean>|null} */ let holds = null; // sandbox có chặn thật không, thử một lần
 
   /** `git` thật, không phải lệnh trung gian (`/usr/bin/git` của Apple mở một chương trình khác, sandbox sẽ chặn). Hỏi lại khi file đó không còn, như sau một lần nâng cấp. @param {number} end */
   async function realGit(end) {
     if (!bin || !fs.existsSync(bin)) bin = realpath(path.join((await git(HERE, ['--exec-path'], end, { undoing: true, bare: true })).out.trim(), 'git'));
     return bin;
   }
+
+  /** Thử một lệnh mà chính hồ sơ này phải chặn. Nó chạy được là `sandbox-exec` không áp hồ sơ nữa: khi đó `git` sẽ chạy trần mà không ai biết. @param {string} git0 */
+  const tight = (git0) => holds ??= new Promise((ok) => execFile(box, [...boxed(git0, realpath(home), []).slice(0, -1), '/usr/bin/true'], { timeout: 5000 }, (err) => {
+    if (!err) console.error('sandbox-exec không chặn gì: tắt Bản riêng cho tới khi khởi động lại DeskPocket.');
+    ok(!!err);
+  }));
 
   /**
    * Một lệnh git ở `dir`. Không qua shell. Tiến trình đứng ở thư mục của daemon: đứng trong repo thì Windows chạy một `git.exe` đặt sẵn ở đó.
@@ -73,6 +81,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
    */
   async function git(dir, args, end = Date.now() + ms, { undoing = false, pin = {}, write = [], bare = !box } = {}) {
     const pre = bare ? [] : boxed(await realGit(end), realpath(home), write);
+    if (!bare && !await tight(bin)) throw new No('apart-fail');
     if (closed && !undoing) throw new No('apart-fail');
     const e = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !k.toUpperCase().startsWith('GIT_'))), LC_ALL: 'C', // git trả lời bằng ngôn ngữ của máy
       GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', // repo tải một phần không được tự tải tiếp: `remote.*.uploadpack` là một chương trình
@@ -103,7 +112,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         const [out, err] = got.map((l) => Buffer.concat(l).toString('utf8'));
         if (late) return no(new No('apart-fail'));
         if (!bare && /^sandbox-exec: /m.test(err)) { console.error('sandbox-exec không chạy được git:', err); return no(new No('apart-fail')); } // như khi daemon tự nó nằm trong một sandbox. Không lùi về chạy trần
-        if (!bare && /cannot (exec|fork)/.test(err)) return no(new No('apart-filter')); // bộ lọc không `required` bị chặn thì git vẫn thoát mã 0 và chép file chưa lọc
+        if (!bare && /cannot (exec|fork)/.test(err)) return no(new No('apart-filter')); // bộ lọc không `required` bị chặn thì git vẫn thoát mã 0 và chép file chưa lọc. Repo tự khai thì đã bị `vet` từ chối (`apart-program`), nên tới đây là cấu hình của máy
+        if (!bare && code && /^fatal: unable to access .*: Operation not permitted$/m.test(err)) return no(new No('apart-config')); // `~/.gitconfig` nạp một file nằm trong `SECRET`
         ok({ code, out, err });
       });
     });

@@ -9,7 +9,7 @@ import { createApart } from './apart.js';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder, ownFolder, unfitFolder, trueCase } from './security.js';
-import { HOME, WIN, real, realpath, inside, target, under, remote, oddName, listFiles, listDirs, listDrives } from './paths.js';
+import { HOME, PRIVATE_NAMES, WIN, real, realpath, inside, target, under, remote, oddName, listFiles, listDirs, listDrives } from './paths.js';
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
@@ -302,7 +302,7 @@ export function outsideCwd(tool, input, cwd) {
   return null;
 }
 
-const PRIVATE = /^(\.env([.*?].*)?|\.ssh|\.aws|\.gnupg|\.netrc|\.npmrc|\.pypirc|\.git-credentials)$/i;
+const PRIVATE = new RegExp(`^(\\.env([.*?].*)?|${PRIVATE_NAMES.map((n) => n.replace('.', '\\.')).join('|')})$`, 'i');
 const PRIVATE_FILE = /^id_(rsa|ed25519)|\.(pem|key|pfx|p12|keystore)$|credential|secret|token|password|passwd/i;
 /** Đường dẫn có tên riêng tư: bảng "Tên riêng tư" trong docs/plans/2026-12-28-bot-hoi-quyen.md. Dấu `\` và `/` như nhau trên mọi máy. @param {string} p */
 export function secret(p) {

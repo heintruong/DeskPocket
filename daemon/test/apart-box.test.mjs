@@ -1,7 +1,7 @@
 import '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -81,13 +81,13 @@ it('S5c: `.git` bị tráo thành symlink sau lần xét, ngay trước khi ghi 
 
 it('S5b: chỗ cất bí mật trong thư mục nhà: không đọc được, kể cả qua symlink hay khi chính nó là symlink', async t => {
   const s = set(), files = ['.claude/.credentials.json', '.claude-viec/x', '.claude.json', '.claude.json.backup', '.ssh/id_ed25519', '.aws/credentials', '.gnupg/k', '.netrc', '.git-credentials',
-    '.config/gh/hosts.yml', '.kube/config', '.docker/config.json', '.npmrc', 'Library/Keychains/k'];
+    '.config/gh/hosts.yml', '.config/git/credentials', '.config/gcloud/x', '.azure/x', '.kube/config', '.docker/config.json', '.codex/auth.json', '.npmrc', '.pypirc', '.deskpocket/desk.json', 'Library/Keychains/k'];
   const read = f => run(s, [], 'hash-object', '--no-filters', f);
   for (const f of files) {
     const p = put(s.home, f, 'bi-mat'), ln = path.join(s.box, 'ln-' + f.replaceAll('/', '_')); fs.symlinkSync(p, ln);
     for (const q of [p, ln, p.toUpperCase()]) assert.match(read(q).out, /Operation not permitted/, q);
   }
-  for (const f of ['.gitconfig', '.config/git/ignore', '.claudia/x', 'viec/.ssh/x']) assert.equal(read(put(s.home, f)).code, 0, f + ' vẫn đọc được');
+  for (const f of ['.gitconfig', '.config/git/ignore', '.claudia/x', '.deskpocket-wt/x', 'viec/.ssh/x']) assert.equal(read(put(s.home, f)).code, 0, f + ' vẫn đọc được');
   await t.test('`~/.ssh` là symlink vào repo dotfiles', () => {
     const s2 = set(), p = put(s2.home, 'dotfiles/ssh/id', 'bi-mat'); fs.symlinkSync(path.dirname(p), path.join(s2.home, '.ssh'));
     assert.match(run(s2, [], 'hash-object', p).out, /Operation not permitted/);
@@ -102,7 +102,7 @@ it('S5b: chỗ cất bí mật trong thư mục nhà: không đọc được, k�
 
 it('S7: không mạng', async () => {
   let n = 0; const srv = net.createServer(c => { n++; c.destroy(); }); await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const s = set(), url = `git://127.0.0.1:${srv.address().port}/x`, { spawn } = await import('node:child_process');
+  const s = set(), url = `git://127.0.0.1:${srv.address().port}/x`;
   const go = (cmd, a) => new Promise(r => spawn(cmd, a, { stdio: 'ignore', env }).on('close', r)); // không đồng bộ: máy chủ thử nằm ngay ở đây
   await go(BOX, [...boxed(bin, s.home, []), 'ls-remote', url]); assert.equal(n, 0);
   await go(bin, ['ls-remote', url]); assert.ok(n > 0, 'đối chứng'); srv.close();
@@ -115,6 +115,8 @@ it('S8, S9, S10: bộ lọc mức máy: từ chối bằng mã riêng khi repo d
     await refuses(s, 'apart-filter');
   });
   await t.test('không dùng tới', async t => { const s = set(); mine(t, s, ['filter.la.smudge', 'cat']); assert.ok((await s.apart.create(s.repo, 'x')).cwd); });
+  for (const event of ['post-checkout', 'reference-transaction', 'post-index-change']) await t.test('hook ' + event, async t => { const s = set(); mine(t, s, ['hook.x.command', 'true'], ['hook.x.event', event]); await refuses(s, 'apart-filter'); });
+  await t.test('cấu hình của máy nạp file ở chỗ cấm đọc', async t => { const s = set(), f = put(s.home, '.docker/g', '[a]\nb=1\n'); mine(t, s, ['include.path', f]); await refuses(s, 'apart-config'); });
   await t.test('qua includeIf gitdir', async t => {
     const s = filtered(), them = path.join(s.box, 'them'); git(s.repo, 'config', '--file', them, 'filter.la.smudge', 'cat'); mine(t, s, [`includeIf.gitdir:**.path`, them]);
     await refuses(s, 'apart-filter');
@@ -138,6 +140,24 @@ it('S12: không có sandbox-exec, hay nó không chạy được: không tạo, 
     const ran = fs.readFileSync(log, 'utf8').trim().split('\n'); assert.ok(ran.length === 2 && ran.every(l => /--(version|exec-path)$/.test(l)), ran.join('\n'));
   }
   assert.ok(console.error.mock.callCount() >= 2);
+});
+
+it('S12c: `sandbox-exec` không áp hồ sơ nữa: tự thử một lần thì biết, không tạo, bộ lọc không chạy', async t => {
+  t.mock.method(console, 'error', () => {});
+  const s = filtered(), x = trap(s.box, 'x'), log = path.join(s.box, 'log'); mine(t, s, ['filter.la.smudge', x.cmd]);
+  for (const body of ['while [ "$1" = -p ] || [ "$1" = -D ]; do shift 2; done\nexec "$@"', 'exit 0']) {
+    const box = put(tmp(), 'gia', `#!/bin/sh\necho x >> '${log}'\n${body}\n`); fs.chmodSync(box, 0o755); fs.rmSync(log, { force: true });
+    s.apart = createApart({ home: s.home, box });
+    await refuses(s, 'apart-fail'); await refuses(s, 'apart-fail');
+    assert.equal(fs.readFileSync(log, 'utf8'), 'x\n', 'chỉ một lần thử, không lệnh git nào'); assert.ok(!x.ran());
+  }
+});
+
+it('S16: không dừng được tiến trình ở ngoài sandbox; git vẫn dừng được con của nó', async () => {
+  const s = set(), ngoai = spawn('/bin/sleep', ['20']), a = boxed(process.execPath, s.home, []);
+  const js = `const c=require('child_process').spawn(process.execPath,['-e','setTimeout(()=>{},20000)']);const k=p=>{try{process.kill(p,'SIGTERM');return 'được'}catch(e){return e.code}};setTimeout(()=>{console.log(k(${ngoai.pid}),k(c.pid));process.exit()},200)`;
+  const r = spawnSync(BOX, [...a, '-e', js], { encoding: 'utf8' });
+  assert.equal(r.stdout.trim(), 'EPERM được', r.stderr); assert.equal(ngoai.signalCode, null); ngoai.kill();
 });
 
 it('S12b: sandbox chỉ phủ `git`: lần đổi tên của Node đi theo symlink được, lớp giữ là lần xét của daemon', async () => {
