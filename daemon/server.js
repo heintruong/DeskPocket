@@ -220,6 +220,7 @@ async function shutdown() {
   server.close();
   accounts.disconnectAll();
   accounts.stopLogins();
+  accounts.stopCopies();
   server.closeAllConnections();
   await Promise.race([accounts.idle(), new Promise((r) => setTimeout(r, 4000))]);
   process.exit(0);

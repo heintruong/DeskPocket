@@ -7,7 +7,7 @@ import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { png, pad } from './fixtures/files.mjs';
 import { VERSION } from '../../src/wire.js';
@@ -212,6 +212,23 @@ test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạ
   assert.equal(mine().length, 0);
   assert.deepEqual([fs.readdirSync(desk).sort(), modeOf(path.join(desk, 'desk-claude.json'))], [['accounts.json', 'desk-claude.json', 'empty'], mode(0o600)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(desk, 'desk-claude.json'), 'utf8')).cards.map(c => [c.id, c.turns[0].text]), [['d1', 'giữ câu này']]);
+});
+
+test('SIGTERM giữa lúc tạo bản riêng: git dừng, bản dở được gỡ rồi daemon mới thoát', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM' }, async () => {
+  const repo = path.join(home, 'repo'), on = path.join(home, 'dang-chep'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { env: envOf(home, tmp), encoding: 'utf8' });
+  fs.mkdirSync(repo); git('init', '-q'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a'); fs.writeFileSync(path.join(repo, '.gitattributes'), '*.txt filter=cham\n');
+  git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x'); git('config', '--global', 'filter.cham.smudge', `echo $$ > '${on}'; sleep 60; cat`);
+  await start();
+  cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
+  const { res } = await req('/events', { headers: { cookie }, keep: true }); res.on('error', () => {}); await new Promise(r => res.once('data', r));
+  post({ t: 'ask', req: 1, acct: 'claude', text: 'bản dở', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: repo, apart: true }, msg: crypto.randomUUID(), atts: [] }).catch(() => {});
+  for (let i = 0; i < 500 && !fs.existsSync(on); i++) await new Promise(r => setTimeout(r, 20));
+  assert.ok(fs.existsSync(on), 'đang chép ' + err);
+  const code = new Promise(r => child.once('exit', r)); child.kill('SIGTERM');
+  assert.equal(await code, 0);
+  assert.throws(() => process.kill(Number(fs.readFileSync(on, 'utf8')), 0), { code: 'ESRCH' });
+  assert.deepEqual([git('for-each-ref', '--format=%(refname)').trim().split('\n').length, fs.readdirSync(path.join(home, '.deskpocket-wt'))], [1, []]);
+  fs.rmSync(path.join(home, '.gitconfig'));
 });
 
 test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ; của daemon còn sống, symlink và tên khác thì để yên', async () => {

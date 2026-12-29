@@ -16,9 +16,12 @@ import { sameFolder } from './security.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAX_OUT = 64 * 1024 * 1024; // byte `git` được in ra
-// Chương trình mà cấu hình của repo bắt git chạy lúc tạo, và không có cách tắt bằng tham số: bộ lọc nội dung, hook khai trong cấu hình (git 2.54 trở đi, `core.hooksPath` không tắt được)
-const PROGRAMS = '^(filter\\..*\\.(clean|smudge|process)|hook\\..*\\.command)$';
-const OLD = [2, 26]; // từ bản này mới có `git config --show-scope`
+// Khóa trong cấu hình của repo mà có thì không tạo. Chương trình git chạy lúc tạo và không tắt được bằng tham số: bộ lọc nội dung, hook khai trong cấu hình (git 2.54 trở đi, `core.hooksPath` không tắt được).
+// Và mọi lời nạp thêm file: `includeIf` tắt lúc xét mà bật lúc chép, vì git chép file khi đứng ở nhánh khác, thư mục khác.
+const REFUSED = /^(filter\..*\.(clean|smudge|process)|hook\..*\.command|include(if\..*)?\.path)$/s;
+const FAR = /[\\/]{2}|\?\?/; // chữ dẫn tới ổ mạng hay thiết bị trên Windows: `//máy/x`, `\\máy\x`, `\??\UNC\…`
+const LFS_OFF = ['clean=', 'smudge=', 'process=', 'required=false'].flatMap((v) => ['-c', 'filter.lfs.' + v]); // git-lfs của người dùng vẫn mở chương trình mà cấu hình của repo chỉ ra (`lfs.extension.*`, `lfs.customtransfer.*`)
+const OLD = [2, 26]; // cũ hơn thì không nhận
 
 /** Không tạo được, kèm mã cho giao diện (APART_CODES của src/wire.js). */
 class No extends Error { constructor(/** @type {string} */ code) { super(code); this.code = code; } }
@@ -32,15 +35,20 @@ const slug = (s, max) => { const all = plain(s).replace(/[^a-z0-9]+/g, '-').repl
 export function createApart({ home = os.homedir(), env = process.env, ms = 120_000 } = {}) {
   const root = path.join(realpath(home), '.deskpocket-wt');
   /** @type {Promise<any>} */ let naming = Promise.resolve(); // đặt tên nhánh từng lần một
+  /** @type {Set<() => void>} */ const live = new Set(); // cách dừng từng lệnh git đang chạy, trừ lệnh gỡ
+  let closed = false;
 
   /**
    * Một lệnh git ở `dir`. Không qua shell. Tiến trình đứng ở thư mục của daemon: đứng trong repo thì Windows chạy một `git.exe` đặt sẵn ở đó.
-   * @param {string} dir @param {string[]} args @param {number} [end] hạn chót @returns {Promise<{code: number|null, out: string, err: string}>}
+   * @param {string} dir @param {string[]} args @param {number} [end] hạn chót @param {boolean} [undoing] lệnh gỡ: chạy cả khi daemon đang tắt
+   * @returns {Promise<{code: number|null, out: string, err: string}>}
    */
-  function git(dir, args, end = Date.now() + ms) {
+  function git(dir, args, end = Date.now() + ms, undoing = false) {
+    if (closed && !undoing) return Promise.reject(new No('apart-fail'));
     const e = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !k.toUpperCase().startsWith('GIT_'))), LC_ALL: 'C', // git trả lời bằng ngôn ngữ của máy
-      GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' }; // repo tải một phần không được tự tải tiếp: `remote.*.uploadpack` là một chương trình
-    const all = ['-C', dir, '-c', 'core.hooksPath=' + path.join(runDir(), 'no-hooks'), '-c', 'core.fsmonitor=false', ...args]; // `no-hooks` không bao giờ được tạo
+      GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', // repo tải một phần không được tự tải tiếp: `remote.*.uploadpack` là một chương trình
+      GIT_LFS_SKIP_SMUDGE: '1', GIT_CEILING_DIRECTORIES: path.dirname(dir) }; // không leo lên một repo ở trên `dir`: chỉ repo đã xét mới được đọc
+    const all = ['-C', dir, '-c', 'core.hooksPath=' + path.join(runDir(), 'no-hooks'), '-c', 'core.fsmonitor=false', '-c', 'safe.bareRepository=explicit', ...LFS_OFF, ...args]; // `no-hooks` không bao giờ được tạo
     return new Promise((ok, no) => {
       const c = spawn(WIN ? find('git', e) : 'git', all, { cwd: HERE, env: e, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, detached: !WIN });
       let size = 0, late = false;
@@ -48,12 +56,14 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       const stop = () => { // cả nhóm: `git worktree add` mở thêm một `git` để chép file
         late = true;
         try { WIN ? spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => c.kill()) : process.kill(-(/** @type {number} */ (c.pid)), 'SIGKILL'); } catch {}
+        c.once('exit', () => { c.stdout.destroy(); c.stderr.destroy(); }); // Windows: chương trình do `sh` của git mở nằm ngoài cây tiến trình, còn sống và giữ ống; đừng chờ nó
       };
       const t = setTimeout(stop, Math.max(0, end - Date.now()));
+      if (!undoing) live.add(stop);
       [c.stdout, c.stderr].forEach((s, i) => s.on('data', (b) => { if ((size += b.length) > MAX_OUT) stop(); else got[i].push(b); }));
-      c.once('error', (x) => { clearTimeout(t); no(new No(/** @type {any} */ (x).code === 'ENOENT' ? 'apart-no-git' : 'apart-fail')); });
+      c.once('error', (x) => { clearTimeout(t); live.delete(stop); no(new No(/** @type {any} */ (x).code === 'ENOENT' ? 'apart-no-git' : 'apart-fail')); });
       c.once('close', (code) => {
-        clearTimeout(t);
+        clearTimeout(t); live.delete(stop);
         const [out, err] = got.map((l) => Buffer.concat(l).toString('utf8'));
         late ? no(new No('apart-fail')) : ok({ code, out, err });
       });
@@ -68,22 +78,53 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     return at && { dir, git: at };
   }
 
+  /**
+   * Chỗ git ghi về repo ở `repo`, sau khi xét mọi thứ trong đó dẫn git đi nơi khác hay chạy chương trình. Phải xong **trước** lệnh git đầu tiên ở repo: `rev-parse` thôi
+   * cũng đã đi theo `include.path`, và trên Windows đi tới một ổ mạng là gửi thông tin đăng nhập (đã đo từng hướng). Vì thế chỉ đọc bằng Node và `git config --file`.
+   * @param {string} repo @param {number} end
+   */
+  async function vet(repo, end) {
+    /** Một file con trỏ của git; không có thì null. @param {string[]} p */
+    const line = (...p) => {
+      let s; try { s = fs.readFileSync(path.join(...p), 'utf8').replace(/[\r\n]+$/, ''); } catch { return null; }
+      if (WIN && FAR.test(s)) throw new No('apart-remote');
+      return s;
+    };
+    const dot = path.join(repo, '.git'), to = fs.existsSync(dot) ? line(dot) : undefined; // null: là thư mục
+    if (to === undefined) throw new No('apart-repo');
+    const dir = to === null ? dot : path.resolve(repo, /^gitdir: (.+)$/.exec(to)?.[1] ?? '.'), main = path.resolve(dir, line(dir, 'commondir') ?? '.');
+    if (WIN) {
+      if (line(main, 'objects', 'info', 'alternates')) throw new No('apart-remote'); // kho đó lại trỏ tiếp được tới kho khác
+      let trees = /** @type {string[]} */ ([]); try { trees = fs.readdirSync(path.join(main, 'worktrees')); } catch {}
+      for (const t of trees) for (const f of ['gitdir', 'commondir']) line(main, 'worktrees', t, f); // `worktree add` hỏi tới từng cái
+    }
+    for (const f of new Set([path.join(main, 'config'), path.join(main, 'config.worktree'), path.join(dir, 'config.worktree')])) {
+      if (!fs.existsSync(f)) continue;
+      const cfg = await git(HERE, ['config', '--file', f, '--no-includes', '-z', '--list'], end);
+      if (cfg.code) throw new No('apart-fail');
+      for (const item of cfg.out.split('\0')) {
+        const [key, ...value] = item.split('\n');
+        if (REFUSED.test(key)) throw new No('apart-program');
+        if (WIN && /^(core|extensions)\./.test(key) && FAR.test(value.join('\n'))) throw new No('apart-remote'); // excludesFile, attributesFile, worktree, refStorage…
+      }
+    }
+    return [dir, main];
+  }
+
   /** @param {string} from đã qua `resolveFolder` @param {string} title @returns {Promise<Apart>} */
   async function make(from, title) {
     if (WIN && from.startsWith('\\\\')) throw new No('apart-remote'); // ổ mạng gắn chữ cái cũng thành dạng này qua `realpath`
-    const end = Date.now() + ms, run = (/** @type {string[]} */ ...a) => git(from, a, end);
+    const end = Date.now() + ms, repo = gitRoot(from).top, run = (/** @type {string[]} */ ...a) => git(repo, a, end);
     const v = /(\d+)\.(\d+)/.exec((await git(HERE, ['--version'], end)).out);
     if (!v || Number(v[1]) < OLD[0] || (Number(v[1]) === OLD[0] && Number(v[2]) < OLD[1])) throw new No('apart-no-git');
-    const top = await run('rev-parse', '--show-toplevel');
+    const vetted = await vet(repo, end);
+    if (`${from}${path.sep}`.startsWith(path.join(repo, '.git') + path.sep)) throw new No('apart-repo');
+    const top = await run('rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir');
     if (top.code) throw new No(/not a git repository|work tree/.test(top.err) ? 'apart-repo' : 'apart-fail');
-    const repo = gitRoot(from).top;
-    if (realpath(top.out.replace(/\r?\n$/, '')) !== repo) throw new No('apart-fail'); // `core.worktree` của repo chỉ đi nơi khác
+    // khác là `core.worktree` chỉ đi nơi khác, hay git thấy một kho không phải kho đã xét
+    if (top.out.split(/\r?\n/).slice(0, 3).some((p, i) => realpath(path.resolve(repo, p)) !== realpath([repo, ...vetted][i]))) throw new No('apart-fail');
     const head = (await run('rev-parse', '-q', '--verify', 'HEAD^{commit}')).out.trim();
     if (!head) throw new No('apart-empty');
-    // trước lệnh đầu tiên có đọc nội dung file. `--local` thì bỏ sót `include.path` và `config.worktree`
-    const cfg = await run('config', '--show-scope', '--includes', '--name-only', '--get-regexp', PROGRAMS);
-    if (cfg.code !== 0 && cfg.code !== 1) throw new No('apart-fail');
-    if (cfg.out.split('\n').some((l) => l && !/^(system|global)\t/.test(l))) throw new No('apart-program');
     // submodule có cấu hình riêng, chưa xét, nên không vào
     const st = await run('status', '--porcelain', '-z', '--untracked-files=all', '--no-renames', '--ignore-submodules=all');
     if (st.code) throw new No('apart-fail');
@@ -95,7 +136,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     /** @type {string[]} */ const refs = [];
     /** Hạn riêng: chạy cả khi đã hết giờ. Ref chỉ xóa khi còn trỏ đúng commit xuất phát. */
     const undo = async () => {
-      const go = (/** @type {string[]} */ ...a) => git(repo, a).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
+      const go = (/** @type {string[]} */ ...a) => git(repo, a, undefined, true).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
       await go('worktree', 'remove', '-f', '-f', dir);
       await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
       await go('worktree', 'remove', '-f', '-f', dir); // hỏng nửa chừng thì git chỉ quên nó khi thư mục đã mất
@@ -125,6 +166,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
 
   return {
     ours,
+    /** Daemon tắt: dừng mọi lệnh git đang chạy, không nhận lần tạo mới. Lần đang tạo hỏng ngay và tự gỡ. */
+    stop() { closed = true; for (const s of live) s(); },
     /** Tạo một bản riêng cho việc `title` từ commit gần nhất của repo chứa `from`. Không được thì trả mã và không để lại gì. @param {string} from @param {string} title @returns {Promise<Apart|{code: string}>} */
     async create(from, title) {
       try { return await make(from, title); } catch (err) {

@@ -275,6 +275,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     disconnectAll() { auto = { cmd: false, mcp: false }; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
     idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); },
+    /** Bản riêng đang tạo dở thì dừng và gỡ; `idle` chờ nó. */
+    stopCopies() { apart.stop(); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },
   };
 }

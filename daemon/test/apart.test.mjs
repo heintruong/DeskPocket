@@ -6,37 +6,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createApart } from '../apart.js';
+import { commit, git, put, real, refs, refuses, set, tmp, trees } from './fixtures/repos.mjs';
 import { readServers } from '../mcp.js';
 
-// `git` thật, trên repo tạm và thư mục nhà giả. Số ca là số dòng của bảng ở docs/plans/2026-12-29-worktree.md.
-const real = fs.realpathSync.native;
-const tmps = [];
-const tmp = (name = 'dp-apart-') => { const d = real(fs.mkdtempSync(path.join(os.tmpdir(), name))); tmps.push(d); return d; };
-process.on('exit', () => tmps.forEach(d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {} }));
-const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const put = (dir, f, text = f) => { const p = path.join(dir, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); return p; };
-const commit = (dir, msg = 'x') => { git(dir, 'add', '-A'); git(dir, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', msg); return git(dir, 'rev-parse', 'HEAD'); };
-/** Repo có một commit, và chỗ tạo bản riêng với thư mục nhà riêng. */
-function set({ name = 'repo', files = ['a.txt'], opts = {} } = {}) {
-  const box = tmp(), home = path.join(box, 'nha'), repo = path.join(box, name);
-  fs.mkdirSync(home); fs.mkdirSync(repo);
-  git(repo, 'init', '-q', '-b', 'main');
-  files.forEach(f => put(repo, f));
-  if (files.length) commit(repo);
-  return { box, home, repo, root: path.join(home, '.deskpocket-wt'), apart: createApart({ home, ...opts }) };
-}
-const refs = repo => git(repo, 'for-each-ref', '--format=%(refname)');
-const trees = repo => git(repo, 'worktree', 'list', '--porcelain').match(/^worktree /gm).length;
-/** Trả đúng mã, và không để lại gì trong repo hay trên đĩa. */
-async function refuses(s, code, cwd = s.repo, title = 'việc') {
-  const had = [refs(s.repo), trees(s.repo)];
-  assert.deepEqual(await s.apart.create(cwd, title), { code });
-  assert.deepEqual([refs(s.repo), trees(s.repo)], had, 'repo như cũ');
-  if (fs.existsSync(s.root) && !fs.lstatSync(s.root).isSymbolicLink()) assert.deepEqual(fs.readdirSync(s.root), []);
-}
-/** Lệnh ghi dấu là nó đã chạy. Git chạy nó qua `sh`, trên Windows cũng vậy. */
-const trap = (box, name) => { const f = path.join(box, 'RAN-' + name).replaceAll('\\', '/'); return { cmd: `touch '${f}'; cat`, ran: () => fs.existsSync(f) }; };
-
+// Bản riêng: tạo, đặt tên, gỡ. Số ca là số dòng của bảng ở docs/plans/2026-12-29-worktree.md; các ca về repo không đáng tin ở apart-guard.test.mjs.
 test('1, 10, 11: thư mục, nhánh, mốc cùng trỏ vào HEAD; tên nhánh không dấu; trùng tên thì -2', async () => {
   const s = set(), head = git(s.repo, 'rev-parse', 'HEAD');
   const a = await s.apart.create(s.repo, 'Sửa lỗi đăng nhập'), b = await s.apart.create(s.repo, 'Sửa lỗi đăng nhập');
@@ -106,8 +79,7 @@ test('8, 9: HEAD tách khỏi nhánh; worktree do người dùng tự tạo', as
 
 test('12: tên việc nào cũng ra tên nhánh hợp lệ', async () => {
   const s = set();
-  for (const [title, want] of [['🎉', 'viec'], ['../../x', 'x'], ['-rf', 'rf'], ['con', 'viec-2'], ['a'.repeat(300), 'a'.repeat(40)], ['x'.repeat(39) + ' yy', 'x'.repeat(39)], ['Sửa lỗi hàm cộng trong tinh.js, rồi cho biết b…', 'sua-loi-ham-cong-trong-tinh-js-roi-cho'], ['x'.repeat(40) + ' yy', 'x'.repeat(40)], ['Đổi `$(id)` @{1}', 'doi-id-1'], ['', 'viec-3']])
-    assert.equal((await s.apart.create(s.repo, title)).branch, 'deskpocket/' + want, title);
+  await Promise.all([['🎉', 'viec'], ['../../x', 'x'], ['-rf', 'rf'], ['con', 'viec-2'], ['a'.repeat(300), 'a'.repeat(40)], ['x'.repeat(39) + ' yy', 'x'.repeat(39)], ['Sửa lỗi hàm cộng trong tinh.js, rồi cho biết b…', 'sua-loi-ham-cong-trong-tinh-js-roi-cho'], ['x'.repeat(40) + ' yy', 'x'.repeat(40)], ['Đổi `$(id)` @{1}', 'doi-id-1'], ['', 'viec-3']].map(async ([title, want]) => assert.equal((await s.apart.create(s.repo, title)).branch.replace(/^(deskpocket\/viec)-\d$/, '$1'), 'deskpocket/' + want.replace(/^viec-\d$/, 'viec'), title)));
 });
 
 test('13: năm lần tạo cùng lúc, cùng tên', async () => {
@@ -118,50 +90,6 @@ test('13: năm lần tạo cùng lúc, cùng tên', async () => {
 
 test('14: repo đã có nhánh tên deskpocket', async () => { const s = set(); git(s.repo, 'branch', 'deskpocket'); await refuses(s, 'apart-fail'); });
 
-test('15: hook và fsmonitor của repo không chạy', async () => {
-  const s = set(), traps = ['post-checkout', 'reference-transaction', 'post-index-change'].map(n => {
-    const x = trap(s.box, n); fs.writeFileSync(path.join(s.repo, '.git', 'hooks', n), `#!/bin/sh\n${x.cmd}\n`, { mode: 0o755 }); return x;
-  });
-  const fsm = trap(s.box, 'fsmonitor');
-  git(s.repo, 'config', 'core.fsmonitor', fsm.cmd);
-  assert.ok((await s.apart.create(s.repo, 'x')).cwd);
-  assert.deepEqual([...traps, fsm].map(x => x.ran()), [false, false, false, false]);
-  git(s.repo, 'worktree', 'add', '-q', path.join(s.box, 'doi-chung')); // đối chứng: không tắt thì chúng chạy
-  assert.ok(traps[0].ran() && traps[1].ran());
-});
-
-test('16: repo tự khai chương trình mà git sẽ chạy: từ chối, không gì chạy', async t => {
-  const at = { 'trong .git/config': (s, k, v) => git(s.repo, 'config', k, v),
-    'qua include.path': (s, k, v) => { git(s.repo, 'config', '-f', path.join(s.repo, '.git', 'them'), k, v); git(s.repo, 'config', 'include.path', 'them'); },
-    'trong config.worktree': (s, k, v) => { git(s.repo, 'config', 'extensions.worktreeConfig', 'true'); git(s.repo, 'config', '--worktree', k, v); } };
-  for (const [where, write] of Object.entries(at)) for (const kind of ['filter.la.smudge', 'filter.la.clean', 'filter.la.process', 'hook.la.command'])
-    await t.test(`${kind} ${where}`, async () => {
-      const s = set({ files: ['a.txt', '.gitattributes'] }), x = trap(s.box, 'x');
-      put(s.repo, '.gitattributes', '* filter=la\n'); commit(s.repo);
-      write(s, kind, x.cmd); if (kind.startsWith('hook')) git(s.repo, 'config', 'hook.la.event', 'post-checkout');
-      put(s.repo, 'a.txt', 'dở'); // `git status` phải đọc nội dung, và bộ lọc `clean` chạy ở đó
-      await refuses(s, 'apart-program');
-      assert.ok(!x.ran());
-    });
-});
-
-test('16b: repo tải một phần: không tự tải tiếp, không chạy chương trình của remote', async () => {
-  const s = set(), part = path.join(s.box, 'mot-phan'), x = trap(s.box, 'uploadpack');
-  git(s.repo, 'config', 'uploadpack.allowFilter', 'true');
-  git(s.box, 'clone', '-q', '--no-checkout', '--filter=blob:none', 'file://' + (WIN ? '/' : '') + s.repo.replaceAll('\\', '/'), part);
-  git(part, 'config', 'remote.origin.uploadpack', x.cmd + ' #'); git(part, 'config', 'protocol.allow', 'always');
-  await refuses({ ...s, repo: real(part) }, 'apart-fail');
-  assert.ok(!x.ran());
-});
-
-test('17: bộ lọc trong cấu hình của người dùng (git-lfs) thì được', async t => {
-  const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig');
-  put(s.repo, '.gitattributes', '*.txt filter=lfs\n'); commit(s.repo);
-  t.after(() => fs.rmSync(file, { force: true }));
-  git(s.repo, 'config', '--global', 'filter.lfs.smudge', 'cat'); git(s.repo, 'config', '--global', 'filter.lfs.clean', 'cat');
-  assert.ok((await s.apart.create(s.repo, 'x')).cwd);
-});
-
 test('18: Windows, đường dẫn quá 260 ký tự', { skip: !WIN && 'giới hạn của Windows' }, async () => {
   const s = set();
   git(s.repo, 'config', 'core.longpaths', 'true');
@@ -171,10 +99,23 @@ test('18: Windows, đường dẫn quá 260 ký tự', { skip: !WIN && 'giới h
   await refuses(s, 'apart-long');
 });
 
-test('19: Windows, repo ở ổ mạng: từ chối trước khi hỏi tới máy đó', { skip: !WIN && 'ổ mạng của Windows' }, async () => {
-  const s = set(), at = Date.now();
-  await refuses(s, 'apart-remote', '\\\\192.0.2.1\\chia-se\\repo');
-  assert.ok(Date.now() - at < 5000);
+test('20b: daemon tắt giữa lúc chép file: git dừng ngay, bản đang tạo được gỡ, không nhận lần mới', async t => {
+  const s = set({ files: ['a.txt', '.gitattributes'] }), file = path.join(os.homedir(), '.gitconfig'), on = path.join(s.box, 'dang-chep').replaceAll('\\', '/');
+  t.after(() => fs.rmSync(file, { force: true }));
+  put(s.repo, '.gitattributes', '*.txt filter=cham\n'); commit(s.repo);
+  git(s.repo, 'config', '--global', 'filter.cham.smudge', `echo $$ > '${on}'; sleep 60; cat`);
+  const had = [refs(s.repo), trees(s.repo)], job = s.apart.create(s.repo, 'x');
+  for (let i = 0; i < 500 && !fs.existsSync(on); i++) await new Promise(r => setTimeout(r, 20));
+  assert.ok(fs.existsSync(on), 'đang chép');
+  const at = Date.now(); s.apart.stop();
+  assert.deepEqual(await job, { code: 'apart-fail' });
+  assert.ok(Date.now() - at < 4000, 'trong thời gian daemon chờ khi tắt');
+  assert.deepEqual([refs(s.repo), trees(s.repo)], had);
+  const left = fs.readdirSync(s.root); // Windows: `sleep` còn đứng trong thư mục đó nên chỉ dọn được bên trong
+  assert.deepEqual(WIN ? left.flatMap(d => fs.readdirSync(path.join(s.root, d))) : left, []);
+  if (!WIN) assert.throws(() => process.kill(Number(fs.readFileSync(on, 'utf8')), 0), { code: 'ESRCH' });
+  assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' });
+  assert.deepEqual([refs(s.repo), trees(s.repo)], had);
 });
 
 test('20: quá giờ: git dừng hẳn, không để lại gì', async t => {
@@ -195,30 +136,12 @@ test('21: tên repo có dấu cách, chữ tiếng Việt, dấu nháy', async (
   assert.ok(fs.existsSync(path.join(a.cwd, 'đọc tôi.txt')));
 });
 
-test('22: biến GIT_* có sẵn không ảnh hưởng', async () => {
-  const s = set(), other = set({ name: 'khac' }), x = trap(s.box, 'env');
-  const env = { ...process.env, GIT_DIR: path.join(other.repo, '.git'), GIT_INDEX_FILE: path.join(s.box, 'idx'), GIT_WORK_TREE: other.repo, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: s.box, GIT_SSH_COMMAND: x.cmd };
-  const a = await createApart({ home: s.home, env }).create(s.repo, 'x');
-  assert.equal(a.from, s.repo);
-  assert.ok(refs(s.repo).includes(a.branch) && !refs(other.repo).includes('deskpocket') && !fs.existsSync(path.join(s.box, 'idx')));
-});
-
 test('23: ~/.deskpocket-wt là symlink (junction)', async () => {
   const s = set(), to = tmp();
   fs.symlinkSync(to, s.root, 'junction');
   await refuses(s, 'apart-fail');
   assert.deepEqual(fs.readdirSync(to), []);
 });
-
-test('24: Windows, git.exe đặt sẵn trong repo không chạy', { skip: !WIN && 'cách Windows tìm chương trình' }, async () => {
-  const s = set(), sys = path.join(process.env.SystemRoot, 'System32');
-  for (const n of ['git.exe', 'sh.exe']) fs.copyFileSync(path.join(sys, 'where.exe'), path.join(s.repo, n)); // chạy nhầm thì `--version` không ra số bản
-  commit(s.repo);
-  assert.ok((await s.apart.create(s.repo, 'x')).cwd);
-  assert.ok((await createApart({ home: s.home, env: { ...process.env, Path: '.;' + (process.env.Path ?? process.env.PATH) } }).create(s.repo, 'x')).cwd, 'kể cả khi PATH có `.`');
-});
-
-test('core.worktree của repo chỉ đi nơi khác thì từ chối', async () => { const s = set(); git(s.repo, 'config', 'core.worktree', s.box); const had = refs(s.repo); assert.deepEqual(await s.apart.create(s.repo, 'x'), { code: 'apart-fail' }); assert.equal(refs(s.repo), had); });
 
 test('submodule, repo bare có worktree: tạo được', async () => {
   const s = set(), lib = set({ name: 'lib' });
