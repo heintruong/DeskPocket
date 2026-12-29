@@ -130,6 +130,16 @@ test('luật cấm của dự án: chỉ lấy `permissions.deny`', t => {
   const lạ = tmp(t); fs.symlinkSync(J(home, '.claude'), J(lạ, '.claude'), 'junction'); for (const u of [null, J(home, '.claude')]) assert.deepEqual(denyOf(lạ, u), { managed: [], settings: [], code: 'deny-unread' }, 'symlink ra ngoài thư mục làm việc: không đọc');
 });
 
+test('luật cấm ở bản riêng: lấy của cả thư mục gốc, vì file chưa commit không theo sang; luật neo thì chặn ở cả hai chỗ', t => {
+  const d = tmp(t), goc = J(d, 'goc'), rieng = J(d, 'rieng'), at = (x, deny) => put(J(x, '.claude/settings.json'), JSON.stringify({ permissions: { deny } })), abs = (x, r) => anchored(r, x); fs.mkdirSync(rieng);
+  at(goc, ['Read(/kin/**)', 'WebFetch']); assert.deepEqual(denyOf(rieng), { managed: [], settings: [], code: null });
+  assert.deepEqual(denyOf(rieng, null, goc), { managed: ['Read(/kin/**)', 'WebFetch'], settings: [abs(rieng, 'Read(/kin/**)'), 'WebFetch', abs(goc, 'Read(/kin/**)')], code: null });
+  at(rieng, ['WebFetch', 'Bash(x)']); assert.deepEqual(denyOf(rieng, null, goc).managed, ['WebFetch', 'Bash(x)', 'Read(/kin/**)']);
+  put(J(goc, '.claude/settings.json'), '{hỏng'); assert.deepEqual([denyOf(rieng, null, goc).managed, denyOf(rieng, null, goc).code], [['WebFetch', 'Bash(x)'], 'deny-unread'], 'một file hỏng: giữ luật của file kia và nói ra');
+  fs.rmSync(goc, { recursive: true }); assert.deepEqual([denyOf(rieng, null, goc).managed, denyOf(rieng, null, goc).code], [['WebFetch', 'Bash(x)'], null], 'thư mục gốc không còn');
+  at(goc, Array.from({ length: MAX_RULES }, (_, i) => 'T' + i)); assert.equal(denyOf(rieng, null, goc).code, 'deny-big', 'trần tính chung');
+});
+
 test('luật neo ở thư mục làm việc viết lại thành đường dẫn tuyệt đối, chỉ cho công cụ file', () => {
   const a = (r, cwd = '/a/b', win = false) => anchored(r, cwd, win);
   assert.equal(a('Read(/src/**)'), 'Read(//a/b/src/**)'); assert.equal(a('Edit( /x)'), 'Edit( //a/b/x)'); assert.equal(a('Read(/x)', '/'), 'Read(//x)');

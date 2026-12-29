@@ -1760,12 +1760,14 @@ test('bản riêng (25, 26, 31, 35): sửa được ngay khi thư mục chính �
   assert.equal(calls[2].options.cwd, root.folder);
   assert.deepEqual(s.folders(), [w.repo]);
   // `/clear` ở card đó: câu mới vẫn ở bản riêng ấy, chờ nhau, không tạo bản thứ hai; session mới nên được dặn lại
+  fs.mkdirSync(path.join(w.repo, '.claude'), { recursive: true }); fs.writeFileSync(path.join(w.repo, '.claude', 'settings.json'), '{"permissions":{"deny":["WebFetch"]}}'); // chưa commit nên bản riêng không có
   assert.deepEqual(await s.ask({ text: 'hỏi mới', cfg: { ...cfg, folder: root.folder } }), { ok: true });
   const next = out.findLast(m => m.t === 'root');
   assert.deepEqual([next.folder, next.data.apart, fs.readdirSync(w.root).length, s.folders()], [root.folder, { ...at, dirty: 0 }, 1, [w.repo]]);
   await until(() => waits(next.id), 'card mới chờ');
   gates.con(); await until(() => gates['hỏi mới'], 'card mới chạy');
   assert.deepEqual([calls[3].options.cwd, calls[3].options.resume, calls[3].text.startsWith('<workspace>')], [root.folder, undefined, true]);
+  assert.deepEqual([calls[1], calls[3]].map(c => c.options.settings.permissions.deny.includes('WebFetch')), [false, true], 'luật cấm của thư mục gốc theo sang');
   gates['hỏi mới']();
   // lệnh chỉ được Claude Code nhận ra ở đầu tin, nên lời dặn đứng sau
   assert.deepEqual(await s.ask({ text: '/review nhanh', cfg: { ...cfg, folder: root.folder } }), { ok: true });

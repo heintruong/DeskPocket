@@ -341,6 +341,7 @@ Bộ đo: Claude Code thật đi kèm SDK (2.1.355), API giả, thư mục nhà 
 | 11 | `deny: ["*"]` | Áp dụng đúng như viết: Claude chỉ còn trả lời bằng chữ |
 | 12 | Luật mới thêm khi card đang chạy | Có tác dụng từ lần khởi động tiến trình kế tiếp |
 | 13 | Card "Không thư mục" | Không đọc file nào |
+| 14 | Card ở bản riêng (git worktree), `settings.json` của thư mục gốc chưa commit | Lấy luật của cả hai thư mục; luật neo thì chặn ở cả hai chỗ |
 
 #### Lớp bảo mật bị đụng
 

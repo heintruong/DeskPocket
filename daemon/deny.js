@@ -23,23 +23,32 @@ export function anchored(rule, cwd, win = WIN) {
 }
 
 /**
+ * `permissions.deny` trong `.claude/settings.json` của `dir`; `null` là có file mà không đọc được. Bỏ mục không phải chuỗi, và luật bắt đầu bằng `!` (gỡ bớt luật đứng trước nó).
+ * `dir` là thư mục nhà thì file đó là của người dùng, không phải của dự án: không đọc, dù card ở tab nào. @param {string} dir @param {string|null} user @returns {string[]|null}
+ */
+function read(dir, user) {
+  const file = path.join(dir, '.claude', 'settings.json');
+  try { fs.lstatSync(file); } catch (e) { return ['ENOENT', 'ENOTDIR'].includes(/** @type {any} */ (e).code) ? [] : null; }
+  try {
+    if (!inside(file, dir)) return null;
+    if ([os.homedir(), ...(user ? [path.dirname(user)] : [])].some((h) => under(dir, h) && under(h, dir))) return [];
+    const s = fs.statSync(file);
+    if (!s.isFile() || s.size > MAX_FILE) return null;
+    const list = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, ''))?.permissions?.deny;
+    return Array.isArray(list) ? list.filter((r) => typeof r === 'string' && r.trim() && !/^[^(]*\(\s*!/.test(r)) : [];
+  } catch { return null; }
+}
+
+/**
  * Luật cấm của dự án ở `cwd`. `managed`, `settings`: cho hai chỗ đặt luật (`optionsFor`). `code`: `deny-big` là quá trần, lượt không được chạy, vì bỏ bớt luật là âm thầm
  * nới; `deny-unread` là có file mà không đọc được, lượt vẫn chạy và card nói ra, như Claude Code cũng bỏ qua file hỏng.
- * Bỏ mục không phải chuỗi, và luật bắt đầu bằng `!` (gỡ bớt luật đứng trước nó). @param {string} cwd @param {string|null} [user] thư mục cấu hình của tab. Thư mục làm việc là
- * thư mục nhà thì `.claude/settings.json` ở đó là của người dùng, không phải của dự án: không đọc, dù card ở tab nào @returns {{managed: string[], settings: string[], code: 'deny-big'|'deny-unread'|null}}
+ * `from`: thư mục gốc của một bản riêng. File cấu hình chưa commit, hay bị `.gitignore`, thì không có ở bản riêng, nên lấy luật của cả hai chỗ và neo luật vào cả hai chỗ.
+ * @param {string} cwd @param {string|null} [user] thư mục cấu hình của tab @param {string|null} [from]
+ * @returns {{managed: string[], settings: string[], code: 'deny-big'|'deny-unread'|null}}
  */
-export function denyOf(cwd, user = null) {
-  const file = path.join(cwd, '.claude', 'settings.json'), none = { managed: [], settings: [], code: null }, unread = /** @type {const} */ ({ ...none, code: 'deny-unread' });
-  try { fs.lstatSync(file); } catch (e) { return ['ENOENT', 'ENOTDIR'].includes(/** @type {any} */ (e).code) ? none : unread; }
-  /** @type {any} */ let list;
-  try {
-    if (!inside(file, cwd)) return unread;
-    if ([os.homedir(), ...(user ? [path.dirname(user)] : [])].some((h) => under(cwd, h) && under(h, cwd))) return none;
-    const s = fs.statSync(file);
-    if (!s.isFile() || s.size > MAX_FILE) return unread;
-    list = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\ufeff/, ''))?.permissions?.deny;
-  } catch { return unread; }
-  if (!Array.isArray(list)) return none;
-  const managed = [...new Set(list.filter((r) => typeof r === 'string' && r.trim() && !/^[^(]*\(\s*!/.test(r)))], settings = managed.map((r) => anchored(r, cwd));
-  return managed.length > MAX_RULES || settings.reduce((n, r) => n + cost(r), 0) > MAX_CHARS ? { ...none, code: 'deny-big' } : { managed, settings, code: null };
+export function denyOf(cwd, user = null, from = null) {
+  const dirs = from ? [cwd, from] : [cwd], lists = dirs.map((d) => read(d, user));
+  const managed = [...new Set(lists.flatMap((l) => l ?? []))], settings = [...new Set(dirs.flatMap((d) => managed.map((r) => anchored(r, d))))];
+  if (managed.length > MAX_RULES || settings.reduce((n, r) => n + cost(r), 0) > MAX_CHARS) return { managed: [], settings: [], code: 'deny-big' };
+  return { managed, settings, code: lists.includes(null) ? 'deny-unread' : null };
 }
