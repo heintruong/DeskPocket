@@ -1,8 +1,17 @@
 #!/usr/bin/env node
 // Checks the list of turns on a card (src/turns.js): node scripts/turns-test.mjs
 import assert from 'node:assert/strict';
-import { rejoin, enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
+import { rejoin, rewinds, ownCommand, enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
 
+// /rewind: mới nhất trước; nhánh mọc từ lượt ngay trước câu được chọn; câu đầu là cuộc trò chuyện mới, trừ khi trước nó còn chuyện nằm ngoài card
+{ const T = [{ id: '1', text: 'a', atts: [] }, { id: '2', text: '/compact', atts: [] }, { id: '3', text: 'c', atts: [{}] }], ids = c => rewinds(c).map(t => [t.id, t.after]);
+  assert.deepEqual(ids({ turns: T }), [['3', '2'], ['2', '1'], ['1', null]]);
+  for (const x of [{ summary: 'câu trả lời cuối' }, { trimmed: true }]) assert.deepEqual(ids({ turns: T, ...x }).at(-1), ['1', null]); // lượt nào xong cũng ghi `summary`; cắt lịch sử thì các câu hỏi vẫn còn đủ
+  assert.equal(rewinds({ turns: T })[0].files, 1);
+  for (const x of [{ parent: 'd1' }, { meta: 'Nhánh từ: x' }, { ref: 'X-1' }]) assert.deepEqual(ids({ turns: T, ...x }), [['3', '2'], ['2', '1']], JSON.stringify(x));
+  assert.deepEqual([ids({ turns: [] }), ids({ turns: [{ id: '1', text: '', atts: [] }] }), ids({ turns: T.slice(0, 1), parent: 'd1' })], [[], [], []]); }
+for (const [t, want] of [['/clear', ['clear', '']], ['/clear  câu mới\ndòng hai', ['clear', 'câu mới\ndòng hai']], ['/new x', ['clear', 'x']], ['/reset', ['clear', '']], ['/Clear', ['clear', '']], ['/rewind 2', ['rewind', '2']],
+  ['/clearly', null], ['/newfile x', null], ['nói về /clear', null], ['/compact', null], ['', null], [undefined, null]]) assert.deepEqual(ownCommand(t), want, t);
 // câu trả về ô gõ: `/compact` xuống cuối, không thì gửi lại cả khối là một lệnh nén và câu hỏi thật thành lời dặn
 assert.equal(rejoin(['/compact giữ mã', 'sửa lỗi', '', undefined, 'đang gõ']), 'sửa lỗi\nđang gõ\n/compact giữ mã');
 assert.equal(rejoin(['/compact giữ mã', '']), '/compact giữ mã');

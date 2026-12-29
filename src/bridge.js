@@ -37,7 +37,7 @@ let accts = null;          // tài khoản (mỗi tài khoản một tab, một 
 const limits = new Map();  // id tài khoản → giới hạn dùng Claude daemon báo gần nhất
 const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó, mới nhất trước (daemon chỉ gửi lại danh sách khi tài khoản đổi)
 const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
-const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
+const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → {atts, cfg}: file đính kèm và cấu hình của nó. Lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
 const locked = new WeakMap(); // card chỉ để xem → vì sao
@@ -249,7 +249,7 @@ const ON = {
     if (m.note && m.note !== boxRead.get(m.acct)) { boxNotes.set(m.acct, m.note); tell(); }
     for (const [id, on] of coming) if (on === m.acct && !m.list.some(x => x.id === id)) { coming.delete(id); const c = byId.get(id); if (c && desk.alive(c)) desk.returned(c); } // mục đã rời kho: cả nhánh đã tới trước tin này
   },
-  root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id }, m.acct), d); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
+  root(m) { const d = cleanPatch(m.data), cfg = asked.get(m.msg)?.cfg; born(m.id, desk?.root({ ...d, id: m.id, ...(cfg && { cfg }) }, m.acct), d); }, // `cfg`: cái đã gửi cùng câu, có thể khác mặc định của bàn (`/clear`). Card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
   child(m) { const p = byId.get(m.parent), d = cleanPatch(m.data); if (p) born(m.id, desk.child(p, { ...d, id: m.id }), d); },
   update(m) {
     const p = cleanPatch(m.patch);
@@ -263,7 +263,7 @@ const ON = {
       checked.add(c.desk); post({ t: 'acct-check', acct: c.desk }).catch(() => {});
     }
   },
-  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text, atts: asked.get(m.id) }); asked.delete(m.id); },
+  turn(m) { const c = byId.get(m.card); if (c) desk.turn(c, { id: m.id, text: m.text, atts: asked.get(m.id)?.atts }); asked.delete(m.id); },
   unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
@@ -320,7 +320,7 @@ export const backend = {
   async ask(text, d, cfg, on, atts = []) {
     desk = d;
     const msg = crypto.randomUUID();
-    asked.set(msg, atts); // `turn` có thể tới trước khi POST trả lời
+    asked.set(msg, { atts, cfg }); // `turn` có thể tới trước khi POST trả lời
     await post({ t: 'ask', acct: on, text, cfg, msg, atts: ids(atts) }).catch(e => { asked.delete(msg); throw e; });
     if (cfg.folder) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
   },

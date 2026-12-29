@@ -260,12 +260,12 @@ export const backend = {
   async ask(text, desk, cfg, on, atts) {
     if (/^bàn có khung/i.test(text)) return guideDesk(desk, on);
     if (/^mở lại app/i.test(text)) { // two pieces of work as they come back after the app was closed on them
-      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working' }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
+      const cut = ['dọn lại dự án trước khi ra bản mới', 'dựng mockup trang giới thiệu'].map(t => { const c = desk.root({ type: 'work', title: short(t), status: 'working', cfg }, on); say(c, { id: crypto.randomUUID(), text: t, cfg, atts: [] }, desk); return c; });
       await sleep(1500);
       for (const c of cut) if (running.has(c)) { this.stop(c, desk); desk.update(c, { halted: true }); }
       return;
     }
-    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…' }, on);
+    const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…', cfg }, on);
     say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
   },
   async prompt(card, text, desk, cfg, id, atts) {

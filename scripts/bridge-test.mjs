@@ -59,6 +59,11 @@ got('child', { id: 'd2', parent: 'd1', data: { type: 'work', status: 'todo', met
 const [root, r] = live;
 assert.deepEqual([root.type, r.cfg, root.desk], ['work', undefined, 'claude'], 'trường ngoài CARD_FIELDS bị bỏ');
 
+// card mới giữ cấu hình đã gửi cùng câu, không lấy mặc định của bàn: nếu không, câu thứ hai có thể chạy ở chế độ quyền khác
+{ const cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder: null }; await backend.ask('hỏi', desk, cfg, 'claude');
+  got('root', { acct: 'claude', id: 'd90', msg: sent.at(-1).msg, data: { type: 'work', status: 'working', cfg: 'lạ' } });
+  const c = [...live].at(-1); assert.deepEqual([c.id, c.cfg], ['d90', cfg]); live.delete(c); }
+
 // lượt: `turn` tới đúng card; `unsent` trả câu chưa đọc về đúng card
 got('turn', { card: 'd2', id: 'u1', text: 'câu' }); got('turn', { card: 'lạ', id: 'u2', text: 'x' });
 assert.deepEqual(calls.filter(c => c[0] === 'turn'), [['turn', r, { id: 'u1', text: 'câu', atts: undefined }]]);

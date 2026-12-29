@@ -1211,7 +1211,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (r.cwd) { used.delete(r.cwd); used.add(r.cwd); } // dùng lại thì về cuối: mới nhất
       try { orBack(list, () => {
         const e = add({ cwd, folder: !!r.cwd, box, ids: new Set([msg]), title: short(text) });
-        emit({ t: 'root', id: e.id, data: { type: 'work', title: short(text), status: 'working', busy: THINK } });
+        emit({ t: 'root', id: e.id, msg, data: { type: 'work', title: short(text), status: 'working', busy: THINK } });
         run(e, [{ id: msg, text, cfg, atts: list }]);
       }); } catch (err) { blobs.unbox(box); throw err; } // file đã về kho, thư mục của card thì không ai dùng nữa
       return OK;

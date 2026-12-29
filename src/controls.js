@@ -44,7 +44,7 @@ function show(menu, anchor, below = true) {
   if (!menu.isConnected) document.body.append(menu); // re-appending would replay the menu's entrance animation
   const r = anchor.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
   const x = Math.max(8, Math.min(r.left, innerWidth - w - 8));
-  const y = below && r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(8, r.top - 6 - h);
+  const y = Math.max(8, Math.min(below && r.bottom + 6 + h < innerHeight ? r.bottom + 6 : r.top - 6 - h, innerHeight - h - 8)); // in sight even when the anchor is not
   menu.style.left = x + 'px'; menu.style.top = y + 'px';
 }
 

@@ -77,3 +77,15 @@ export function claim(c, card) {
   if (row) Object.assign(row, { card: card.id, asked: false });
   return !!row;
 }
+
+// `/rewind`: the questions of this card you can go back to before, newest first. `after`: the turn to branch from; null: nothing came
+// before it, so asking it again is a new conversation. The first question of a branch is not here: what Claude knew
+// before it is not in this card.
+// ponytail: a card made from a row without a `ref`, opened again without the card it came from, passes for a first card (its `summary` tells
+// nothing: every turn writes one). Asking again then leaves the work of that row out; the daemon would have to say where the card came from
+export const rewinds = c => (c.turns ?? []).map((t, i, l) => ({ id: t.id, text: t.text, files: t.atts.length, after: l[i - 1]?.id ?? null }))
+  .filter(t => t.after || t.text && !(c.parent || c.meta || c.ref)).reverse();
+
+// `/clear` and `/rewind` are the desk's own and never reach Claude Code, whatever follows them: → ['clear' | 'rewind', the text after it] or null.
+// `/reset` and `/new` are other names of `/clear` there; one that got through would empty the session under a card that still shows its turns
+export const ownCommand = text => { const m = /^\/(clear|reset|new|rewind)(?:\s+([\s\S]*))?$/i.exec(text ?? ''); return m && [m[1].toLowerCase() === 'rewind' ? 'rewind' : 'clear', m[2] ?? '']; };

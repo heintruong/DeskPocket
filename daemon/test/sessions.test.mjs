@@ -98,7 +98,7 @@ function chat(script = {}, extra = {}) {
   const over = (card, id) => { const i = out.findLastIndex(m => m.t === 'turn' && m.card === card && m.id === id); return i >= 0 && out.slice(i).some(m => m.t === 'update' && m.card === card && ['done', 'error'].includes(m.patch.status)); };
   const sent = k => { const { resume, forkSession, resumeSessionAt } = calls[k].options; return [calls[k].text, resume, forkSession, resumeSessionAt]; };
   const post = async (card, text) => { const msg = randomUUID(); assert.deepEqual(await s.prompt({ card, text, cfg: CFG, msg }), { ok: true }); return msg; };
-  const ask = async text => { const msg = randomUUID(); assert.deepEqual(await s.ask({ text, cfg: CFG, msg }), { ok: true }); return [out.filter(m => m.t === 'root').at(-1).id, msg]; };
+  const ask = async text => { const msg = randomUUID(); assert.deepEqual(await s.ask({ text, cfg: CFG, msg }), { ok: true }); const r = out.filter(m => m.t === 'root').at(-1); assert.equal(r.msg, msg, 'trang nhận ra câu đã mở card'); return [r.id, msg]; };
   const taken = async (k, f) => { const v = await f(); await until(() => calls.length > k && calls[k].text, 'Claude nhận câu'); await some(); return v; };
   return { ...r, sent, post,
     ask: async text => { const [id, msg] = await ask(text); await until(() => over(id, msg), 'xong ' + text); return id; },

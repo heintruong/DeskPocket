@@ -1,6 +1,6 @@
 # Lấp khoảng trống so với Claude Code
 
-**Trạng thái:** mục L4 trong [CAI-THIEN.md](../CAI-THIEN.md). Giai đoạn 1 được duyệt ngày 29/12: phiên điều phối duyệt theo quyền chủ dự án giao ("plan bạn thấy ổn thì triển khai"); đã code trên nhánh `worktree-l4-tuong-duong-claude-code`, chờ gộp, xem [Kết quả giai đoạn 1](#kết-quả-giai-đoạn-1-2912). Câu 2 đến 6 được chủ dự án duyệt cùng ngày, lời do phiên điều phối chuyển: "Duyệt theo khuyến nghị. L2 và L4 theo khuyến nghị". Giai đoạn 2 làm sau khi giai đoạn 1 được review. Giai đoạn 3a phải đo thêm và viết bảng ca, phiên điều phối đọc rồi mới code. Giai đoạn 3b không làm.
+**Trạng thái:** mục L4 trong [CAI-THIEN.md](../CAI-THIEN.md). Giai đoạn 1 được duyệt ngày 29/12: phiên điều phối duyệt theo quyền chủ dự án giao ("plan bạn thấy ổn thì triển khai"); đã code trên nhánh `worktree-l4-tuong-duong-claude-code`, chờ gộp, xem [Kết quả giai đoạn 1](#kết-quả-giai-đoạn-1-2912). Câu 2 đến 6 được chủ dự án duyệt cùng ngày, lời do phiên điều phối chuyển: "Duyệt theo khuyến nghị. L2 và L4 theo khuyến nghị". Giai đoạn 2 đã code trên cùng nhánh, chờ review, xem [Kết quả giai đoạn 2](#kết-quả-giai-đoạn-2-2912). Giai đoạn 3a phải đo thêm và viết bảng ca, phiên điều phối đọc rồi mới code. Giai đoạn 3b không làm.
 
 ## Câu hỏi cho chủ dự án
 
@@ -209,7 +209,25 @@ Với A, cấu hình lấy từ card chỉ dùng cho câu đó, không đổi m�
 - C nên là một plan riêng sau A. Nó cần xem trước danh sách file, cảnh báo file đã đổi từ lúc đó, và giữ khóa thư mục khi ghi.
 - `/clear` và `/rewind` gõ kèm chữ hiện vẫn lọt tới Claude Code. Giai đoạn này chặn ở giao diện như `/compact`.
 
-Giai đoạn 2 theo A và A không đụng logic thuần hay daemon nên không có bảng đầu vào. Chọn khác thì viết thêm phần daemon và bảng trước khi code.
+Giai đoạn 2 theo A và A không cần luật mới ở daemon. Phần logic thuần nằm trong `src/turns.js`: `ownCommand` nhận ra hai lệnh (các ca ở `scripts/turns-test.mjs`), `rewinds` chọn câu nào quay lại được và rẽ nhánh từ lượt nào. Bảng của `rewinds`:
+
+| # | Card | Danh sách, mới nhất trước (câu → rẽ từ) |
+|---|---|---|
+| 1 | Card gốc, ba lượt 1, 2, 3 | 3 → 2; 2 → 1; 1 → cuộc trò chuyện mới |
+| 2 | Lượt 3 có file đính kèm | Như ca 1, kèm số file để nhắc thêm lại |
+| 3 | Như ca 1 nhưng là nhánh, hoặc tách từ một việc | 3 → 2; 2 → 1. Không có câu 1: phần Claude biết trước nó nằm ngoài card |
+| 4 | Chưa có lượt nào | Rỗng |
+| 5 | Một lượt, không có chữ (card việc bấm "Bắt đầu") | Rỗng |
+
+### Kết quả giai đoạn 2 (29/12)
+
+- **Gần như chỉ sửa giao diện.** Daemon chỉ thêm `msg` vào tin `root`, để card mới giữ đúng cấu hình đã gửi cùng câu. Trước đó card lấy mặc định của bàn, nên câu thứ hai trong card có thể chạy ở chế độ quyền rộng hơn (review độc lập bắt được). `/clear` dùng lại ô "Hỏi Claude", `/rewind` dùng lại "Rẽ nhánh từ đây". Không dùng `rewindFiles`.
+- Cấu hình lấy từ card đi theo lần mở ô soạn đó (`cbox.cfg`, hàm `asked` trong `src/app.js`), không ghi vào Cài đặt; bị từ chối gửi thì ô mở lại vẫn còn cấu hình ấy.
+- Gõ tay kèm chữ thì `/clear <câu>` để sẵn câu trong ô soạn; `/rewind <chữ>` mở danh sách, chữ còn nguyên trong ô gõ. Cả hai không tới Claude Code. `/reset` và `/new` cũng bị chặn vì SDK ghi đó là tên khác của `/clear`; tên khác của `/rewind` thì không, vì lệnh đó qua SDK chỉ báo không dùng được.
+- **Đã thử trên mock:** card chế độ riêng, đổi chế độ trong ô soạn, mở lại ô soạn thường, câu giữa, câu đầu, card nhánh, khung mở rộng, chọn bằng phím thật, sáng và tối.
+- **Đã thử với Haiku thật** (macOS): bảo nhớ mã A, B, C ở ba câu rồi `/rewind` tới câu B: nhánh chỉ kể mã A, card cũ còn đủ ba câu. `/clear` rồi hỏi "đã bảo nhớ mã nào chưa": "Chưa". Lần thử này cũng bắt được một lỗi mà mock không có (danh sách thiếu câu đầu vì xét nhầm `summary`), đã sửa và có ca test.
+- **Còn sót, biết trước:** card tách từ một dòng không có mã (`ref`), được mở lại từ "Đã đóng" mà không có card nguồn, thì câu đầu của nó vẫn được mời quay lại; câu hỏi mới khi đó thiếu nội dung việc của dòng ấy. Chữ của câu và card cũ không mất.
+- **Chưa thử:** màn hình chạm, trình đọc màn hình, giao diện trên Windows (bộ test đã chạy ở đó).
 
 ## Giai đoạn 3: hook, plugin và `settings.json`
 
