@@ -18,7 +18,7 @@ import { last, enqueue, claim, resumable, rejoin, rewinds, ownCommand } from './
 import { apply as record, readCard, worth } from './record.js';
 import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
-import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu } from './controls.js';
+import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
@@ -685,7 +685,7 @@ function askLike(c,text){
 }
 // `/rewind`: pick a question; a new card goes on from just before it, with that question to change or send again
 function rewindMenu(c,anchor){
- const l=rewinds(c);if(!l.length)return toast(c.turns.length?'Đây là câu đầu của nhánh. Muốn làm lại thì rẽ nhánh từ card nguồn':'Card này chưa có câu nào để quay lại');
+ const l=rewinds(c);if(!l.length)return toast(c.origin&&c.trimmed?'Phần trước câu này không theo sang card nên không quay lại được':c.turns.length?'Đây là câu đầu của nhánh. Muốn làm lại thì rẽ nhánh từ card nguồn':'Card này chưa có câu nào để quay lại');
  pickMenu(anchor,'Quay lại trước câu',l.map(t=>({id:t.id,name:t.text.replace(/\s+/g,' ').slice(0,60)||'Bắt đầu',note:t.after?'':'cuộc trò chuyện mới'})),undefined,async id=>{
   const t=l.find(t=>t.id===id);if(!t.after)askLike(c,t.text);else{closeModal();if(!await branch(c,t.after,t.text))return}
   toast(`Card cũ và file trên đĩa giữ nguyên${t.files?'. File đính kèm của câu đó cần thêm lại':''}`);
@@ -709,6 +709,11 @@ ctext.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isCompo
 $('#csend').onclick=submitComposer;$('#csend').innerHTML=I.send;
 $('#ccfg').onclick=e=>cfgMenu(e.currentTarget,asked(),setAsked);
 $('#cfold').onclick=()=>pickFolder();
+// a session of the terminal: a card split off from it lands on the desk, nothing runs by itself
+$('#cterm').hidden=!backend.terminal;$('#cterm').innerHTML=I.term+'Tiếp một phiên ở terminal…';
+$('#cterm').onclick=e=>{const b=e.currentTarget,on=cur;if(offline())return;
+ termMenu(b,()=>backend.terminal.list(on),async id=>{if(offline())return;b.disabled=true;
+  try{await backend.terminal.open(on,id,{...settings.claude,folder:null},desk);if(!ctext.value.trim()&&!cbox.atts.length)closeComposer()}catch(e){if(conn.connected!==false)toast(e.message)}finally{b.disabled=false}})};
 $('#cclip').innerHTML=I.clip;$('#cclip').onclick=()=>pickFiles(null);
 $('#cfile').onchange=e=>{const fs=[...e.target.files];e.target.value='';if(!clipTo||alive(clipTo))addFiles(clipTo,fs)};
 $('#catt').onclick=e=>{const b=e.target.closest('[data-act=unatt]');if(b){cbox.atts=cbox.atts.filter((_,i)=>i!==+b.dataset.i);syncComposer()}};

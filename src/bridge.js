@@ -17,6 +17,9 @@ const CODES = {
   'closed-shut': 'Không ghi được file Đã đóng nên chưa cất card này. Card vẫn ở trên bàn.',
   'closed-big': 'Nhánh này quá lớn nên không cất một lần được. Hãy đóng từng card con trước.',
   'closed-stuck': 'Không lưu được một card của nhánh này nên chưa cất. Card vẫn ở trên bàn.',
+  'term-gone': 'Phiên này không còn ở terminal nữa.',
+  'term-empty': 'Phiên này chưa có câu nào làm xong nên chưa đưa lên bàn được. Hãy thử lại khi Claude ở terminal trả lời xong.',
+  'term-fail': 'Không đọc được phiên ở terminal. Hãy thử lại.',
   'made-none': 'Card này không còn giữ file đó nữa.',
   'made-gone': 'File không còn ở chỗ cũ.',
   'made-open': 'Máy không mở được trình quản lý file.',
@@ -47,6 +50,7 @@ const flying = new Map();  // id tài khoản → bố cục đang gửi
 const read = new Map();    // id tài khoản → mã về bản lưu mà người dùng đã bấm "Đã hiểu"
 const shut = new Map();    // id tài khoản → kho "Đã đóng" của bàn đó, như daemon báo
 const coming = new Map();  // mục đang nhờ mở lại ở trang này → bàn của nó: nhánh về đủ thì đưa vào tầm nhìn
+const landing = new Set(); // card đưa lên từ terminal mà `restore` tới sau `ok`: về thì đưa vào tầm nhìn
 const boxNotes = new Map(), boxRead = new Map(); // như `notes`, `read`, cho file kho "Đã đóng"
 const notes = new Map();   // id tài khoản → mã về bản lưu mà người dùng cần biết (src/desks.js, `notice`)
 
@@ -72,7 +76,7 @@ function setAccounts(list) {
 
 function lost(note, action = null, error = CUT, silent = false) { // silent: người dùng tự gây ra, không cần báo
   const cards = [...byId.values()], had = st.connected;
-  byId = new Map(); idOf = new WeakMap(); lists.clear(); asked.clear(); // daemon bỏ mọi card khi đứt kết nối
+  byId = new Map(); idOf = new WeakMap(); lists.clear(); asked.clear(); landing.clear(); // daemon bỏ mọi card khi đứt kết nối
   // danh sách tài khoản thì giữ: tab và mức dùng vẫn hiện
   for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
   adding.clear();
@@ -242,6 +246,7 @@ const ON = {
     if (!c) return console.warn(`[bridge] không dựng lại được card ${m.id}`);
     byId.set(c.id, c); idOf.set(c, c.id); if (why) locked.set(c, why); last.set(c, c.status);
     for (const t of c.turns ?? []) for (const s of t.shots ?? []) if (s.id && !s.thumb) small(c, s.id); // trang đóng trước khi làm xong bản nhỏ
+    if (landing.delete(m.id)) desk.returned(c);
   },
   closed(m) {
     shut.set(m.acct, m.list); onClosed(m.acct, m.list, m.note ?? null);
@@ -353,6 +358,14 @@ export const backend = {
     reopen(on, item) { coming.set(item, on); return post({ t: 'reopen', acct: on, item }).catch(e => { coming.delete(item); throw e; }); },
     forget: (on, item) => post({ t: 'forget', acct: on, item }), // `item` null: dọn hết
     texts: on => post({ t: 'closed-texts', acct: on }).then(m => m.list ?? []), // chữ để tìm: [{id, texts}]
+  },
+  /** Phiên Claude Code ở terminal của tab: chọn một phiên thì một card tách ra từ nó lên bàn, terminal dùng tiếp được. */
+  terminal: {
+    list: async on => (await post({ t: 'term-list', acct: on })).list ?? [], // [{id, name, folder, at, status}], mới nhất trước; `status` có: phiên đang mở
+    async open(on, session, cfg) {
+      const { id } = await post({ t: 'term-open', acct: on, session, cfg }), c = byId.get(id);
+      if (c) desk.returned(c); else landing.add(id);
+    },
   },
   /** Thư mục con của `folder` (null: thư mục nhà) → {path, home, list}. */
   async browse(folder = null) {

@@ -21,6 +21,10 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   upd(c, { status: 'working' }); apply(c, { t: 'turn', id: 'a', text: 'câu a' });
   assert.deepEqual([c.turns.length, last(c).state, last(c).logs, last(c).error], [1, 'running', [], null]);
 }
+{ // card tách từ terminal: dấu ấy ở lại qua mọi lần lưu; giá trị lạ thì bỏ card như mọi trường sai kiểu
+  assert.deepEqual(['terminal', 'terminal-open', 'terminal-busy'].map(from => again(asked({ origin: { from, turn: 'a' } })).origin.from), ['terminal', 'terminal-open', 'terminal-busy']);
+  assert.equal(readCard({ ...json(pack(asked())), origin: { from: 'lạ', turn: 'a' } }), null); assert.equal(again(asked()).origin, undefined);
+}
 { // `done` kèm body: xong, body thay chữ đang chạy; không body: đã dừng
   const c = asked(); apply(c, { t: 'stream', text: 'đang chạy' }); upd(c, { status: 'done', body: 'cả câu', summary: 's', busy: null });
   assert.deepEqual([c.status, last(c).state, last(c).body, last(c).stream, c.summary, 'body' in c], ['done', 'done', 'cả câu', '', 's', false]);

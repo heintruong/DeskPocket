@@ -7,8 +7,8 @@ import { rejoin, rewinds, ownCommand, enqueue, begin, last, finish, unqueue, put
 { const T = [{ id: '1', text: 'a', atts: [] }, { id: '2', text: '/compact', atts: [] }, { id: '3', text: 'c', atts: [{}] }], ids = c => rewinds(c).map(t => [t.id, t.after]);
   assert.deepEqual(ids({ turns: T }), [['3', '2'], ['2', '1'], ['1', null]]);
   for (const x of [{ summary: 'câu trả lời cuối' }, { trimmed: true }]) assert.deepEqual(ids({ turns: T, ...x }).at(-1), ['1', null]); // lượt nào xong cũng ghi `summary`; cắt lịch sử thì các câu hỏi vẫn còn đủ
-  assert.equal(rewinds({ turns: T })[0].files, 1);
-  for (const x of [{ parent: 'd1' }, { meta: 'Nhánh từ: x' }, { ref: 'X-1' }]) assert.deepEqual(ids({ turns: T, ...x }), [['3', '2'], ['2', '1']], JSON.stringify(x));
+  assert.equal(rewinds({ turns: T })[0].files, 1); assert.deepEqual(ids({ turns: T, origin: { from: 'terminal' } }).at(-1), ['1', null], 'card từ terminal còn đủ lượt');
+  for (const x of [{ parent: 'd1' }, { meta: 'Nhánh từ: x' }, { ref: 'X-1' }, { origin: { from: 'terminal' }, trimmed: true }]) assert.deepEqual(ids({ turns: T, ...x }), [['3', '2'], ['2', '1']], JSON.stringify(x));
   assert.deepEqual([ids({ turns: [] }), ids({ turns: [{ id: '1', text: '', atts: [] }] }), ids({ turns: T.slice(0, 1), parent: 'd1' })], [[], [], []]); }
 for (const [t, want] of [['/clear', ['clear', '']], ['/clear  câu mới\ndòng hai', ['clear', 'câu mới\ndòng hai']], ['/new x', ['clear', 'x']], ['/reset', ['clear', '']], ['/Clear', ['clear', '']], ['/rewind 2', ['rewind', '2']],
   ['/clearly', null], ['/newfile x', null], ['nói về /clear', null], ['/compact', null], ['', null], [undefined, null]]) assert.deepEqual(ownCommand(t), want, t);
