@@ -787,6 +787,7 @@ mountWidgets($('#dock'));
 /* account tabs: one desk each. Work goes on while a desk is hidden; its tab then shows what needs you (drawAgenda) */
 const tabs=$('#tabs');let tabHTML='';
 for(const g of ['you','run']){const col=Object.values(STATES).find(s=>s.group===g)?.color||'line';tabs.style.setProperty('--'+g,`var(--${col})`);tabs.style.setProperty(`--${g}-t`,`var(--${col}-t)`)}
+setInterval(()=>{if(accts){drawAgenda();drawNotice();drawAccount()}},60000); // a usage window ends by the clock, not by a message
 function drawTabs(counts){
  const h=accts?tabsHtml(accts,cur,counts):'';$('#tabadd').hidden=!accts||accts.length>=MAX;
  if(h!==tabHTML){tabs.innerHTML=tabHTML=h;tabs.querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'})} // rebuilding under the pointer would swallow a click; with many tabs the open one stays in view

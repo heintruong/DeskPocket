@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Checks the pure parts of the account tabs (src/desks.js): node scripts/desks-test.mjs
 import assert from 'node:assert/strict';
-import { tabsHtml, notice, dotStyle, initial, settingsHtml, addMenuHtml, newInstance } from '../src/desks.js';
+import { tabsHtml, notice, dotStyle, initial, settingsHtml, usageHtml, usageOf, clock, addMenuHtml, newInstance } from '../src/desks.js';
 
 const A = { id: 'claude', name: 'Cá nhân', color: 'peri' }, B = { id: 'claude-worker', name: '<b>Worker</b>', color: 'mint' };
 const tabs = (cur, counts) => tabsHtml([A, B], cur, counts).split('</button>').filter(Boolean);
@@ -29,7 +29,7 @@ assert.deepEqual(notice({ connected: false, note: 'Mất kết nối' }, { auth:
 assert.deepEqual(notice({ connected: null, note: 'Đang nối…' }, undefined), { color: 'butter', text: 'Đang nối…', show: false, action: null });
 assert.deepEqual(notice(on, { auth: false }), { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' });
 assert.deepEqual(notice(on, me), { color: 'mint', text: 'Đã nối với DeskPocket · a@b.c', show: false, action: null });
-assert.equal(notice(on, { ...me, limits: { status: 'rejected' } }).text, 'Đã nối với DeskPocket · a@b.c · chạm giới hạn dùng Claude');
+assert.equal(notice(on, { ...me, limits: { at: 0, windows: [{ kind: 'five_hour', name: null, used: 100, resets: 9e15, hit: true }] } }).text, 'Đã nối với DeskPocket · a@b.c · chạm giới hạn dùng Claude');
 assert.deepEqual(notice(on, { auth: false, agent: false }), { color: 'rose', text: 'DeskPocket thiếu bản Claude Code đi kèm.', show: true, action: 'agent' }, 'không có agent thì nói điều đó trước, đăng nhập chưa làm được');
 assert.equal(notice(on, { auth: false, agent: true }).action, 'login');
 assert.equal(notice(on, { auth: null, email: null }).show, false, 'đang hỏi Claude Code: chưa báo gì');
@@ -42,6 +42,44 @@ for (const [saved, say] of [['corrupt', /bị hỏng/], ['newer', /mới hơn/],
 assert.equal(notice(on, { ...me, savedClosed: 'closed-corrupt' }).action, 'saved');
 for (const saved of [null, undefined, 'lạ', 'constructor']) assert.equal(notice(on, { ...me, saved }).show, false);
 assert.equal(notice(on, { auth: false, saved: 'corrupt' }).action, 'login', 'chưa đăng nhập được báo trước');
+
+/* mức dùng gói: bảng `usageOf` của docs/plans/2026-12-29-muc-dung-tai-khoan.md */
+{
+  const NOW = +new Date(2026, 11, 29, 14, 5), at = (d, h, m = 0) => +new Date(2026, 11, d, h, m), H = 3600_000;
+  const win = (kind, used, resets = at(29, 19, 20), name = null) => ({ kind, name, used, resets, hit: used >= 100 }), use = (...windows) => ({ at: NOW, windows });
+  const sum = (l, now = NOW) => { const { level, used, until, rows } = usageOf(l, now); return [level, used, until, rows.map(r => r.kind)]; };
+  const week = u => win('seven_day', u, at(31, 7));
+  for (const l of [null, undefined, use(), { at: NOW, windows: 'x' }, { at: NOW }]) assert.deepEqual(sum(l), [null, 0, null, []]);
+  assert.deepEqual(sum(use(win('five_hour', 42), week(61))), ['ok', 61, null, ['five_hour', 'seven_day']], 'khung đầy hơn');
+  assert.deepEqual([74, 75].map(u => usageOf(use(win('five_hour', u)), NOW).level), ['ok', 'near']);
+  assert.deepEqual(sum(use(win('five_hour', 100), week(61))), ['full', 100, at(29, 19, 20), ['five_hour', 'seven_day']]);
+  assert.equal(usageOf(use(win('five_hour', 100), week(100)), NOW).until, at(31, 7), 'cả hai đã hết: giờ muộn hơn');
+  assert.deepEqual(sum(use(win('five_hour', 100), week(61)), at(29, 20)), ['ok', 61, null, ['seven_day']], 'qua giờ đặt lại');
+  assert.deepEqual(sum(use(win('five_hour', 100)), at(29, 19, 20)), [null, 0, null, []], 'đúng giờ đặt lại');
+  assert.deepEqual([59, 60].map(m => usageOf(use(win('five_hour', 9, null)), NOW + m * 60000).level), ['ok', null]);
+  assert.deepEqual(sum(use(win('five_hour', 20), win('model', 100, at(31, 7), 'Opus'))), ['ok', 20, null, ['five_hour', 'model']], 'hết một model: tài khoản vẫn dùng được');
+  assert.equal(usageOf(use(win('other', 100)), NOW).level, 'full');
+  assert.deepEqual(sum(use(win('five_hour', 100, null))), ['full', 100, null, ['five_hour']]);
+  assert.deepEqual([clock(at(29, 19, 20), NOW), clock(at(31, 7), NOW), clock(at(31, 7), NOW, true), clock(at(29, 16, 5), NOW, true)], ['19:20', '07:00 31/12', '31/12', '16:05']);
+  assert.deepEqual([clock(at(30, 0, 38), at(29, 22, 38), true), clock(at(30, 0, 38), at(29, 22, 38))], ['00:38', '00:38 30/12'], 'tối muộn: hai tiếng nữa thì ghi giờ, không ghi "30/12"');
+
+  const tab = (limits, more) => tabsHtml([{ ...A, auth: true, limits, ...more }], 'khác', {}, NOW), bare = tab(null);
+  assert.ok(!/ use|class="tu"|--u/.test(bare), 'chưa có số: tab như cũ');
+  assert.equal(tab(use()), bare, 'không có giới hạn gói: như cũ'); assert.equal(tab(use(win('five_hour', 90)), { auth: false }), tab(null, { auth: false }), 'chưa đăng nhập: như cũ');
+  let t = tab(use(win('five_hour', 42), week(61))); assert.ok(t.includes('class="dot use"') && t.includes('--u:61') && !t.includes('class="tu"'), 'dưới 75: chỉ có vòng');
+  assert.ok(t.includes('5 giờ: 42%, đặt lại 19:20. Tuần: 61%, đặt lại 07:00 31/12.'));
+  assert.ok(tab(use(win('five_hour', 82))).includes('<span class="tu">82%</span>'));
+  t = tab(use(win('five_hour', 100))); assert.ok(t.includes('<span class="tu">hết tới 19:20</span>') && t.includes('dot use full') && t.includes('5 giờ: đã dùng hết, đặt lại 19:20.'));
+  assert.ok(tab(use(week(100))).includes('hết tới 31/12')); assert.ok(tab(use(win('five_hour', 100, null))).includes('<span class="tu">hết</span>'));
+
+  const page = (limits, more) => usageHtml({ ...A, auth: true, limits, ...more }, NOW);
+  assert.equal(page(use(win('five_hour', 1)), { auth: false }) + page(null, { auth: null }), '');
+  assert.match(page(null), /Chưa có số/); assert.match(page(use()), /không báo giới hạn gói/); assert.match(page({ at: 1, windows: [win('five_hour', 5, 2)] }), /Chưa có số/, 'số đã hết hiệu lực');
+  t = page(use(win('five_hour', 42), week(100), win('model', 30, at(31, 7), '<b>x')));
+  assert.ok(t.includes('Đặt lại lúc 19:20') && t.includes('Đã hết') && t.includes('Tuần, riêng &lt;b&gt;x') && !t.includes('<b>x') && t.includes('Đo lúc 14:05'));
+  // chỉ nói về chính tài khoản đó: không câu nào gợi ý đổi tài khoản để né giới hạn
+  for (const l of [null, use(), use(win('five_hour', 82)), use(win('five_hour', 100), week(100))]) assert.doesNotMatch(tab(l) + page(l), /tab khác|tài khoản khác|chuyển|còn trống|nâng gói|đổi sang/i);
+}
 
 /* trang Tài khoản */
 const CFG = { model: [['opus', 'Opus 5.6'], ['fable', 'Fable 5.2']], mode: [['ask', 'Hỏi từng lần'], ['bypass', 'Bỏ qua quyền']], effort: [['low', 'Thấp'], ['xhigh', 'Rất cao']] };

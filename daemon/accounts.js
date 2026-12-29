@@ -15,6 +15,7 @@ import { createSaved } from './saved.js';
 import { goodId, WIN } from './paths.js';
 import { fixedEmpty } from './rundir.js';
 import { readServers, createTrust } from './mcp.js';
+import { askUsage, fromUsage, refused } from './limits.js';
 
 export { FALLBACK, goodId };
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -54,16 +55,16 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
 
 /**
  * @typedef {{id: string, name: string, color: string, auth: boolean|null, email: string|null, plan: string|null, models: {id: string, name: string}[],
- *   login: string|null, error: string|null, at: number, seq: number, probing: Promise<void>|null, child: any, query: Function, sessions: ReturnType<typeof createSessions>, saved: ReturnType<typeof createSaved>, store: ReturnType<ReturnType<typeof createBlobs>['of']>}} Acct
- * `auth` null: chưa hỏi xong lần đầu · `login`: đang chờ đăng nhập trên trình duyệt · `at`: lần hỏi Claude Code gần nhất, `probing`: lần hỏi đang chạy · `child`: tiến trình `claude auth login`
+ *   limits: import('./limits.js').Limits|null, asked: number, login: string|null, error: string|null, at: number, seq: number, probing: Promise<void>|null, child: any, query: Function, sessions: ReturnType<typeof createSessions>, saved: ReturnType<typeof createSaved>, store: ReturnType<ReturnType<typeof createBlobs>['of']>}} Acct
+ * `auth` null: chưa hỏi xong lần đầu · `limits`: mức dùng gói, null khi chưa biết; chỉ ở RAM · `asked`: lần hỏi mức dùng gần nhất · `login`: đang chờ đăng nhập trên trình duyệt · `at`: lần hỏi Claude Code gần nhất, `probing`: lần hỏi đang chạy · `child`: tiến trình `claude auth login`
  */
 
 /**
- * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, spawn: Function, claude: string, loginMs?: number, [k: string]: any}} o
+ * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, spawn: Function, claude: string, loginMs?: number, gapMs?: number, [k: string]: any}} o
  * `home`: thư mục nhà, nơi có các instance (test truyền thư mục giả) · `dir`: nơi cất danh sách tab, mặc định `<home>/.deskpocket` ·
- * `claude`: file chạy Claude Code đi kèm SDK · `blobOpts`, `saveOpts`: cho `createBlobs`, `createSaved` (test) · phần còn lại chuyển cho `createSessions` (test)
+ * `claude`: file chạy Claude Code đi kèm SDK · `gapMs`: giữa hai lần hỏi mức dùng sau lượt của một tài khoản · `blobOpts`, `saveOpts`: cho `createBlobs`, `createSaved` (test) · phần còn lại chuyển cho `createSessions` (test)
  */
-export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, blobOpts, saveOpts, ...rest }) {
+export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, gapMs = 60000, blobOpts, saveOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
   const lock = new FolderLock(), limiter = new Limiter(3), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   /** @type {Map<string, Acct>} */ const accts = new Map();
@@ -78,8 +79,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     const store = blobs.of(id), saved = createSaved({ store: desks, key: 'desk-' + id, ...saveOpts });
     const q = (/** @type {any} */ a) => query({ ...a, options: { ...a.options, env: envFor(id, home, a.options.env) } }); // chỗ duy nhất gắn tài khoản
     /** @type {Acct} */
-    const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
+    const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, limits: null, asked: 0, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
+      sessions: createSessions({ ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), refused: (/** @type {any} */ info) => heard(a, refused(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto, user: path.join(home, id === 'claude' ? '.claude' : '.' + id) }) };
     accts.set(id, a);
     return a;
   }
@@ -123,7 +124,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   }
 
   const list = () => [...accts.values()].map((a) => ({ id: a.id, name: a.name, color: a.color, main: a.id === 'claude', agent: fs.existsSync(claude), auth: a.auth, email: a.email, plan: a.plan,
-    models: a.models, folders: a.sessions.folders(), login: a.login, error: a.error }));
+    models: a.models, folders: a.sessions.folders(), limits: a.limits, login: a.login, error: a.error }));
   /** Gửi cả danh sách, nếu khác lần gửi trước. */
   function publish() {
     const l = list(), key = JSON.stringify(l);
@@ -135,13 +136,29 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   /** Phát bàn đã lưu của `a` cho trang đang nối. @param {Acct} a */
   const play = (a) => a.saved.ready.then(() => { if (accts.get(a.id) === a) for (const m of a.saved.play(a.sessions.codeOf)) emit({ ...m, acct: a.id }); publish(); }); // bản lưu đọc xong thì mới biết các thư mục gần đây
 
+  /** @param {Acct} a @param {Acct['limits']} l null: không biết thêm gì */
+  function heard(a, l) {
+    if (!l || l === a.limits || accts.get(a.id) !== a) return;
+    a.limits = l;
+    publish();
+  }
+  /** Hỏi mức dùng của `a` qua `q` đang mở. `after`: chờ tới khi biết `q` là của tài khoản nào; trả false thì bỏ. @param {Acct} a @param {any} q @param {Promise<boolean>} [after] */
+  async function measure(a, q, after) {
+    const from = a.asked = Date.now(), l = fromUsage(await askUsage(q), from);
+    if (await (after ?? true) && !(a.limits && a.limits.at > from)) heard(a, l); // trong lúc hỏi đã có tin mới hơn (vừa bị từ chối): giữ tin đó
+  }
+
   /** Hỏi Claude Code về tài khoản này. Lần hỏi sau thắng lần trước; không hỏi được thì giữ điều đã biết. @param {Acct} a */
   function probe(a) {
     const n = ++a.seq;
     return a.probing = (async () => {
-      const r = await probeAccount(a.query);
-      if (n !== a.seq || accts.get(a.id) !== a) return;
+      /** @type {(ok: boolean) => void} */ let known = () => {};
+      const after = /** @type {Promise<boolean>} */ (new Promise((ok) => { known = ok; }));
+      const r = await probeAccount(a.query, (q) => measure(a, q, after)), mine = n === a.seq && accts.get(a.id) === a;
+      known(mine); // mức dùng được ghi sau khi đoạn dưới chạy xong
+      if (!mine) return;
       a.at = Date.now();
+      if (r && (r.account?.email ?? null) !== a.email) a.limits = null; // số của tài khoản cũ
       if (r) Object.assign(a, { auth: !!r.account, email: r.account?.email ?? null, plan: r.account?.plan ?? null, models: modelList(r.models) });
       else if (a.auth === null) a.auth = false;
       publish();

@@ -524,23 +524,26 @@ function openPrompt() {
 /**
  * Hỏi tài khoản và danh sách model: một query chưa gửi prompt, không tốn lượt. `account` null: chưa đăng nhập.
  * Trả null khi không hỏi được (lỗi, quá 20 giây): người gọi giữ điều đã biết, không coi là chưa đăng nhập.
- * @param {Function} query @returns {Promise<{account: {email: string|null, plan: string|null}|null, models: any[]}|null>}
+ * `measure`: hỏi thêm mức dùng qua cùng tiến trình. Không chờ nó mới trả lời: nó chậm hơn, còn trang đăng nhập thì đang đợi; tối đa 8 giây rồi đóng tiến trình.
+ * @param {Function} query @param {((q: any) => Promise<any>)|null} [measure] @returns {Promise<{account: {email: string|null, plan: string|null}|null, models: any[]}|null>}
  */
-export async function probeAccount(query) {
+export async function probeAccount(query, measure = null) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 20000);
+  const close = () => { clearTimeout(timer); ac.abort(); };
+  let open = false; // còn đang hỏi mức dùng
   try {
     const q = query({ prompt: (async function* () { await new Promise(() => {}); })(), options: { ...locked(emptyDir()), settingSources: [], tools: [], abortController: ac } });
     const late = new Promise((_, rej) => ac.signal.addEventListener('abort', () => rej(new Error('hết giờ'))));
     const info = await Promise.race([q.accountInfo(), late]), models = await Promise.race([q.supportedModels(), late]);
     const other = info.apiProvider && info.apiProvider !== 'firstParty'; // Bedrock, Vertex…: đăng nhập nằm ngoài Claude Code
     const key = info.apiKeySource && info.apiKeySource !== 'none';
+    if (measure) { open = true; within(measure(q), 8000).catch(() => {}).finally(close); }
     return { account: info.email || other || key ? { email: info.email ?? null, plan: info.subscriptionType ?? (key ? 'API key' : other ? info.apiProvider : null) } : null, models: Array.isArray(models) ? models : [] };
   } catch {
     return null;
   } finally {
-    clearTimeout(timer);
-    ac.abort();
+    if (!open) close();
   }
 }
 
@@ -577,14 +580,14 @@ export async function probeAccount(query) {
  * `mcp`: máy chủ MCP của người dùng và của dự án ở `cwd`, đọc lại ở mỗi lượt · `trust`: máy chủ của dự án mà người dùng đã đồng ý mở ·
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
+ * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `refused`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, refused?: (info: any) => void}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, refused = () => {} }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
-  const limitState = { sent: 'allowed' }; // giới hạn dùng là của tài khoản: nhớ qua các lượt
   /** @type {Set<string>} */ const used = new Set(); // thư mục đã hỏi trong lần chạy này, mới nhất ở cuối
   /** @type {Set<Promise<void>>} */ const overs = new Set(); // lượt chưa thoát hẳn, kể cả của card đã đóng
   /** @type {Map<string, Promise<any>>} */ const going = new Map(); // card đã đóng mà tiến trình chưa thoát: mở lại thì chờ
@@ -985,12 +988,12 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     e.mode = allowed(e, cfg.mode);
     let hide = (/** @type {string} */ s) => s; // che bí mật của cấu hình MCP trong câu báo lỗi
     const send = (/** @type {any} */ m) => {
-      // card đã đóng thì im lặng; đã bấm Dừng cũng vậy, vì stop() đã báo xong. Giới hạn dùng là chuyện chung nên vẫn báo.
-      if (m.t === 'status' || (cards.get(e.id) === e && !stopper.signal.aborted)) emit(m);
+      // card đã đóng thì im lặng; đã bấm Dừng cũng vậy, vì stop() đã báo xong
+      if (cards.get(e.id) === e && !stopper.signal.aborted) emit(m);
     };
     const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
     const busy = (/** @type {string} */ b) => update({ busy: b });
-    const tr = createTranslator({ card: e.id, emit: send, limitState, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), shoot: shots.put });
+    const tr = createTranslator({ card: e.id, emit: send, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), shoot: shots.put });
     /** @type {Turn} */ let t;
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: x.atts.map(({ name, kind }) => ({ name, kind })), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
@@ -1029,6 +1032,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       let late = false; // đã dừng mà Claude Code vẫn đọc câu chờ: từ đây không còn là câu trả lời của lượt `t`
       try {
         for await (const m of q) {
+          if (m.type === 'rate_limit_event') refused(m.rate_limit_info);
           if (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init')) begun = true;
           if (m.type === 'system' && m.subtype === 'init') {
             e.taken = true;
@@ -1070,12 +1074,14 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
           e.ended = true;
           if (t.cut) ac.abort(); // Claude Code sắp tự chạy câu người dùng đã lấy lại
           else {
-            try { // không trả lời trong 5 giây thì bỏ usage, để prompt vẫn đóng và lượt nhả chỗ
-              const u = stopper.signal.aborted ? null : await within(q.getContextUsage({ detail: 'summary' }), 5000);
-              if (u) send({ t: 'usage', card: e.id, context: u.percentage });
+            try { // không trả lời trong 5 giây thì bỏ, để prompt vẫn đóng và lượt nhả chỗ
+              if (!stopper.signal.aborted) await Promise.allSettled([
+                within(q.getContextUsage({ detail: 'summary' }), 5000).then((u) => { if (u) send({ t: 'usage', card: e.id, context: u.percentage }); }),
+                within(measure(q), 5000),
+              ]);
             } catch {}
           }
-          input.close(); // getContextUsage cần prompt còn mở
+          input.close(); // hai câu hỏi trên cần prompt còn mở
         }
         if (!e.ended) throw new Error('Claude Code dừng mà không có kết quả.');
       } catch (err) {
@@ -1388,7 +1394,6 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     /** Mất kết nối, tab khác chiếm, hay daemon sắp tắt: không ai xem thì không gì chạy. Dừng mọi lượt như nút Dừng, mọi quyết định trả deny; card ở lại để hỏi tiếp. */
     disconnectAll() {
       gen++;
-      limitState.sent = 'allowed'; // trang nối lại bắt đầu với limits: null
       for (const e of cards.values()) {
         const on = live(e), texts = [...e.pending.values(), ...e.waiting].map((x) => x.text);
         if (!on && !e.waiting.length) continue;

@@ -30,10 +30,10 @@ const pad = n => String(n).padStart(2, '0');
 
 /** @typedef {Map<string, {t: string, done: boolean, now?: true}>} Tasks danh sách việc của Claude: task id -> mục; `now`: đang làm */
 
-/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
- * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` ·
+/** @param {{card: string, emit: (msg: any) => void, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
+ * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối ·
  * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) · `shoot`: cất một ảnh mà công cụ trả về */
-export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map(), hide = (s) => s, shoot = () => ({ code: 'shot-bad' }) }) {
+export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hide = (s) => s, shoot = () => ({ code: 'shot-bad' }) }) {
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
@@ -54,18 +54,11 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   const list = () => [...todos.values()].map(x => ({ ...x }));
   const sendTodos = () => update({ todos: list() });
 
-  function sendLimits() {
-    const k = limits?.status ?? 'none';
-    if (limitState.sent === k) return;
-    limitState.sent = k;
-    emit({ t: 'status', auth: null, limits, queue: null });
-  }
-
   function rateMessage() {
     const s = limits?.resetsAt;
     if (!s) return 'Chạm giới hạn dùng Claude. Thử lại sau.';
-    const d = new Date(s * 1000);
-    return `Chạm giới hạn dùng Claude. Thử lại sau ${pad(d.getHours())}:${pad(d.getMinutes())}.`;
+    const d = new Date(s * 1000), day = d.toDateString() === new Date().toDateString() ? '' : ` ngày ${d.getDate()}/${d.getMonth() + 1}`; // giới hạn tuần: chỉ có giờ thì sai nghĩa
+    return `Chạm giới hạn dùng Claude. Thử lại sau ${pad(d.getHours())}:${pad(d.getMinutes())}${day}.`;
   }
 
   function onAssistant(/** @type {any} */ m) {
@@ -147,8 +140,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
       emit({ t: 'log', card, line: '✕ Đã dừng' });
     } else if (assistantError === 'authentication_failed') {
       update({ status: 'error', busy: null, error: AUTH_ERROR });
-    } else if (assistantError === 'rate_limit' || limits?.status === 'rejected') {
-      sendLimits();
+    } else if (assistantError === 'rate_limit' || (m.is_error && limits?.status === 'rejected')) { // Claude đã trả lời xong thì vẫn là xong, dù giữa lượt có tin bị từ chối
       update({ status: 'error', busy: null, error: rateMessage() });
     } else if (m.is_error) {
       update({ status: 'error', busy: null, error: cut(hide(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.')), 160) });
@@ -177,7 +169,6 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         case 'user': if (!m.parent_tool_use_id) onUser(m); break;
         case 'rate_limit_event':
           limits = m.rate_limit_info;
-          if (limits?.status) sendLimits();
           break;
         case 'result': onResult(m, more); break;
       }
