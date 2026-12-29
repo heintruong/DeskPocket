@@ -52,7 +52,7 @@ export function fixedEmpty(dir) {
 }
 
 /** Tiến trình `pid` còn sống, kể cả khi thuộc người khác (EPERM). @param {number} pid */
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
+export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
 
 /**
  * Xóa thư mục tạm của những daemon đã chết mà chưa kịp dọn. Chỉ đụng thư mục thật, của chính người dùng này, đúng tên `dp-<pid>-<6 ký tự>`,

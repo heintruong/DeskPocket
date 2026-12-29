@@ -181,8 +181,9 @@ const some=l=>`<b class="ltr">${l.files.map(reveal).join('</b>, <b class="ltr">'
 const KEPT=a=>` Kết quả vẫn nguyên ở bản riêng, nhánh <span class="ltr">${esc(a.branch)}</span>.`;
 const NOBRING={ // BRING_CODES of src/wire.js; any other code: the last line
  'apart-clash':(n,home,a)=>`Chưa đưa về được: ${some(n)} cũng đã đổi ở ${home}. Chưa file nào ở đó bị thay.${KEPT(a)}`,
+ 'apart-ignored':(n,home,a)=>`Chưa đưa về được: phần này thay hoặc xóa ${some(n)}, mà git ở ${home} đang bỏ qua file đó (.gitignore) nên sai thì không lấy lại được. Chưa file nào ở đó bị thay; muốn đổi thì chép tay.${KEPT(a)}`,
  'apart-write':(n,home,a)=>`Chưa đưa về được: không ghi được ${some(n)} ở ${home}. File có thể đang mở ở chương trình khác, vừa được sửa, hoặc bạn không có quyền ghi. Mọi file ở đó đã về như cũ.${KEPT(a)}`,
- 'apart-half':(n,home)=>`Đưa về ${home} hỏng giữa chừng và chưa trả lại hết như cũ được. Bản cũ của các file nằm ở ${some(n)}, kèm danh sách chỗ của từng file. Hãy xem lại ${home} trước khi làm tiếp.`,
+ 'apart-half':(n,home)=>`Một lần đưa về ${home} bị ngắt giữa chừng và chưa trả lại hết được, vì chỗ của vài file nay đã có file khác. Bản cũ của các file đó nằm ở ${some(n)}, đúng đường dẫn như trong dự án. Chép lại file bạn cần, xóa thư mục ấy rồi bấm lại.`,
  'apart-other':(n,home,a)=>`Chưa đưa về được: ${home} không còn là repo mà bản riêng này tách ra.${KEPT(a)}`,
  'apart-mark':(n,home,a)=>`Chưa đưa về được: repo đã mất dấu mốc của bản riêng này nên không biết phần nào là mới.${KEPT(a)}`,
  'apart-program':(n,home,a)=>`Chưa đưa về được: cấu hình git của repo này nay khai chương trình riêng (bộ lọc, hook) hoặc nạp thêm file cấu hình khác. Bỏ phần đó rồi thử lại.${KEPT(a)}`,
@@ -190,12 +191,13 @@ const NOBRING={ // BRING_CODES of src/wire.js; any other code: the last line
 };
 const NOBRING0=(n,home,a)=>`Chưa đưa về được, và ${home} vẫn như cũ. Hãy thử lại.${KEPT(a)}`;
 export function bringBox(c){
- const b=c.bring;if(!b||!c.apart||c.locked||stateOf(c.status).busy)return '';
+ const b=c.bring;if(!b||!c.apart||c.locked||stateOf(c.status).busy&&!b.going)return ''; // waiting for the folder: its Stop stays while Claude goes on in the copy
  const home=`<b class="ltr">${esc(folderName(homeOf(c)))}</b>`,box=(t,btn='')=>`<div class="next bring">${t}${btn&&`<div class="btns wrap">${btn}</div>`}</div>`;
  if(b.going)return box(`<div class="busyline" role="status"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${b.going==='wait'?`Đang chờ tới lượt sửa ở ${home}…`:`Đang đưa về ${home}…`}</span></div>`,b.going==='wait'?'<button class="btn" data-act="unbring">Thôi</button>':'');
  const t=[b.no&&`<div class="errbox" role="status" style="--c:var(--rose);--ct:var(--text)"><span>${(NOBRING[b.no.code]??NOBRING0)(b.no,home,c.apart)}</span></div>`,
   b.done&&`<div class="bt" role="status">${I.check}<span>Đã đưa ${b.done} file về ${home}, chưa commit.</span></div>`,
-  b.nested&&`<div class="sum">Không đưa ${some(b.nested)}: đó là repo git riêng nằm bên trong.</div>`].filter(Boolean).join('');
+  b.nested&&`<div class="sum">Không đưa ${some(b.nested)}: đó là repo git riêng nằm bên trong. Phần đổi ở đó vẫn ở bản riêng.</div>`,
+  b.auto&&`<div class="sum">${b.done?'Vừa đưa về':'Trong đó có'} file cấu hình có thể tự chạy lệnh: ${some(b.auto)}. Hãy xem qua trước khi mở dự án bằng công cụ khác.</div>`].filter(Boolean).join('');
  return b.left||t?box(t,b.left?`<button class="btn pri" data-act="bring" title="Thay đổi vào thư mục này ở dạng chưa commit, như thể Claude đã làm ngay ở đó">Đưa ${b.left>0?b.left+' file':'kết quả'} về ${home}</button>`:''):'';
 }
 export const zones=c=>decideBox(c)+runBox(c)+nextBox(c); // `bringBox` is a part of its own: it changes by itself, and these would blink

@@ -278,7 +278,7 @@ try {
   await press('bring'); await until(says('Chưa đưa về được'), 'vướng', 5000); await sleep(200);
   check('Vướng: nêu tên file, nói không file nào bị thay, còn nút để thử lại', await ev(`${says('src/dang-nhap.js')}&&${says('Chưa file nào ở đó bị thay')}&&!!${box}.querySelector('[data-act=bring]')`), await ev(`${box}.innerText`));
   await shot('21-vuong-sang'); await clickOn(`document.querySelector('#theme')`); await sleep(700); await shot('22-vuong-toi');
-  await press('bring'); await until(says('Đã đưa 3 file về'), 'đã đưa về', 5000); check('Đưa xong thì hết nút', await ev(`!${box}.querySelector('button')`)); await sleep(200); await shot('23-da-dua-ve-toi');
+  await press('bring'); await until(says('Đã đưa 3 file về'), 'đã đưa về', 5000); check('Đưa xong thì hết nút, và nêu tên file cấu hình tự chạy được', await ev(`!${box}.querySelector('button')&&${says('.mcp.json')}`), await ev(`${box}.innerText`)); await sleep(200); await shot('23-da-dua-ve-toi');
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);
   try { writeFileSync(join(out, 'loi.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch {}

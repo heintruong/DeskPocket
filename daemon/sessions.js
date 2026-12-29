@@ -1367,44 +1367,40 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   const holder = (cwd) => [...cards.values()].find((e) => e.apart && e.cwd === cwd);
   /** @param {string} cwd @param {import('../src/wire.js').Bring} bring */
   const mark = (cwd, bring) => { const e = holder(cwd); if (e && JSON.stringify(e.bring ?? {}) !== JSON.stringify(bring)) { e.bring = bring; emit({ t: 'update', card: e.id, patch: { bring } }); } };
-  /** @type {Map<string, Promise<void>>} */ const counting = new Map();
-  /** Đếm lại phần chưa đưa về của bản riêng ở `cwd`, sau một lượt ở đó. Lần đếm sau thắng lần trước; đang đưa về thì thôi, việc đó tự ghi kết quả.
-   * @param {string} cwd @param {boolean} [back] card vừa được dựng lại từ bản lưu: không có gì đổi, hay không đếm được, thì giữ điều đã ghi */
+  /** @type {Map<string, Promise<void>>} */ const counting = new Map(), counters = new Limiter(2); // mỗi lần đếm là chục lệnh git, mà mở app là đếm mọi bản riêng
+  const few = (/** @type {string[]} */ l) => ({ files: l.slice(0, 5), more: Math.max(0, l.length - 5) });
+  const names = (/** @type {{nested: string[], auto: string[]}} */ r) => ({ ...(r.nested.length && { nested: few(r.nested) }), ...(r.auto.length && { auto: few(r.auto) }) });
+  /** Đếm lại phần chưa đưa về của bản riêng ở `cwd`, sau một lượt ở đó. Lần đếm sau thắng lần trước; đang đưa về thì thôi, việc đó xong thì tự đếm.
+   * @param {string} cwd @param {boolean} [back] không phải vừa xong một lượt (card dựng lại từ bản lưu, hay một lần đưa về không thành): không có gì đổi, hay không đếm được, thì giữ điều đã ghi */
   function recount(cwd, back = false) {
-    const job = apart.left(cwd).then((left) => {
+    const job = counters.run(() => apart.left(cwd)).then((r) => {
+      const left = r.n;
       const e = holder(cwd);
       if (counting.get(cwd) !== job || !e || e.carrying) return;
-      if (back && e.bring && (left < 0 || left === e.bring.left)) return;
-      const no = e.bring?.no?.code === 'apart-half' ? { no: e.bring.no } : {}; // chỗ giữ bản cũ của các file: còn phải thấy cho tới lần đưa về sau
-      mark(cwd, left ? { left, ...no } : { ...e.bring, left, no: undefined, ...no });
+      const was = e.bring?.no?.code === 'apart-half' ? undefined : e.bring?.no, no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : back && was ? { no: was } : {}; // chỗ giữ bản cũ của các file: theo đĩa, tới khi trả lại hết
+      if (back && e.bring && !r.half && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
+      mark(cwd, left ? { left, ...names(r), ...no } : { left, ...(e.bring?.done && { done: e.bring.done, ...(e.bring.auto && { auto: e.bring.auto }) }), ...names(r), ...no });
     }).finally(() => { overs.delete(job); if (counting.get(cwd) === job) counting.delete(cwd); });
     counting.set(cwd, job); overs.add(job);
   }
   /**
-   * Đưa phần mới của bản riêng về thư mục của người dùng: một lượt sửa file ở đó như mọi lượt khác, nên phải tới lượt. Giữ khóa của cả cây repo đích trước, bản riêng sau cùng:
-   * lúc chờ thì không chặn bản riêng, và hai lần đưa về không chờ vòng nhau. @param {Card} e card giữ bản riêng
+   * Đưa phần mới của bản riêng về thư mục của người dùng: một lượt sửa file ở đó như mọi lượt khác, nên phải tới lượt. Chờ thì không giữ chỗ nào; có đủ cả cây repo đích và bản riêng
+   * thì mới bắt đầu. Hỏi tiếp ở bản riêng trong lúc chờ thì đưa về luôn cả phần mới của lượt đó. @param {Card} e card giữ bản riêng
    */
   function carry(e) {
-    const ac = e.carrying = new AbortController(), { cwd } = e, { from } = /** @type {NonNullable<Card['apart']>} */ (e.apart), left = e.bring?.left ?? -1, at = apart.pair(cwd, from);
-    /** @type {(() => void)[]} */ const held = [];
+    const ac = e.carrying = new AbortController(), { cwd } = e, { from } = /** @type {NonNullable<Card['apart']>} */ (e.apart), { done: _d, no: _n, going: _g, ...had } = e.bring ?? { left: -1 }, at = apart.pair(cwd, from);
+    let free = () => {};
     const job = (async () => {
-      for (const f of at ? new Set([...lock.near(at.repo), ...lock.near(from), ...lock.near(cwd)]) : []) {
-        let got = false;
-        const wait = lock.acquire(f, ac.signal).then((r) => { got = true; held.push(r); });
-        wait.catch(() => {});
-        await new Promise((r) => setImmediate(r));
-        if (!got && !ac.signal.aborted) mark(cwd, { left, going: 'wait' });
-        await wait;
-      }
-      mark(cwd, { left, going: 'now' });
+      if (at) free = await lock.acquireTree([at.repo, from, cwd], ac.signal, () => mark(cwd, { ...had, going: 'wait' }));
+      mark(cwd, { ...had, going: 'now' });
       return apart.bring(cwd, from, ac.signal);
     })().catch(() => ({ code: 'apart-off', files: [] })).then((r) => {
       e.carrying = null;
-      const few = (/** @type {string[]} */ l) => ({ files: l.slice(0, 5), more: Math.max(0, l.length - 5) });
-      if (!('code' in r)) mark(cwd, { left: 0, done: r.n, ...(r.nested.length && { nested: few(r.nested) }) });
-      else if (r.code === 'apart-none') mark(cwd, { left: 0, ...(r.files.length && { nested: few(r.files) }) });
-      else mark(cwd, { left, ...(r.code !== 'apart-off' && { no: { code: r.code, ...few(r.files) } }) });
-    }).finally(() => { held.forEach((f) => f()); overs.delete(job); });
+      if (!('code' in r)) return mark(cwd, { left: 0, done: r.n, ...names(r) });
+      if (r.code === 'apart-none') return mark(cwd, { left: 0, ...names({ nested: r.files, auto: [] }) });
+      mark(cwd, { ...had, ...(r.code !== 'apart-off' && { no: { code: r.code, ...few(r.files) } }) });
+      if (holder(cwd)) recount(cwd, true); // `left` là của lúc bấm, có khi trước cả một lượt
+    }).finally(() => { free(); overs.delete(job); });
     overs.add(job);
   }
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };

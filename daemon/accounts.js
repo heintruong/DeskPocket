@@ -70,6 +70,7 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
 export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, gapMs = 60000, blobOpts, saveOpts, termOpts, plugOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
   const lock = new FolderLock(), limiter = new Limiter(3), apart = createApart({ home }), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
+  apart.mend(); // trước mọi card
   /** @type {Map<string, Acct>} */ const accts = new Map();
   const OK = /** @type {const} */ ({ ok: true });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });

@@ -76,7 +76,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 </tr>
 </table>
 
-- **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry. Two jobs in the same git repo? Turn on **Bản riêng** (own copy) and the second one works in its own git worktree; one click brings its changes back to your folder, uncommitted. If a file was changed on both sides, nothing is touched and the card names it.
+- **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry. Two jobs in the same git repo? Turn on **Bản riêng** (own copy) and the second one works in its own git worktree; one click brings its changes back to your folder, uncommitted. Edits to different parts of the same file are merged; if both sides changed the same lines, nothing is touched and the card names the file.
 - **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be searched by what was said in them and reopened.
 - **Continue any Claude Code session:** bring a session you started in the terminal or the Claude desktop app onto the desk as a card and keep asking there. The card is a copy that branches off, so the original session stays as it is.
 - **A tidy desk:** gather related work into a named frame, fold it into a small pile when you don't need it, sort it by name. One button puts the whole desk in a grid, by name or by creation time, with undo. Find any card by typing a few words (`/` or `⌘/Ctrl + F`), accents optional.

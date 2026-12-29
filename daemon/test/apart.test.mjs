@@ -167,7 +167,7 @@ test('20e: kho dựng riêng: dọn ngay sau mỗi lần; Linux, `/tmp` là ổ 
   const far = path.join(box, 'repo'), b = set(); fs.cpSync(b.repo, far, { recursive: true }); fs.mkdirSync(path.join(box, 'nha'));
   assert.deepEqual(await b.apart.create(far, 'x'), { code: 'apart-volume' });
   const a = await createApart({ home: path.join(box, 'nha'), box: BOX }).create(far, 'x'); assert.ok(a.cwd, a.code);
-  assert.equal(fs.readdirSync(path.join(box, 'nha', '.deskpocket-wt')).length, 1);
+  assert.equal(fs.readdirSync(path.join(box, 'nha', '.deskpocket-wt')).filter(n => !n.startsWith('.moc-')).length, 1);
 });
 
 test('21: tên repo có dấu cách, chữ tiếng Việt, dấu nháy', async () => {

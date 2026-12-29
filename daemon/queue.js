@@ -45,6 +45,8 @@ class Semaphore {
   }
 }
 
+const near = (/** @type {string} */ a, /** @type {string} */ b) => a === b || [[a, b], [b, a]].some(([x, y]) => y.startsWith(x.endsWith(path.sep) ? x : x + path.sep));
+
 /**
  * Mỗi thư mục một người giữ; FIFO.
  * ponytail: khóa theo đúng một đường dẫn (realpath). Nhánh làm ở `repo` và nhánh làm ở `repo/src` không chờ nhau; cần thì khóa theo
@@ -54,21 +56,39 @@ export class FolderLock {
   constructor() {
     /** @type {Map<string, Semaphore>} */
     this.locks = new Map();
-  }
-
-  /** `folder` và mọi thư mục từng có người giữ mà nằm trong nó hay chứa nó, xếp theo tên: việc sửa cả cây (đưa bản riêng về) phải giữ hết. @param {string} folder @returns {string[]} */
-  near(folder) {
-    const holds = (/** @type {string} */ a, /** @type {string} */ b) => b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
-    return [...new Set([folder, ...[...this.locks.keys()].filter((f) => holds(folder, f) || holds(f, folder))])].sort();
+    /** @type {Set<{roots: string[], got: Promise<() => void>[]}>} */
+    this.trees = new Set();
   }
 
   /** @param {string} folder @param {AbortSignal} [signal] @returns {Promise<() => void>} */
   async acquire(folder, signal) {
     let s = this.locks.get(folder);
-    if (!s) this.locks.set(folder, (s = new Semaphore(1)));
+    if (!s) {
+      this.locks.set(folder, (s = new Semaphore(1)));
+      for (const t of this.trees) if (t.roots.some((r) => near(r, folder))) t.got.push(s.acquire()); // người giữ cả cây giữ luôn chỗ mới
+    }
     const release = await s.acquire(signal);
     // ponytail: Map không dọn thư mục cũ; chỉ vài thư mục mỗi phiên.
     return release;
+  }
+
+  /**
+   * Giữ `roots` và mọi thư mục nằm trong hay chứa chúng, tất cả cùng lúc: việc sửa cả cây (đưa bản riêng về). Còn một chỗ bận thì không giữ chỗ nào khác trong lúc chờ nó, để việc
+   * khác khỏi xếp hàng sau một người chưa làm được gì. Tới lượt thì xem lại từ đầu, vì trong lúc chờ có thể đã có người ở một thư mục con mới.
+   * ponytail: nhiều thư mục con thay nhau bận suốt thì chờ mãi; cần thì xếp chỗ trước cho người chờ lâu.
+   * @param {string[]} roots @param {AbortSignal} signal @param {() => void} wait gọi khi phải chờ @returns {Promise<() => void>}
+   */
+  async acquireTree(roots, signal, wait) {
+    for (let mine = () => {}, at = ''; ;) {
+      const all = [...new Set([...roots, ...[...this.locks.keys()].filter((f) => roots.some((r) => near(r, f)))])].filter((f) => f !== at), busy = all.find((f) => this.locks.get(f)?.free === 0);
+      if (busy === undefined) {
+        const tree = { roots, got: all.map((f) => this.acquire(f)) }; // đều đang trống nên có ngay, không ai chen được
+        this.trees.add(tree);
+        return () => { this.trees.delete(tree); mine(); tree.got.forEach((p) => p.then((r) => r())); };
+      }
+      mine(); mine = () => {}; wait();
+      mine = await this.acquire(at = busy, signal);
+    }
   }
 }
 

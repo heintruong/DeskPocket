@@ -1,6 +1,7 @@
 import '../../scripts/fake-home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { FolderLock, Limiter, DecisionQueue } from '../queue.js';
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -145,4 +146,15 @@ test('DecisionQueue: cancelAll; answer id lạ', async () => {
   const p = q.open('a', 'k', {});
   assert.equal(opened.length, 3);
   q.answer(opened[2].ask, 5); assert.equal(await p, 5);
+});
+
+test('acquireTree: đủ mọi chỗ mới giữ, chờ thì không giữ chỗ nào, người tới sau ở thư mục con mới cũng chờ', async () => {
+  const p = (...x) => path.resolve('/r', ...x), lock = new FolderLock(), on = new AbortController().signal, log = [], some = () => new Promise(r => setImmediate(r));
+  const a = await lock.acquire(p('a')), r = await lock.acquire(p()); await (await lock.acquire(p('khac') + 'x'))();
+  let free; const tree = lock.acquireTree([p(), p('../wt')], on, () => log.push('chờ')).then(f => { free = f; });
+  r(); await some(); (await lock.acquire(p()))(); // vẫn còn `a`: không giữ `r` trong lúc chờ nó
+  a(); await tree; assert.ok(log.length); let got = 0;
+  for (const x of [p(), p('a'), p('moi'), p('moi/sau'), p('..')]) lock.acquire(x).then(() => got++);
+  await some(); assert.equal(got, 0); await lock.acquire(p('../ngoai')); free(); await some(); assert.equal(got, 5);
+  const stop = new AbortController(), no = lock.acquireTree([p()], stop.signal, () => {}); stop.abort(); await assert.rejects(no);
 });
