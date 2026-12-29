@@ -375,6 +375,10 @@ Khác với "Cách làm" ở trên, đều chặt hơn hoặc rõ hơn:
 
 Bài test: `daemon/test/plugins.test.mjs` (hai bảng ca), `daemon/test/plugins-real.test.mjs` (Claude Code thật, API giả), và một ca trong `sessions.test.mjs` cho việc chạy lại.
 
+Đã chạy 30/12: cả bộ test trên macOS và Windows. Thử một lần với Claude thật (Haiku) và plugin thật của máy trên macOS: Claude tự gọi được skill, gõ `/superpowers:…` chạy, `enabledPlugins: false` trong repo không tắt được plugin, file nằm trong luật cấm không đọc được. Dòng lệnh dài nhất ở đúng trần khoảng 19.600 ký tự trên Windows (hạn 32.767).
+
+Chưa thử: máy công ty thật, plugin do tài khoản đồng bộ về, Linux.
+
 ### 3b. Hook cá nhân (không làm, chốt 29/12)
 
 Cách ít nới nhất tìm được: một công tắc trong Cài đặt, **mặc định tắt**; daemon gói khối `hooks` của người dùng thành plugin tạm và đặt `strictPluginOnlyCustomization: ['hooks']`. Việc này gỡ `disableAllHooks` và `allowManagedHooksOnly`, tức là nới một lớp bảo mật, nên cần ba điều kiện:
