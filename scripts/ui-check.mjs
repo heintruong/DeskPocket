@@ -1,4 +1,4 @@
-// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm và xem việc "Đã đóng", phiên Claude Code, bản riêng, chế độ điện thoại, mục Kết nối (docs/UI-SPEC.md §3 luật 12, §4).
+// Thử giao diện trong một trình duyệt thật, không cần ai ngồi bấm: tìm card, khung, sắp xếp lại bàn, tìm và xem việc "Đã đóng", phiên Claude Code, bản riêng, chế độ điện thoại, mục Kết nối (docs/UI-SPEC.md §3 luật 12, §4), và bấm nút lúc card đang nhận chữ (§3 luật 7).
 //   node scripts/ui-check.mjs [--out <thư mục ảnh>] [--browser <đường dẫn Edge hoặc Chrome>]
 // Tự bật daemon ở một cổng trống với thư mục nhà tạm (không đụng ~/.claude và ~/.deskpocket thật), mở bản ?mock trong Edge hoặc
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
@@ -9,6 +9,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DESK } from './browser.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = k => { const i = process.argv.indexOf(k); return i < 0 ? null : process.argv[i + 1]; };
@@ -38,6 +39,39 @@ async function tidyUp() {
   await Promise.race([Promise.all(kids.map(gone)), sleep(5000)]);
   // Windows: tiến trình con của trình duyệt còn giữ file hồ sơ thêm một lúc sau khi nó thoát
   for (const d of [home, profile]) try { rmSync(d, { recursive: true, force: true, maxRetries: 40, retryDelay: 300 }); } catch (e) { console.error(`Chưa xóa được ${d}: ${e.code}`); }
+}
+
+// Chạy trong trang: dựng một card đang nhận chữ theo từng kiểu, và đếm lần bấm tới được nơi xử lý. Hai lệnh của bản mock chỉ được ghi lại, không chạy
+async function tapping() {
+  const { backend } = await import('/src/mock.js'), { cards, cam } = await import('/src/state.js'), desk = globalThis.__desk, wait = ms => new Promise(r => setTimeout(r, ms));
+  const WORDS = 'Card đang nhận chữ nên cứ dài thêm từng dòng một và mọi thứ nằm dưới nó bị đẩy xuống'.split(' ');
+  let timers = [], made = [], root, n = 0;
+  backend.split = async () => { TAP.hits++; }; backend.stop = () => { TAP.hits++; };
+  const work = title => { const c = desk.root({ title, cfg: { model: 'opus', mode: 'ask', effort: 'high', folder: '~/x' } }); made.push(c); desk.update(c, { status: 'working', busy: 'đang viết…' }); desk.turn(c, { id: 't' + ++n, text: 'Làm giúp mình' }); return c; };
+  const feed = (c, k = 1) => { let i = 0; timers.push(setInterval(() => { for (let j = 0; j < k; j++) desk.stream(c, WORDS[i++ % WORDS.length] + ' '); }, 12)); };
+  const ask = c => desk.permission(c, { tool: 'Bash', command: 'npm test' }).then(v => { if (v === true) TAP.hits++; });
+  const list = (c, k) => desk.list(c, { id: 'l', title: 'Việc', items: Array.from({ length: k }, (_, i) => ({ ref: 'A-' + i, title: 'Việc ' + i, detail: 'Chi tiết của việc này' })) });
+  const TAP = globalThis.TAP = {
+    hits: 0,
+    end() { timers.forEach(clearInterval); timers = []; document.querySelector('#mclose')?.click(); for (const c of made) if (cards.has(c.id)) desk.close(c); made = []; document.querySelectorAll('.card').forEach(e => e.remove()); },
+    async setup(kind) {
+      TAP.end(); await wait(50); Object.assign(cam, { x: 0, y: 0, k: 1 });
+      const c = work('Card đang nhận chữ'); root = c.el;
+      if (kind === 'list') list(c, 2);
+      if (kind === 'up') { for (let i = 0; i < 150; i++) desk.stream(c, WORDS[i % WORDS.length] + ' '); list(c, 6); }
+      if (kind === 'ask' || kind === 'strip') ask(c);
+      if (kind === 'under') { const d = work('Card ở dưới'); ask(d); d.y = c.y + c.el.offsetHeight + 80; root = d.el; }
+      if (kind === 'panel') { c.el.querySelector('[data-act=expand]').click(); root = document.querySelector('#modal'); }
+      await wait(['ask', 'strip', 'under'].includes(kind) ? 600 : 250); // một quyết định vừa hiện chưa nhận câu trả lời trong 0,5 giây đầu
+      if (kind === 'up') { const th = c.el.querySelector('.thread'); th.scrollTop = th.scrollHeight - th.clientHeight - 230; await wait(50); }
+      if (kind === 'strip') { const d = work('Card khác'); let i = 0; timers.push(setInterval(() => desk.update(d, { status: i++ % 2 ? 'done' : 'working' }), 60)); document.querySelector('#agenda [data-g=you]').click(); root = document.querySelector('#agenda'); await wait(100); } else feed(c, kind === 'panel' ? 4 : 1); // khung mở rộng rộng gấp đôi, nên cần nhiều chữ hơn mới xuống dòng
+      TAP.hits = 0;
+    },
+    at(act) { // giữa nút đầu tiên thấy đủ trong khung chat
+      const box = root.querySelector('.thread')?.getBoundingClientRect(), r = [...root.querySelectorAll(`[data-act=${act}]`)].map(e => e.getBoundingClientRect()).find(r => act !== 'lsplit' || r.top > box.top + 40 && r.bottom < box.bottom - 10);
+      return r ? [r.left + r.width / 2, r.top + r.height / 2] : null;
+    },
+  };
 }
 
 const checks = [], errors = [];
@@ -506,6 +540,33 @@ try {
   check('Kết nối: mã của tên miền riêng không đòi mạng Tailscale', await ev(`!document.querySelector('.pairbox .hint').innerText.includes('Tailscale')`), await ev(`document.querySelector('.pairbox .hint').innerText`));
   await ev(`document.querySelector('#s-link').scrollIntoView({block:'center'})`); await clickOn(`document.querySelector('#s-link')`); await sleep(400);
   check('Kết nối: ô HTTPS còn chữ sai vẫn tắt được', await ev(`!document.querySelector('#s-link').checked&&!document.querySelector('.link .astat')&&${box}.value==='desk.example.com'`));
+
+  /* bấm nút lúc card còn đang dài ra theo chữ: nút dưới con trỏ phải đứng yên (src/still.js). Mỗi kiểu bấm TAPS lần, mỗi lần trên card mới:
+     rê chuột tới nút, chờ như người ngắm, nhấn, giữ, thả. Chữ về nhanh hơn thật để lần nào cũng có dòng mới trong lúc đó */
+  const TAPS = 8;
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: DESK });
+  await send('Page.navigate', { url: 'about:blank' }); await send('Page.navigate', { url: `http://localhost:${appPort}/?mock` });
+  await until(`!!globalThis.__desk&&!document.querySelector('#splash')`, 'bàn mới để thử bấm lúc card nhận chữ', 40000);
+  await ev(`(${tapping})()`);
+  for (const [kind, act, what] of [['list', 'lsplit', 'Tách ra'], ['up', 'lsplit', 'Tách ra, khung chat đã cuộn lên'], ['stop', 'stop', 'Dừng'], ['ask', 'allow', 'Cho phép'], ['under', 'allow', 'Cho phép, card phía trên đang dài ra'], ['strip', 'allow', 'Cho phép ở dải Việc của bạn'], ['panel', 'stop', 'Dừng trong khung mở rộng']]) {
+    let missed = 0;
+    for (let i = 0; i < TAPS; i++) {
+      await ev(`TAP.setup('${kind}')`);
+      let at, was; for (let n = 0; n < 10 && (!at || `${at}` !== was); n++) { // con trỏ tới nơi mà nút vừa dời thì đi theo, như người
+        at = await ev(`TAP.at('${act}')`); if (!at) throw new Error(`không thấy nút ${what}`);
+        await mouse('mouseMoved', at[0] - 3, at[1], 0, 0); await mouse('mouseMoved', at[0], at[1], 0, 0); await sleep(50); was = `${await ev(`TAP.at('${act}')`)}`;
+      }
+      await sleep(120); await mouse('mousePressed', at[0], at[1], 0, 1); await sleep(90); await mouse('mouseReleased', at[0], at[1], 0, 0); await sleep(30);
+      if (!await ev('TAP.hits')) missed++;
+    }
+    check(`Bấm "${what}" lúc card đang nhận chữ`, !missed, `trượt ${missed}/${TAPS}`);
+  }
+  await ev(`TAP.setup('stop')`);
+  const tall = `document.querySelector('.card.work .thread').offsetHeight`, stop = await ev(`TAP.at('stop')`);
+  await mouse('mouseMoved', stop[0], stop[1], 0, 0); await sleep(100); const h0 = await ev(tall); await sleep(400); const h1 = await ev(tall);
+  await mouse('mouseMoved', 5, 450, 0, 0); await sleep(300); const h2 = await ev(tall);
+  check('Chuột ở trên nút thì khung chat giữ chiều cao, rời ra thì lớn tiếp', h0 === h1 && h2 > h1, [h0, h1, h2].join(' → '));
+  await ev('TAP.end()');
 } catch (e) {
   // khung hình có còn được vẽ không: trang vẽ theo khung hình, nên trình duyệt ngừng vẽ thì mọi thứ trông như treo
   const draws = await send('Runtime.evaluate', { expression: `Promise.race([new Promise(r=>requestAnimationFrame(()=>r('vẽ'))),new Promise(r=>setTimeout(()=>r('ngừng vẽ'),2000))]).then(s=>document.visibilityState+', '+s)`, awaitPromise: true, returnByValue: true }).then(r => r.result.value, () => '?');

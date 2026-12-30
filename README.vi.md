@@ -143,6 +143,7 @@ src/closed-view.js      xem một việc đã đóng, chỉ để đọc
 src/phone.js            chế độ điện thoại: mục lục của bàn thay cho canvas
 src/remote.js           mục Kết nối trong Cài đặt: công tắc, mạng, mã QR, thiết bị, hướng dẫn
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
+src/still.js            nút đang ngắm hay đang nhấn thì đứng yên lúc card đang dài ra theo chữ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
 src/bridge.js           backend thật: nối với daemon, suy ra nhân vật / ăn mừng / camera từ trạng thái card
 src/desks.js            tab tài khoản, trang cài đặt tài khoản, thông báo kết nối (hàm thuần)
@@ -220,7 +221,8 @@ scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khu
 scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
 scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
-scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên Claude Code, chế độ điện thoại, mục Kết nối
+scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên Claude Code, chế độ điện thoại, mục Kết nối, bấm nút lúc card đang nhận chữ
+scripts/browser.mjs     phần dùng chung của ui-check và perf-check: lấy `desk` ra để thử
 scripts/perf-check.mjs   tùy chọn: đo độ mượt của bàn khi có nhiều card, trên bản mock
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)
