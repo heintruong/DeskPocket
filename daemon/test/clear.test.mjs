@@ -530,8 +530,8 @@ const nap = (ms) => new Promise((ok) => setTimeout(ok, ms)), lives = (pid) => { 
 it('D48: daemon chết hay tắt giữa lúc git đang xóa: git cũ còn chạy thì chưa ai đụng gì, xong rồi thì gỡ nốt; nhánh luôn đủ file', async (t) => {
   for (const how of WIN ? ['SIGKILL'] : ['SIGKILL', 'SIGTERM']) await t.test(how, async () => {
     const files = { 'a.txt': 'a\n', 'giu/x.txt': 'x\n' }; for (let i = 0; i < (WIN ? 6000 : 20000); i++) files[`d${i % 200}/t${i}.txt`] = i + '\n';
-    const s = await pair(files); put(s.own, 'a.txt', 'v2\n'); const count = () => fs.readdirSync(s.own).length, was = count(); if (!WIN) fs.chmodSync(path.join(s.own, 'giu'), 0o555); // git không xóa hết được: phần còn lại phải tới tay lần bấm sau
-    const c = daemon(s), over = new Promise((ok) => c.once('exit', ok)); for (const end = Date.now() + 120_000; count() > was - 5;) { assert.ok(Date.now() < end && c.exitCode === null, 'chưa kịp bắt gặp lúc đang xóa'); await nap(1); }
+    const s = await pair(files); put(s.own, 'a.txt', 'v2\n'); const count = (none = 0) => { try { return fs.readdirSync(s.own).length; } catch { return none; } }, was = count(); if (!WIN) fs.chmodSync(path.join(s.own, 'giu'), 0o555); // git không xóa hết được: phần còn lại phải tới tay lần bấm sau
+    const c = daemon(s), over = new Promise((ok) => c.once('exit', ok)); for (const end = Date.now() + 120_000; count(was) > was - 5;) { assert.ok(Date.now() < end && c.exitCode === null, 'chưa kịp bắt gặp lúc đang xóa'); await nap(1); } // Windows: `probe` đổi tên thư mục trong chốc lát
     let pid = 0;
     if (!WIN) { pid = Number(execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').find((l) => l.includes('worktree remove ' + s.own))?.trim().split(/\s+/)[0]); assert.ok(pid, 'git đang xóa'); process.kill(pid, 'SIGSTOP'); } // đứng yên để chắc là nó còn sống lúc mở lại
     c.kill(how); await over; const x = s.again(); await x.resume();
