@@ -1,6 +1,6 @@
 # Dùng bàn từ điện thoại, nhiều máy cùng lúc
 
-**Trạng thái:** chủ dự án duyệt 29/12 ("Duyệt plan chỉ tailscale"), kèm ba chỗ sửa đã đưa vào bản này: domain riêng, HTTPS là tùy chọn có hướng dẫn, bỏ trần giờ. Giai đoạn 0 đến 4 đã xong, đã qua ba lượt review và đã sửa. Chủ dự án thử lần đầu trên điện thoại Android ngày 30/12 và yêu cầu thêm phần "việc đã đóng: chạm là xem". `main` đã được gộp vào nhánh (`90bf1f2`, `VERSION` 25); chủ dự án yêu cầu gộp nhánh vào `main` sau khi review, **chưa push**. Còn lại: thử tiếp trên điện thoại thật (mục "Hiện trạng" ngay dưới).
+**Trạng thái:** chủ dự án duyệt 29/12 ("Duyệt plan chỉ tailscale"), kèm ba chỗ sửa đã đưa vào bản này: domain riêng, HTTPS là tùy chọn có hướng dẫn, bỏ trần giờ. Giai đoạn 0 đến 4 đã xong, đã qua ba lượt review và đã sửa. Chủ dự án thử lần đầu trên điện thoại Android ngày 30/12 và yêu cầu thêm phần "việc đã đóng: chạm là xem". `main` đã được gộp vào nhánh (`b50bf98`, `VERSION` 25); nhánh đã gộp vào `main` và đã push lên GitHub ngày 30/12 theo yêu cầu của chủ dự án. Chủ dự án thử lại trên điện thoại sau khi gộp và báo ổn. Còn lại: các điểm ở mục "Chờ chủ dự án" ngay dưới.
 
 ## Hiện trạng (30/12, sau một đêm tự chạy)
 
@@ -8,28 +8,31 @@ Chủ dự án cho phép trước khi ngủ: commit vào nhánh `dien-thoai` khi
 
 | Commit | Nội dung |
 |---|---|
-| `1570bb0` | Giai đoạn 1 đến 4 |
-| `36177c5` | Sửa theo review bảo mật (0 nghiêm trọng, 3 vừa, 7 nhỏ; sửa 9, để 1 chờ đo, kèm 1 điểm chờ quyết) |
-| `0ec4c5f` | Sửa theo review giao diện (0 nghiêm trọng, 4 vừa, 9 nhỏ; sửa cả 13) |
-| `c63e376` | Chỉnh nốt sau lượt chạy trên Windows |
-| `0c2204d` | Việc đã đóng: chạm là xem, mở lại phải bấm nút hai lần; tin `peek` |
-| `90bf1f2` | Gộp `main` (`c27ec19`) vào nhánh, `VERSION` 25 |
+| `8ce4c17` | Giai đoạn 1 đến 4 |
+| `c85e713` | Sửa theo review bảo mật (0 nghiêm trọng, 3 vừa, 7 nhỏ; sửa 9, để 1 chờ đo, kèm 1 điểm chờ quyết) |
+| `ae00eab` | Sửa theo review giao diện (0 nghiêm trọng, 4 vừa, 9 nhỏ; sửa cả 13) |
+| `7f91f96` | Chỉnh nốt sau lượt chạy trên Windows |
+| `44d4a1f` | Việc đã đóng: chạm là xem, mở lại phải bấm nút hai lần; tin `peek` |
+| `b50bf98` | Gộp `main` (`c27ec19`) vào nhánh, `VERSION` 25 |
+| `1856cf8` | Sau review bản gộp: đổi chip ở card lưu thiếu cấu hình |
 
-**Đã kiểm ở commit cuối `c63e376`** (phần "chưa kiểm" nằm ở mục "Chờ chủ dự án"):
+Mã commit ở đây là mã sau khi đẩy lên GitHub. Trước khi đẩy, địa chỉ Tailscale thật của hai máy trong file này được thay bằng địa chỉ ví dụ ở mọi commit của nhánh, vì repo là công khai; nội dung khác không đổi.
+
+**Đã kiểm ở commit cuối `7f91f96`** (phần "chưa kiểm" nằm ở mục "Chờ chủ dự án"):
 
 | Kiểm gì | Kết quả |
 |---|---|
 | macOS, `node scripts/test.mjs` | Qua 21 bài; `check.mjs` đạt |
-| macOS, `scripts/ui-check.mjs`, ở `0ec4c5f` | Qua 48 bước (lúc đó kịch bản có 48), console không lỗi; đã xem ảnh sáng và tối. Chưa chạy lại trên macOS ở `c63e376` |
+| macOS, `scripts/ui-check.mjs`, ở `ae00eab` | Qua 48 bước (lúc đó kịch bản có 48), console không lỗi; đã xem ảnh sáng và tối. Chưa chạy lại trên macOS ở `7f91f96` |
 | Windows (Dev PC, Node 24), `node scripts/test.mjs` lúc máy rảnh | 5 lần chạy: 4 lần qua 21 bài (daemon 410 qua, 0 trượt, 6 bỏ qua), 1 lần trượt một ca chập chờn có sẵn của `main` (dòng dưới) |
 | Windows, `scripts/ui-check.mjs` (Edge không giao diện) | Qua 50 bước, 35 ảnh đã xem |
-| Claude thật (Haiku), ở `0ec4c5f`, lái thẳng giao thức | 3 lượt đều qua; bản `main` đọc được file do nhánh ghi; `~/.deskpocket` trả lại khớp từng byte |
+| Claude thật (Haiku), ở `ae00eab`, lái thẳng giao thức | 3 lượt đều qua; bản `main` đọc được file do nhánh ghi; `~/.deskpocket` trả lại khớp từng byte |
 
 Ca chập chờn trên Windows: `daemon/test/sessions.test.mjs`, ca "tạo ảnh, PDF, video…", thiếu `có sẵn.png` trong danh sách file đổi. `daemon/changes.js` nhận ra file đổi bằng mốc sửa cộng với cỡ file; ca test ghi đè ngay một file bằng nội dung khác **cùng cỡ**. Đo trên Dev PC: ghi đè như vậy thì mốc sửa không đổi ở 1814/2000 lần (macOS: 0/2000). Nhánh này không sửa `changes.js`, `made.js` hay ca test đó, và `main` vẫn giữ nguyên cả hai, nên `main` cũng có ca này. Chạy riêng ca đó 40 lần thì qua cả 40: chỉ trượt khi chạy cả bộ, nên nguyên nhân trên là suy ra từ số đo, chưa tái hiện được theo ý muốn. Chưa sửa: việc của `main`, làm ở nhánh riêng.
 
-Hai lần chạy đầu trên Windows ở `c63e376` hỏng (ba ca "chờ mãi không thấy") là lúc Dev PC đang chạy test của các phiên khác, CPU 100%; ba ca đó chạy riêng ngay sau đều qua 5/5.
+Hai lần chạy đầu trên Windows ở `7f91f96` hỏng (ba ca "chờ mãi không thấy") là lúc Dev PC đang chạy test của các phiên khác, CPU 100%; ba ca đó chạy riêng ngay sau đều qua 5/5.
 
-**Sau khi gộp `main` (`90bf1f2`):** macOS qua 22 bài (daemon 797 qua, 0 trượt, 20 bỏ qua), phiên chính và bên review mỗi bên tự chạy một lần; Windows qua 22 bài cả 3 lần (daemon 728 qua, 49 bỏ qua) và `ui-check` qua 93 bước, theo lời session gộp. Review độc lập bản gộp: không lỗi chặn, hai điểm nhỏ đã sửa (đổi chip ở card lưu thiếu cấu hình; plan ghi trạng thái cũ). Chưa thử với Claude thật sau khi gộp.
+**Sau khi gộp `main` (`b50bf98`):** macOS qua 22 bài (daemon 797 qua, 0 trượt, 20 bỏ qua), phiên chính và bên review mỗi bên tự chạy một lần; Windows qua 22 bài cả 3 lần (daemon 728 qua, 49 bỏ qua) và `ui-check` qua 93 bước, theo lời session gộp. Review độc lập bản gộp: không lỗi chặn, hai điểm nhỏ đã sửa (đổi chip ở card lưu thiếu cấu hình; plan ghi trạng thái cũ). Chưa thử với Claude thật sau khi gộp.
 
 **Khác với thiết kế bên dưới** (code và `docs/` là bản đúng):
 
@@ -48,7 +51,7 @@ Hai lần chạy đầu trên Windows ở `c63e376` hỏng (ba ca "chờ mãi kh
 **Chờ chủ dự án:**
 
 1. **Thiết bị đã ghép và hai tính năng mới của `main`** (review bản gộp nêu, chưa chặn gì): `term-list`, `term-open` cho điện thoại xem tên, thư mục và nội dung 50 phiên Claude Code gần nhất, kể cả phiên chưa từng lên bàn; `bring` ("Đưa về") ghi vào thư mục chính bằng một lần chạm. Thiết bị đã ghép vốn chạy được lệnh trên máy nên đây không phải quyền mới. Bên review nghiêng về giữ nguyên phần phiên Claude Code và cho "Đưa về" bấm hai lần trên điện thoại.
-2. **Thử tiếp trên điện thoại thật** (giai đoạn 5). Lần đầu (30/12, Android, bản trước khi gộp): quét mã QR và vào bàn được, mở lại được việc đã đóng. Chưa xem: dòng báo "… đã kết nối" trên máy, bàn phím ảo, nút Back, tai thỏ, tắt mở lại DeskPocket mà không phải ghép lại, và mọi thứ ở bản sau khi gộp; iOS chưa đo gì.
+2. **Thử tiếp trên điện thoại thật** (giai đoạn 5). Lần đầu (30/12, Android, bản trước khi gộp): quét mã QR và vào bàn được, mở lại được việc đã đóng. Lần hai (30/12, bản sau khi gộp, DeskPocket chạy lại ở đúng cổng cũ): chủ dự án thử và báo ổn, không nêu chi tiết từng bước hay thiết bị. Phiên chính không tự thử được trên iPhone (không điều khiển được cửa sổ iPhone Mirroring), nên chưa có số đo nào của iOS do máy ghi lại.
 3. **Trang ở cổng khác cùng địa chỉ Tailscale chiếm được chỗ của bàn** qua `GET /events` trên đường http (không đọc được nội dung). Cách chặn bằng `Referer` cần đo trên iOS trước.
 4. **`--pair` in mã ghép ra stdout**, có thể lọt vào log dịch vụ (mã sống 5 phút, dùng một lần).
 5. **Đường HTTPS** qua `tailscale serve` hay proxy thật mới có test tự động, chưa chạy thật.
