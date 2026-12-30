@@ -281,6 +281,17 @@ try {
   check('Vướng: nêu tên file, nói không file nào bị thay, còn nút để thử lại', await ev(`${says('src/dang-nhap.js')}&&${says('Chưa file nào ở đó bị thay')}&&!!${box}.querySelector('[data-act=bring]')`), await ev(`${box}.innerText`));
   await shot('21-vuong-sang'); await clickOn(`document.querySelector('#theme')`); await sleep(700); await shot('22-vuong-toi');
   await press('bring'); await until(says('Đã đưa 3 file về'), 'đã đưa về', 5000); check('Đưa xong thì hết nút, và nêu tên file cấu hình tự chạy được', await ev(`!${box}.querySelector('button')&&${says('.mcp.json')}`), await ev(`${box}.innerText`)); check('Có phần chưa commit bị thay thì nói bản cũ giữ ở đâu', await ev(says('Bản cũ giữ ở /Users/ban/.deskpocket-wt/')), await ev(`${box}.innerText`)); await sleep(200); await shot('23-da-dua-ve-toi'); await clickOn(`document.querySelector('#theme')`); await sleep(700); await shot('24-da-dua-ve-sang');
+  // Cài đặt → Bản riêng: nút phải được giữ, thả sớm thì không xóa gì
+  const owns = `document.querySelector('.owns')`, mineRow = `${owns}?.querySelector('[data-own=ban-rieng-3f9a1c]')`, btn = l => `[...(${mineRow}?.querySelectorAll('.btn')??[])].find(b=>b.innerText.trim()===${JSON.stringify(l)})`;
+  const holdOn = async ms => { const [x, y] = await still(`${owns}.querySelector('[data-hold]')`), at = { x, y, button: 'left', clickCount: 1 }; await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }); await sleep(ms); await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }); };
+  await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=own]')`); await until(`!!${btn('Xóa bản cũ')}`, 'danh sách bản riêng');
+  await clickOn(btn('Xóa')); await sleep(300); await shot('25-xoa-ban-rieng-sang'); await holdOn(300); await sleep(700);
+  check('Bản riêng: thả nút sớm thì chưa xóa', await ev(`!!${btn('Xóa')}&&!!${owns}.querySelector('[data-hold]')`));
+  await clickOn(btn('Xóa bản cũ')); await holdOn(1400); await until(`!${btn('Xóa bản cũ')}&&!!${btn('Xóa')}`, 'bản cũ đã xóa', 5000);
+  await clickOn(btn('Xóa')); await holdOn(1400); await until(`/Còn việc đang làm/.test(${mineRow}?.innerText)`, 'từ chối vì còn card đang chạy', 5000); check('Bản riêng: còn card đang chạy thì từ chối, nói ngay tại dòng đó', true);
+  await until(`(()=>{document.querySelectorAll('#world .card.work [data-act=allow]').forEach(b=>b.click());return ![...document.querySelectorAll('#world .card.work')].some(c=>c.innerText.includes('đăng nhập')&&['working','wait'].includes(c.dataset.status))})()`, 'card kia làm xong', 30000);
+  await clickOn(btn('Xóa')); await holdOn(1400); await until(`!${mineRow}`, 'bản riêng đã xóa', 5000); check('Bản riêng: giữ đủ lâu thì xóa, và nói phần đã làm ở đâu', await ev(`/Đã xóa bản riêng/.test(document.querySelector('#toast').innerText)`), await ev(`document.querySelector('#toast').innerText`));
+  await clickOn(`document.querySelector('#panel [data-close]')`); await sleep(300); check('Card của bản riêng đã xóa chỉ còn để xem', await ev(`/không còn trên đĩa/.test(${card}.innerText)&&!${card}.querySelector('.bring')`));
   }
 
   /* chế độ điện thoại và mục Kết nối: mỗi cảnh một ảnh sáng, một ảnh tối. Nút đổi sáng tối nằm trong Cài đặt ở điện thoại, nên bấm nó bằng code */
@@ -366,7 +377,7 @@ try {
   check("Điện thoại: ô màu tài khoản đủ 44px cho ngón tay", /^\[(true,?)+\]$/.test(await finger(".acol")), await finger(".acol"));
   await both('19-dt-tai-khoan');
   await send('Browser.grantPermissions', { permissions: ['notifications'] });
-  await clickOn(`document.querySelector('.pn-tab[data-tab=notify]')`); await clickOn(`document.querySelector('#panel [data-sw=notify]')`);
+  await ev(`document.querySelector('.pn-tab[data-tab=notify]').scrollIntoView({inline:'nearest'})`); await clickOn(`document.querySelector('.pn-tab[data-tab=notify]')`); await clickOn(`document.querySelector('#panel [data-sw=notify]')`);
   await until(`!!document.querySelector('.kinds .tick')`, 'các ô Báo khi');
   check('Điện thoại: các ô Báo khi đủ 44px cho ngón tay', /^\[(true,?)+\]$/.test(await finger('.kinds .tick')), await finger('.kinds .tick'));
   await shot('20-dt-thong-bao-toi');

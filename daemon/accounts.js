@@ -13,6 +13,7 @@ import { createBlobs } from './blobs.js';
 import { createShots } from './shots.js';
 import { createStore } from './store.js';
 import { createSaved } from './saved.js';
+import { folderCommand, reveal } from './made.js';
 import { goodId, WIN } from './paths.js';
 import { fixedEmpty, runDir } from './rundir.js';
 import { createPlugins } from './plugins.js';
@@ -26,6 +27,7 @@ const MAX = 8;
 const KINDS = /** @type {Record<string, string>} */ ({ claude: '--claudeai', console: '--console' });
 const NOT_HERE = 'Tab này không còn.';
 const BUSY = 'Tab này còn card đang chạy. Hãy dừng trước.';
+const KEPT = /^(?:desk|closed)-[^.]+\.json(?:$|\.(?:hong|moi)-)/; // bản lưu của mọi tab, kể cả tab đang đóng và bản để riêng vì hỏng (daemon/store.js)
 const NO_LOGIN = 'Đăng nhập chưa xong. Hãy thử lại.';
 
 /** @param {any[]} raw kết quả `supportedModels()` @returns {{id: string, name: string}[]} */
@@ -71,8 +73,10 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
   const file = path.join(dir, 'accounts.json');
   const lock = new FolderLock(), limiter = new Limiter(3), apart = createApart({ home }), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   apart.mend(); // trước mọi card
+  /** @type {Promise<any>} */ let tidying = apart.resume(); // xóa, liệt kê bản riêng: lần lượt từng việc. Windows không xóa được thư mục mà một lệnh `git` khác đang đứng ở đó
+  const inTurn = (/** @type {() => Promise<any>} */ f) => tidying = tidying.then(f, f);
   /** @type {Map<string, Acct>} */ const accts = new Map();
-  const OK = /** @type {const} */ ({ ok: true });
+  const OK = /** @type {const} */ ({ ok: true }), few = (/** @type {string[]} */ l) => ({ files: l.slice(0, 5), more: Math.max(0, l.length - 5) });
   const fail = (/** @type {string} */ message) => ({ ok: false, message });
   /** @type {Map<string, Promise<void>>} */ const closing = new Map(); // tab vừa đóng còn đang ghi: mở lại thì chờ, để đọc đúng bản cuối
   let sent = '';
@@ -89,7 +93,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     plugins.ready(); // hỏi sẵn, để lượt đầu khỏi chờ
     /** @type {Acct} */
     const a = { id, name, color, auth: null, email: null, plan: null, models: FALLBACK, limits: null, asked: 0, login: null, error: null, at: 0, seq: 0, probing: null, child: null, query: q, store, saved,
-      sessions: createSessions({ apart, ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), rated: (/** @type {any} */ info) => heard(a, rated(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto ?? OFF, user, plugins,
+      sessions: createSessions({ apart, tidy, ...rest, query: q, emit: (m) => emit({ ...m, acct: id }), spawn, lock, limiter, prefix: id === 'claude' ? '' : id + '-', own: dir, empty: () => fixedEmpty(path.join(dir, 'empty')), blobs: store, shots, saved, models: () => a.models, measure: (/** @type {any} */ q) => Date.now() - a.asked < gapMs ? Promise.resolve() : measure(a, q), rated: (/** @type {any} */ info) => heard(a, rated(a.limits, info, Date.now())), mcp: (/** @type {string|null} */ cwd) => readServers(configOf(id, home), cwd, home), trust, auto: () => auto ?? OFF, user, plugins,
         terminal: createTerminal({ ...own, ...termOpts }) }) };
     accts.set(id, a);
     return a;
@@ -196,6 +200,41 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     c?.kill('SIGTERM');
   }
 
+  /** Card nào đang dùng bản riêng ở `dir`, trong các tab đang mở: `desk` trên bàn, `closed` là số mục "Đã đóng". @param {string} dir */
+  const usersOf = (dir) => { const l = [...accts.values()]; return { desk: l.flatMap((a) => a.sessions.inDir(dir).map((/** @type {any} */ e) => ({ acct: a.id, id: e.id, title: e.title }))), closed: l.reduce((n, a) => n + a.saved.closedIn(dir), 0) }; };
+  /** Chữ của mọi bản lưu trên đĩa, trừ tab trong `skip`; null khi có file không đọc được: khi đó không biết chắc bản riêng nào hết card. @param {(id: string) => boolean} [skip] */
+  async function records(skip = () => false) {
+    try {
+      const out = [];
+      for (const f of await fs.promises.readdir(dir)) if (KEPT.test(f) && !skip(f.replace(/^\w+-/, '').replace(/\.json$/, ''))) { const s = await fs.promises.readFile(path.join(dir, f), 'utf8'); JSON.parse(s); out.push(s); }
+      return out;
+    } catch (e) { return null; }
+  }
+  /** Giữ `dir` cho việc xóa: false khi còn card đang làm ở đó, ở tab nào cũng vậy, hay có ai đang giữ thư mục. @param {string} dir @param {(free: () => void) => void} hold */
+  async function vacant(dir, hold) {
+    if (!(await Promise.all([...accts.values()].map((a) => a.sessions.vacate(dir)))).every(Boolean)) return false;
+    const ac = new AbortController(), free = await lock.acquireTree([dir], ac.signal, () => ac.abort()).catch(() => null);
+    if (free) hold(free);
+    return !!free;
+  }
+  /** Tự xóa những bản riêng không còn card nào, ở tab nào cũng vậy, mà chưa ai đụng vào. */
+  const tidy = () => inTurn(async () => {
+    const free = (/** @type {string} */ own) => { const u = usersOf(apart.dirOf(own)); return !u.desk.length && !u.closed && ![...accts.values()].some((a) => a.sessions.making()); };
+    if (!apart.spare().length) return;
+    await Promise.all([...accts.values()].map((a) => a.saved.ready));
+    const l = apart.spare().filter(free);
+    if (!l.length) return;
+    await Promise.all([...accts.values()].map((a) => a.saved.flush()));
+    const texts = await records();
+    let did = false;
+    for (const own of texts ? l : []) if (!texts?.some((s) => s.includes(own))) {
+      let give = () => {};
+      const r = await apart.drop(own, { auto: true, ready: async (d) => free(own) && await vacant(d, (f) => { give = f; }) }).finally(() => give());
+      if ('did' in r && r.did) did = true;
+    }
+    if (did) emit({ t: 'owns' });
+  }).catch((e) => console.error('Không tự dọn được bản riêng:', e));
+
   /** @param {(a: Acct, m: any) => any} f */
   const on = (f) => async (/** @type {any} */ m) => {
     const a = accts.get(m.acct);
@@ -279,10 +318,38 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       return OK;
     }),
     'acct-check': on((a) => { probe(a); return OK; }),
+    /** Mọi bản riêng của máy, và ai đang dùng. */
+    'own-list': () => inTurn(async () => {
+      await Promise.all([...accts.values()].map((a) => a.saved.ready));
+      const rows = await apart.list(), away = rows.length ? await records((id) => accts.has(id)) : [];
+      return { ok: true, list: rows.map(({ nested, ...r }) => ({ ...r, nested: few(nested), ...usersOf(apart.dirOf(r.own)), away: !away || away.some((s) => s.includes(r.own)) })) };
+    }),
+    /** Xóa bản riêng `own`. `seen`: mã của danh sách file sẽ mất mà trang đã hiện. */
+    'own-drop': (/** @type {any} */ { own, seen }) => inTurn(async () => {
+      let give = () => {};
+      const r = await apart.drop(own, { seen, ready: (d) => vacant(d, (f) => { give = f; }) }).finally(() => give());
+      if (!('code' in r) || r.code === 'apart-rest') { const d = apart.dirOf(own); for (const a of accts.values()) a.sessions.lock(d); publish(); }
+      emit({ t: 'owns' }); // cả khi bị từ chối: danh sách mà trang đang hiện có thể đã cũ
+      return 'code' in r ? { ok: false, message: r.code, code: r.code, files: few(r.files) } : { ok: true, ...(r.kept && { id: r.kept }) };
+    }),
+    /** Xóa chỗ giữ bản cũ của `own`. `times`, `size`: như trang đã hiện. */
+    'own-clear': (/** @type {any} */ { own, times, size }) => inTurn(async () => {
+      const r = await apart.clear(own, { times, size });
+      if (!('code' in r)) for (const a of accts.values()) a.sessions.unshelve(r.at);
+      emit({ t: 'owns' });
+      return 'code' in r ? { ok: false, message: r.code, code: r.code, files: few(r.files) } : OK;
+    }),
+    /** Mở bản riêng, hay chỗ giữ bản cũ của nó (`old`), trong trình quản lý file. */
+    'own-reveal': async (/** @type {any} */ { own, old }) => {
+      const at = apart.place(own, old === true), no = (/** @type {string} */ code) => ({ ok: false, message: code, code });
+      if (!at) return no('apart-gone');
+      return await reveal(spawn, folderCommand(at)) ? OK : no('made-open');
+    },
   };
 
   load();
   save();
+  tidy();
 
   return {
     list,
@@ -310,7 +377,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     /** Dừng và giữ mọi thứ: không còn ai xem, hoặc daemon sắp tắt. */
     disconnectAll() { auto = null; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
-    idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); },
+    idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); await tidying; },
     /** Bản riêng đang tạo dở thì dừng và gỡ; `idle` chờ nó. */
     stopCopies() { apart.stop(); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },

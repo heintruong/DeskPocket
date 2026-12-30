@@ -112,6 +112,7 @@ export function tidyMenu(anchor, by, onGo) {
 // ↑ ↓ Home End move between rows, ↑ from the first one goes back to the box, Tab between buttons and out.
 // → update(list): the list or its words changed; does nothing once the menu is gone
 const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
+export const sizeText=n=>n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/1048576).toFixed(1).replace('.',',')} MB`;
 export const ago = (at, now = Date.now(), fresh = 'vừa cất') => { const m = Math.floor((now - at) / 60000); return m < 1 ? fresh : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
 const AGAIN = 300; // ms the confirm words must have been there before a press counts as the second one
 // A button that wants two presses, with no dialog (docs/UI-SPEC.md §4): the first one only changes its words, for 4 seconds; a double click is not two.

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plain } from '../src/find.js';
 import { NoSwap, above, changed, fold, gently, gist, goodPath, late, looker, mend, merge, stow, sum, swap, whole } from './bring.js';
+import { createClear } from './clear.js';
 import { gitRoot, worktreeGit } from './mcp.js';
 import { find } from './mcp-run.js';
 import { PRIVATE_NAMES, WIN, oddName, readPlain, realpath } from './paths.js';
@@ -222,8 +223,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
    * `start`: commit của thư mục chính lúc tạo bản riêng, không bao giờ dời; bản riêng cũ không có. Chỉ thứ trong commit này là chắc chắn không do lệnh của bản riêng commit ·
    * `risky`: file mà nội dung ở mốc là của người dùng, chưa commit, chứ không phải daemon đặt vào thư mục chính (Claude chép nó sang bản riêng chẳng hạn): thay hay xóa nó theo bản riêng là
    * mất phần của họ. Không có danh sách thì là mọi file ở mốc mà nội dung không nằm trong commit · `back`: lần đưa về gần nhất dở và đã trả lại, `done`: đã đưa xong bấy nhiêu file, khi daemon chết trước lúc nói được với card.
-   * `old`: chỗ giữ bản cũ của lần `done` đó. Để ngoài repo vì ref `refs/deskpocket/<tên>` nằm ở chỗ lệnh của agent ghi được: dời nó đi là đổi được phần nào bị coi là mới. Ref đó chỉ còn để git không dọn nội dung của mốc.
-   * @typedef {{repo?: string, mark: string, start?: string, risky?: string[], back?: boolean, done?: number, old?: Old}} Tag
+   * `old`: chỗ giữ bản cũ của lần `done` đó · `by`: daemon nào tạo nó · `leaving`: đang xóa, hay xóa dở (daemon/clear.js). Để ngoài repo vì ref `refs/deskpocket/<tên>` nằm ở chỗ lệnh của agent ghi được: dời nó đi là đổi được phần nào bị coi là mới. Ref đó chỉ còn để git không dọn nội dung của mốc.
+   * @typedef {{repo?: string, kho?: string, mark: string, start?: string, risky?: string[], back?: boolean, done?: number, old?: Old, by?: number, leaving?: import('./clear.js').Leaving}} Tag
    * @typedef {{n: number, at: string}} Old `n` file ở thư mục chính đã bị thay hay xóa mà bản cũ được giữ, ở thư mục `at`
    */
   const tag = (/** @type {string} */ dir) => path.join(root, '.moc-' + path.basename(dir)), jot = (/** @type {string} */ p, /** @type {any} */ data) => fs.writeFileSync(p, JSON.stringify(data), { mode: 0o600, flush: true });
@@ -393,7 +394,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       }
       if (!await isNew(mark)) throw new No('apart-fail');
       refs.push(mark);
-      note(dir, { repo, mark: head, start: head, risky: [] });
+      note(dir, { repo, kho: known, mark: head, start: head, risky: [], by: process.pid });
       if (closed) throw new No('apart-fail'); // daemon tắt đúng lúc ghi mốc: lệnh đó không bị dừng
       let cwd;
       try { cwd = realpath(path.join(dir, path.relative(repo, from))); } catch { throw new No('apart-sub'); } // thư mục con chưa từng commit
@@ -717,8 +718,21 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
   }
   const failed = (/** @type {unknown} */ err, /** @type {string} */ what) => { if (!(err instanceof No)) console.error(what, err); return err instanceof No ? { code: err.code, files: err.files } : { code: 'apart-fail', files: [] }; };
 
+  const tidy = createClear({ root, ms, PLAIN, MAX_INDEX, No, off: () => closed, git, vet, where, stand, still, refsAt, snap, genuine, entries, line, ours, noted, note, tag, drop, learn, stuck, broken, swapping, shelf, SHARED });
+
   return {
     ours,
+    leaving: tidy.leaving, spare: tidy.spare, dirOf: (/** @type {string} */ own) => path.join(root, own),
+    /** Mọi bản riêng, cho Cài đặt → Bản riêng. */
+    list: () => tidy.list(),
+    /** Xóa một bản riêng → nhánh còn lại (`kept`), hay mã vì sao không. @param {any} own @param {Parameters<typeof tidy.drop>[1]} o @returns {Promise<{kept: string|null, did: boolean}|{code: string, files: string[]}>} */
+    async drop(own, o) { try { return await tidy.drop(own, o); } catch (err) { return failed(err, 'Không xóa được bản riêng:'); } },
+    /** Xóa chỗ giữ bản cũ → chỗ vừa xóa, hay mã vì sao không. @param {any} own @param {{times: any, size: any}} was @returns {Promise<{at: string}|{code: string, files: string[]}>} */
+    async clear(own, was) { try { return { at: await tidy.clear(own, was) }; } catch (err) { return failed(err, 'Không xóa được bản cũ:'); } },
+    /** @param {any} own @param {boolean} old @returns {string|null} */
+    place(own, old) { try { return tidy.place(own, old); } catch { return null; } },
+    /** Làm nốt các lần xóa dở, sau `mend`. */
+    resume: () => tidy.resume().catch((e) => console.error('Không làm nốt được lần xóa bản riêng:', e)),
     /** Hai thư mục mà `bring` đụng tới, để khóa trước; null khi không đưa về được (`bring` nói vì sao). @param {string} cwd @param {string} from */
     pair(cwd, from) { try { return pair(cwd, from); } catch { return null; } },
     /**

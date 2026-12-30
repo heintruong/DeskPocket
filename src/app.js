@@ -270,6 +270,7 @@ const desk={
  answered(c,value,note){const d=alive(c)&&c.decide;if(d)d.settle(value,note)},
  cfg(c,cfg){if(alive(c)){record(c,{t:'cfg',cfg});render(c)}}, // chosen on another page
  gone:c=>alive(c)&&closeCard(c,true),
+ lock(c,why){if(alive(c)){c.locked=why;c.retry=false;render(c)}}, // its folder is gone: to read only, as `restore` does
  update(c,patch){
   if(!alive(c))return;
   if(patch.status&&patch.status!=='wait')c.decide?.settle(c.decide.cancel); // no longer waiting on you
@@ -853,7 +854,7 @@ $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'
 onChange(syncMode);syncMode();
 let far=false; // this page is on another device: it came in by the remote port
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
-initPanel({button:$('#customize'),remote:backend.remote,side:s=>{far=s==='remote';files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
+initPanel({button:$('#customize'),remote:backend.remote,owns:backend.owns,side:s=>{far=s==='remote';files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
  live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
  cfg:p=>set({claude:{...settings.claude,...p}}), // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included

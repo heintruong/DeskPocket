@@ -556,6 +556,21 @@ reply = () => ({ t: 'err', req: null, message: 'pages-full', code: 'pages-full',
   reply = was;
 }
 
+// Bản riêng: các lệnh, `err` mang `files`; `owns` gọi hỏi lại; `locked` làm card chỉ để xem ở trang này
+{
+  const was = reply, last = () => { const { req, ...m } = sent.at(-1); return m; }; let n = 0; backend.owns.on(() => n++); got('owns'); assert.equal(n, 1);
+  reply = m => ({ t: 'ok', req: m.req, list: [{ own: 'a-0a1b2c' }], id: 'deskpocket/a' });
+  assert.deepEqual([await backend.owns.list(), last()], [[{ own: 'a-0a1b2c' }], { t: 'own-list' }]);
+  assert.deepEqual([await backend.owns.drop('a-0a1b2c', 'mã'), last()], ['deskpocket/a', { t: 'own-drop', own: 'a-0a1b2c', seen: 'mã' }]);
+  await backend.owns.clear('a-0a1b2c', { times: 2, size: 9, at: '/x' }); assert.deepEqual(last(), { t: 'own-clear', own: 'a-0a1b2c', times: 2, size: 9 });
+  await backend.owns.reveal('a-0a1b2c', true); assert.deepEqual(last(), { t: 'own-reveal', own: 'a-0a1b2c', old: true });
+  reply = m => ({ t: 'ok', req: m.req }); assert.equal(await backend.owns.drop('a-0a1b2c', ''), null, 'nhánh đã gộp');
+  reply = m => ({ t: 'err', req: m.req, message: 'apart-nested', code: 'apart-nested', files: { files: ['x'], more: 0 } }); await assert.rejects(backend.owns.drop('a-0a1b2c', ''), e => e.code === 'apart-nested' && e.files.files[0] === 'x' && !e.lost);
+  reply = was;
+  const c = [...live].find(x => x.id && !backend.blocked(x)); let why; desk.lock = (x, w) => { assert.equal(x, c); why = w; };
+  got('locked', { card: c.id, code: 'apart-rest' }); assert.match(why, /đã xóa dở/); assert.equal(backend.blocked(c), why); got('locked', { card: 'không-có', code: 'apart-gone' });
+}
+
 got('pages', { n: 3 }); assert.deepEqual([st.connected, st.pages], [true, 3], 'số nơi đang mở bàn');
 
 // khác phiên bản, token cũ: đóng và mời tải lại

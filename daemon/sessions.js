@@ -9,7 +9,7 @@ import { createApart } from './apart.js';
 import { FolderLock, Limiter, DecisionQueue } from './queue.js';
 import { createTranslator, short } from './translate.js';
 import { resolveFolder, ownFolder, unfitFolder, trueCase } from './security.js';
-import { HOME, WIN, idOf, inside, listDirs, listDrives, listFiles, loginFiles, oddName, real, realpath, remote, secret, store, target, under, unquote } from './paths.js';
+import { HOME, WIN, below, idOf, inside, listDirs, listDrives, listFiles, loginFiles, oddName, real, realpath, remote, secret, store, target, under, unquote } from './paths.js';
 import { createChanges } from './changes.js';
 import { deskTools, DESK_TOOLS, MAX_DOC } from './desk-tools.js';
 import { GUIDE } from './guide.js';
@@ -19,7 +19,7 @@ import { createShots } from './shots.js';
 import { fileKind, MAX_MADE, COMPACT } from '../src/wire.js';
 import { ownCommand } from '../src/turns.js';
 import { FILES } from '../src/artifact.js';
-import { openFile, openMade, placeOf, keyOf, revealCommand } from './made.js';
+import { openFile, openMade, placeOf, keyOf, reveal, revealCommand } from './made.js';
 import { isThumb, readPart } from '../src/record.js';
 import { runDir } from './rundir.js';
 import { MAX_NOTE } from './saved.js';
@@ -551,19 +551,21 @@ export async function probeAccount(query, measure = null) {
  * `own`: chỗ DeskPocket cất dữ liệu (~/.deskpocket), không bao giờ là thư mục làm việc ·
  * `spawn`: chạy lệnh chỉ ra file trong thư mục (`reveal`) ·
  * `plugins`: plugin cá nhân của tab (daemon/plugins.js) ·
- * `apart`: chỗ tạo bản riêng (daemon/apart.js) ·
+ * `apart`: chỗ tạo bản riêng (daemon/apart.js) · `tidy`: vừa có card rời hẳn bàn, có thể có bản riêng hết card ·
  * `terminal`: đọc các phiên ở terminal của tab (daemon/terminal.js) ·
  * `measure`: đo mức dùng của tài khoản qua tiến trình của một lượt vừa xong · `rated`: Claude vừa báo về giới hạn (`rate_limit_info`), kể cả khi card đã đóng ·
  * `saved`: bản lưu của bàn (daemon/saved.js), nghe mọi tin phát ra; không có thì không lưu
- * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void, terminal?: ReturnType<typeof import('./terminal.js').createTerminal>|null, apart?: Pick<ReturnType<typeof createApart>, 'create'>}} o
+ * @param {{query: Function, emit: (msg: any) => void, spawn?: Function, saved?: ReturnType<typeof import('./saved.js').createSaved>|null, lock?: FolderLock, limiter?: Limiter, settleMs?: number, stopMs?: number, modeMs?: number, prefix?: string, own?: string|null, empty?: () => string|null, blobs?: ReturnType<ReturnType<typeof createBlobs>['of']>, shots?: ReturnType<typeof createShots>, models?: () => {id: string, name: string}[], mcp?: (cwd: string|null) => ReturnType<typeof import('./mcp.js').readServers>, trust?: ReturnType<typeof import('./mcp.js').createTrust>, auto?: () => {cmd: boolean, mcp: boolean}, user?: string|null, measure?: (q: any) => Promise<any>, rated?: (info: any) => void, terminal?: ReturnType<typeof import('./terminal.js').createTerminal>|null, apart?: Pick<ReturnType<typeof createApart>, 'create'>, tidy?: () => void}} o
  */
-export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null, plugins = { ready: async () => /** @type {string[]} */ ([]), cut: () => /** @type {string[]} */ ([]), refuse() {} }, apart = createApart() }) {
+export function createSessions({ query, emit: tell, spawn = () => { throw new Error('thiếu spawn'); }, saved = null, lock = new FolderLock(), limiter = new Limiter(3), settleMs = 10000, stopMs = 3000, modeMs = 10000, prefix = '', own = null, empty = () => null, blobs = createBlobs().of(''), shots = createShots(), models = () => FALLBACK, mcp = () => [], trust = { has: async () => false, add: async () => {} }, auto = () => ({ cmd: false, mcp: false }), user = null, measure = async () => {}, rated = () => {}, terminal = null, plugins = { ready: async () => /** @type {string[]} */ ([]), cut: () => /** @type {string[]} */ ([]), refuse() {} }, apart = createApart(), tidy = () => {} }) {
   /** @type {Map<string, Card>} */ const cards = new Map();
   const emit = (/** @type {any} */ m) => { saved?.take(m, cards.get(m.card ?? m.id)); tell(m); };
   const decisions = new DecisionQueue();
   const heard = new Set(); // `id` của những bản skill đã báo là bị bỏ hay bị mất khóa
   /** @type {Set<string>} */ const used = new Set(); // thư mục đã hỏi trong lần chạy này, mới nhất ở cuối
   /** @type {Set<Promise<void>>} */ const overs = new Set(); // lượt chưa thoát hẳn, kể cả của card đã đóng
+  /** @type {Map<Promise<void>, string>} */ const places = new Map(); // mỗi lượt đó đang ở thư mục nào
+  let making = 0; // bản riêng đang tạo, tính tới lúc card của nó có trên bàn
   /** @type {Map<string, Promise<any>>} */ const going = new Map(); // card đã đóng mà tiến trình chưa thoát: mở lại thì chờ
   let n = 0;
   let gen = 0; // tăng mỗi lần mọi việc bị dừng (`disconnectAll`): việc còn đang `await` từ trước đó thì bỏ, không chạy khi không ai xem
@@ -614,7 +616,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
   const ours = (/** @type {string} */ cwd) => ownFolder(cwd, own);
   /** Vì sao card này không chạy được: thư mục làm việc không còn là thư mục thật, chứa cả chỗ tạm của DeskPocket, hoặc nằm trong chỗ cất dữ liệu của nó. @param {Card} e */
-  const stuck = (e) => { const no = e.folder ? unfit(e.cwd) : null; return no === 'folder-gone' && e.apart ? 'apart-gone' : no; };
+  const stuck = (e) => { const no = e.folder ? unfit(e.cwd) : null; return no === 'folder-gone' && e.apart ? 'apart-gone' : no ?? (e.folder && apart.leaving?.(e.cwd) ? 'apart-rest' : null); }; // bản riêng đang được xóa, hay đã xóa dở
   const unfit = (/** @type {string} */ cwd) => unfitFolder(cwd, runDir(), own);
   const children = (/** @type {string} */ id) => [...cards.values()].filter((c) => c.parent === id);
   /** Còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
@@ -1143,11 +1145,11 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       blobs.free(first.atts); // lượt hỏng trước khi Claude Code nhận câu
       await unlock(e);
       if (e.running === ac) { e.running = null; e.q = null; e.input = null; }
-      overs.delete(over);
+      overs.delete(over); places.delete(over);
       if (e.apart && cards.get(e.id) === e) recount(e.cwd);
       saved?.touch(e.id); // lượt bị dừng: mã session và tin cuối có thể tới sau tin "đã dừng"
     });
-    overs.add(over);
+    overs.add(over); places.set(over, e.cwd);
   }
 
   /**
@@ -1224,12 +1226,13 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
    * @param {string} from @param {string} title @param {number} g `gen` lúc nhận câu
    */
   function copyOf(from, title, g) {
+    making++;
     const job = apart.create(from, title).then(async (a) => {
       if ('code' in a || g === gen) return a;
       await a.undo();
       return { code: LEFT };
     });
-    const over = job.then(() => {}, () => {}).finally(() => overs.delete(over));
+    const over = job.then(() => {}, () => {}).finally(() => { overs.delete(over); setImmediate(() => { making--; }); }); // `setImmediate`: `ask` đã kịp thêm card
     overs.add(over);
     return job;
   }
@@ -1253,7 +1256,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const e = holder(cwd);
       if (counting.get(cwd) !== job || !e || e.carrying) return;
       const was = ['apart-half', 'apart-back'].includes(e.bring?.no?.code ?? '') ? undefined : e.bring?.no; // hai mã này theo đĩa: chỗ giữ bản cũ còn đó, hay lần dở đã trả lại mà người dùng chưa bấm lại
-      const no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : r.back ? { no: { code: 'apart-back', ...few([]) } } : back && was ? { no: was } : {}, done = e.bring?.done ?? r.done, old = r.old ?? e.bring?.old;
+      const no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : r.back ? { no: { code: 'apart-back', ...few([]) } } : back && was ? { no: was } : {}, done = e.bring?.done ?? r.done, old = [r.old, e.bring?.old].find((o) => o && fs.existsSync(o.at));
       if (back && e.bring && !r.half && !r.back && !r.old && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
       mark(cwd, { left, ...(!left && done && { done, ...(e.bring?.auto && { auto: e.bring.auto }) }), ...(old && { old }), ...extra(r), ...no });
     }).finally(() => { overs.delete(job); if (counting.get(cwd) === job) counting.delete(cwd); });
@@ -1279,6 +1282,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     }).finally(() => { free(); overs.delete(job); });
     overs.add(job);
   }
+  /** Các card trên bàn làm việc trong `dir`, kể cả ở thư mục con. @param {string} dir */
+  const inDir = (dir) => [...cards.values()].filter((e) => e.folder && below(e.cwd, dir));
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -1395,7 +1400,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (!e || !own) return fail(GONE);
       if (stop) own.carrying?.abort();
       if (stop || own.carrying) return OK; // bấm đúp
-      if (stuck(own)) return failCode('apart-gone');
+      const no = stuck(own);
+      if (no) return failCode(no === 'apart-rest' ? no : 'apart-gone');
       if ([...cards.values()].some((c) => c.cwd === e.cwd && (live(c) || c.waiting.length))) return failCode('apart-running');
       carry(own);
       return OK;
@@ -1453,10 +1459,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const { abs, code } = madeAt(card, file);
       if (!abs) return failCode(/** @type {string} */ (code));
       if (!fs.lstatSync(abs, { throwIfNoEntry: false })?.isFile()) return failCode('made-gone');
-      try { // chỉ biết là đã chạy được: `explorer` thoát với mã 1 cả khi mọi thứ ổn
-        await new Promise((ok, no) => { const c = spawn(...revealCommand(abs)); c.once('spawn', ok); c.once('error', no); c.unref?.(); });
-      } catch { return failCode('made-open'); }
-      return OK;
+      return await reveal(spawn, revealCommand(abs)) ? OK : failCode('made-open');
     },
 
     /** Công tắc tự cho phép vừa đổi: thẻ đang chờ mà nay khỏi hỏi thì cho phép luôn. */
@@ -1492,6 +1495,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       drop(list);
       emit({ t: 'gone', cards: list.map((e) => e.id), ...byOf(by) });
       if (id) emit({ t: 'closed', list: saved?.closed() });
+      if (list.some((e) => e.apart)) tidy(); // nhánh trống thì bỏ hẳn, và cất nhánh này có thể đẩy một nhánh cũ ra khỏi kho
       return { ok: true, ...(id && { id }) };
     },
 
@@ -1552,7 +1556,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     async forget({ item }) {
       await saved?.ready;
       const pics = saved?.shots(item) ?? [];
-      if (saved?.forget(item)) { shots.drop(pics); emit({ t: 'closed', list: saved.closed() }); }
+      if (saved?.forget(item)) { shots.drop(pics); emit({ t: 'closed', list: saved.closed() }); tidy(); }
       return OK;
     },
 
@@ -1620,6 +1624,22 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
 
     /** Xong khi mọi lượt đã thoát hẳn (gọi sau `disconnectAll`, lúc tắt daemon). */
     idle: async () => { while (overs.size) await Promise.all(overs); }, // lượt xong thì còn việc đếm phần chưa đưa về
+
+    inDir,
+    /** Đang tạo một bản riêng mà card của nó chưa có trên bàn. */
+    making: () => making > 0,
+    /** Không còn gì của tab này chạy trong `dir`: false khi có card đang làm, đang chờ hay đang đưa về ở đó; tiến trình của lượt đã dừng, của card đã đóng, thì chờ nó thoát. Người gọi đã chặn việc mới (`stuck`). @param {string} dir */
+    async vacate(dir) {
+      const idle = () => inDir(dir).every((e) => !live(e) && !e.waiting.length && !e.carrying);
+      if (!idle()) return false;
+      await Promise.all(inDir(dir).map(exited));
+      await within(Promise.all([...[...places].filter(([, cwd]) => below(cwd, dir)).map(([over]) => over), ...[...counting].filter(([cwd]) => below(cwd, dir)).map(([, job]) => job)]), settleMs);
+      return idle() && ![...places.values()].some((cwd) => below(cwd, dir));
+    },
+    /** Bản riêng ở `dir` vừa bị xóa: card ở đó từ nay chỉ để xem, ở mọi trang. @param {string} dir */
+    lock(dir) { for (const e of inDir(dir)) emit({ t: 'locked', card: e.id, code: stuck(e) }); },
+    /** Chỗ giữ bản cũ `at` vừa bị xóa: card thôi chỉ tới nó. @param {string} at */
+    unshelve(at) { for (const e of cards.values()) if (e.bring?.old && below(e.bring.old.at, at)) { const { old: _, ...rest } = e.bring; e.bring = rest; emit({ t: 'update', card: e.id, patch: { bring: rest } }); } },
 
     /** Còn lượt chưa thoát hẳn: chưa đăng xuất hay xóa tài khoản được. */
     busy: () => overs.size > 0,

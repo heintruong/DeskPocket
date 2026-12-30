@@ -95,21 +95,32 @@ export function* sum(f) {
   yield* pieces(f, (b) => h.update(b));
   return h.digest('hex');
 }
+/** Mã mà git đặt cho đúng những byte đang nằm trên đĩa, không qua bộ lọc nào; thứ không phải file thường hay symlink thì rỗng. @param {string} f @param {string} algo @returns {Generator<void, string>} */
+export function* blob(f, algo) {
+  const st = stat(f), h = crypto.createHash(algo), link = st?.isSymbolicLink() && fs.readlinkSync(f, { encoding: 'buffer' });
+  if (link) return h.update(`blob ${link.length}\0`).update(link).digest('hex');
+  if (!st?.isFile()) return '';
+  h.update(`blob ${st.size}\0`);
+  yield* pieces(f, (b) => h.update(b));
+  return h.digest('hex');
+}
 /** Đọc `f` từng MB. @param {string} f @param {(b: Buffer) => void} each @returns {Generator<void, void>} */
 function* pieces(f, each) { const fd = fs.openSync(f, 'r'), b = Buffer.alloc(1 << 20); try { for (let n; (n = fs.readSync(fd, b)); yield) each(b.subarray(0, n)); } finally { fs.closeSync(fd); } }
 const GIT_OWN = /\r|(?<=\$Id): [0-9a-f]{40,64} (?=\$)/g, TAIL = 80; // `TAIL`: dài hơn một `$Id: … $` bị cắt đôi ở cuối quãng đọc
-/** Như `sum` nhưng bỏ qua những gì chính git đổi khi dựng lại file: kiểu xuống dòng, mã nó điền vào `$Id$`, thứ tự byte của UTF-16 (có BOM). Không phải file thường thì rỗng. @param {string} f @returns {Generator<void, string>} */
-export function* gist(f) {
+/** Như `sum` nhưng bỏ qua những gì chính git đổi khi dựng lại file: kiểu xuống dòng, mã nó điền vào `$Id$`, thứ tự byte của UTF-16 (có BOM). `exact`: file nhị phân (có byte 0) thì so đúng từng byte, vì `* text` khiến git lược cả `\r` trong ảnh. Không phải file thường thì rỗng. @param {string} f @param {boolean} [exact] @returns {Generator<void, string>} */
+export function* gist(f, exact = false) {
   if (!stat(f)?.isFile()) return '';
-  const h = crypto.createHash('sha256');
-  let rest = '', bom = -1;
+  const h = crypto.createHash('sha256'), raw = crypto.createHash('sha256');
+  let rest = '', bom = -1, bin = false;
   yield* pieces(f, (b) => {
     if (bom < 0) bom = b.length > 1 ? b.readUInt16BE() : 0;
+    const wide = bom === 0xfeff || bom === 0xfffe;
+    raw.update(b); bin ||= exact && !wide && b.includes(0);
     if (bom === 0xfeff) b.subarray(0, b.length & ~1).swap16();
-    const as = bom === 0xfeff || bom === 0xfffe ? 'utf16le' : 'latin1', s = (rest + b.toString(as)).replace(GIT_OWN, '');
+    const as = wide ? 'utf16le' : 'latin1', s = (rest + b.toString(as)).replace(GIT_OWN, '');
     rest = s.slice(-TAIL); h.update(s.slice(0, -TAIL), 'utf16le');
   });
-  return h.update(rest, 'utf16le').digest('hex');
+  return bin ? raw.digest('hex') : h.update(rest, 'utf16le').digest('hex');
 }
 /** Chạy hết `g`, cứ 20 mili giây lại nhường cho việc khác của daemon. @template T @param {Generator<void, T>} g @returns {Promise<T>} */
 export async function gently(g) { for (let since = Date.now(); ;) { const r = g.next(); if (r.done) return r.value; if (Date.now() - since > 20) { await new Promise((ok) => setImmediate(ok)); since = Date.now(); } } }

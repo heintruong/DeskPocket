@@ -1,5 +1,5 @@
 // Settings (gear icon): a <dialog> with a list of pages: the account of the desk on show, look, permissions, browser, notifications, connection
-// (src/remote.js), characters. On a phone, and on another device, some are left out (`has`).
+// (src/remote.js), copies of repos (src/owns.js), characters. On a phone, and on another device, some are left out (`has`).
 import { settings, set, onChange, themes, theme, styles, packs, PACKS, pack, roster, setRoster } from './look.js';
 import { settingsHtml, usageHtml, row } from './desks.js';
 import { CFG, RISK } from './controls.js';
@@ -7,6 +7,7 @@ import { mount } from './sprite.js';
 import { characterProblems } from './validate.js';
 import { permission, askPermission } from './notify.js';
 import { createRemotePage } from './remote.js';
+import { createOwnsPage } from './owns.js';
 import { phone } from './state.js';
 import { copy } from './ui.js';
 
@@ -25,10 +26,10 @@ const LIVE = { ok: 'Đã nối với tiện ích. Khi agent điều khiển mộ
 const clips = () => { const page = (/Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome') + '://extensions', dir = hooks.ext?.();
   return `<div class="btns wrap"><button class="btn" data-clip="${page}">Sao chép ${page}</button>${dir ? `<button class="btn" data-clip="${esc(dir)}" title="${esc(dir)}">Sao chép đường dẫn thư mục extension</button>` : ''}</div>`; };
 let liveIs = null; // what probe said, null while it is asking
-const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', browser: 'Trình duyệt', notify: 'Thông báo', link: 'Kết nối', chars: 'Nhân vật' };
+const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', own: 'Bản riêng', browser: 'Trình duyệt', notify: 'Thông báo', link: 'Kết nối', chars: 'Nhân vật' };
 // only the machine itself opens the door to others; a phone has no desk to watch a browser on, and no characters to dress
 const has = id => id === 'link' ? link?.side() === 'local' : !(phone.on && ['browser', 'chars'].includes(id));
-let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks, link;
+let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks, link, owns;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, usage, asking = false, busy = false;
 
@@ -41,6 +42,7 @@ const SWITCH = { // the switches, by data-sw
 export function initPanel(h) {
   hooks = h; el = document.getElementById('panel'); toggleBtn = h.button;
   link = createRemotePage({ remote: h.remote, toast: h.toast, changed: s => { drawNav(); h.side?.(s); } });
+  owns = createOwnsPage({ owns: h.owns, toast: h.toast, far: () => link.side() === 'remote' });
   el.innerHTML = `<div class="fh"><h2 id="pn-title">Cài đặt</h2><button class="ico" data-close aria-label="Đóng">✕</button></div>
     <nav class="pn-nav" aria-label="Mục cài đặt">${Object.entries(PAGES).map(([id, l]) => `<button class="pn-tab" data-tab="${id}">${l}</button>`).join('')}</nav>
     <div class="pn-body" role="region" tabindex="-1"></div>`;
@@ -188,7 +190,7 @@ function show(t) {
   tab = t; pane.setAttribute('aria-label', PAGES[t]);
   for (const b of el.querySelectorAll('[data-tab]')) b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   if (t === 'browser') askLive(); else render();
-  if (t === 'link') link.enter();
+  if (t === 'link') link.enter(); else if (t === 'own') owns.enter();
   pane.scrollTop = 0; el.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
@@ -197,7 +199,7 @@ const focusOn = (k, v) => (pane.querySelector(`[data-${k}=${JSON.stringify(v)}]`
 function render() {
   if (!open()) return;
   const was = pane.contains(document.activeElement) && document.activeElement;
-  if (tab === 'acct') renderAcct(); else if (tab === 'link') { if (link.el.parentNode !== pane) pane.replaceChildren(link.el); link.draw(); } else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); }
+  if (tab === 'acct') renderAcct(); else if (tab === 'link' || tab === 'own') { const p = tab === 'link' ? link : owns; if (p.el.parentNode !== pane) pane.replaceChildren(p.el); p.draw(); } else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); }
   if (was && !was.isConnected) focusOn(...Object.entries(was.dataset)[0] ?? ['none', '']);
 }
 

@@ -403,6 +403,14 @@ a.btn{display:flex;align-items:center;justify-content:center;color:var(--text);t
 .devs i{flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted)}.devs i.up{background:var(--mint);box-shadow:none}
 .devs div{flex:1;min-width:0;display:flex;flex-direction:column}.devs b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.devs small{font-size:11.5px;color:var(--sub)}
 .devs .btn{min-width:104px}.btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}.btn.sure[data-do=reopen]{background:var(--accent-soft);color:var(--text);border-color:var(--accent)} /* nothing is lost by it */
+/* Cài đặt → Bản riêng (src/owns.js) */
+.owns>.hint{margin-bottom:8px}.owns ul{list-style:none;margin:0;padding:0}
+.owns li{padding:12px 0;font-size:12.5px;border-top:1px solid var(--hair)}.owns li .hint{margin-top:6px}
+.ownh{display:flex;align-items:center;gap:8px 16px}.ownh>div:first-child{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.ownh>.btns{flex:none;margin:0}
+.ownh b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ownh code{font-size:11.5px;color:var(--sub);overflow-wrap:anywhere}.ownh small{font-size:11.5px;color:var(--sub)}
+.ownh.old{margin-top:10px;padding-left:12px;border-left:2px solid var(--hair)}
+.ownq{margin-top:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--code)}.ownq .cq{margin:0 0 10px;color:var(--sub);overflow-wrap:anywhere}.ownq .lose{color:var(--rose-t)}.ownq .lose b{color:inherit}.ownq .cb{max-width:320px}
+@media (max-width:640px){.ownh{flex-direction:column;align-items:stretch}.ownh .btn{flex:1}.ownq .cb{max-width:none}}
 @media (max-width:640px){.pairbox{flex-direction:column;align-items:stretch}.qr{align-self:center;width:min(240px,100%);height:auto}}
 /* the account page (src/desks.js settingsHtml) */
 .pn-sec{margin:18px 0 4px;font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}

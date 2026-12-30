@@ -11,6 +11,7 @@ const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 const CODES = {
   'folder-gone': 'Thư mục làm việc của card này không còn, nên card chỉ để xem. Đưa thư mục về chỗ cũ rồi tải lại trang để hỏi tiếp.',
   'apart-gone': 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Nhánh git của nó vẫn còn trong repo, cùng những gì đã commit ở đó.',
+  'apart-rest': 'Bản riêng của card này đã xóa dở, nên card chỉ để xem. Phần đã làm nằm ở nhánh git của nó. Vào Cài đặt → Bản riêng để xóa nốt.',
   'apart-running': 'Claude còn đang làm ở bản riêng này. Đợi xong rồi đưa về.',
   'apart-bad': 'Bản riêng cần một thư mục làm việc. Chọn thư mục rồi hỏi lại.',
   'apart-no-git': 'Máy này chưa có git, hoặc git cũ hơn bản 2.26. Cài git mới rồi thử lại, hoặc tắt Bản riêng.',
@@ -93,7 +94,7 @@ const notes = new Map();   // id tài khoản → mã về bản lưu mà ngư�
 
 /* ===== trạng thái kết nối: connected null = đang nối ===== */
 const st = { connected: null, note: 'Đang nối với DeskPocket…', action: null };
-let listener = () => {}, onDesks = () => {}, onFiles = () => {}, onClosed = () => {}, onRemote = () => {}, remote = null, opened; // remote: tin `remote` gần nhất
+let listener = () => {}, onDesks = () => {}, onFiles = () => {}, onClosed = () => {}, onRemote = () => {}, onOwns = () => {}, remote = null, opened; // remote: tin `remote` gần nhất
 const ready = new Promise(r => { opened = r; });
 function status(patch) {
   Object.assign(st, patch);
@@ -204,7 +205,7 @@ async function reply(sent) {
   if (!r) throw Object.assign(new Error('Không gửi được tới DeskPocket. Hãy thử lại.'), { lost: true });
   if (r.status === 401) throw await stale();
   const m = await r.json().catch(() => null);
-  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code, lost: !m });
+  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code, files: m?.files, lost: !m });
   return m;
 }
 /** Như `fetch('/blob')` nhưng báo tiến độ: `fetch` không làm được việc đó. */
@@ -283,6 +284,8 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
+  owns: () => onOwns(),
+  locked(m) { const c = byId.get(m.card), why = CODES[m.code] ?? CODES['apart-gone']; if (c) { locked.set(c, why); desk.lock(c, why); } }, // bản riêng của card vừa bị xóa
   pages(m) { status({ pages: m.n }); },
   // Bàn đã lưu: gỡ hết card đang có rồi dựng lại, nên nối lại bao nhiêu lần cũng không nhân đôi. Vừa đứt mạng mà trang này có chỗ sắp xếp hay chữ đang gõ chưa tới được daemon thì giữ đúng những phần đó
   desk(m) {
@@ -475,6 +478,14 @@ export const backend = {
       const { id } = await post({ t: 'term-open', acct: on, session, cfg }), c = byId.get(id);
       if (c) desk.returned(c); else landing.add(id);
     },
+  },
+  /** Mọi bản riêng của máy, và chỗ giữ bản cũ của chúng. Bị từ chối thì Promise bị từ chối kèm `code`, có thể `files`: {files, more}. */
+  owns: {
+    on(fn) { onOwns = fn; }, // fn() khi danh sách có thể đã đổi: hỏi lại `list`
+    list: async () => (await post({ t: 'own-list' })).list ?? [], // [OwnRow] của src/wire.js
+    drop: (own, seen) => post({ t: 'own-drop', own, seen }).then(m => m.id ?? null), // → nhánh còn lại, null khi nhánh đã gộp nên xóa luôn
+    clear: (own, { times, size }) => post({ t: 'own-clear', own, times, size }),
+    reveal: (own, old) => post({ t: 'own-reveal', own, old }),
   },
   /** Kết nối từ thiết bị khác. Chỉ trang trên máy (`side` là 'local') đổi được. Bị từ chối thì Promise bị từ chối kèm lý do và `code`. */
   remote: {
