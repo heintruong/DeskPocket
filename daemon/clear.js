@@ -58,8 +58,8 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
   const lost = (/** @type {string} */ dir) => { const t = tagged(dir); return !leavingOf(t) && (!!t?.leaving || exists(scar(dir))); };
   /** Mất sổ thì coi như chưa báo gì: chỉ từ chối nhiều hơn. @param {string} dir @param {Leaving} l @returns {Book} */
   const book = (dir, l) => { const text = (/** @type {any} */ x) => typeof x === 'string'; for (const p of [scar(dir), scar(dir) + '.tmp']) try { const b = JSON.parse(readPlain(p, MAX_INDEX)?.toString('utf8') ?? ''); if (b.commit === l.commit && [...b.hidden, ...b.staged, ...b.odd.flat()].every(text) && b.odd.every((/** @type {any} */ o) => o.length === 2)) return b; } catch {} return { commit: l.commit, hidden: [], odd: [], staged: [] }; };
-  /** Thứ trong `hidden` còn ở đó và vẫn là thứ đã báo: git ghi `/` ở cuối tên thư mục. Đổi loại thì là thứ mới. @param {string} dir @param {string[]} hidden */
-  const there = (dir, hidden) => hidden.filter((p) => { const st = fs.lstatSync(path.join(dir, p.replace(/\/$/, '')), { throwIfNoEntry: false }); return st && st.isDirectory() === p.endsWith('/'); });
+  /** Thứ trong `hidden` còn ở đó và vẫn là thứ đã báo: git ghi `/` ở cuối tên thư mục, và trên Windows cả tên junction. Đổi loại thì là thứ mới. @param {string} dir @param {string[]} hidden */
+  const there = (dir, hidden) => hidden.filter((p) => { const st = fs.lstatSync(path.join(dir, p.replace(/\/$/, '')), { throwIfNoEntry: false }); return st && (st.isDirectory() || WIN && st.isSymbolicLink() && p.endsWith('/')) === p.endsWith('/'); });
   /** `git worktree remove` của `l` còn chạy, có khi từ một daemon đã chết. Không kịp ghi PID, hay Windows không trả lời, thì không biết: coi là còn, trong thời gian dài nhất nó được phép chạy. @param {string} own @param {Leaving|null} l */
   const busy = async (own, l) => { if (!l?.act) return false; const { at, pid, born } = l.act, asked = WIN ? await removing(own) : null; if (asked !== null) return asked; if (WIN || !pid) return Date.now() - at < REMOVE_MS; if (!alive(pid)) return false; const now = await startedAt(pid); return !now || (born ? Math.abs(now - born) <= 1000 : now <= at + 5000); }; // khác đi: PID đã về tay chương trình khác. Có `born` thì không dựa vào đồng hồ của máy, nó có thể vừa được chỉnh; lệch một giây vì `ps` ở Linux làm tròn
   /** Windows: bản riêng còn nằm ở `.xoa-…` vì lần thử đổi tên không trả về được (`probe`), hay daemon chết đúng lúc đó. */
@@ -236,11 +236,10 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     if (ok && commit !== was) made.push([ref, commit, was]);
     return ok;
   }
-  /** `l.commit` phải nằm trên một nhánh trước khi gỡ tiếp: daemon có thể chết trước lúc dời nhánh, người dùng có thể đã xóa hay dời nó. Người dùng commit tiếp lên đó giữa lúc file đã mất thì đỉnh nhánh thiếu file, nên phần đã làm có nhánh khác. → nhánh đó @param {string} at @param {string} own @param {any} kho @param {Leaving} l @param {number} end @param {[string, string, string][]} made @param {(ref: string) => void} plan */
+  /** `l.commit` phải nằm trên một nhánh trước khi gỡ tiếp: daemon có thể chết trước lúc dời nhánh, người dùng có thể đã xóa hay dời nó. Đỉnh nhánh phải đúng là commit đó: người dùng commit tiếp lên đó thì commit ấy có thể thiếu file, hay mang bản cũ còn trong index, nên phần đã làm có nhánh khác. → nhánh đó @param {string} at @param {string} own @param {any} kho @param {Leaving} l @param {number} end @param {[string, string, string][]} made @param {(ref: string) => void} plan */
   async function held(at, own, kho, l, end, made, plan) {
-    const whole = async (/** @type {string} */ to) => { const r = await git(at, [...PLAIN, 'diff-tree', '-r', '--no-renames', '--diff-filter=D', '--name-only', l.commit, to], end, { pin: kho.look }); return !r.code && !r.out; };
     const top = (await git(at, [...PLAIN, 'rev-parse', '-q', '--verify', l.ref], end, { pin: kho.look })).out.trim();
-    if (top === l.commit || HEX.test(top) && await merged(at, l.commit, top, end, kho.look) && await whole(top) || top && top === l.was && await move(at, kho, l.ref, l.commit, top, made)) return l.ref;
+    if (top === l.commit || top && top === l.was && await move(at, kho, l.ref, l.commit, top, made)) return l.ref;
     return hang(at, own, kho, l.commit, made, plan);
   }
   /** Một nhánh mới giữ `commit`. @param {string} dir như ở `move` @param {string} own @param {any} kho @param {string} commit @param {[string, string, string][]} made @param {(ref: string) => void} plan @returns {Promise<string>} */
@@ -398,7 +397,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
         if (exists(dir)) {
           if (!sameFolder(dir)) continue;
           rmdir(dir);
-          if (exists(dir)) { if (l.act) note(dir, { .../** @type {any} */ (t), leaving: { ...l, act: undefined } }); if (exists(l.git) && !ours(dir)) point(dir, l.git); continue; }
+          if (exists(dir)) { if (l.act) note(dir, { .../** @type {any} */ (t), leaving: { ...l, act: undefined } }); let to = ''; try { to = where(dir).gitDir; } catch {} if (to !== l.git && exists(l.git)) point(dir, l.git); continue; } // có thể còn trỏ vào kho dựng tạm của `remove`
         } else if (exists(path.join(root, '.xoa-' + own))) continue; // còn nằm tạm ở đó, chưa hề xóa xong
         const kho = await vet(t?.repo, end);
         try { const ref = await held(/** @type {string} */ (t?.repo), own, kho, l, end, [], (r) => note(dir, { .../** @type {any} */ (t), leaving: { ...l, ref: r, was: undefined } })); await finish(dir, { ...l, ref }, kho, t?.repo); } finally { drop(kho.hold); }
@@ -507,7 +506,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
             kho = await enter(dir, t, end);
             row.branch = /^ref: refs\/heads\/(.+)$/.exec(line(kho.gitDir, 'HEAD') ?? '')?.[1] ?? null;
             if (row.branch === '.invalid') row.branch = /^refs\/heads\/(.+)$/.exec((await git(dir, [...PLAIN, 'symbolic-ref', '-q', 'HEAD'], end, { pin: kho.look })).out.trim())?.[1] ?? null; // kho `reftable`
-            if (l) row.branch = l.ref.slice('refs/heads/'.length);
+            if (l) { const top = (await git(dir, [...PLAIN, 'rev-parse', '-q', '--verify', l.ref], end, { pin: kho.look })).out.trim(); row.branch = [l.commit, l.was].includes(top) && top ? l.ref.slice('refs/heads/'.length) : null; } // null: xóa thì `held` cho nó nhánh mới
             const { files, nested } = l ? { files: null, nested: mods(kho.gitDir) } : await snap(dir, kho, end, false), r = l ? null : await git(dir, [...PLAIN, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory', '--no-empty-directory'], end, { pin: { ...kho.look, GIT_INDEX_FILE: path.join(kho.hold, 'index') }, write: [kho.hold] });
             if (r?.code) throw new Error(r.err);
             const hidden = r ? r.out.split('\0').filter(Boolean).sort() : there(dir, book(dir, /** @type {Leaving} */ (l)).hidden), few = (/** @type {string[]} */ l) => ({ files: l.slice(0, 5), more: Math.max(0, l.length - 5) }), far = await buried(dir, hidden);

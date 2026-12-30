@@ -50,7 +50,7 @@ export function facts(r, now) {
 }
 /** Điều người dùng phải biết trước khi giữ nút xóa bản riêng: phần còn lại, phần sẽ mất, repo git sẽ mất cùng lịch sử (hoặc null), thêm…. */
 export function warning(r) {
-  const own = r.state === 'rest' || r.branch?.startsWith('deskpocket/'), hid = r.hidden.files.length, git = r.repos.files.length;
+  const own = r.branch && (r.state === 'rest' || r.branch.startsWith('deskpocket/')), hid = r.hidden.files.length, git = r.repos.files.length;
   return { keep: own ? ['Phần đã làm còn ở nhánh ', r.branch, ', kể cả file chưa commit. Nhánh đó đã gộp vào nhánh đang mở ở thư mục chính thì được xóa luôn.'] : ['Phần đã làm được cất ở một nhánh mới tên ', 'deskpocket/giu-…', ', kể cả file chưa commit.'],
     lose: hid ? ['File bị git bỏ qua thì ', 'mất hẳn', `: ${names(r.hidden)}.`] : null,
     git: git ? [`Trong đó có repo git riêng: ${names(r.repos)}. Xóa là mất `, 'cả lịch sử commit', ' của nó.'] : null,
