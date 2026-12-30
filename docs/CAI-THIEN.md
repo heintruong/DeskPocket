@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12, 05:50. Đã gộp vào `main` (`VERSION` 23; test qua hết trên macOS; bản `5a63a93` trước V10 đã qua trên Windows): N1, N2, N3, L1 giai đoạn 1 và bước sandbox macOS, L2 giai đoạn 1, L3, L4 giai đoạn 1, 2, 3a, V1 tới V3, V5 tới V10. Đang làm: L1 giai đoạn 2 (nút "Đưa về"), đã qua review và đang sửa.
+**Cập nhật lần cuối:** 30/12, 08:10. Đã gộp vào `main` (`VERSION` 23; test qua hết trên macOS và Windows ở commit `04aee33`; chưa push): N1, N2, N3, L1 giai đoạn 1 và bước sandbox macOS, L2 giai đoạn 1, L3, L4 (giai đoạn 1, 2, 3a, V10), V1 tới V3, V5 tới V10. Còn mở: L1 giai đoạn 2 (nút "Đưa về") ở nhánh `worktree-l1-worktree`, đã qua ba lượt review, đang sửa một lối làm mất dòng chưa commit.
 
 ## Cách dùng file này
 
@@ -38,7 +38,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
-| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 và bước sandbox macOS xong 30/12; giai đoạn 2 đang sửa theo review |
+| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1 và bước sandbox macOS xong 30/12; giai đoạn 2 trên nhánh, đang sửa theo review lần ba |
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); hook cá nhân không làm |
@@ -100,7 +100,7 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 ### L1. Việc song song trong cùng một repo
 
 - **Vì sao:** thông điệp chính là "nhiều việc cùng lúc", nhưng hai việc sửa file trong cùng thư mục hiện phải xếp hàng. Các công cụ cùng loại coi git worktree là thứ phải có.
-- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-worktree.md)): ô soạn có nút "Bản riêng", việc được hỏi trong một git worktree do daemon tạo ở `~/.deskpocket-wt` nên không phải chờ thư mục. Người dùng chọn, không bao giờ tự động; bản riêng bắt đầu từ commit gần nhất. Bước sandbox cho `git` của bản riêng trên macOS cũng xong, gộp 30/12: reviewer tắt các lớp xét rồi thử riêng sandbox, nó chặn ghi ra ngoài repo, đọc chỗ cất bí mật, mạng và chạy chương trình khác; `sandbox-exec` hỏng thì daemon từ chối tạo chứ không chạy trần. Đang làm giai đoạn 2 (nút "Đưa về").
+- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-worktree.md)): ô soạn có nút "Bản riêng", việc được hỏi trong một git worktree do daemon tạo ở `~/.deskpocket-wt` nên không phải chờ thư mục. Người dùng chọn, không bao giờ tự động; bản riêng bắt đầu từ commit gần nhất. Bước sandbox cho `git` của bản riêng trên macOS cũng xong, gộp 30/12: reviewer tắt các lớp xét rồi thử riêng sandbox, nó chặn ghi ra ngoài repo, đọc chỗ cất bí mật, mạng và chạy chương trình khác; `sandbox-exec` hỏng thì daemon từ chối tạo chứ không chạy trần. Giai đoạn 2 (nút "Đưa về") đã code trên nhánh, `VERSION` 24, chưa gộp. Qua ba lượt review độc lập: lượt hai tìm ra hai lỗi nặng (treo daemon khi bốn bản riêng cùng đưa về; "Đưa về" hai lần xóa được file chưa commit của người dùng), cả hai đã sửa và được lượt ba xác nhận; lượt ba còn tìm ra một lối làm mất vài dòng chưa commit (agent chép phần đang sửa dở của người dùng sang bản riêng rồi bỏ nó), đang sửa kèm một lưới an toàn: bản cũ của file có phần chưa commit được giữ lại ngoài repo mỗi khi bị thay. Chỉ gộp khi một lượt review không còn lối mất dữ liệu nào.
 - **Bảo mật:** qua bốn lượt review độc lập; ba lượt đầu tìm ra các đường chạy lệnh, xóa và đọc ngoài repo, đều đã đóng (script tấn công của cả bốn lượt không còn tái hiện). Daemon xét cấu hình của repo trước mọi lệnh `git`, từ chối repo có `include`, chương trình tự khai hay symlink ở chỗ nhạy cảm, và chạy `git` ở một chỗ dựng riêng rồi mới chuyển vào repo.
 - **Giới hạn đã chấp nhận:** Windows không có lớp sandbox, chỉ có lớp xét rồi từ chối (chủ dự án chốt 30/12: "Bật cả Windows"). Trên macOS và Linux, repo ở ổ đĩa khác thư mục nhà bị từ chối tạo bản riêng. Người dùng có hook hay bộ lọc khai trong `~/.gitconfig` thì không tạo được bản riêng trên macOS (lời báo nói rõ là do cấu hình git của máy). Chưa có nút xóa bản riêng: phải dùng `git worktree remove` (thuộc giai đoạn 4, chưa duyệt).
 - **Chờ chủ dự án xem:** `/clear` ở card bản riêng giữ câu mới trong chính bản riêng đó (chưa ai chốt); hạn mỗi bài trong `scripts/test.mjs` nới từ 120 lên 240 giây vì các bài của bản riêng chạy `git` thật.
