@@ -114,6 +114,20 @@ test('sửa SKILL.md ở chỗ dựng thì bị từ chối kể cả ở "Bỏ 
   }
 });
 
+test('luật cấm của dự án viết theo tên trong skill, mà tên đó đi qua symlink (thư mục con, file, nằm sâu hơn): đường dẫn dựng không lách được, ở cả ba chế độ quyền', { timeout: 170_000 }, async t => {
+  for (const mode of ['ask', 'edits', 'bypass']) for (const [s, change] of Object.entries(STATES)) {
+    const w = world(t), id = mode + ', ' + s; put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); fs.mkdirSync(w.S('a/ref'));
+    const link = (to, at) => { put(J(w.work, to, 't.md'), 'MOT-KIN'); fs.symlinkSync(J(w.work, to), w.S('a', at), 'junction'); };
+    for (const k of ['doc', 'ghi']) { fs.mkdirSync(w.S('a/ref', k)); link(`docs/${k}1`, `noi-${k}`); link(`docs/${k}2`, `ref/${k}/noi`); if (!WIN) { put(J(w.work, `docs/${k}3.md`), 'MOT-KIN'); fs.symlinkSync(J(w.work, `docs/${k}3.md`), w.S('a/ref', k, 'lk.md')); } }
+    const of = k => [`noi-${k}/t.md`, `ref/${k}/noi/t.md`, ...(WIN ? [] : [`ref/${k}/lk.md`])]; // Windows: symlink file cần quyền quản trị, junction thì không
+    put(J(w.work, '.claude/settings.json'), { permissions: { deny: [...of('doc').map(f => `Read(.claude/skills/a/${f})`), 'Edit(.claude/skills/a/noi-ghi/**)', 'Edit(.claude/skills/a/ref/ghi/**)'] } });
+    const calls = o => [...of('doc').map(f => ['Read', { file_path: at(o, 'a', f) }]), ...of('ghi').flatMap(f => [['Read', { file_path: at(o, 'a', f) }], ['Read', { file_path: w.S('a', f) }], ['Edit', { file_path: at(o, 'a', f), old_string: 'MOT', new_string: 'HAI' }]])];
+    const r = await run(w, { calls, mode, change, yes: true, deny: denyOf(w.work), free: tool => mode === 'bypass' || tool === 'Read' }), n = of('doc').length;
+    assert.deepEqual(r.out.map(x => x.ok), [...Array(n).fill(false), ...Array(n).fill([true, true, false]).flat()], id + JSON.stringify(r.out));
+    assert.ok(r.out.slice(0, n).every(x => !x.text.includes('KIN')), id); for (const f of of('ghi')) assert.equal(fs.readFileSync(w.S('a', f), 'utf8'), 'MOT-KIN', id + f);
+  }
+});
+
 test('`Read` rồi `Edit`, `Write` đè file phụ của skill qua đường dẫn dựng: sửa đúng file của dự án ở cả ba chế độ quyền, và luật cấm vẫn chặn', { timeout: 170_000 }, async t => {
   for (const mode of ['ask', 'edits', 'bypass']) for (const [s, change] of Object.entries(STATES)) {
     const w = world(t), id = mode + ', ' + s; put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); for (const f of ['ref/phu.md', 'ref/de.md', 'ref/cam.md', 'ref/ghi.md', 'goc.md']) put(w.S('a', f), 'MOT');

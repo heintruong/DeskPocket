@@ -337,7 +337,7 @@ const decide = (d, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUs
 
 /**
  * Chạy `hook` trên đường dẫn thật của file phụ trong skill của dự án (`throughSkill`), rồi bảo Claude Code dùng đúng đường dẫn đó, trừ khi `keep`. Mọi phép xét của `hook` và thẻ xin
- * quyền (`permit`) đều xét đường dẫn thật; luật cấm của Claude Code thì tự theo symlink tới file thật. Nên ở đây không cho phép thêm gì. @param {string} cwd @param {(input: any, id: any, o: {signal: AbortSignal}) => Promise<any>} hook
+ * quyền (`permit`) đều xét đường dẫn thật; `keep` chỉ có khi đường dẫn Claude viết dẫn tới đúng file đó, nên luật cấm của Claude Code cũng khớp. Ở đây không cho phép thêm gì. @param {string} cwd @param {(input: any, id: any, o: {signal: AbortSignal}) => Promise<any>} hook
  */
 const onSkill = (cwd, hook) => async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ o) => {
   const { input: seen, keep, note } = throughSkill(input.tool_name, input.tool_input, cwd), updatedInput = keep ? undefined : seen;

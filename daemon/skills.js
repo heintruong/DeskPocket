@@ -480,12 +480,15 @@ export function builtFrom(p) {
 }
 
 /** @type {Map<string, string>} */ const linked = new Map(); // `rootOf` → thư mục `skills` đã dựng ở đó
+/** `p` dẫn tới đúng `to`; không hỏi được đĩa thì coi là không. @param {string} p @param {string} to */
+const leads = (p, to) => { try { return real(p) === to; } catch { return false; } };
 const SEEK = /\b(find|[ef]?grep|rg|fd|tree|ls\s+-\w*r|dir|gci|get-childitem|select-string)\b/i;
 /**
  * Mục con của skill dự án trong bản dựng là symlink, mà Glob, Grep, `find`, `grep -r` không đi theo symlink nằm bên trong: tìm ở đó thì thiếu file, và Claude tưởng skill không có tài
  * liệu. Nên đổi đường dẫn công cụ file sang thư mục thật của skill. Trừ `SKILL.md`: đọc thì đọc bản đã lọc, sửa thì bị từ chối kèm chỗ sửa. Người gọi phải xét quyền trên `input` trả về.
  * `keep`: xét quyền trên `input`, nhưng để Claude Code chạy với đường dẫn Claude đã viết. Claude Code nhớ "đã đọc" theo đường dẫn và xét điều đó **trước** hook, nên đổi đường dẫn của
- * `Read` thì `Edit` ngay sau luôn bị coi là chưa đọc. Chỉ khi file nằm sau một thư mục nối: symlink đó đưa tới đúng file thật. File ở cấp đầu thì vẫn phải đổi (là symlink file nên
+ * `Read` thì `Edit` ngay sau luôn bị coi là chưa đọc. Chỉ khi đường dẫn đó đưa tới đúng `input`: Claude Code so luật cấm với đường dẫn được viết và với nơi nó dẫn tới sau cùng, không với
+ * tên ở giữa. Trong skill lại có symlink thì luật viết theo tên trong dự án không khớp cái nào, nên phải đổi. File ở cấp đầu thì vẫn phải đổi (là symlink file nên
  * Claude Code không chịu ghi, trên Windows là bản chép); `Read` kèm lời nhắc chỗ thật để Claude sửa ở đó. Có `..` cũng đổi: qua symlink thì `..` đi chỗ khác với cách nối chữ.
  * `note`: lời nhắc cho Claude; lệnh shell thì chỉ nhắc, không sửa chữ của lệnh. Skill riêng và plugin là bản chép thật nên không cần.
  * @param {string} tool @param {any} input @param {string} cwd @returns {{input?: any, keep?: boolean, note?: string}}
@@ -513,7 +516,7 @@ export function throughSkill(tool, input, cwd) {
   if (at) {
     const file = path.join(at.src, ...at.rest), seen = { ...input, [k]: file };
     if (k === 'path') return { input: seen };
-    if (at.rest.length > 1 && linkOf(path.join(at.to, at.rest[0])) && !input[k].includes('..')) return { input: seen, keep: true };
+    if (at.rest.length > 1 && !input[k].includes('..') && leads(path.join(at.to, ...at.rest), file)) return { input: seen, keep: true };
     return { input: seen, ...(tool === 'Read' ? { note: `This file is really ${file}. To change it, use that path.` } : {}) };
   }
   const pat = tool === 'Glob' && path.isAbsolute(String(input.pattern ?? '')) ? find(input.pattern) : null; // mẫu viết cả đường dẫn; `find` nối `..` theo chữ, như khi Claude Code tách phần đầu của mẫu
