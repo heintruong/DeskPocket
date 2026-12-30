@@ -98,8 +98,9 @@ try {
     ...(process.platform === 'win32' && { SystemRoot: E.SystemRoot, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }) });
   await up(`http://localhost:${appPort}/`, 'daemon');
   // `--use-mock-keychain`: macOS không hỏi mật khẩu Keychain cho hồ sơ tạm.
+  // `--mute-audio`: chạy ẩn thì trình duyệt vẫn phát tiếng của card ra loa máy.
   // Edge tự đăng nhập tài khoản của máy vào hồ sơ trống rồi đồng bộ tiện ích về; một tiện ích mở tab riêng, tab thử bị ẩn và thôi vẽ khung hình (30/12)
-  edge = run(browser, ['--headless=new', '--disable-sync', '--disable-extensions', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', '--use-mock-keychain', 'about:blank']);
+  edge = run(browser, ['--headless=new', '--mute-audio', '--disable-sync', '--disable-extensions', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', '--use-mock-keychain', 'about:blank']);
   const tab = (await (await up(`http://127.0.0.1:${bugPort}/json/list`, 'trình duyệt')).json()).find(t => t.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('không nối được cổng gỡ lỗi')); });
