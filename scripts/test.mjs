@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const runs = ['check.mjs', ...readdirSync(new URL('.', import.meta.url)).filter(f => f.endsWith('-test.mjs')).sort()].map(f => [`scripts/${f}`]);
 runs.push(['--test', 'daemon/test/*.test.mjs']); // mẫu tên, không phải thư mục: Node trên Windows hiểu thư mục là một module
 
-const LIMIT = 360; // seconds each run may take. The daemon's take half a minute on a Mac and almost four on a 4-core Windows PC: git runs for real in many of them
+const limitOf = (/** @type {string[]} */ args) => args[0] === '--test' ? 360 : 240; // seconds a run may take. The daemon's take half a minute on a Mac and almost four on a 4-core Windows PC: git runs for real in many of them
 const failed = [];
 for (const args of runs) {
   const name = `node ${args.join(' ')}`;
@@ -20,8 +20,8 @@ for (const args of runs) {
     failed.push(name);
     continue;
   }
-  const r = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', timeout: LIMIT * 1000 });
-  if (r.error?.code === 'ETIMEDOUT') failed.push(`${name} (quá ${LIMIT} giây, đã dừng)`);
+  const r = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit', timeout: limitOf(args) * 1000 });
+  if (r.error?.code === 'ETIMEDOUT') failed.push(`${name} (quá ${limitOf(args)} giây, đã dừng)`);
   else if (r.status !== 0) failed.push(name);
 }
 

@@ -77,12 +77,12 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-empty', 'apart-sub', 'apart-long', 'apart-program', 'apart-filter', 'apart-config', 'apart-remote', 'apart-volume', 'apart-name', 'apart-fail'];
 /**
  * `bring` của card giữ một bản riêng: phần chưa đưa về thư mục chính. `left`: số file, -1 là không đếm được · `going`: đang chờ thư mục, hay đang đưa (không lưu) · `done`: vừa đưa bấy nhiêu file ·
- * `nested`: repo git nằm bên trong có thay đổi, không đưa · `auto`: trong phần đó có những file cấu hình mà công cụ tự chạy lệnh từ đó · `no`: vì sao chưa đưa được, một mã ở BRING_CODES hay APART_CODES. `files`: vài tên đầu, `more`: còn bấy nhiêu.
+ * `nested`: repo git nằm bên trong có thay đổi, không đưa · `auto`: file cấu hình trong phần đó mà người dùng nên xem (công cụ tự chạy lệnh từ đó, hay `.gitignore`), thứ đáng xem nhất trước · `no`: vì sao chưa đưa được, một mã ở BRING_CODES hay APART_CODES. `files`: vài tên đầu, `more`: còn bấy nhiêu.
  * @typedef {{left?: number, going?: 'wait'|'now', done?: number, nested?: {files: string[], more: number}, auto?: {files: string[], more: number}, no?: {code: string, files: string[], more: number}}} Bring
  */
-// File cũng đã đổi ở thư mục chính · file mà git ở thư mục chính bỏ qua (`.env`) nên không lấy lại được · thư mục chính không còn là repo của bản riêng · mốc trong repo đã mất · không ghi được một file, đã trả lại · một lần đưa về dở giữa chừng (có khi vì daemon bị tắt) và chưa trả lại hết, `files[0]` là chỗ giữ bản cũ.
+// File cũng đã đổi ở thư mục chính, hay phần đưa về sẽ thay, xóa một file chưa commit ở đó mà không phải DeskPocket đặt vào · file mà git ở thư mục chính bỏ qua (`.env`) nên không lấy lại được · thư mục chính không còn là repo của bản riêng · mốc trong repo đã mất · không ghi được một file, đã trả lại · một lần đưa về dở giữa chừng (có khi vì daemon bị tắt) và chưa trả lại hết, `files[0]` là chỗ giữ bản cũ · một DeskPocket khác có thể đang đưa về cùng repo · lần đưa về trước dở giữa chừng và đã trả lại hết · hai tên chỉ khác hoa thường mà ổ đĩa coi là một.
 // Từ chối thẳng tin `bring` thì là mã ở CARD_CODES: `apart-running`: Claude còn làm ở bản riêng đó · `apart-gone`.
-export const BRING_CODES = ['apart-clash', 'apart-ignored', 'apart-other', 'apart-mark', 'apart-write', 'apart-half'];
+export const BRING_CODES = ['apart-clash', 'apart-ignored', 'apart-other', 'apart-mark', 'apart-write', 'apart-half', 'apart-wait', 'apart-back', 'apart-twin'];
 
 // Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.

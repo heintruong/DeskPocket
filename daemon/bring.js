@@ -8,8 +8,9 @@ import { WIN, oddName } from './paths.js';
 
 /** @typedef {{mode: string, oid: string}|null} Side một file như git thấy; null là không có */
 /** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ */
-/** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, sum: string|null}[], dirs: [string, number][], made: string[]}} Note
- * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `sum`: mã băm của file mới · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có */
+/** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, sum: string|null}[], dirs: [string, number][], made: string[], tag?: any, n?: number}} Note
+ * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `sum`: mã băm của file mới · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
+ * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi */
 
 const same = (/** @type {Side} */ x, /** @type {Side} */ y) => x === y || !!x && !!y && x.mode === y.mode && x.oid === y.oid;
 /**
@@ -29,7 +30,9 @@ const DOTGIT = /^(\.git|git~\d+)$/i, UNSEEN = /[\u200c-\u200f\u202a-\u202e\u206a
 export const goodPath = (p) => !/[\0\uFFFD]/.test(p) && p.split('/').every((s) => s && s !== '.' && s !== '..' && !DOTGIT.test(s.replace(UNSEEN, '').replace(/[. ]+$/, '')))
   && !(WIN && (/[\\:]/.test(p) || oddName(path.resolve('C:\\', p))));
 
-const flat = (/** @type {string} */ s) => s.normalize(), fold = (/** @type {string} */ s) => flat(s).toLowerCase(), stat = (/** @type {string} */ p) => { try { return fs.lstatSync(p, { bigint: true, throwIfNoEntry: false }); } catch (/** @type {any} */ e) { if (e.code !== 'ENOTDIR') throw e; } }; // ENOTDIR: thư mục chứa nó nay là một file
+const flat = (/** @type {string} */ s) => s.normalize(), stat = (/** @type {string} */ p) => { try { return fs.lstatSync(p, { bigint: true, throwIfNoEntry: false }); } catch (/** @type {any} */ e) { if (e.code !== 'ENOTDIR') throw e; } }; // ENOTDIR: thư mục chứa nó nay là một file
+/** Hai tên mà ổ đĩa không phân biệt hoa thường và kiểu viết dấu coi là một thì có cùng `fold`. @param {string} s */
+export const fold = (s) => flat(s).toLowerCase();
 const join = (/** @type {string[]} */ ...l) => l.filter(Boolean).join('/');
 /** Các thư mục chứa `p`, từ ngoài vào. @param {string} p */
 export const above = (p) => p.split('/').slice(0, -1).map((_, i, l) => l.slice(0, i + 1).join('/'));
@@ -94,6 +97,18 @@ function* sum(f) {
   return h.digest('hex');
 }
 const heldAt = (/** @type {{bag: string}} */ n, /** @type {string} */ at) => path.join(n.bag, 'old', at);
+
+/** Mọi file của lần tráo ghi ở `n` đã đúng chỗ, đúng nội dung: daemon chết ngay trước khi kịp ghi là đã xong. @param {Note} n */
+export function whole(n) {
+  const was = process.cwd();
+  try {
+    return n.jobs.every((j) => {
+      if (!j.sum) return !stat(path.join(n.root, j.at));
+      const g = sum(enter(n.root, j.at)); let r; while (!(r = g.next()).done);
+      return r.value === j.sum;
+    });
+  } catch { return false; } finally { if (!WIN) process.chdir(was); }
+}
 
 /**
  * Trả thư mục chính về như trước lần tráo ghi ở `n`, chạy lại mấy lần cũng được. Không đụng thứ mà người khác đã sửa hay đặt vào từ lúc đó: file mới chỉ bị bỏ khi còn đúng nội dung đã đặt.

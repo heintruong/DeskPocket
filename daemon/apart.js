@@ -8,11 +8,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plain } from '../src/find.js';
-import { NoSwap, above, goodPath, looker, mend, merge, swap } from './bring.js';
+import { NoSwap, above, fold, goodPath, looker, mend, merge, swap, whole } from './bring.js';
 import { gitRoot, worktreeGit } from './mcp.js';
 import { find } from './mcp-run.js';
 import { PRIVATE_NAMES, WIN, oddName, readPlain, realpath } from './paths.js';
-import { alive, runDir } from './rundir.js';
+import { alive, runDir, startedAt } from './rundir.js';
 import { sameFolder } from './security.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -28,8 +28,13 @@ const SHARED = ['objects', 'refs', 'packed-refs', 'reftable', 'shallow']; // ph�
 
 const MAX_MERGE = 16 * 1024 * 1024; // byte của một file mà daemon gộp nội dung; lớn hơn thì vướng
 const MAX_INDEX = 1024 * 1024 * 1024;
-// File cấu hình mà công cụ đọc rồi tự chạy lệnh trong đó: đưa về như mọi file, nhưng card nêu tên.
-const AUTO = /(^|\/)(\.mcp\.json|\.envrc|\.pre-commit-config\.yaml|\.claude\/(settings(\.local)?\.json|hooks\/.+)|\.cursor\/(mcp|hooks)\.json|\.vscode\/(tasks|settings|launch)\.json|\.devcontainer\/.+|\.devcontainer\.json|\.husky\/.+)$/i;
+// File cấu hình mà người dùng nên biết là vừa đổi: đưa về như mọi file, nhưng card nêu tên. Công cụ đọc chúng rồi tự chạy lệnh trong đó, còn `.gitignore` quyết file nào git bỏ qua.
+// `.claude` hay `.vscode` mà là một mục git ghi được thì nó là symlink: cấu hình thật nằm ở nơi nó dẫn tới.
+const AUTO = [/(^|\/)(\.mcp\.json|\.envrc|\.gitignore|\.pre-commit-config\.yaml|\.claude\/settings(\.local)?\.json|\.cursor\/(mcp|hooks)\.json|\.vscode\/(tasks|settings|launch)\.json|\.devcontainer(\/devcontainer)?\.json|\.claude(\/hooks)?|\.vscode|\.cursor|\.husky|\.devcontainer)$/i,
+  /(^|\/)(\.claude\/hooks|\.devcontainer|\.husky)\/.+$/i]; // thứ nằm trong một thư mục thì đứng sau: có thể nhiều, mà card chỉ nêu vài tên đầu
+const deep = (/** @type {string} */ p) => p.split('/').length;
+/** Tên các file như vậy trong phần đã đổi, thứ đáng xem nhất trước. Xóa thì chỉ `.gitignore` là đáng nói. @param {{p: string, theirs: any}[]} files */
+const autos = (files) => { const l = files.filter((f) => f.theirs || /(^|\/)\.gitignore$/i.test(f.p)).map((f) => f.p).sort((a, b) => deep(a) - deep(b) || (a < b ? -1 : 1)); return [...new Set(AUTO.flatMap((re) => l.filter((p) => re.test(p))))]; };
 
 /** Không được, kèm mã cho giao diện (APART_CODES, BRING_CODES của src/wire.js) và tên file có liên quan. */
 class No extends Error { constructor(/** @type {string} */ code, /** @type {string[]} */ files = []) { super(code); this.code = code; this.files = files; } }
@@ -159,16 +164,19 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     return hold;
   }
   /**
-   * Điều daemon tự nhớ về bản riêng ở `dir`: nó là của repo nào, và mốc nằm ở đâu. Để ngoài repo vì ref `refs/deskpocket/<tên>` nằm ở chỗ lệnh của agent ghi được: dời nó đi là
-   * đổi được phần nào bị coi là mới, tới mức xóa một file không commit của người dùng. Ref đó chỉ còn để git không dọn nội dung của mốc.
+   * Điều daemon tự nhớ về bản riêng ở `dir`. `repo`: nó là của repo nào · `mark`: mốc, phần của bản riêng đã đưa về tới đâu ·
+   * `risky`: file mà nội dung ở mốc là của người dùng, chưa commit, chứ không phải daemon đặt vào thư mục chính (Claude chép nó sang bản riêng chẳng hạn): thay hay xóa nó theo bản riêng là
+   * mất phần của họ. Không có danh sách thì là mọi file ở mốc mà nội dung không nằm trong commit · `back`: lần đưa về gần nhất dở và đã trả lại, `done`: đã đưa xong bấy nhiêu file, khi daemon chết trước lúc nói được với card.
+   * Để ngoài repo vì ref `refs/deskpocket/<tên>` nằm ở chỗ lệnh của agent ghi được: dời nó đi là đổi được phần nào bị coi là mới. Ref đó chỉ còn để git không dọn nội dung của mốc.
+   * @typedef {{repo?: string, mark: string, risky?: string[], back?: boolean, done?: number}} Tag
    */
   const tag = (/** @type {string} */ dir) => path.join(root, '.moc-' + path.basename(dir)), jot = (/** @type {string} */ p, /** @type {any} */ data) => fs.writeFileSync(p, JSON.stringify(data), { mode: 0o600, flush: true });
-  const note = (/** @type {string} */ dir, /** @type {{repo?: string, mark: string}} */ t) => { const p = tag(dir); jot(p + '.tmp', t); fs.renameSync(p + '.tmp', p); };
-  /** @param {string} dir @returns {{repo?: string, mark: string}|null} null: bản riêng tạo từ trước khi có file này */
+  const note = (/** @type {string} */ dir, /** @type {Tag} */ t) => { const p = tag(dir); jot(p + '.tmp', t); fs.renameSync(p + '.tmp', p); };
+  /** @param {string} dir @returns {Tag|null} null: bản riêng tạo từ trước khi có file này */
   const noted = (dir) => {
-    const s = readPlain(tag(dir));
+    const s = readPlain(tag(dir), MAX_INDEX);
     if (!s) return null;
-    try { const t = JSON.parse(s.toString('utf8')); if (/^[0-9a-f]{40,64}$/.test(t.mark) && ['string', 'undefined'].includes(typeof t.repo)) return t; } catch {}
+    try { const t = JSON.parse(s.toString('utf8')); if (/^[0-9a-f]{40,64}$/.test(t.mark) && ['string', 'undefined'].includes(typeof t.repo) && (t.risky === undefined || Array.isArray(t.risky))) return t; } catch {}
     throw new No('apart-mark');
   };
   const drop = (/** @type {string} */ dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {} };
@@ -328,7 +336,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       }
       if (!await isNew(mark)) throw new No('apart-fail');
       refs.push(mark);
-      note(dir, { repo, mark: head });
+      note(dir, { repo, mark: head, risky: [] });
       if (closed) throw new No('apart-fail'); // daemon tắt đúng lúc ghi mốc: lệnh đó không bị dừng
       let cwd;
       try { cwd = realpath(path.join(dir, path.relative(repo, from))); } catch { throw new No('apart-sub'); } // thư mục con chưa từng commit
@@ -367,7 +375,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       const [m0, m1, o0, o1] = out[i].slice(1).split(' '), p = out[i + 1], side = (/** @type {string} */ mode, /** @type {string} */ oid) => +mode ? { mode, oid } : null;
       if (m0 === '160000' || m1 === '160000') nested.push(p + '/'); else files.push({ p, base: side(m0, o0), theirs: side(m1, o1) });
     }
-    return { files, nested: [...new Set(nested)], auto: files.filter((f) => f.theirs && AUTO.test(f.p)).map((f) => f.p), base, ref, tree: async () => (await run(['write-tree'])).out.trim() };
+    return { files, nested: [...new Set(nested)], auto: autos(files), base, ref, tree: async () => (await run(['write-tree'])).out.trim() };
   }
 
   /** Trong submodule ở `sub` có gì chưa commit không: chưa lấy về mà có file, hay lấy về rồi và đã sửa. Xét nó như mọi repo rồi mới hỏi git; không xét được thì coi là có. @param {string} sub @param {number} end */
@@ -397,45 +405,62 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     return { dir: mine.dir, repo, own };
   }
 
+  /** Daemon khác còn đang tráo ở `dir`. Số `pid` nay có thể đã là của chương trình khác: nó khởi động sau khi `dir` có sổ, hay đã quá mười phút (tráo chỉ vài giây). @param {number} pid @param {string} dir */
+  const busy = (pid, dir) => { const at = fs.statSync(dir).mtimeMs; return pid !== process.pid && alive(pid) && Date.now() - at < 600_000 && !(startedAt(pid) > at + 2000); };
   /**
-   * Các lần tráo chưa xong của những lần chạy trước (`~/.deskpocket-wt/.giu-<pid>-<hex>`, sổ ở `so.json`). Lần đã xong (có `xong`) mà chưa kịp dọn thì dọn. `bag` thường là chính thư mục đó; repo ở ổ khác
-   * thì nằm trong repo, còn sổ vẫn ở đây, chỗ lệnh trong sandbox không ghi được.
+   * Các lần tráo chưa xong của những lần chạy trước (`~/.deskpocket-wt/.giu-<pid>-<hex>-<tên bản riêng>`, sổ ở `so.json`). Lần đã xong (có `xong`) mà chưa kịp dọn thì ghi nốt mốc rồi dọn. `bag` thường là
+   * chính thư mục đó; repo ở ổ khác thì nằm trong repo, còn sổ vẫn ở đây, chỗ lệnh trong sandbox không ghi được.
+   * `n` null: sổ không đọc được, nên không trả lại được gì · `wait`: daemon khác có thể còn đang làm.
+   * @returns {{dir: string, own: string, repo?: string, bag: string, n: import('./bring.js').Note|null, wait?: boolean}[]}
    */
   function broken() {
-    /** @type {string[]} */ let names = []; try { names = fs.readdirSync(root).filter((n) => /^\.giu-\d+-/.test(n) && !swapping.has(n)); } catch {}
+    /** @type {string[]} */ let names = []; try { names = fs.readdirSync(root).filter((n) => !swapping.has(n)); } catch {}
     return names.flatMap((name) => {
-      const dir = path.join(root, name), pid = Number(name.split('-')[1]);
+      const m = /^\.giu-(\d+)-[0-9a-f]+-(.+)$/.exec(name), dir = path.join(root, name), has = (/** @type {string} */ f) => fs.existsSync(path.join(dir, f));
+      if (!m) return [];
+      const own = m[2], repo = repoOf(own), bag = repo && fs.existsSync(path.join(repo, name, 'old')) ? path.join(repo, name) : dir;
       try {
-        const st = fs.lstatSync(dir);
-        if (!st.isDirectory() || pid !== process.pid && alive(pid) && Date.now() - st.mtimeMs < 600_000) return []; // daemon khác đang làm. Quá mười phút: số đó nay là của chương trình khác
-        const s = readPlain(path.join(dir, 'so.json'), MAX_INDEX);
+        if (!fs.lstatSync(dir).isDirectory()) return [];
+        if (busy(Number(m[1]), dir)) return [{ dir, own, repo, bag, n: null, wait: true }];
+        const s = readPlain(path.join(dir, 'so.json'), MAX_INDEX), old = fs.existsSync(path.join(bag, 'old'));
         /** @type {import('./bring.js').Note|null} */ let n = null;
-        try { n = s && JSON.parse(s.toString('utf8')); } catch (e) { if (fs.existsSync(path.join(dir, 'old'))) throw e; } // chết lúc đang ghi sổ: chưa đụng tới file nào
-        if (n && (![dir, path.join(n.root, name)].includes(n.bag) || WIN && n.root.startsWith('\\\\') || ![...n.jobs.map((j) => j.at), ...n.dirs.map((d) => d[0]), ...n.made].every(goodPath))) throw new Error('Sổ không hợp lệ');
-        if (n && !fs.existsSync(path.join(dir, 'xong'))) return [{ n, dir }];
-        clear(dir, n?.bag);
-      } catch (e) { console.error('Không đọc được sổ của một lần đưa về dở:', dir, e); }
-      return [];
+        try { n = s && JSON.parse(s.toString('utf8')); } catch (e) { if (old && !has('xong')) throw e; } // chết lúc đang ghi sổ: chưa đụng tới file nào
+        if (n && (n.own !== own || repo && n.root !== repo || ![dir, path.join(n.root, name)].includes(n.bag) || WIN && n.root.startsWith('\\\\') || ![...n.jobs.map((j) => j.at), ...n.dirs.map((d) => d[0]), ...n.made].every(goodPath))) throw new Error('Sổ không hợp lệ');
+        if (n && !has('xong')) return [{ dir, own, repo: n.root, bag: n.bag, n }];
+        if (n) finish(n);
+        clear(dir, n?.bag ?? bag);
+        return [];
+      } catch (e) { console.error('Không đọc được sổ của một lần đưa về dở:', dir, e); return [{ dir, own, repo, bag, n: null }]; }
     });
   }
+  const repoOf = (/** @type {string} */ own) => { try { return noted(path.join(root, own))?.repo; } catch {} };
+  /** Lần tráo đã đủ mà daemon chết trước khi ghi mốc: ghi nốt. ponytail: ref chưa dời theo, `git gc` sau hai tuần mà chưa đưa về lần nào nữa thì mất mốc. @param {import('./bring.js').Note} n */
+  function finish(n) { if (n.tag && fs.existsSync(path.join(root, n.own))) note(path.join(root, n.own), { ...n.tag, done: n.n }); }
   /** Dọn một lần tráo đã xong hay đã trả lại hết. Sổ đi sau file cũ và đi trước dấu `xong`: chết ở bước nào thì lần sau cũng không hiểu nhầm là còn dở. @param {string} dir @param {string} [bag] */
   function clear(dir, bag = dir) { const s = path.join(dir, 'so.json'); drop(bag === dir ? path.join(dir, 'old') : bag); drop(s); if (!fs.existsSync(s)) drop(dir); }
-  /** Trả lại những lần tráo dở, của `repo` hay của mọi repo. Người gọi biết chắc không card nào đang sửa ở đó. @param {string} [repo] */
+  /**
+   * Khép những lần tráo dở, của `repo` hay của mọi repo. Đã đặt đủ mọi file thì coi là xong: người dùng có thể đã thấy, đã commit, kéo file lùi lại là việc họ không ngờ. Còn thiếu thì trả lại,
+   * và ghi `back` để card nói ra. Người gọi biết chắc không card nào đang sửa ở đó. @param {string} [repo]
+   */
   function restore(repo) {
-    for (const { n, dir } of broken()) if ((!repo || n.root === repo) && sameFolder(n.root)) {
-      if (!mend(n)) { console.error('Còn file cũ chưa trả lại được ở', n.bag); continue; }
+    for (const { n, dir } of broken()) if (n && (!repo || n.root === repo) && sameFolder(n.root)) {
+      if (n.tag && whole(n)) finish(n);
+      else if (!mend(n)) { console.error('Còn file cũ chưa trả lại được ở', n.bag); continue; }
+      else { const own = path.join(root, n.own); try { const t = noted(own); if (t) note(own, { ...t, back: true }); } catch (e) { console.error('Đã trả lại lần đưa về dở nhưng chưa ghi lại được:', e); } }
       clear(dir, n.bag);
     }
   }
-  /** Chỗ còn giữ bản cũ của các file, khi một lần đưa bản riêng ở `dir` về đã dở và chưa trả lại hết. @param {string} dir */
-  const half = (dir) => { const b = broken().find((x) => x.n.own === path.basename(dir)); return b ? path.join(b.n.bag, 'old') : null; };
+  /** Lần đưa về dở chặn bản riêng ở `dir`: của chính nó, hay của bản khác cùng repo. @param {string} dir */
+  const stuck = (dir) => { const own = path.basename(dir), repo = repoOf(own); return broken().find((b) => b.own === own || !!repo && b.repo === repo); };
 
   /** @param {string} cwd @param {string} from @param {AbortSignal|undefined} signal */
   async function carry(cwd, from, signal) {
     const { dir, repo, own: sure } = pair(cwd, from);
     restore(repo);
-    const stuck = half(dir);
-    if (stuck) throw new No('apart-half', [stuck]);
+    const bad = broken().find((b) => b.own === path.basename(dir) || b.repo === repo);
+    if (bad) throw bad.wait ? new No('apart-wait') : new No('apart-half', [path.join(bad.bag, 'old')]);
+    const { back: _b, done: _d, ...kept } = noted(dir) ?? {};
+    if (kept.mark && (_b || _d)) note(dir, /** @type {Tag} */ (kept)); // người dùng bấm lại: đã đọc lời đó
     const end = Date.now() + ms, own = await vet(dir, end);
     /** @type {Awaited<ReturnType<typeof vet>>|null} */ let to = null;
     try {
@@ -463,11 +488,17 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         const want = new Set(there.map((f) => f.p));
         for (const l of (await run(['ls-files', '-z', '--stage'])).out.split('\0')) { const [, mode, oid, p] = /^(\d+) (\w+) \d\t(.*)$/s.exec(l) ?? []; if (want.has(p)) ourSide.set(p, { mode, oid }); }
       }
+      // File chưa commit của người dùng thì không lấy lại được từ git: xem `Tag.risky`. Hỏi commit đang đứng chứ không hỏi index, vì thêm vào index thì nội dung chưa nằm ở lịch sử nào
+      const listed = async (/** @type {string} */ at, /** @type {any} */ pin) => { const r = await git(repo, [...PLAIN, 'ls-tree', '-r', '-z', '--full-tree', at], end, { pin }); return r.code ? null : new Map(r.out.split('\0').filter(Boolean).map((l) => [l.slice(l.indexOf('\t') + 1), l.split(/[ \t]/, 3)[2]])); };
+      const inHead = await listed('HEAD', to.look), loose = (/** @type {string} */ p, /** @type {string} */ oid) => inHead?.get(p) !== oid; // `loose`: nội dung này không có trong commit
+      let known = noted(dir)?.risky;
+      if (!known) { const all = await listed(base, pin); if (!all) throw new No('apart-mark'); known = [...all].filter(([p, oid]) => loose(p, oid)).map(([p]) => p); } // không biết ai đặt: coi là của người dùng
+      const risky = new Set(known);
       const blob = async (/** @type {string} */ oid) => Number((await run(['cat-file', '-s', oid])).out) > MAX_MERGE ? null : (await run(['cat-file', 'blob', oid])).raw;
       /** @type {string[]} */ const clash = [], /** @type {import('./bring.js').Job[]} */ jobs = [], /** @type {string[]} */ put = [];
       for (const { p, base: b, theirs, here } of seen) {
-        const o = ourSide.get(p) ?? null, r = here && merge(b, o, theirs);
-        if (!here || r === false) { clash.push(p); continue; }
+        const o = ourSide.get(p) ?? null, r = here && merge(b, o, theirs), as = () => r === o || !!r && !!o && r.mode === o.mode && r.oid === o.oid; // `as`: thư mục chính đã đúng như vậy
+        if (!here || r === false || o && !as() && risky.has(p) && loose(p, o.oid)) { clash.push(p); continue; }
         if (r && !r.oid && b && o && theirs) {
           const sides = await Promise.all([o, b, theirs].map((x) => blob(x.oid))), at = ['o', 'b', 't'].map((n) => path.join(hold, 'gop-' + n));
           if (sides.includes(null)) { clash.push(p); continue; }
@@ -477,11 +508,17 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
           fs.writeFileSync(at[0], m.raw);
           r.oid = (await run(['hash-object', '-w', '--no-filters', at[0]])).out.trim();
         }
-        if (r === o || r && o && r.mode === o.mode && r.oid === o.oid) continue; // thư mục chính đã đúng như vậy
+        // Từ nay mốc có nội dung `theirs` của file này. Đó cũng là phần chưa commit của người dùng, vì họ có sẵn đúng như vậy hay vì bản riêng đã gồm cả phần của họ, thì nhớ lấy
+        if (theirs && o && loose(p, o.oid) && (as() || r && r.oid === theirs.oid && o.oid !== b?.oid)) risky.add(p); else risky.delete(p);
+        if (as()) continue;
         jobs.push({ p, at: here.at, st: here.st, put: !!r, keep: !!r && !!o && r.mode === o.mode });
         if (r) put.push(`${r.mode} ${r.oid}\t${p}\0`);
       }
       if (clash.length) throw new No('apart-clash', clash);
+      if (fs.existsSync(path.join(repo, '.GIT'))) { // ổ đĩa không phân biệt hoa thường: hai tên git coi là khác nhau mà ở đây là một
+        const seen = /** @type {Map<string, string>} */ (new Map());
+        for (const j of jobs) if (j.put) for (const at of [...above(j.at), j.at]) { const was = seen.get(fold(at)) ?? at; if (was !== at) throw new No('apart-twin', [was, at]); seen.set(fold(at), at); }
+      }
       // Mốc đã ở ngoài tầm tay agent, đây là lớp thứ hai: file mà git ở thư mục chính bỏ qua (`.env`) thì không thay, không xóa. Không lấy lại được từ git
       const hidden = await git(repo, [...PLAIN, 'check-ignore', '-z', '--stdin'], end, { pin: to.look, input: jobs.filter((j) => j.st).map((j) => j.p + '\0').join('') });
       if (hidden.out) throw new No('apart-ignored', hidden.out.split('\0').filter(Boolean));
@@ -499,30 +536,34 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         const r = await git(attr, [...PLAIN, 'checkout-index', '-a', '-q', `--prefix=${stage}${path.sep}`.replaceAll('\\', '/')], end, { pin: { ...pin, GIT_WORK_TREE: attr }, write: [hold] });
         if (r.code) { console.error('git checkout-index hỏng khi đưa về:', r.err); throw new No('apart-fail'); }
       }
-      const next = await tree();
+      const next = await tree(), after = { repo, mark: next, risky: [...risky] };
       if (closed || signal?.aborted) throw new No('apart-off');
+      let done = () => {};
       if (jobs.length) {
         // Không dùng `hold`: lần mở sau dọn nó, mà file cũ của người dùng thì không được mất. Dời bằng đổi tên nên `bag` phải cùng ổ với repo
-        const name = `.giu-${process.pid}-${crypto.randomBytes(6).toString('hex')}`, book = path.join(ownRoot(), name), bag = path.join(fs.statSync(root).dev === fs.statSync(repo).dev ? root : repo, name);
+        const name = `.giu-${process.pid}-${crypto.randomBytes(6).toString('hex')}-${path.basename(dir)}`, book = path.join(ownRoot(), name), bag = path.join(fs.statSync(root).dev === fs.statSync(repo).dev ? root : repo, name);
         swapping.add(name);
         try {
           for (const d of new Set([book, bag])) fs.mkdirSync(d, { mode: 0o700 });
-          await swap({ root: repo, own: path.basename(dir), stage, jobs, bag, log: (n) => jot(path.join(book, 'so.json'), n) });
-          fs.writeFileSync(path.join(book, 'xong'), ''); // từ đây là đã xong: chết lúc đang dọn thì lần sau dọn nốt
+          await swap({ root: repo, own: path.basename(dir), stage, jobs, bag, log: (n) => jot(path.join(book, 'so.json'), { ...n, tag: after, n: files.length }) });
+          fs.writeFileSync(path.join(book, 'xong'), ''); // từ đây là đã xong: chết thì lần sau ghi nốt mốc và dọn nốt
           await fs.promises.rm(path.join(bag, 'old'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {}); // nhiều file thì lâu, đừng để daemon đứng
-          clear(book, bag);
+          done = () => { clear(book, bag); swapping.delete(name); };
         } catch (/** @type {any} */ e) {
+          swapping.delete(name);
           if (!(e instanceof NoSwap)) throw e;
           console.error('Đưa về hỏng, ' + (e.half ? 'file cũ còn ở ' + e.half : 'đã trả lại như cũ') + ':', e.cause);
           if (!e.half) clear(book, bag);
           throw new No(e.half ? 'apart-half' : 'apart-write', [e.half ?? e.file]);
-        } finally { swapping.delete(name); }
+        }
       }
-      // Hỏng ở đây thì file đã về đủ: lần sau thấy hai bên giống nhau, không áp lại
-      still(own.main);
-      const moved = await git(dir, ['update-ref', ref, next], Date.now() + 10_000, { undoing: true, pin: own.act, write: refsAt(own.hold, own.known) }).catch((e) => e);
-      if (moved.code === 0) try { note(dir, { repo, mark: next }); } catch (e) { console.error('Đã đưa về nhưng chưa ghi được mốc:', e); }
-      else console.error('Đã đưa về nhưng chưa dời được mốc:', moved.err ?? moved);
+      try {
+        still(own.main);
+        const moved = await git(dir, ['update-ref', ref, next], Date.now() + 10_000, { undoing: true, pin: own.act, write: refsAt(own.hold, own.known) });
+        if (moved.code) throw new Error(moved.err);
+        note(dir, after);
+      } catch (e) { console.error('Đã đưa về nhưng chưa dời được mốc:', e); if (closed) done = () => {}; } // `closed`: để sổ lại cho lần mở sau ghi nốt. File đã về đủ: lần sau thấy hai bên giống nhau, không áp lại
+      finally { done(); }
       return { n: files.length, nested, auto };
     } finally { drop(own.hold); if (to) drop(to.hold); }
   }
@@ -537,11 +578,11 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
      * `n`: số file bản riêng đã đổi · `nested`: repo git lồng bên trong, không đưa · `auto`: file cấu hình tự chạy được (AUTO), đã đưa. @param {string} cwd @param {string} from @param {AbortSignal} [signal] @returns {Promise<{n: number, nested: string[], auto: string[]}|{code: string, files: string[]}>}
      */
     async bring(cwd, from, signal) { try { return await carry(cwd, from, signal); } catch (err) { return failed(err, 'Không đưa bản riêng về được:'); } },
-    /** Lúc daemon vừa mở, chưa card nào chạy: trả lại những lần đưa về mà lần chạy trước chết giữa chừng. */
+    /** Lúc daemon vừa mở, chưa card nào chạy: khép những lần đưa về mà lần chạy trước chết giữa chừng. */
     mend() { try { restore(); } catch (e) { console.error('Không trả lại được lần đưa về dở:', e); } },
     /**
      * Phần ở bản riêng chưa đưa về, và một lần đưa về dở nếu có. Không ghi gì vào repo.
-     * `n`: số file, -1 khi không đếm được · `half`: chỗ còn giữ bản cũ của các file · `nested`, `auto`: như `bring`. @param {string} cwd @returns {Promise<{n: number, nested: string[], auto: string[], half: string|null}>}
+     * `n`: số file, -1 khi không đếm được · `half`: chỗ còn giữ bản cũ của các file · `nested`, `auto`: như `bring` · `back`, `done`: xem `Tag`. @param {string} cwd @returns {Promise<{n: number, nested: string[], auto: string[], half: string|null, back?: boolean, done?: number}>}
      */
     async left(cwd) {
       const none = { n: -1, nested: /** @type {string[]} */ ([]), auto: /** @type {string[]} */ ([]), half: /** @type {string|null} */ (null) };
@@ -549,7 +590,9 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       try {
         const mine = ours(cwd), end = Date.now() + ms;
         if (!mine) return none;
-        none.half = half(mine.dir);
+        const bad = stuck(mine.dir), t = noted(mine.dir);
+        if (bad && !bad.wait) none.half = path.join(bad.bag, 'old');
+        Object.assign(none, t?.back && { back: true }, t?.done && { done: t.done });
         kho = await vet(mine.dir, end);
         const { files, nested, auto } = await snap(mine.dir, kho, end, false);
         return { ...none, n: files.length, nested, auto };

@@ -2252,6 +2252,29 @@ test('đưa về (C10): hỏi tiếp ở bản riêng trong lúc chờ: không c
   assert.deepEqual([w.brings(id).at(-1), w.read('r.txt')], [{ left: 0, done: 3 }, 'r']);
 });
 
+test('đưa về (C13, N1): ba bản riêng cùng chờ một thư mục con đang có việc, bản thứ tư bấm lúc bản đầu đang đưa: lần lượt về hết, bản đã thôi thì thôi', async () => {
+  const w = bringDesk(); fs.mkdirSync(path.join(w.repo, 'phu')); const ids = [];
+  for (const n of [1, 2, 3, 4, 5]) { w.work['việc' + n] = cwd => w.put(cwd, `f${n}`, 'x'); ids.push((await w.own('việc' + n)).id); }
+  await w.s.ask({ text: 'giữ', cfg: { ...w.cfg, folder: path.join(w.repo, 'phu') } }); await until(() => w.gates.giữ, 'giữ');
+  for (const id of [ids[4], ...ids.slice(0, 3)]) { assert.deepEqual(await w.bring(id), OK2); await waiting(w, id); }
+  assert.deepEqual(await w.bring(ids[4], { stop: true }), OK2); w.gates.giữ(); await until(() => w.brings(ids[0]).at(-1).going === 'now', 'bản đầu đang đưa'); await w.bring(ids[3]); await w.s.idle();
+  assert.deepEqual(ids.map(id => w.brings(id).at(-1)), [...Array(4).fill({ left: 0, done: 1 }), { left: 1 }]); assert.equal(fs.readdirSync(w.repo).filter(n => /^f\d/.test(n)).length, 4);
+});
+
+test('đưa về (C14, N5): lần dở đã trả lại, hay đã xong mà chưa kịp nói: mở lại thì card nói ra; bấm lại thì hết lời đó', async () => {
+  const w = bringDesk(), { folder } = await w.own(), tag = path.join(w.root, '.moc-' + path.basename(folder)), was = JSON.parse(fs.readFileSync(tag, 'utf8')), BACK = { code: 'apart-back', files: [], more: 0 };
+  const open = async bring => {
+    const card = { id: 'd1', type: 'work', status: 'done', turns: [], cfg: { ...w.cfg, folder }, apart: { from: w.repo, branch: 'deskpocket/viec' }, bring }, out = [];
+    const saved = { ready: Promise.resolve(), wake: make => { make(structuredClone(card)); }, see() {}, turn() {} };
+    const s = createSessions({ query: () => { throw new Error('không chạy gì'); }, emit: m => out.push(m), saved: new Proxy(saved, { get: (t, k) => t[k] ?? (() => {}) }), apart: w.apart });
+    await new Promise(r => setImmediate(r)); await s.idle(); return { s, last: () => out.filter(m => m.patch?.bring).map(m => m.patch.bring).at(-1) };
+  };
+  fs.writeFileSync(tag, JSON.stringify({ ...was, back: true })); const a = await open({ left: 2 }); assert.deepEqual(a.last(), { left: 2, no: BACK });
+  await a.s.bring({ card: 'd1' }); await a.s.idle(); assert.deepEqual(a.last(), { left: 0, done: 2 }); assert.equal(JSON.parse(fs.readFileSync(tag, 'utf8')).back, undefined);
+  assert.equal((await open({ left: 2, no: BACK })).last()?.no, undefined);
+  fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag, 'utf8')), done: 2 })); assert.deepEqual((await open({ left: 2 })).last(), { left: 0, done: 2 });
+});
+
 test('đưa về (C11): thôi chờ, hay vướng, thì số file là của lúc này', async () => {
   const w = bringDesk(), { id, folder } = await w.own();
   await w.s.ask({ text: 'giữ A', cfg: w.cfg }); await until(() => w.gates['giữ A'], 'A'); await w.bring(id); await waiting(w, id);

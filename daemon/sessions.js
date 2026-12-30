@@ -1227,9 +1227,10 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const left = r.n;
       const e = holder(cwd);
       if (counting.get(cwd) !== job || !e || e.carrying) return;
-      const was = e.bring?.no?.code === 'apart-half' ? undefined : e.bring?.no, no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : back && was ? { no: was } : {}; // chỗ giữ bản cũ của các file: theo đĩa, tới khi trả lại hết
-      if (back && e.bring && !r.half && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
-      mark(cwd, left ? { left, ...names(r), ...no } : { left, ...(e.bring?.done && { done: e.bring.done, ...(e.bring.auto && { auto: e.bring.auto }) }), ...names(r), ...no });
+      const was = ['apart-half', 'apart-back'].includes(e.bring?.no?.code ?? '') ? undefined : e.bring?.no; // hai mã này theo đĩa: chỗ giữ bản cũ còn đó, hay lần dở đã trả lại mà người dùng chưa bấm lại
+      const no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : r.back ? { no: { code: 'apart-back', ...few([]) } } : back && was ? { no: was } : {}, done = e.bring?.done ?? r.done;
+      if (back && e.bring && !r.half && !r.back && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
+      mark(cwd, left ? { left, ...names(r), ...no } : { left, ...(done && { done, ...(e.bring?.auto && { auto: e.bring.auto }) }), ...names(r), ...no });
     }).finally(() => { overs.delete(job); if (counting.get(cwd) === job) counting.delete(cwd); });
     counting.set(cwd, job); overs.add(job);
   }

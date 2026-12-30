@@ -42,7 +42,7 @@ assert.match(box({ left: 3, going: 'wait' }), /data-act="unbring"/); assert.does
 assert.match(words(box({ left: 0, done: 2, nested: few('kho/') })), /Đã đưa 2 file về .*chưa commit.*Không đưa kho\/: /); assert.match(words(box({ left: 0, nested: few('kho/') })), /^Không đưa kho/); assert.doesNotMatch(box({ left: 0, done: 2 }), /data-act/);
 const said = BRING_CODES.map(code => words(box({ left: 1, no: { code, files: ['a<i>.js', 'b.js'], more: 4 } })));
 assert.equal(new Set([...said, words(box({ left: 1, no: { code: 'apart-fail', ...few() } }))]).size, BRING_CODES.length + 1); assert.ok(said.every(t => /Đưa 1 file về/.test(t)));
-assert.match(said[0], /a&lt;i&gt;\.js, b\.js và 4 file khác cũng đã đổi ở/); assert.match(said[BRING_CODES.indexOf('apart-half')], /Bản cũ của các file đó nằm ở a/); assert.doesNotMatch(said[BRING_CODES.indexOf('apart-half')], /Chưa file nào/);
+assert.match(said[0], /a&lt;i&gt;\.js, b\.js và 4 file khác cũng đã đổi ở/); assert.match(said[BRING_CODES.indexOf('apart-half')], /Bản cũ của các file chưa về chỗ nằm ở a/); assert.doesNotMatch(said[BRING_CODES.indexOf('apart-half')], /Chưa file nào/);
 assert.match(box({ left: 3, going: 'wait' }, { status: 'working' }), /data-act="unbring"/); // Claude goes on in the copy while this waits
 assert.match(words(box({ left: 2, auto: few('.mcp.json') })), /Trong đó có file cấu hình.*: \.mcp\.json\./); assert.match(words(box({ left: 0, done: 2, auto: few('.mcp.json') })), /Vừa đưa về file cấu hình.*: \.mcp\.json\./);
 console.log('progress-test: ok');
