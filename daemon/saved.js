@@ -8,6 +8,7 @@ import { apply, pack, readCard, readCards, revive, trim, forPage, readView, read
 import { last, rejoin } from '../src/turns.js';
 import { cleanPatch } from '../src/wire.js';
 import { createClosed } from './closed.js';
+import { isSession } from './terminal.js';
 
 const MAX_CARDS = 5000; // card trong một file; quá thì coi như không đọc được
 const MAX_N = 1e14; // số đếm lớn hơn là file bị sửa tay: theo nó thì `n + 1` không còn đúng, mọi card mới trùng id
@@ -322,6 +323,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     turn: (id, turn) => cards.get(id)?.c.turns.find((/** @type {any} */ t) => t.id === turn),
     /** Thư mục của các card trên bàn và trong kho, card tạo sau đứng trước (id card tăng dần, chung cho cả hai). Lấy từ file nên chưa đáng tin. @returns {string[]} */
     folders: () => [...new Set([...[...cards.values()].map(({ c }) => ({ id: c.id, folder: c.apart?.from ?? c.cfg?.folder })), ...shut.list()].sort((a, b) => num(b.id) - num(a.id)).map((x) => x.folder).filter((f) => typeof f === 'string'))],
+    /** Mã phiên mà bàn và kho "Đã đóng" còn trỏ tới, ở lượt nào hay ở `base` của nhánh: thứ daemon/keep.js giữ. File bàn chưa đáng tin: chỉ lấy đúng dạng mã phiên. @returns {Set<string>} */
+    sessions: () => new Set([...[...cards.values()].flatMap((x) => [x.c, x.e]), ...shut.cards(null)].flatMap((c) => c ? [c.base, ...c.turns] : []).map((t) => t?.sid).filter(isSession)),
     /** Số lớn nhất đã dùng làm id card. */
     top: () => n,
     /** Bản chụp để một trang dựng bàn, sau `ready`: `desk`, mỗi card một `restore` (kèm `update` cho thứ đang diễn ra mà file không giữ: `NOW`), rồi `closed`. `codeOf(id)`: mã vì sao card chỉ để xem, hoặc null.
