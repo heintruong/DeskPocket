@@ -28,6 +28,7 @@ assert.doesNotMatch(facts(row({ state: 'lost' }), 1).join(), /đưa về/);
 const said = new Set(), f = { files: ['x'], more: 1 };
 for (const code of [...OWN_CODES, ...APART_CODES, ...BRING_CODES, 'apart-gone', 'apart-running', 'apart-rest', undefined]) for (const old of [false, true]) { const t = refused({ code, files: f }, old); assert.ok(t && !/apart-|undefined/.test(t), code); if (!old && OWN_CODES.includes(code)) said.add(t); }
 assert.equal(said.size, OWN_CODES.length); assert.match(refused({ code: 'apart-nested', files: f }), /x và 1 thứ khác/); assert.match(refused({ code: 'apart-nested' }), /repo git khác/);
-assert.equal(refused({ lost: true, message: 'Không gửi được' }), 'Không gửi được'); for (const code of ['apart-rest', 'apart-aside']) assert.doesNotMatch(refused({ code }), /còn nguyên/);
+assert.equal(refused({ lost: true, message: 'Không gửi được' }), 'Không gửi được'); assert.match(refused({ code: 'apart-torn' }), /thử lại cũng vậy/); assert.doesNotMatch(refused({ code: 'apart-torn' }), /Hãy thử lại/);
+for (const code of ['apart-rest', 'apart-aside']) assert.doesNotMatch(refused({ code }), /còn nguyên/);
 
 console.log('owns-test: ok');

@@ -342,7 +342,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     ownRoot();
     const name = `${slug(path.basename(repo), 24)}-${crypto.randomBytes(3).toString('hex')}`, dir = path.join(root, name), trees = path.join(main, 'worktrees'), mark = 'refs/deskpocket/' + name;
     const refsOf = (/** @type {string} */ at) => refsAt(at, known);
-    const isNew = async (/** @type {string} */ ref) => (still(main), await git(repo, ['update-ref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: act, write: refsOf(hold) })).code === 0; // chỉ khi chưa có
+    const isNew = async (/** @type {string} */ ref) => (still(main), await git(repo, ['update-ref', '--no-deref', ref, head, '0'.repeat(head.length)], Date.now() + 10_000, { pin: act, write: refsOf(hold) })).code === 0; // chỉ khi chưa có. `--no-deref`, ở mọi `update-ref`: agent đặt sẵn được một ref trỏ sang nhánh của người dùng
     /** @type {string[]} */ const refs = [];
     const config = fs.readFileSync(path.join(hold, 'config'));
     /** Có thể gọi rất lâu sau khi `hold` đã dọn, nên dựng lại. Không bao giờ ném lỗi. Hạn riêng: chạy cả khi đã hết giờ. Ref chỉ xóa khi còn trỏ đúng commit xuất phát. */
@@ -360,7 +360,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         for (const r of refs) {
           still(main);
           if (WIN) fs.rmSync(path.join(main, r + '.lock'), { force: true }); // ở đây `git` bị giết ngang nên không tự gỡ khóa. Nhánh vừa tạo nên không ai khác giữ
-          await git(repo, ['update-ref', '-d', r, head], until, { undoing: true, pin: actIn(again, look), write: refsOf(again) }).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
+          await git(repo, ['update-ref', '--no-deref', '-d', r, head], until, { undoing: true, pin: actIn(again, look), write: refsOf(again) }).catch(() => {}); // còn sót gì thì lệnh sau vẫn chạy
         }
       } catch {} finally { if (again) drop(again); }
     };
@@ -370,7 +370,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         for (let n = 1; n < 1000; n++) {
           const b = n > 1 ? `${want}-${n}` : want;
           if (await isNew('refs/heads/' + b)) return b;
-          if ((await git(repo, ['show-ref', '--verify', '-q', 'refs/heads/' + b], end, { pin: act })).code) break; // không phải vì trùng tên
+          if ((await git(repo, ['show-ref', '--verify', '-q', 'refs/heads/' + b], end, { pin: act })).code && (await git(repo, ['symbolic-ref', '-q', 'refs/heads/' + b], end, { pin: act })).code) break; // không phải vì trùng tên, kể cả với một ref trỏ tới nhánh chưa có
         }
         if (!(await git(repo, ['show-ref', '--verify', '-q', 'refs/heads/deskpocket'], end, { pin: act })).code) throw new No('apart-name'); // có nhánh tên đó thì git không tạo được `deskpocket/…`
         throw new No('apart-fail');
@@ -708,7 +708,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       }
       try {
         still(own.main);
-        const moved = await git(dir, ['update-ref', ref, next], Date.now() + 10_000, { undoing: true, pin: own.act, write: refsAt(own.hold, own.known) });
+        const moved = await git(dir, ['update-ref', '--no-deref', ref, next], Date.now() + 10_000, { undoing: true, pin: own.act, write: refsAt(own.hold, own.known) });
         if (moved.code) throw new Error(moved.err);
         note(dir, after);
       } catch (e) { console.error('Đã đưa về nhưng chưa dời được mốc:', e); if (closed) done = () => {}; } // `closed`: để sổ lại cho lần mở sau ghi nốt. File đã về đủ: lần sau thấy hai bên giống nhau, không áp lại

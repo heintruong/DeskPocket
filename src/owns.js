@@ -21,6 +21,7 @@ const NO = {
   'apart-other': () => `Bản riêng này không còn nối đúng với repo mà nó tách ra, nên không chắc phần đã làm được cất vào đâu. ${SAFE}`,
   'apart-held': () => `Có chương trình đang mở bản riêng này, như terminal hay trình soạn thảo. Đóng nó rồi thử lại. ${SAFE}`,
   'apart-aside': () => ASIDE,
+  'apart-torn': () => `Ở bản riêng này có commit đã bị bỏ lại (sau amend, reset…) mà kho git thiếu một phần lịch sử của nó, nên DeskPocket không giữ giúp được, thử lại cũng vậy. Xem bằng git reflog ở thư mục đó và chép ra thứ cần giữ. Không cần nữa thì chạy git reflog expire --expire=now HEAD ở đó rồi xóa lại. ${SAFE}`,
   'apart-rest': () => 'Chưa xóa hết: còn file không xóa được. Phần đã làm đã nằm đủ ở nhánh của nó. Đóng chương trình đang mở các file đó rồi xóa lại.',
   'apart-lossy': f => `Commit không giữ được đúng nội dung của ${names(f)}, vì cấu hình git lược hoặc bỏ sót một phần. Chép ra chỗ khác, dời nó khỏi bản riêng, rồi xóa lại. ${SAFE}`,
   'apart-half': () => 'Một lần Đưa về của repo này bị ngắt giữa chừng và chưa khép lại. Bấm Đưa về ở card đó, hoặc làm theo lời trên card, rồi xóa.',

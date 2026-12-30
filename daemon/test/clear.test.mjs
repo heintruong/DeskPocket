@@ -1,7 +1,9 @@
 import '../../scripts/fake-home.mjs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
 import zlib from 'node:zlib';
@@ -220,7 +222,7 @@ it('D12: graft hay object giả làm nhánh trông như đã gộp', async () =>
   const r = await b.drop(); assert.equal(r.kept, 'deskpocket/viec', JSON.stringify(r)); assert.equal(b.show('a.txt'), 'việc');
 });
 
-// D21–D42: từ hai lượt review độc lập 30/12
+// D21–D47: từ ba lượt review độc lập 30/12
 const admin = (s) => git(s.own, 'rev-parse', '--absolute-git-dir'), ME = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'];
 it('D21, D37: symlink đặt sẵn, hay cả `.git/worktrees/<x>` bị tráo thành symlink: daemon không ghi gì ở đó', posix, async () => {
   const s = await pair(), out = path.join(s.box, 'ngoai'), at = admin(s), index = fs.readFileSync(path.join(at, 'index')), real = {}, bad = []; put(out, 'index', 'của người dùng'); put(s.own, 'a.txt', 'b\n');
@@ -452,6 +454,65 @@ it('D42: bản riêng còn nằm ở `.xoa-…`: vẫn trong danh sách, xem l�
     const r = await s.row(); assert.equal(r.state, 'aside'); assert.equal(r.repo, s.repo); assert.equal(s.apart.place(s.name, false), aside); assert.equal((await s.apart.drop(s.name, { ready, seen: '' })).code, 'apart-aside');
   } finally { fs.renameSync = real; }
   assert.equal((await s.row()).state, 'ok'); assert.ok(!has(aside)); assert.equal(fs.readFileSync(path.join(s.own, 'a.txt'), 'utf8'), 'b\n'); assert.equal((await s.drop()).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']);
+});
+
+/** Bản riêng 42 file mà lần xóa đầu hỏng thật giữa chừng: `git worktree remove` gỡ vài file rồi gặp một thư mục không cho xóa. `before`: việc ở bản riêng trước đó · `inside`: bọc quanh lần xóa đó. */
+const jam = (d, on) => WIN ? execFileSync('icacls', [d, ...(on ? ['/deny', os.userInfo().username + ':(OI)(CI)(DE,DC)'] : ['/remove:d', os.userInfo().username])], { stdio: 'ignore' }) : fs.chmodSync(d, on ? 0o555 : 0o755); // không cho xóa gì bên trong
+async function torn(before = () => {}, inside = (f) => f()) {
+  for (let k = 0; k < 8; k++) { // thư mục bị khóa có khi đứng đầu: chưa file nào mất
+    const files = { 'a.txt': 'a\n', 'khoa/x.txt': 'x\n' }; for (let i = 0; i < 40; i++) files[`f${i}.txt`] = i + '\n';
+    const s = await pair(files); put(s.own, 'a.txt', 'v1\n'); before(s); put(s.own, 'a.txt', 'v2\n'); put(s.own, 'moi.txt', 'mới\n');
+    jam(path.join(s.own, 'khoa'), true); let r; try { r = await inside(() => s.drop()); } finally { jam(path.join(s.own, 'khoa'), false); }
+    const tip = JSON.parse(fs.readFileSync(s.moc, 'utf8')).leaving?.commit, all = [...Object.keys(files), 'moi.txt'], left = all.filter((f) => has(path.join(s.own, f)));
+    if (tip && left.length < all.length) return { ...s, r, tip, all: all.sort(), left, tree: (at) => git(s.repo, 'ls-tree', '-r', '--name-only', at).split('\n').sort() };
+  }
+  assert.fail('không dựng được một lần xóa dở');
+}
+it('D43: lần xóa đầu hỏng thật một phần, bấm lại: đỉnh nhánh đủ file, không thêm commit', async (t) => {
+  const again = async (s, x = s.apart) => { assert.deepEqual(s.tree(s.tip), s.all, 'lần đầu'); const r = await s.drop({}, x); assert.equal(git(s.repo, 'rev-parse', r.kept), s.tip, 'không thêm commit'); assert.ok(!has(s.own)); assert.deepEqual(fs.readdirSync(s.root), []); assert.equal(s.show('a.txt', r.kept), 'v2'); return r; };
+  const off = (s) => { git(s.own, 'checkout', '-q', '--detach'); git(s.own, 'add', 'a.txt'); };
+  for (const [name, before] of [['không git add', undefined], ['có git add', (s) => git(s.own, 'add', 'a.txt')], ['HEAD rời', off]]) await t.test(name, async () => { const s = await torn(before); assert.equal(s.r.code, 'apart-rest'); assert.equal((await s.row()).state, 'rest'); const r = await again(s); git(s.repo, 'merge', '-q', r.kept); assert.deepEqual(git(s.repo, 'ls-files').split('\n').sort(), s.all, 'gộp vào thư mục chính'); });
+  await t.test('daemon chết giữa lúc xóa', async () => {
+    const real = fs.renameSync; let n = 0; // chết trước khi kịp chốt sổ
+    const s = await torn((s) => { n = 0; git(s.own, 'add', 'a.txt'); }, async (f) => { fs.renameSync = (a, b) => { if (path.basename(b).startsWith('.do-') && ++n > 1) throw new Error('chết'); return real(a, b); }; try { return await f(); } finally { fs.renameSync = real; } });
+    assert.match(fs.readFileSync(path.join(s.root, '.do-' + s.name), 'utf8'), /^dang\0/); const x = s.again(); await x.resume(); assert.match(fs.readFileSync(path.join(s.root, '.do-' + s.name), 'utf8'), /^xong\0/); await again(s, x);
+  });
+  await t.test('mất sổ', async () => { const s = await torn(); rm(path.join(s.root, '.do-' + s.name)); await again(s); });
+});
+
+it('D44: giữa hai lần xóa có người xóa, sửa, git add thật: ghi nhận đúng, file do lần xóa đầu gỡ vẫn còn', async (t) => {
+  for (const [name, before] of [['ở nhánh của nó', (s) => git(s.own, 'add', 'a.txt')], ['HEAD rời', (s) => git(s.own, 'checkout', '-q', '--detach')]]) await t.test(name, async () => {
+    const s = await torn(before), [bo, sua] = s.left.filter((f) => /^f/.test(f)); assert.ok(sua, 'còn ít nhất hai file');
+    rm(path.join(s.own, bo)); put(s.own, 'cat.txt', 'đã add\n'); git(s.own, 'add', 'cat.txt'); put(s.own, 'cat.txt', 'bản sau\n'); put(s.own, sua, 'sửa sau\n');
+    const r = await s.drop(); assert.equal(r.did, true, JSON.stringify(r)); assert.deepEqual(s.tree(r.kept), [...s.all.filter((f) => f !== bo), 'cat.txt'].sort());
+    assert.equal(s.show(sua, r.kept), 'sửa sau'); assert.equal(s.show('cat.txt', r.kept), 'bản sau'); assert.equal(s.show('cat.txt', r.kept + '^'), 'đã add'); assert.equal(s.show('a.txt', r.kept), 'v2'); assert.deepEqual(s.tree(s.tip), s.all);
+  });
+});
+
+it('D45: xóa dở mà còn nằm ở `.xoa-…`: mở lại daemon không coi là đã xóa xong', async () => {
+  const s = await pair(), at = admin(s).replaceAll('/', path.sep), real = fs.renameSync; put(s.own, 'a.txt', 'v\n'); commit(s.own);
+  fs.writeFileSync(s.moc, JSON.stringify({ ...JSON.parse(fs.readFileSync(s.moc, 'utf8')), leaving: { git: at, commit: git(s.own, 'rev-parse', 'HEAD'), ref: 'refs/heads/deskpocket/viec' } })); put(s.own, 'sau.txt', 'viết sau');
+  real(s.own, path.join(s.root, '.xoa-' + s.name)); fs.renameSync = (a, b) => { if (b === s.own) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return real(a, b); };
+  const x = s.again(); try { await x.resume(); assert.ok(has(s.moc)); assert.ok(has(at)); assert.equal((await s.row(x)).state, 'aside'); } finally { fs.renameSync = real; }
+  assert.equal((await s.row(x)).state, 'rest'); assert.equal((await s.drop({}, x)).kept, 'deskpocket/viec'); assert.equal(s.show('sau.txt'), 'viết sau'); gone(s, ['deskpocket/viec']);
+});
+
+it('D46: tên nhánh, ref mốc đặt sẵn là ref trỏ sang nhánh khác: không nhánh nào ngoài deskpocket/ bị tạo hay dời', async (t) => {
+  for (const to of ['ngoai', 'main']) await t.test('giu-… → ' + to, async () => {
+    const s = await pair(), main = git(s.repo, 'rev-parse', 'main'); git(s.own, 'symbolic-ref', 'refs/heads/deskpocket/giu-' + s.name, 'refs/heads/' + to); git(s.own, 'checkout', '-q', '--detach'); put(s.own, 'q.txt'); const c = commit(s.own);
+    const r = await s.drop(); assert.match(r.kept, /^deskpocket\/giu-/); assert.equal(git(s.repo, 'rev-parse', r.kept), c); assert.equal(git(s.repo, 'rev-parse', 'main'), main); assert.ok(!refs(s.repo).includes('ngoai'));
+  });
+  await t.test('lúc tạo bản riêng', async () => {
+    const s = set(), main = git(s.repo, 'rev-parse', 'main'); git(s.repo, 'symbolic-ref', 'refs/heads/deskpocket/viec', 'refs/heads/ngoai'); assert.ok((await s.apart.create(s.repo, 'việc')).cwd); assert.ok(!refs(s.repo).includes('ngoai')); assert.equal(git(s.repo, 'rev-parse', 'main'), main);
+  });
+  await t.test('ref mốc, lúc đưa về', async () => {
+    const s = await pair(), main = git(s.repo, 'rev-parse', 'main'); git(s.own, 'symbolic-ref', 'refs/deskpocket/' + s.name, 'refs/heads/main'); put(s.own, 'a.txt', 'b\n'); await s.apart.bring(s.own, s.repo); assert.equal(git(s.repo, 'rev-parse', 'main'), main);
+  });
+});
+
+it('D47: commit bị bỏ lại thiếu lịch sử trong kho: nói đúng là thử lại không được, làm theo lời thì xóa được', async () => {
+  const s = await pair(); git(s.own, 'checkout', '-q', '--detach'); put(s.own, 'p.txt'); const p = commit(s.own); put(s.own, 'q.txt'); commit(s.own); git(s.own, 'switch', '-q', 'deskpocket/viec'); rm(path.join(s.repo, '.git', 'objects', p.slice(0, 2), p.slice(2)));
+  await stays(s, 'apart-torn'); git(s.own, 'reflog', 'expire', '--expire=now', 'HEAD'); assert.deepEqual(await s.drop(), { kept: null, did: true }); gone(s, []);
 });
 
 it('K1, K5, K10: xóa chỗ giữ bản cũ đúng thứ đã thấy', async () => {

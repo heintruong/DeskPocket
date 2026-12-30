@@ -21,8 +21,8 @@ const exists = (/** @type {string} */ p) => !!fs.lstatSync(p, { throwIfNoEntry: 
 const utf8 = (/** @type {string} */ s) => Buffer.from(s, 'latin1').toString(), slash = (/** @type {string} */ p) => WIN ? p.replaceAll('\\', '/') : p, rmdir = (/** @type {string} */ d) => { try { fs.rmdirSync(d); } catch {} }; // `rmdir` không xóa được thư mục có gì bên trong · `slash`: git trên Windows chỉ nhận ra worktree khi đường dẫn trong file `gitdir` viết bằng `/`
 
 /**
- * Điều cần để làm nốt một lần xóa: `git`: chỗ repo ghi về bản riêng · `commit`: nơi mọi nội dung của nó đã nằm · `ref`: nhánh giữ commit đó · `also`: nhánh giữ những commit chỉ còn trong nhật ký của nó
- * @typedef {{git: string, commit: string, ref: string, also?: string}} Leaving
+ * Điều cần để làm nốt một lần xóa: `git`: chỗ repo ghi về bản riêng · `commit`: nơi mọi nội dung của nó đã nằm · `ref`: nhánh giữ commit đó · `from`: `HEAD` lúc bấm xóa lần đầu, cũng là lúc index của nó còn khớp · `also`: nhánh giữ những commit chỉ còn trong nhật ký của nó
+ * @typedef {{git: string, commit: string, ref: string, from?: string, also?: string}} Leaving
  * @typedef {{times: number, size: number, at: string}} Shelf
  * @typedef {{own: string, repo: string|null, at: number, state: 'ok'|'rest'|'lost'|'gone'|'aside', branch: string|null, left: number, nested: string[], hidden: {files: string[], more: number}, repos: {files: string[], more: number}, cut: boolean, seen: string, old: Shelf|null, no?: string}} Row
  * `state`: dùng được · đã xóa dở · repo không còn ghi nhận nó nên không cất phần đã làm vào nhánh được · chỉ còn chỗ giữ bản cũ · Windows: đang nằm tạm ở `.xoa-…` (`probe`). `left`: số file chưa đưa về, -1 là không đếm được · `hidden`: file bị git bỏ qua, sẽ mất · `repos`: repo git độc lập nằm trong đó, `cut`: chưa xem hết · `seen`: mã của danh sách đó
@@ -36,7 +36,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
   const names = () => { try { return sameFolder(root) ? fs.readdirSync(root) : []; } catch { return []; } };
   const tagged = (/** @type {string} */ dir) => { try { return noted(dir); } catch { return null; } };
   /** @returns {Leaving|null} */
-  const leavingOf = (/** @type {any} */ t) => { const l = t?.leaving; return l && HEX.test(l.commit) && typeof l.ref === 'string' && l.ref.startsWith('refs/heads/') && path.isAbsolute(l.git) ? l : null; };
+  const leavingOf = (/** @type {any} */ t) => { const l = t?.leaving; return l && HEX.test(l.commit) && typeof l.ref === 'string' && l.ref.startsWith('refs/heads/') && (l.from === undefined || HEX.test(l.from)) && path.isAbsolute(l.git) ? l : null; };
   const seenOf = (/** @type {string[]} */ l) => { const id = crypto.createHash('sha256').update(l.join('\0')).digest('hex').slice(0, 16); told.set(id, new Set(l)); return id; };
   const deep = (/** @type {{repos: string[], cut: boolean}} */ { repos, cut }) => [...repos.map((p) => 'repo:/' + p), ...(cut ? ['repo:?'] : [])]; // cùng tập với file bị bỏ qua: không đường dẫn tương đối nào có dạng này
   /** Repo git độc lập ở những chỗ bị git bỏ qua: xóa là mất cả lịch sử của nó, mà git chỉ nêu tên thư mục ngoài cùng. Đi từ ngoài vào, không theo symlink. @param {string} dir @param {string[]} hidden */
@@ -48,6 +48,15 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
       else for (const d of l) if (d.isDirectory()) todo.push(todo[n] + d.name + '/');
     }
     return { repos: repos.sort(), cut: blind || n < todo.length };
+  }
+  /** Sổ của một lần xóa: tên mọi file có lúc bắt đầu (`dang`), rồi chỉ còn những file mà nó đã gỡ khỏi đĩa (`xong`). Tên giữ dạng latin1 như git đưa. @param {string} dir */
+  const scar = (dir) => path.join(root, '.do-' + path.basename(dir));
+  const jot = (/** @type {string} */ dir, /** @type {string} */ step, /** @type {string[]} */ files) => { const p = scar(dir); fs.writeFileSync(p + '.tmp', [step, ...files].join('\0'), { encoding: 'latin1', mode: 0o600, flush: true }); fs.renameSync(p + '.tmp', p); };
+  /** File nào vắng mặt vì chính lần xóa trước; chốt ngay khi nó dừng, để file mà người dùng xóa sau đó không bị lẫn vào. null: không biết. @param {string} dir @returns {Promise<Set<string>|null>} */
+  async function lost(dir) {
+    let [step, ...files] = (() => { try { return readPlain(scar(dir), MAX_INDEX)?.toString('latin1').split('\0') ?? []; } catch { return []; } })();
+    if (step === 'dang') { files = await gently((function* () { const out = []; for (const p of files) { if (!exists(path.join(dir, utf8(p)))) out.push(p); yield; } return out; })()); jot(dir, 'xong', files); } else if (step !== 'xong') return null;
+    return new Set(files);
   }
   /** Windows: bản riêng còn nằm ở `.xoa-…` vì lần thử đổi tên không trả về được (`probe`), hay daemon chết đúng lúc đó. */
   const back = () => { for (const n of names()) { const own = /^\.xoa-(.+)$/.exec(n)?.[1]; if (isOwn(own) && !going.has(own) && !exists(path.join(root, own)) && sameFolder(path.join(root, n))) try { fs.renameSync(path.join(root, n), path.join(root, own)); } catch {} } };
@@ -90,8 +99,9 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
   /**
    * Bản riêng đúng như trên đĩa lúc này, trong một index dựng mới từ `HEAD`. Không dùng index của nó: cờ `assume-unchanged`, giờ sửa giả ở đó giấu được file đã đổi, với cả `git worktree remove`.
    * `keep`: ghi nội dung vào kho, để commit được. @param {string} dir @param {any} kho @param {number} end @param {boolean} keep
+   * @param {Leaving|null} l lần xóa dở trước đó. File mà nó đã gỡ khỏi đĩa vẫn được tính là còn, theo commit của nó @param {Set<string>|null} miss những file đó, null: không biết, nên mọi file vắng mặt đều vậy
    */
-  async function disk(dir, { gitDir, main, known, hold, look }, end, keep) {
+  async function disk(dir, { gitDir, main, known, hold, look }, end, keep, l, miss) {
     if (keep) still(main, ['objects']);
     const index = path.join(hold, 'dia'), old = path.join(hold, 'dia-cu'), write = keep ? [hold, path.join(known, 'objects')] : [hold], had = readPlain(path.join(gitDir, 'index'), MAX_INDEX);
     if (had) fs.writeFileSync(old, had);
@@ -103,13 +113,13 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     const list = (/** @type {{raw: Buffer}} */ r) => r.raw.toString('latin1').split('\0').filter(Boolean); // latin1: tên không phải UTF-8 vẫn đi về nguyên vẹn
     const stage = async (/** @type {string} */ at) => list(await run(['ls-files', '-z', '--stage'], { at })).map((l) => { const [, mode, oid, n, p] = /^(\d+) (\w+) (\d)\t(.*)$/s.exec(l) ?? []; return { mode, oid, n, p }; });
     const head = (await run(['rev-parse', '-q', '--verify', 'HEAD^{commit}'])).out.trim(), ref = (await run(['symbolic-ref', '-q', 'HEAD'], { ok: [0, 1] })).out.trim() || null;
-    await run(['read-tree', head]);
+    await run(['read-tree', l?.from === head ? l.commit : head]); // `HEAD` rời: phần đã làm nằm ở nhánh khác, nên lấy cây của nó
     const inHead = await stage(index), subs = new Set(inHead.filter((f) => f.mode === '160000').map((f) => f.p)), names = new Set(inHead.map((f) => f.p));
     const was = had ? await stage(old) : [], hush = new Set(had ? list(await run(['ls-files', '-z', '-t'], { at: old })).filter((l) => l[0] === 'S').map((l) => l.slice(2)) : []);
     const on = (/** @type {string} */ p) => { const n = utf8(p); return goodPath(n) && !above(n).some((d) => fs.lstatSync(path.join(dir, d), { throwIfNoEntry: false })?.isSymbolicLink()) ? fs.lstatSync(path.join(dir, n), { throwIfNoEntry: false }) : undefined; };
     const others = list(await run(['ls-files', '-z', '--others', '--exclude-standard'])), nested = others.filter((p) => p.endsWith('/')).map(utf8);
     const seen = list(await run(['diff-files', '-z', '--name-status', '--no-renames', '--ignore-submodules=all'])), gone = [], todo = others.filter((p) => !p.endsWith('/'));
-    for (let i = 0; i + 1 < seen.length; i += 2) { const p = seen[i + 1]; if (seen[i] !== 'D') todo.push(p); else if (!subs.has(p) && !hush.has(p)) gone.push(p); } // `hush`: sparse-checkout không đặt nó ra đĩa, chứ không ai xóa
+    for (let i = 0; i + 1 < seen.length; i += 2) { const p = seen[i + 1]; if (seen[i] !== 'D') todo.push(p); else if (!subs.has(p) && !hush.has(p) && !(l && (!miss || miss.has(p)))) gone.push(p); } // `hush`: sparse-checkout không đặt nó ra đĩa, chứ không ai xóa
     for (const f of was) if (!names.has(f.p) && f.mode !== '160000') try { const st = on(f.p); if (st && !st.isDirectory()) todo.push(f.p); } catch {} // thêm bằng `git add -f`: git đang bỏ qua nó nên `others` không có
     const update = (/** @type {string[]} */ paths, /** @type {string[]} */ ...how) => paths.length ? run(['update-index', ...how, '-z', '--stdin'], { input: Buffer.from(paths.map((p) => p + '\0').join(''), 'latin1') }) : null;
     await update(gone, '--force-remove');
@@ -118,9 +128,17 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     for (const p of [...subs, ...was.filter((f) => f.mode === '160000').map((f) => f.p)]) try { if (goodPath(utf8(p)) && fs.readdirSync(path.join(dir, utf8(p))).length) nested.push(utf8(p) + '/'); } catch {} // submodule đã lấy về: có commit riêng, có thể chưa đẩy đi đâu
     try { nested.push(...fs.readdirSync(path.join(gitDir, 'modules')).map((n) => n + '/')); } catch {}
     nested.push(...inner(main, dir));
-    const have = new Set([...inHead, ...now].map((f) => f.oid)), added = was.filter((f) => f.n === '0' && f.mode !== '160000' && !have.has(f.oid) && !/^0+$/.test(f.oid)); // đã `git add` mà nay trên đĩa là bản khác
+    const have = new Set([...inHead, ...now].map((f) => f.oid)), fresh = was.filter((f) => f.n === '0' && f.mode !== '160000' && !have.has(f.oid) && !/^0+$/.test(f.oid)), added = l && fresh.length ? await unknown(dir, fresh, l, end, look, run) : fresh; // đã `git add` mà nay trên đĩa là bản khác
     const same = (await run(['diff-index', '--cached', '--quiet', head], { ok: [0, 1] })).code === 0;
     return { index, head, ref, now, added, same, hidden, nested: [...new Set(nested)], run };
+  }
+
+  /** Trong `files` của index, bỏ những bản mà lần xóa trước đã cất: index đứng yên từ trước lần đó, nên nội dung cũ ở đấy không phải vừa được `git add`. @param {string} dir @param {{p: string, oid: string}[]} files @param {Leaving} l @param {number} end @param {any} look @param {(a: string[], o?: any) => Promise<any>} run */
+  async function unknown(dir, files, l, end, look, run) {
+    if (!l.from) return files;
+    const dirs = new Set(files.flatMap((f) => above(utf8(f.p)))), trees = [];
+    for (const c of [l.from, ...(await run(['rev-list', `${l.from}..${l.commit}`])).out.split('\n').filter(Boolean)]) trees.push(await entries(dir, c, dirs, end, look));
+    return files.filter((f) => !trees.some((t) => t?.get(utf8(f.p)) === f.oid));
   }
 
   /**
@@ -190,7 +208,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
   /** Dời `ref` từ `was` sang `commit`, và nhớ vào `made` để `undo` trả lại được. @param {string} dir @param {any} kho @param {string} ref @param {string} commit @param {string} was @param {[string, string, string][]} made */
   async function move(dir, { main, known, hold, act }, ref, commit, was, made) {
     still(main);
-    const ok = (await git(dir, ['update-ref', ref, commit, was], Date.now() + 10_000, { pin: act, write: refsAt(hold, known) })).code === 0;
+    const ok = (await git(dir, ['update-ref', '--no-deref', ref, commit, was], Date.now() + 10_000, { pin: act, write: refsAt(hold, known) })).code === 0;
     if (ok && commit !== was) made.push([ref, commit, was]);
     return ok;
   }
@@ -215,7 +233,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     for (const [ref, now, was] of made.reverse()) try {
       if (/^0+$/.test(was)) { const { at, cut } = shears(kho); try { if (!await cut(ref, now)) throw new Error('git không gỡ được'); } finally { drop(at); } continue; }
       still(main);
-      const r = await git(dir, ['update-ref', ref, was, now], Date.now() + 10_000, { undoing: true, pin: act, write: refsAt(hold, known) });
+      const r = await git(dir, ['update-ref', '--no-deref', ref, was, now], Date.now() + 10_000, { undoing: true, pin: act, write: refsAt(hold, known) });
       if (r.code) throw new Error(r.err);
     } catch (e) { console.error('Chưa trả lại được nhánh', ref, e); }
   }
@@ -225,11 +243,13 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
    */
   async function stray(dir, kho, x, end, made) {
     const { gitDir, look } = kho, log = exists(path.join(gitDir, 'reftable')) ? (await x.run(['log', '-g', '--format=%H', 'HEAD'], { ok: [0, 128] })).out : (readPlain(path.join(gitDir, 'logs', 'HEAD'), MAX_INDEX)?.toString('latin1') ?? '').replace(/^([0-9a-f]+) ([0-9a-f]+).*$/gm, '$1\n$2');
-    const ids = [...new Set([...log.split('\n'), line(gitDir, 'ORIG_HEAD') ?? ''])].filter((l) => HEX.test(l) && !/^0+$/.test(l));
+    const ids = [...new Set(log.split('\n'))].filter((l) => HEX.test(l) && !/^0+$/.test(l));
     if (!ids.length) return;
     const good = await genuine(dir, ids, end, look, true), real = ids.filter((i) => good.get(i)?.type === 'commit'); // không còn trong kho, hay nội dung không đúng mã: không còn gì để giữ
     if (!real.length) return;
-    const l = (await x.run(['rev-list', '--parents', '--ignore-missing', '--stdin', '--not', '--branches', '--tags', '--remotes'], { input: real.join('\n') + '\n' })).out.split('\n').filter(Boolean).map((r) => r.split(' '));
+    const r = await x.run(['rev-list', '--parents', '--ignore-missing', '--stdin', '--not', '--branches', '--tags', '--remotes'], { input: real.join('\n') + '\n', ok: [0, 128] });
+    if (r.code) { console.error('Commit bị bỏ lại ở bản riêng thiếu một phần lịch sử:', r.err); throw new No('apart-torn'); }
+    const l = r.out.split('\n').filter(Boolean).map((r) => r.split(' '));
     const under = new Set(l.flatMap(([, ...up]) => up)), tips = l.map(([c]) => c).filter((c) => !under.has(c));
     if (!tips.length) return;
     let top = tips.length > 1 ? '' : tips[0];
@@ -325,7 +345,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
         if (HEX.test(top) && await value(l.ref) === l.commit && await merged(hold, l.commit, top, end, base) && await cut(l.ref, l.commit)) kept = null;
       } catch (e) { if (e) console.error('Đã xóa bản riêng, nhánh còn lại:', l.ref, e); }
       await part(async () => { const mark = 'refs/deskpocket/' + path.basename(dir), at = await value(mark); if (at) await cut(mark, at); });
-      if (whole) await part(() => fs.rmSync(tag(dir), { force: true }));
+      if (whole) await part(() => { fs.rmSync(scar(dir), { force: true }); fs.rmSync(tag(dir), { force: true }); });
     } finally { drop(stood); }
     return kept;
   }
@@ -343,30 +363,32 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
       if (!t && (await git(dir, ['show-ref', '--verify', '-q', 'refs/deskpocket/' + own], end, { pin: kho.look })).code) throw new No('apart-gone'); // worktree của người dùng, trùng dạng tên
       if (exists(path.join(kho.gitDir, 'locked'))) throw new No('apart-locked'); // `git worktree lock`: kho dựng riêng ở `remove` không biết điều này
       if (await midway(dir, kho, end)) throw new No('apart-mid');
-      const x = await disk(dir, kho, end, !auto);
+      const l = leavingOf(t), x = await disk(dir, kho, end, !auto, l, l && await lost(dir));
       if (x.nested.length) throw new No('apart-nested', x.nested);
       if (auto && !(t?.start && !t.leaving && x.head === t.start && x.ref?.startsWith('refs/heads/deskpocket/') && x.same && !x.added.length && !x.hidden.length && fresh(kho.gitDir, t.start))) return { kept: null, did: false };
       const known = told.get(String(seen));
       if (!auto && !(x.hidden.every((p) => [p, ...above(p).map((d) => d + '/')].some((q) => known?.has(q))) && deep(await buried(dir, x.hidden)).every((q) => known?.has(q)))) throw new No('apart-more');
       const found = await matched(dir, kho, x, end);
       probe(dir);
-      // Lần trước xóa dở: phần còn lại đã nằm đủ trong commit của lần đó thì dùng lại nó, không thì nhánh mang thêm một commit "xóa hết file"
-      const l = leavingOf(t), again = l && !x.added.length && (await x.run(['rev-parse', '-q', '--verify', l.ref], { ok: [0, 1] })).out.trim() === l.commit && await sound(dir, l.commit, x.now.filter((f) => f.mode !== '160000'), t?.start, end, kho.look);
+      // Lần trước xóa dở mà từ đó không ai đổi gì: dùng lại commit của nó
+      const again = l && !x.added.length && !(await x.run(['diff-index', '--cached', '--quiet', l.commit], { ok: [0, 1] })).code && (await x.run(['rev-parse', '-q', '--verify', l.ref], { ok: [0, 1] })).out.trim() === l.commit && await sound(dir, l.commit, x.now.filter((f) => f.mode !== '160000'), t?.start, end, kho.look);
       const made = /** @type {[string, string, string][]} */ ([]);
       /** @type {Leaving} */ let leaving;
       try {
         const at = again ? { commit: l.commit, ref: l.ref } : await save(dir, kho, x, t?.start, end, made), also = await stray(dir, kho, x, end, made) ?? l?.also;
-        leaving = { git: kho.gitDir, ...at, ...(also && { also }) };
+        leaving = { git: kho.gitDir, ...at, from: l?.from ?? x.head, ...(also && { also }) };
         if (off()) throw new No('apart-off');
+        jot(dir, 'dang', x.now.filter((f) => f.mode !== '160000').map((f) => f.p));
         note(dir, { ...(t ?? { mark: x.head }), leaving });
-      } catch (e) { await undo(dir, kho, made); throw e; }
+      } catch (e) { await undo(dir, kho, made); if (l) await lost(dir); else fs.rmSync(scar(dir), { force: true }); throw e; }
       const how = await remove(dir, kho, x, found).catch((e) => { console.error('Chưa xóa được bản riêng:', e); return 'none'; });
       if (how !== 'done') {
         let tied = false;
         try { point(dir, kho.gitDir); } catch (e) { console.error('Chưa nối lại được bản riêng với repo:', dir, e); }
         try { tied = where(dir).gitDir === kho.gitDir; } catch {}
+        if (l || how !== 'none' || !tied) await lost(dir);
         if (how !== 'none' || !tied) throw new No('apart-rest');
-        if (!l) { await undo(dir, kho, made); if (t) note(dir, t); else fs.rmSync(tag(dir), { force: true }); } // đã có lần xóa dở trước đó thì sổ đang chỉ tới commit mới: giữ cả hai
+        if (!l) { await undo(dir, kho, made); if (t) note(dir, t); else fs.rmSync(tag(dir), { force: true }); fs.rmSync(scar(dir), { force: true }); } // đã có lần xóa dở trước đó thì sổ đang chỉ tới commit mới: giữ cả hai
         throw new No('apart-fail');
       }
       const kept = await finish(dir, leaving, kho, t?.repo);
@@ -450,8 +472,8 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
           if (exists(dir)) {
             if (!sameFolder(dir)) continue;
             rmdir(dir);
-            if (exists(dir)) { if (exists(l.git)) point(dir, l.git); continue; }
-          }
+            if (exists(dir)) { if (exists(l.git)) point(dir, l.git); await lost(dir); continue; }
+          } else if (exists(path.join(root, '.xoa-' + own))) continue; // còn nằm tạm ở đó, chưa hề xóa xong
           const kho = await vet(t?.repo, Date.now() + ms);
           try { await finish(dir, l, kho, t?.repo); } finally { drop(kho.hold); }
         } catch (e) { console.error('Chưa làm nốt được lần xóa bản riêng', own, e); }
