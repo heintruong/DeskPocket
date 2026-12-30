@@ -33,7 +33,7 @@ const replay = m => ({ type: 'user', isReplay: true, uuid: m.uuid, parent_tool_u
 const progress = { type: 'tool_progress', tool_use_id: 'x', tool_name: 'Bash', parent_tool_use_id: 't1', elapsed_time_seconds: 30 };
 
 /** `script(call, options)`: các tin của một tiến trình. `call.send(tin)` từ ngoài, `call.cut()`: chờ bị ngắt. `mute`: Claude Code không trả lời `interrupt()`. */
-function world(script, { watch = {}, mute = false, home: old } = {}) {
+function world(script, { watch = {}, mute = false, home: old, settleMs = 200 } = {}) {
   const root = old ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))), home = path.join(root, 'home'), out = [], shown = [], calls = [];
   if (!old) { process.on('exit', () => fs.rmSync(root, { recursive: true, force: true })); fs.mkdirSync(home); }
   const query = ({ prompt, options }) => {
@@ -50,7 +50,7 @@ function world(script, { watch = {}, mute = false, home: old } = {}) {
   };
   let now = 1e6; const beats = new Set();
   const pages = createPages(), news = createNews({ alone: () => !pages.size(), os: 'darwin', spawn: (_, args) => { shown.push(args.slice(-2)); return { on() {} }; } });
-  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, settleMs: 200,
+  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, settleMs,
     watch: { step: 15 * MIN, check: 30 * MIN, now: () => now, every: f => { beats.add(f); return () => beats.delete(f); }, ...watch },
     emit: m => { if (['watch', 'update', 'turn'].includes(m.t)) assert.equal(check(FROM_DAEMON, m), null); pages.emit(m); out.push(m); news.hear(m); } }), s = a.of('claude');
   const of = (t, id = 'd1') => out.filter(m => m.t === t && m.card === id);
@@ -205,10 +205,22 @@ test('câu của người dùng đang chờ mà phải hủy tiến trình: câu
   await c.ask(); await c.status('done'); await c.a.idle(); await c.say('/compact'); await until(() => c.calls[1]?.got.length, 'nén'); await wait(5); await c.pass(15.5); await c.status('error'); assert.deepEqual([c.last().error, c.notes()], ['stalled', []]); await c.a.idle();
 });
 
+test('Thử lại (từ một trang chưa kịp cập nhật) chen vào lúc chờ tiến trình bị hủy thoát: câu cứu bị bỏ, chỉ câu gốc chạy lại', async () => {
+  // `start` hết hạn chờ lần một rồi mới chờ lần hai, nên Thử lại tới sau mà đi trước: tiến trình thoát trong lần chờ hai (1000 tới 1200 ms sau lúc hủy)
+  const w = world(async function* (call, o, k) {
+    yield init(); yield replay(await call.read());
+    if (k === 1) { yield said(randomUUID(), use('t1')); try { await call.cut(); } finally { await wait(1100); } }
+    for (let m = true; m;) { yield said(randomUUID(), text('Xong rồi.')); yield ok; m = await call.read(); if (m) yield replay(m); }
+  }, { mute: true, settleMs: 1000 });
+  await w.ask(); await started(w); await w.pass(15.2); await until(() => w.calls[0].options.abortController.signal.aborted, 'hủy'); await wait(300);
+  assert.deepEqual(await w.s.retry({ card: 'd1', cfg: {} }), { ok: true }); await w.status('done'); await w.a.idle();
+  assert.deepEqual([w.calls.length, w.calls[1].got.map(m => m.message.content), w.last().body], [2, ['Chạy test'], 'Xong rồi.']);
+});
+
 test('19 · cờ sai: daemon báo rồi thoát', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))); process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   const server = fileURLToPath(new URL('../server.js', import.meta.url));
   for (const [f, ...v] of [['--watch-step', '-1'], ['--watch-step', 'lâu'], ['--watch-check'], ['--watch-check', '1e3'], ['--watch-check', '1441']]) {
-    const r = spawnSync(process.execPath, [server, f, ...v], { env: envOf(root, root), encoding: 'utf8', timeout: 20_000 }); assert.equal(r.status, 1, [f, ...v].join(' ')); assert.match(r.stderr, new RegExp(`^${f} phải là số phút từ 0 đến 1440`));
+    const r = spawnSync(process.execPath, [server, f, ...v], { env: envOf(root, root), encoding: 'utf8', timeout: 20_000 }); assert.equal(r.status, 1, [f, ...v].join(' ')); assert.match(r.stderr, new RegExp(`${f} phải là số phút từ 0 đến 1440`));
   }
 });

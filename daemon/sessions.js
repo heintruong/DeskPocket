@@ -1507,6 +1507,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         emit({ t: 'update', card, patch: { status: 'working', busy: THINK } });
         e.turns.pop();
         blobs.remove(t.saved); // trình duyệt vừa tải lên bản mới
+        // đang chờ hủy tiến trình treo để gửi câu cứu: chạy lại cả câu thì không cứu nữa. `start` thấy hết câu thì thôi
+        for (const x of e.waiting) if (x.own) blobs.free(x.atts);
+        e.waiting = e.waiting.filter((x) => !x.own);
         run(e, [{ id: t.id, text: t.text, cfg, atts: list, uuid: crypto.randomUUID() }], true);
       });
       return OK;
