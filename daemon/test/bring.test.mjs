@@ -687,12 +687,24 @@ it('B57 (V16): file `.idx`, `multi-pack-index` giả chỉ một mã sang object
   await stays(s, 'apart-mark', []);
 });
 
-it('B58 (V20): chương trình đang giữ file mở ghi tiếp giữa lúc tráo, sau lần băm lại: phần đó được cất', posix, async t => {
-  const s = await pair({ 'a.txt': 'aaaa\n', b: 'b' }); put(s.own, 'a.txt', 'mới\n'); put(s.own, 'b', 'b2');
-  const fd = fs.openSync(path.join(s.repo, 'a.txt'), 'r+'), real = fs.linkSync; let done = false;
-  const m = t.mock.method(fs, 'linkSync', (...x) => { if (!done) { done = true; fs.writeSync(fd, 'UUUU', 0); } return real(...x); });
-  const r = await s.bring(); m.mock.restore(); fs.closeSync(fd);
-  assert.ok(done); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), 'UUUU\n'); assert.equal(read(s.repo, 'a.txt'), 'mới\n'); clean(s);
+it('B58 (V20): chương trình đang giữ file mở ghi tiếp giữa lúc tráo, sau lần băm lại: phần đó được cất, kể cả khi cỡ và giờ sửa vẫn như cũ', posix, async t => {
+  for (const same of [false, true]) {
+    const s = await pair({ 'a.txt': 'aaaa\n', b: 'b' }); put(s.own, 'a.txt', 'mới\n'); put(s.own, 'b', 'b2');
+    const f = path.join(s.repo, 'a.txt'); fs.utimesSync(f, 1e9, 1e9);
+    const fd = fs.openSync(f, 'r+'), real = fs.linkSync; let done = false;
+    const m = t.mock.method(fs, 'linkSync', (...x) => { if (!done) { done = true; fs.writeSync(fd, 'UUUU', 0); if (same) fs.futimesSync(fd, 1e9, 1e9); } return real(...x); });
+    const r = await s.bring(); m.mock.restore(); fs.closeSync(fd);
+    assert.ok(done); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), 'UUUU\n'); assert.equal(read(s.repo, 'a.txt'), 'mới\n'); clean(s);
+  }
+});
+
+it('B59 (V20): daemon chết khi đã đặt đủ file, file cũ còn bị ghi thêm lúc daemon tắt: mở lại thì cất nó và nói ra', async () => {
+  for (const at of ['xong', 'mốc']) {
+    const s = await pair({ 'a.txt': 'log 1\n', b: 'b' }); put(s.own, 'a.txt', 'mới\n'); put(s.own, 'b', 'b2'); const bag = cut(s, -1);
+    if (at === 'mốc') fs.writeFileSync(path.join(bag, 'xong'), '');
+    fs.appendFileSync(path.join(bag, 'old', 'a.txt'), 'ghi lúc daemon tắt\n'); s.apart.mend();
+    const l = await s.apart.left(s.own); assert.deepEqual([l.done, l.old?.n], [2, 1], JSON.stringify(l)); assert.equal(read(l.old.at, 'a.txt'), 'log 1\nghi lúc daemon tắt\n'); assert.equal(read(s.repo, 'a.txt'), 'mới\n'); clean(s);
+  }
 });
 
 it('B49b (V16): commit-graph giả nói `HEAD` là cây khác: số file chưa commit lúc tạo bản riêng vẫn đúng', async () => {

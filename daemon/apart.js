@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plain } from '../src/find.js';
-import { NoSwap, above, changed, fold, gently, gist, goodPath, looker, mend, merge, stow, sum, swap, whole } from './bring.js';
+import { NoSwap, above, changed, fold, gently, gist, goodPath, late, looker, mend, merge, stow, sum, swap, whole } from './bring.js';
 import { gitRoot, worktreeGit } from './mcp.js';
 import { find } from './mcp-run.js';
 import { PRIVATE_NAMES, WIN, oddName, readPlain, realpath } from './paths.js';
@@ -220,7 +220,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
    * @typedef {{n: number, at: string}} Old `n` file ở thư mục chính có phần chưa commit đã bị thay hay xóa, bản cũ nằm ở thư mục `at`
    */
   const tag = (/** @type {string} */ dir) => path.join(root, '.moc-' + path.basename(dir)), jot = (/** @type {string} */ p, /** @type {any} */ data) => fs.writeFileSync(p, JSON.stringify(data), { mode: 0o600, flush: true });
-  const note = (/** @type {string} */ dir, /** @type {Tag} */ t) => { const p = tag(dir); jot(p + '.tmp', t); fs.renameSync(p + '.tmp', p); };
+  const rewrite = (/** @type {string} */ p, /** @type {any} */ data) => { jot(p + '.tmp', data); fs.renameSync(p + '.tmp', p); }; // chết giữa chừng thì bản cũ còn nguyên
+  const note = (/** @type {string} */ dir, /** @type {Tag} */ t) => rewrite(tag(dir), t);
   /** @param {string} dir @returns {Tag|null} null: bản riêng tạo từ trước khi có file này */
   const noted = (dir) => {
     const s = readPlain(tag(dir), MAX_INDEX);
@@ -479,7 +480,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         if (n && (n.own !== own || repo && n.root !== repo || ![dir, path.join(n.root, name)].includes(n.bag) || WIN && n.root.startsWith('\\\\') || n.kept && (path.dirname(n.kept) !== shelf(own) || !goodPath(path.basename(n.kept))) || ![...n.jobs.map((j) => j.at), ...n.dirs.map((d) => d[0]), ...n.made, ...n.keep ?? []].every(goodPath))) throw new Error('Sổ không hợp lệ');
         if (!n && fs.existsSync(path.join(bag, 'old'))) throw new Error('Mất sổ'); // không thì chết lúc đang ghi sổ: chưa đụng tới file nào
         if (n && !fs.existsSync(path.join(dir, 'xong'))) return [{ dir, own, repo: n.root, bag: n.bag, n }];
-        if (n) finish(n);
+        if (n) finish(n, dir);
         clear(dir, n?.bag ?? bag);
         return [];
       } catch (e) { console.error('Không đọc được sổ của một lần đưa về dở:', dir, e); return [{ dir, own, repo, bag, n: null }]; }
@@ -498,7 +499,9 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
   };
   const oldOf = (/** @type {import('./bring.js').Note} */ n) => n.keep?.length && n.kept ? { old: { n: n.keep.length, at: n.kept } } : {};
   /** Lần tráo đã đủ mà daemon chết trước khi cất bản cũ và ghi mốc: làm nốt. ponytail: ref chưa dời theo, `git gc` sau hai tuần mà chưa đưa về lần nào nữa thì mất mốc. @param {import('./bring.js').Note} n */
-  function finish(n) {
+  function finish(n, /** @type {string} */ dir) {
+    const g = late(n); let r; while (!(r = g.next()).done);
+    if (r.value) rewrite(path.join(dir, 'so.json'), n); // chết giữa lúc cất thì lần sau vẫn đủ tên
     for (const _ of stow(n));
     if (n.tag && fs.existsSync(path.join(root, n.own))) note(path.join(root, n.own), { ...n.tag, done: n.n, ...oldOf(n) });
   }
@@ -510,7 +513,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
    */
   function restore(repo) {
     for (const { n, dir } of broken()) if (n && (!repo || n.root === repo) && sameFolder(n.root)) {
-      if (n.tag && whole(n)) try { fs.writeFileSync(path.join(dir, 'xong'), ''); finish(n); } catch (e) { console.error('Chưa khép được lần đưa về dở:', e); continue; }
+      if (n.tag && whole(n)) try { fs.writeFileSync(path.join(dir, 'xong'), ''); finish(n, dir); } catch (e) { console.error('Chưa khép được lần đưa về dở:', e); continue; }
       else if (!mend(n)) { console.error('Còn file cũ chưa trả lại được ở', n.bag); continue; }
       else { const own = path.join(root, n.own); try { const t = noted(own); if (t) note(own, { ...t, back: true }); } catch (e) { console.error('Đã trả lại lần đưa về dở nhưng chưa ghi lại được:', e); } }
       clear(dir, n.bag);
@@ -666,10 +669,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         swapping.add(name);
         try {
           for (const d of new Set([book, bag])) fs.mkdirSync(d, { mode: 0o700 });
-          await swap({ root: repo, own: mine, stage, jobs, bag, log: (n) => jot(path.join(book, 'so.json'), sheet = { ...n, tag: after, n: files.length, ...(spare.length && { keep: spare.map((j) => j.at), kept }) }) });
-          // Chương trình đang giữ file mở mà ghi sau lần băm lại của `swap`: file cũ không còn là bản đã commit nữa, cất luôn
-          const known = new Set(spare), late = jobs.filter((j) => j.st && !known.has(j) && changed(fs.lstatSync(path.join(bag, 'old', j.at), { bigint: true, throwIfNoEntry: false }), j.st));
-          if (late.length && sheet) { spare.push(...late); jot(path.join(book, 'so.json'), sheet = { .../** @type {import('./bring.js').Note} */ (sheet), keep: spare.map((j) => j.at), kept }); }
+          await swap({ root: repo, own: mine, stage, jobs, bag, log: (n) => jot(path.join(book, 'so.json'), sheet = { ...n, tag: after, n: files.length, keep: spare.map((j) => j.at), kept }) });
+          if (sheet && await gently(late(sheet))) rewrite(path.join(book, 'so.json'), sheet);
           fs.writeFileSync(path.join(book, 'xong'), ''); // từ đây là đã xong: chết thì lần sau ghi nốt mốc và dọn nốt
           done = () => { swapping.delete(name); };
           if (sheet) try {
@@ -677,7 +678,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
             await gently(stow(sheet));
             await fs.promises.rm(path.join(bag, 'old'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {}); // nhiều file thì lâu, đừng để daemon đứng
             done = () => { clear(book, bag); swapping.delete(name); };
-          } catch (e) { console.error('Đã đưa về nhưng chưa cất được bản cũ, còn ở', bag, e); told = { old: { n: spare.length, at: path.join(bag, 'old') } }; } // sổ còn đó: lần sau cất nốt
+          } catch (e) { console.error('Đã đưa về nhưng chưa cất được bản cũ, còn ở', bag, e); told = { old: { n: sheet.keep?.length ?? 0, at: path.join(bag, 'old') } }; } // sổ còn đó: lần sau cất nốt
         } catch (/** @type {any} */ e) {
           swapping.delete(name);
           if (!(e instanceof NoSwap)) throw e;

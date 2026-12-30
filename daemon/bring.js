@@ -8,8 +8,8 @@ import { WIN, oddName, standing } from './paths.js';
 
 /** @typedef {{mode: string, oid: string}|null} Side một file như git thấy; null là không có */
 /** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean, was?: string}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ · `was`: mã băm của file cũ lúc so với git */
-/** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, sum: string|null, x?: boolean}[], dirs: [string, number][], made: string[], tag?: any, n?: number, keep?: string[], kept?: string}} Note
- * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `sum`: mã băm của file mới, `x`: nó chạy được · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
+/** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, was?: string, sum: string|null, x?: boolean}[], dirs: [string, number][], made: string[], tag?: any, n?: number, keep?: string[], kept?: string}} Note
+ * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `was`: mã băm của file cũ · `sum`: của file mới, `x`: nó chạy được · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
  * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi · `keep`: file cũ có phần chưa commit, xong thì dời sang `kept` chứ không xóa */
 
 const same = (/** @type {Side} */ x, /** @type {Side} */ y) => x === y || !!x && !!y && x.mode === y.mode && x.oid === y.oid;
@@ -132,6 +132,21 @@ export function whole(n) {
   } catch { return false; } finally { back(); }
 }
 
+/**
+ * Xem lại file cũ của lần tráo đã đặt đủ: cái nào không còn đúng byte lúc so với git thì thêm vào `keep`. Một chương trình đang giữ nó mở vẫn ghi vào được sau khi nó bị dời đi. So mã băm chứ không so cỡ và giờ sửa:
+ * ghi qua `mmap`, hay ghi cùng cỡ rồi đặt lại giờ, thì hai thứ đó như cũ. Trả true khi có thêm. @param {Note} n @returns {Generator<void, boolean>}
+ */
+export function* late(n) {
+  const keep = new Set(n.keep), had = keep.size;
+  for (const j of n.jobs) {
+    if (!j.was || keep.has(j.at)) continue; // không có `was`: sổ của bản DeskPocket cũ
+    const f = heldAt(n, j.at);
+    let now = ''; try { if (!stat(f)) continue; now = yield* sum(f); } catch {} // không đọc được thì cũng giữ
+    if (now !== j.was) keep.add(j.at);
+  }
+  n.keep = [...keep];
+  return keep.size > had;
+}
 /** Dời các file `keep` của lần tráo đã xong từ `bag` sang `kept`, chạy lại mấy lần cũng được. Dừng sau mỗi file để người gọi nhường được. @param {Note} n @returns {Generator<void, void>} */
 export function* stow({ bag, keep = [], kept = '' }) {
   for (const at of keep) {
@@ -194,7 +209,7 @@ export async function swap({ root, own, stage, jobs, bag, log }) {
       let hash = null;
       if (j.put) for (const g = sum(path.join(stage, j.p)); hash === null; await breathe()) { const r = g.next(); if (r.done) hash = r.value; }
       if (hash === '') throw new Error('Git không dựng file này');
-      n.jobs.push({ at: j.at, old: !!j.st, sum: hash, ...(j.put && { x: runs(j.keep && j.st?.isFile() ? j.st : stat(path.join(stage, j.p))) }) });
+      n.jobs.push({ at: j.at, old: !!j.st, was: j.was, sum: hash, ...(j.put && { x: runs(j.keep && j.st?.isFile() ? j.st : stat(path.join(stage, j.p))) }) });
       if (!j.put) above(j.at).forEach(keepDir);
       else { above(j.at).forEach((d) => { if (!has(d)?.isDirectory()) made.add(d); }); if (has(j.at)?.isDirectory()) wipe.set(j.at, inside(j.at)); }
       await breathe();
