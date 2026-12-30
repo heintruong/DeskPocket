@@ -114,11 +114,11 @@ function addCard(o){
  if(onShow(c)&&!c.still)life.appear(c.el,{silent:c.silent}); // effects draw over the screen: none for a card you cannot see
  if(!c.quiet)ensureVisible(c);return c;
 }
-function spawnChild(p,o){
- const ks=kids(p);const y=ks.length?Math.max(...ks.map(k=>subBottom(k)))+GAP:p.y;
+function spawnChild(p,o,at){ // at: where it stood on a saved desk. Not known: next to its parent, under the other children
+ const ks=kids(p);at=at?.x!=null&&at.y!=null?at:{x:p.x+p.el.offsetWidth+110,y:ks.length?Math.max(...ks.map(k=>subBottom(k)))+GAP:p.y}; // measured only when needed: a size asked for right after a card was drawn lays out the whole desk
  // children of a first card take the next roster slot (2, 3, 4, then wrap); deeper cards keep their parent's slot
  const charSlot=o.charSlot??(p.parent?p.charSlot:(ks.length+1)%roster().length);
- return addCard({...o,parent:p.id,x:p.x+p.el.offsetWidth+110,y,charSlot});
+ return addCard({...o,parent:p.id,x:at.x,y:at.y,charSlot});
 }
 // by hand, not in the string: no connection, or a file of this box is still on its way
 const syncSend=el=>el.querySelectorAll('.send').forEach(b=>b.disabled=!conn.connected||uploading((b.id==='csend'?cbox:cardOf(b)??mcard)?.atts));
@@ -152,7 +152,7 @@ function putPins(c,pins){ // what is pinned next to a card, each at its place; n
   if(!p){c.pins[a]=null;if(d)closeCard(d,true);continue}
   if(!d){
    c.pins[a]=null;if(!(artOf(c,a)||a==='changes'&&c.changes))continue;
-   d=spawnChild(c,{type:'doc',src:c.id,art:a,quiet:true,still:true,charSlot:p.slot});c.pins[a]=d.id;
+   d=spawnChild(c,{type:'doc',src:c.id,art:a,quiet:true,still:true,charSlot:p.slot},p);c.pins[a]=d.id;
   }
   putBack(d,p);
  }
@@ -240,7 +240,7 @@ const desk={
   for(const a of r.artifacts??[])a.title||=UNNAMED(a.id);
   const o={...r,charSlot:at.slot,was:r.status,fresh:!!at.fresh,still:true,quiet:true,...(locked&&{locked,retry:false}),...(!r.cfg&&{cfg:{...settings.claude,mode:'ask'}})}; // nobody knows what it ran with: ask, whatever the default here
   try{
-   const c=parent&&alive(parent)?spawnChild(parent,o):desk.root(o,on);
+   const c=parent&&alive(parent)?spawnChild(parent,o,at):at.x!=null&&at.y!=null?addCard({...o,x:at.x,y:at.y,charSlot:at.slot??0,desk:on}):desk.root(o,on);
    putBack(c,at);
    putPins(c,at.pins);
    autoPin(c,true);render(c); // the box of its Tiến độ card gets its tick

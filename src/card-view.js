@@ -101,8 +101,14 @@ const ORIGIN={terminal:'','terminal-open':' Lúc tách, phiên gốc còn đang 
 export const threadTpl=(c,all,ro)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex=${ro?nothing:0} role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>html`${turnTpl(c,t,all,ro)}${c.origin?.turn===t.id?html`<div class="split">Tách từ phiên Claude Code tới đây. Câu hỏi từ đây không sang phiên gốc.${ORIGIN[c.origin.from]}</div>`:nothing}`)}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
 // at the bottom, new text scrolls along; once you scroll up, it stays where you read (th.free) and "Xuống cuối" shows
 const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
-export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}
-document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thread'))return;th.free=!atEnd(th);th.nextElementSibling.hidden=!th.free},true);
+// The end of a chat is a size, and asking for a size makes the browser lay out the whole desk: once per card, a big desk took seconds to come up. So a chat
+// that was just made (`due`) waits: all of them are scrolled together after the layout the frame does anyway, before it is painted. From then on, at once
+const toEnd=th=>{th.scrollTop=th.scrollHeight};
+const ends=new ResizeObserver(es=>{for(const {target:th} of es){ends.unobserve(th);th.due=false;toEnd(th)}});
+export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;
+ if(th.due==null){th.due=true;ends.observe(th)}else if(!th.due&&!th.free)toEnd(th);
+ th.nextElementSibling.hidden=!th.free}
+document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thread')||th.due)return;th.free=!atEnd(th);th.nextElementSibling.hidden=!th.free},true);
 // brief: the Tiến độ card next to it has the list, so here one line does: how many, and the step at work
 export function todos(t,brief){
  const l=t?.todos||[];if(!l.length)return '';const n=l.filter(x=>x.done).length;
