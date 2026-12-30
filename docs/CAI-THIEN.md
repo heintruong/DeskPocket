@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12, 23:55. Mọi việc của đợt 29–30/12 đã ở `main`: N1, N2, N3, L1 (giai đoạn 1, bước sandbox macOS, giai đoạn 2), L2 giai đoạn 1, L3, L4 (giai đoạn 1, 2, 3a, V10), V1 tới V3, V5 tới V10. Chiều 30/12: bốn bản sửa cuối của đợt và hai chỗ gỡ khi gộp qua một lượt review độc lập, ra bảy mục V16 tới V22; cả bảy đã sửa trên nhánh riêng, qua bốn lượt review nữa (lượt nào cũng còn tìm ra lỗi thật ở "Đưa về") rồi gộp vào `main` (commit gộp `74a9c64`, `VERSION` 25 theo bản điện thoại do phiên khác gộp). Test ở bản đã gộp: macOS 22 bài (daemon 823 ca qua), Windows 22 bài (daemon 746 ca qua, 57 bỏ qua). N3 đã đo lại trên Dev PC (V23). Chưa phát hành: bản nháp ghi chú phát hành cho bản kế tiếp ở [plans/2026-12-30-ghi-chu-phat-hanh.md](plans/2026-12-30-ghi-chu-phat-hanh.md), hướng dẫn cài đặt ([CAI-DAT.md](CAI-DAT.md) mục 5 và 6) đã thêm phần bản riêng và phần không quay về bản cũ. Chưa làm: T1, T2, L5, L6, V14, V15, V23 và các phần ghi "chờ chủ dự án" (V11 tới V13, V24, V25). Tối 30/12: nhánh bàn mượt (hai việc tối ưu của N3 và V21) đã qua review độc lập và gộp vào `main` (commit gộp `fa41bb1`; macOS 22 bài, daemon 823 ca qua; chưa chạy trên Windows, nhánh chỉ đụng giao diện và bài kiểm thuần); commit lưới nền là bản thử, chưa gộp, chờ chủ dự án xem ảnh. T2 đã thử xong và chủ dự án chọn hướng (mục T2). Nhánh L4 luật cấm ở cài đặt riêng đã qua review độc lập, sửa bốn điểm, và gộp vào `main` (commit gộp `0b5b281`; macOS 22 bài, daemon 845 ca qua; ở đỉnh nhánh trước khi gộp Windows 21 bài, daemon 768 ca qua, 57 bỏ qua; bản đã gộp chưa chạy lại trên Windows). Nhánh T2 giữ phiên đã qua review độc lập, sửa tám mục, và gộp vào `main` (commit gộp `5adc8b8`; macOS 22 bài, daemon 857 ca qua; ở đỉnh nhánh trước khi gộp Windows daemon 779 ca qua, 58 bỏ qua; bản đã gộp chưa chạy lại trên Windows). Hai phiên phụ còn mở, chưa gộp: L1 dọn bản riêng (qua năm lượt review, không còn lỗi nặng, đang sửa một mục vừa và bốn mục nhẹ; nhánh đã gộp `main` 51462bb, `VERSION` 27), V14 và V15 (qua hai lượt review, đang sửa một lỗi mới mức vừa và thêm cờ tắt tiếng cho trình duyệt ẩn của script thử). Phần test daemon trên Dev PC mất khoảng 594 giây, sát trần 600 giây của `scripts/test.mjs`: cần nâng trần hoặc tách.
+**Cập nhật lần cuối:** 31/12, 00:05. Đêm 30/12 chủ dự án thêm hai mục L7 (chạy ngầm, khay, giữ máy thức, logo thông báo) và L8 (thông báo đẩy cho điện thoại), bàn cùng L5 khi các việc đang chạy xong. Mọi việc của đợt 29–30/12 đã ở `main`: N1, N2, N3, L1 (giai đoạn 1, bước sandbox macOS, giai đoạn 2), L2 giai đoạn 1, L3, L4 (giai đoạn 1, 2, 3a, V10), V1 tới V3, V5 tới V10. Chiều 30/12: bốn bản sửa cuối của đợt và hai chỗ gỡ khi gộp qua một lượt review độc lập, ra bảy mục V16 tới V22; cả bảy đã sửa trên nhánh riêng, qua bốn lượt review nữa (lượt nào cũng còn tìm ra lỗi thật ở "Đưa về") rồi gộp vào `main` (commit gộp `74a9c64`, `VERSION` 25 theo bản điện thoại do phiên khác gộp). Test ở bản đã gộp: macOS 22 bài (daemon 823 ca qua), Windows 22 bài (daemon 746 ca qua, 57 bỏ qua). N3 đã đo lại trên Dev PC (V23). Chưa phát hành: bản nháp ghi chú phát hành cho bản kế tiếp ở [plans/2026-12-30-ghi-chu-phat-hanh.md](plans/2026-12-30-ghi-chu-phat-hanh.md), hướng dẫn cài đặt ([CAI-DAT.md](CAI-DAT.md) mục 5 và 6) đã thêm phần bản riêng và phần không quay về bản cũ. Chưa làm: T1, T2, L5, L6, V14, V15, V23 và các phần ghi "chờ chủ dự án" (V11 tới V13, V24, V25). Tối 30/12: nhánh bàn mượt (hai việc tối ưu của N3 và V21) đã qua review độc lập và gộp vào `main` (commit gộp `fa41bb1`; macOS 22 bài, daemon 823 ca qua; chưa chạy trên Windows, nhánh chỉ đụng giao diện và bài kiểm thuần); commit lưới nền là bản thử, chưa gộp, chờ chủ dự án xem ảnh. T2 đã thử xong và chủ dự án chọn hướng (mục T2). Nhánh L4 luật cấm ở cài đặt riêng đã qua review độc lập, sửa bốn điểm, và gộp vào `main` (commit gộp `0b5b281`; macOS 22 bài, daemon 845 ca qua; ở đỉnh nhánh trước khi gộp Windows 21 bài, daemon 768 ca qua, 57 bỏ qua; bản đã gộp chưa chạy lại trên Windows). Nhánh T2 giữ phiên đã qua review độc lập, sửa tám mục, và gộp vào `main` (commit gộp `5adc8b8`; macOS 22 bài, daemon 857 ca qua; ở đỉnh nhánh trước khi gộp Windows daemon 779 ca qua, 58 bỏ qua; bản đã gộp chưa chạy lại trên Windows). Hai phiên phụ còn mở, chưa gộp: L1 dọn bản riêng (qua năm lượt review, không còn lỗi nặng, đang sửa một mục vừa và bốn mục nhẹ; nhánh đã gộp `main` 51462bb, `VERSION` 27), V14 và V15 (qua hai lượt review, đang sửa một lỗi mới mức vừa và thêm cờ tắt tiếng cho trình duyệt ẩn của script thử). Phần test daemon trên Dev PC mất 594 tới 645 giây, vượt trần 600 giây của `scripts/test.mjs`; chủ dự án chốt 31/12: nâng trần lên 1.200 giây, và cả bộ test trên Windows chỉ chạy một lần cho mỗi nhánh ngay trước khi gộp ([AGENTS.md](../AGENTS.md) mục 2).
 
 ## Cách dùng file này
 
@@ -42,8 +42,10 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); luật cấm ở `settings.local.json` của dự án và `settings.json` của người dùng: gộp 30/12 (`0b5b281`, [plan](plans/2026-12-30-luat-cam-cai-dat-rieng.md)); hook cá nhân không làm |
-| L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết |
+| L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết; bàn cùng L7 và L8 |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
+| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
+| L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
 
 ## Nhỏ: rẻ, và làm dày đúng thông điệp chính
@@ -152,6 +154,63 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 
 - **Vì sao:** là điều kiện để ra ngoài nhóm người dùng Việt. README đã có bản tiếng Anh, app và `docs/` thì chưa.
 - **Trạng thái:** chưa làm. AGENTS.md ghi việc đa ngôn ngữ để sau MVP.
+
+### L7. Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo
+
+- **Vì sao:** hiện đóng cửa sổ terminal là tắt daemon, nên việc đang chạy dừng theo. Người dùng muốn DeskPocket chạy ngầm, có biểu tượng ở khay để mở và thoát, máy không ngủ khi còn việc đang chạy, và thông báo mang logo của app.
+- **Trạng thái:** chưa làm, chưa có plan. Chủ dự án thêm vào danh sách đêm 30/12 và muốn bàn cùng L5 khi các việc đang chạy xong. Điểm công nghệ bên dưới trùng với quyết định "bản cài desktop" (AGENTS.md mục 6), nên phải hỏi chủ dự án trước khi viết plan.
+- **Nguồn:** context do một phiên khác gom đêm 30/12 (trong phiên đó là "việc 3"). Phần "đã thấy" là phiên đó đọc từ code; phiên điều phối chỉ đối chiếu lại vài điểm (`shutdown` và ba tín hiệu ở `daemon/server.js`, `isTTY` ở `scripts/update.mjs`). Phần "chưa thử" là hiểu biết chung, phải thử nhỏ trước khi dựa vào.
+- **Đã thấy trong repo:**
+  - [DeskPocket.cmd](../DeskPocket.cmd) và [DeskPocket.command](../DeskPocket.command) gọi [scripts/start.mjs](../scripts/start.mjs), chạy daemon trong cùng tiến trình với cửa sổ terminal.
+  - `shutdown()` ở [daemon/server.js](../daemon/server.js) chỉ chạy khi nhận tín hiệu (`SIGINT`, `SIGTERM`, `SIGHUP`): dừng mọi lượt, chờ ghi bàn tối đa 4 giây.
+  - Dùng Node người dùng tự cài; hai file khởi động tự thêm đường dẫn Node vào `PATH`, vì cửa sổ mở bằng bấm đúp không đọc cấu hình shell.
+  - `scripts/update.mjs` thay file tại chỗ và chỉ hỏi khi có terminal.
+  - [ARCHITECTURE.md](ARCHITECTURE.md) mục 11 có bảng "Khi làm bản cài desktop: phải cân nhắc". AGENTS.md mục 4 không cho thêm thư viện hay framework khi chưa hỏi.
+  - Máy của chủ dự án có `osacompile`, `caffeinate`, `swiftc`; máy người dùng khác chưa chắc có `swiftc` (đi kèm Xcode).
+- **Điểm phải quyết, công nghệ:**
+
+  | Hướng | Được | Mất |
+  |---|---|---|
+  | Script riêng từng hệ điều hành, không thêm thư viện | Giữ bản zip, không có bước build | Ba phần code khác nhau, khó thử tự động |
+  | Electron hoặc Tauri | Khay, thông báo có logo, tự khởi động, bộ cập nhật, cùng một chỗ | Là quyết định "bản cài desktop": ký số, mang theo Node, đường chuyển từ zip |
+  | Một file chạy nhỏ dựng sẵn cho từng nền tảng | Gọn lúc chạy | Cần đường build và ký số; file chưa ký trong zip tải về bị macOS chặn |
+
+- **Nếu đi hướng script (chưa thử điểm nào):**
+  - Windows: PowerShell chạy ẩn, biểu tượng bằng `NotifyIcon` của WinForms, thông báo dạng bóng mang luôn biểu tượng app. Rủi ro: máy công ty khóa PowerShell (chính sách chạy script, Constrained Language Mode).
+  - macOS: applet JXA dựng bằng `osacompile` ngay trên máy người dùng nên không bị chặn như file tải về; đặt icon cho applet thì thông báo mang logo app. Chưa biết JXA còn dựng được mục trên thanh menu ở macOS 27 không.
+  - Linux: khay không thống nhất, GNOME mặc định không có. Gợi ý: chỉ chạy ngầm bằng `systemd --user` và báo bằng `notify-send`, chưa làm khay.
+- **Các bẫy nên đưa vào plan:**
+  - Thoát trên Windows: không có tín hiệu, giết tiến trình là bỏ qua `shutdown()`. Cần một đường thoát riêng (ví dụ qua stdin của tiến trình con) để mục "Thoát" của khay tắt gọn.
+  - `PATH` khi chạy ngầm: app nền trên macOS có `PATH` tối thiểu, phải ghi đường dẫn tuyệt đối của Node lúc cài.
+  - Mất terminal: log phải ra file, và phải có chỗ khác để hỏi cập nhật.
+  - Hai bản cùng chạy: `start.mjs` đã nhận ra daemon đang chạy sẵn qua cổng; bản chạy ngầm phải giữ được điều đó.
+  - Giữ máy thức: daemon tự lo được, không cần khay (`caffeinate -i` trên macOS, `SetThreadExecutionState` qua PowerShell trên Windows, `systemd-inhibit` trên Linux). Chỉ giữ khi có lượt đang chạy. Gập màn hình laptop thì máy vẫn ngủ.
+  - Thông báo từ daemon ("việc 1" trong phiên gom context, chưa có mã trong danh sách này) nên là một hàm có phần riêng từng hệ điều hành, để L7 chỉ thay phần đó bằng khay.
+
+### L8. Thông báo đẩy cho điện thoại
+
+- **Vì sao:** bàn đã dùng được từ điện thoại ([plan điện thoại](plans/2026-12-29-dien-thoai.md)), nhưng thông báo chỉ phát khi trang đang mở, và Chrome trên Android từ chối cả kiểu đó. Người dùng rời máy muốn biết việc xong hay đang chờ mình.
+- **Trạng thái:** chưa làm, chưa có plan. Chủ dự án thêm vào danh sách đêm 30/12 và muốn bàn cùng L5 khi các việc đang chạy xong. Phần mã hóa đụng bảo mật, và tin đi qua máy chủ của bên thứ ba: cả hai phải đưa chủ dự án duyệt.
+- **Nguồn:** như L7 (trong phiên gom context là "việc 4"). Phiên điều phối chỉ đối chiếu lại: `new Notification` ở `src/notify.js`, CSP `default-src 'none'` ở `daemon/server.js`, kiểu `Device` ở `daemon/remote.js`, chỉ có `assets/icon.svg`, chưa có manifest hay service worker.
+- **Đã thấy trong repo:**
+  - Thông báo do trang phát bằng `new Notification` ở [src/notify.js](../src/notify.js); Chrome trên Android từ chối, code bắt lỗi rồi bỏ qua.
+  - Chưa có service worker, chưa có file manifest, icon chỉ có bản SVG.
+  - CSP ở [daemon/server.js](../daemon/server.js) là `default-src 'none'`, chưa có `worker-src` và `manifest-src`.
+  - Thiết bị đã ghép lưu ở [daemon/remote.js](../daemon/remote.js) dạng `{id, name, hash, from, at, seen}`, daemon biết thiết bị nào đang mở trang. Đây là chỗ hợp lý để gắn đăng ký đẩy; gỡ thiết bị thì xóa theo.
+  - Đường HTTPS là tùy chọn, qua `tailscale serve`; plan điện thoại ghi đường này mới có test tự động, chưa chạy thật, và ghi thông báo đẩy là phần còn thiếu.
+  - Kết nối bật thì việc vẫn chạy tiếp khi không còn trang nào, nên L8 không phụ thuộc việc thông báo từ daemon.
+  - Lời văn: thông báo chỉ nói trạng thái và tên việc, không bao giờ nói lệnh, đường dẫn hay câu trả lời (chú thích đầu `src/notify.js`).
+- **Kiến thức chung, chưa thử trên máy thật:**
+  - Web Push cần service worker và HTTPS, nên chỉ chạy trên đường HTTPS; đường Tailscale http không dùng được.
+  - iOS: từ 16.4, và chỉ khi trang được thêm vào Màn hình chính; cần manifest và icon PNG.
+  - Tin đi qua máy chủ đẩy của Google, Apple hoặc Mozilla. Nội dung mã hóa đầu cuối, bên đó chỉ thấy địa chỉ đăng ký, cỡ tin và giờ gửi. Nên là tính năng người dùng tự bật, có nói rõ điều này.
+  - Tự viết hay dùng thư viện: RFC 8030, 8291, 8292 làm được bằng `node:crypto` (ECDH P-256, HKDF, AES-128-GCM, ký ES256), RFC 8291 có ví dụ đủ số để làm ca test. Lựa chọn kia là thư viện `web-push`, phải hỏi chủ dự án.
+  - Mỗi tin đẩy phải hiện một thông báo, không thì trình duyệt thu hồi đăng ký. Máy chủ trả 410 thì xóa đăng ký.
+- **Gợi ý thiết kế:**
+  - Giữ ranh giới lời văn: tin đẩy chỉ mang mã và tên việc, service worker chọn câu chữ (service worker thuộc phía giao diện, đúng AGENTS.md mục 3).
+  - Tránh báo trùng: chỉ đẩy cho thiết bị không có trang nào đang mở.
+  - Lợi thêm: có service worker thì Chrome trên Android báo được cả lúc trang đang mở (`registration.showNotification`).
+  - Kiểm thử: phần mã hóa có test tự động; phần còn lại cần chủ dự án thử trên điện thoại thật qua đường HTTPS.
 
 ## Chưa nên tốn công
 
