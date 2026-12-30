@@ -3,14 +3,14 @@
 // browser gave the click to whatever stood there then. While the pointer is on a button or a text box, on its way from one to the next, or
 // presses one, the chats that can move it keep their height and the new words scroll inside, as they do in a chat that is full
 // (docs/UI-SPEC.md §3, rule 7). It never lasts: a pointer that only rests gives way after REST, one that left the buttons after AWAY, and no
-// card is held longer than MAX.
+// card is held longer than MAX, however you go from button to button (only a press may add a MAX of its own).
 import { stick } from './card-view.js';
 import { apart, relayout } from './layout.js';
 import { branchOf, cardOf, cards } from './state.js';
 
 const SEL='button,textarea,input,summary',REST=3000,MAX=6000,AWAY=600,CLICK=100,GLIDE=300; // CLICK: a click comes a moment after the finger is up
-let on=null,hot=null,from=0,start=0,down=false,timer=0,roll=0,at='',over=new Set(); // on: what the pointer is on, null for none; hot: the last one it was on; from: since when we hold, 0 = we do not; start: the same, kept while what we held is on its way back
-const pinned=new Map(); // the box that keeps its height → { th: its chat, h: that height, v: px per ms on the way back }
+let on=null,hot=null,from=0,down=false,timer=0,roll=0,at='',over=new Set(); // on: what the pointer is on, null for none; hot: the last one it was on; from: since when we hold, 0 = we do not
+const pinned=new Map(); // the box that keeps its height → { th: its chat, h: that height, t: since when, v: px per ms on the way back }
 const boxOf=e=>e?.closest?.('.card,#modal')??null; // the card this is in, or the expanded panel
 const spot=e=>boxOf(e.target)&&e.target.closest(SEL);
 
@@ -26,11 +26,11 @@ function movers(b){
  return out;
 }
 const hold=ms=>{clearTimeout(timer);timer=setTimeout(letGo,Math.min(ms,from+MAX-performance.now()),true)};
-// a button is reached: hold for it. Another card is another hold with a time of its own, and what cannot move the new one goes back
+// a button is reached: hold for it. Another card is another hold, but what is held already (or still on its way back) keeps its own time; what cannot move the new one goes back
 function aim(b){
- const box=boxOf(b),now=performance.now();if(!from)from=roll?start:now;if(box!==boxOf(hot))from=now;
- start=from;hot=b;over=movers(b);cancelAnimationFrame(roll);roll=0;
- for(const [b,{th}] of pinned)if(!over.has(boxOf(b))){drop(b,th);relayout()}
+ const box=boxOf(b),now=performance.now();if(!from||box!==boxOf(hot))from=now;
+ hot=b;over=movers(b);cancelAnimationFrame(roll);roll=0;
+ for(const [b,{th,t}] of pinned)if(over.has(boxOf(b)))from=Math.min(from,t);else{drop(b,th);relayout()}
 }
 
 function drop(box,th){
@@ -61,7 +61,8 @@ listen('pointermove',e=>{
  at=p;if(b===on)return; // a hand that shakes on a button adds no time, and holds nothing again once you pressed it: what it started must show
  on=b;if(b){aim(b);hold(REST)}else if(from)hold(AWAY); // on the way to the next button, maybe
 });
-listen('pointerdown',e=>{const b=e.button===0&&e.target.closest?.(SEL);if(b){on=spot(e);aim(b);from=start=performance.now();down=true;hold(MAX)}});
+listen('pointerdown',e=>{const b=e.button===0&&e.target.closest?.(SEL);if(b){on=spot(e);aim(b);from=performance.now();down=true;hold(MAX)}
+ else if(e.target.closest?.('.rsz'))letGo()}); // you take the corner of the card: its size is measured now (src/app.js)
 listen('pointerup',lift);listen('pointercancel',lift);listen('visibilitychange',lift);addEventListener('blur',lift);
 listen('click',e=>{letGo();if(spot(e)!==on)on=null}); // before anyone acts on it: what it does shows at once
 listen('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing)letGo()}); // so does what you send from the keyboard
@@ -73,7 +74,7 @@ export function steady(root,box='.thread'){
  if(!from&&!pinned.size)return NONE;
  const th=root.querySelector('.thread');if(!th)return NONE;
  const b=root.querySelector(box);
- if(from&&over.has(boxOf(root))&&!pinned.has(b)&&th.scrollHeight<=th.clientHeight){const h=parseFloat(getComputedStyle(b).height);b.style.height=h+'px';th.style.scrollbarWidth='none';pinned.set(b,{th,h})} // one that scrolls is full already
+ if(from&&over.has(boxOf(root))&&!pinned.has(b)&&!b.closest('.card.sized')&&th.scrollHeight<=th.clientHeight){const h=parseFloat(getComputedStyle(b).height);b.style.height=h+'px';th.style.scrollbarWidth='none';pinned.set(b,{th,h,t:performance.now()})} // one that scrolls is full already, one of a size you chose never grows
  const p=pinned.get(b),stay=from&&th.free&&th.contains(hot); // at the end of a chat everything stands still by itself (stick)
  const top=()=>hot.getBoundingClientRect().top,y=stay&&top(),k=stay&&th.getBoundingClientRect().height/th.offsetHeight; // k: the zoom of the desk
  return ()=>{

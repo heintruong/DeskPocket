@@ -62,6 +62,8 @@ async function tapping() {
     },
     // cho feed chảy vào một card đứng ở cột khác: không đẩy được card nào đang thử
     far() { const d = work('Card ở cột khác'); d.x += 700; d.el.style.left = d.x + 'px'; feed(d); return TAP.farEl = d.el; },
+    go() { feed(made[0]); },
+    spots() { return [document.querySelector('.card.work [data-act=stop]'), root.querySelector('[data-act=allow]')].map(e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }); },
     quiet() { timers.forEach(clearInterval); timers = []; },
     status(s) { desk.update(made[0], { status: s }); },
     // một card mới, con trỏ gõ đang ở ô của nó
@@ -75,6 +77,10 @@ async function tapping() {
     // khoảng cách nhỏ nhất giữa card trên và card dưới trong ms tới
     gap(ms) { return new Promise(ok => { const [a, b] = made.map(c => c.el), t0 = performance.now(); let min = 1e9;
       requestAnimationFrame(function f() { min = Math.min(min, b.getBoundingClientRect().top - a.getBoundingClientRect().bottom); performance.now() - t0 < ms ? requestAnimationFrame(f) : ok(Math.round(min)); }); }); },
+    corner() { const r = made[0].el.querySelector('.rsz').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; },
+    // trong ms tới: khung chat card trên cao nhất và cỡ người dùng đặt cho nó, card dưới dời bao nhiêu px
+    sized(ms) { return new Promise(ok => { const [a, b] = made.map(c => c.el), th = a.querySelector('.thread'), y = () => b.getBoundingClientRect().top, y0 = y(), t0 = performance.now(); let tall = 0;
+      requestAnimationFrame(function f() { tall = Math.max(tall, th.offsetHeight); performance.now() - t0 < ms ? requestAnimationFrame(f) : ok({ tall, set: parseInt(a.style.getPropertyValue('--th')), moved: Math.round(y() - y0) }); }); }); },
     at(act) { // giữa nút đầu tiên thấy đủ trong khung chat
       const box = root.querySelector('.thread')?.getBoundingClientRect(), r = [...root.querySelectorAll(`[data-act=${act}]`)].map(e => e.getBoundingClientRect()).find(r => act !== 'lsplit' || r.top > box.top + 40 && r.bottom < box.bottom - 10);
       return r ? [r.left + r.width / 2, r.top + r.height / 2] : null;
@@ -587,7 +593,17 @@ try {
   check('Chuột ở trên nút thì khung chat giữ chiều cao, rời ra thì lớn tiếp', h0 === h1 && h2 > h1, [h0, h1, h2].join(' → '));
   check('Card ở cột khác vẫn lớn trong lúc đó', f1 > f0, [f0, f1].join(' → '));
   await ev(`TAP.setup('under')`); await aim('allow'); await sleep(1200); const apart = ev('TAP.gap(1500)'); await mouse('mouseMoved', 5, 450, 0, 0);
-  check('Lúc card trên trượt về chiều cao thật, card dưới đi theo, không bị đè', await apart > 20, `gần nhất ${await apart} px`);
+  check('Lúc card trên trượt về chiều cao thật, card dưới đi theo, không bị đè', await apart > 40, `gần nhất ${await apart} px`);
+  // vừa rời nút đã nắm góc card trên: cỡ mới tính từ chiều cao thật, không từ khung đang bị giữ. Rồi card đã có cỡ thì hết giữ cũng không phình ra
+  await ev(`TAP.setup('under')`); await aim('allow'); await sleep(900); const full = (await ev('TAP.chat(document.querySelector(".card.work"))'))[1];
+  await dragBy(...await ev('TAP.corner()'), 0, 60); const { set } = await ev('TAP.sized(100)');
+  check('Kéo cỡ ngay sau khi rời nút: tính từ chiều cao thật', set >= Math.min(full, 420) + 50, `chữ cao ${full}, kéo thêm 60, đặt ${set} px`);
+  await ev(`TAP.setup('under')`); await ev('TAP.quiet()'); await dragBy(...await ev('TAP.corner()'), 0, 120); await sleep(300); await ev('TAP.go()'); await aim('allow'); const sized = await ev('TAP.sized(4500)');
+  check('Card đã kéo cỡ: hết giữ thì không phình ra, card dưới không bị đẩy', sized.tall === sized.set && sized.moved === 0, `đặt ${sized.set}, cao nhất ${sized.tall}, card dưới dời ${sized.moved} px`);
+  // qua lại giữa hai card cùng cột: mỗi khung chỉ bị giữ tối đa 6 giây
+  await ev(`TAP.setup('under')`); const pong = [];
+  for (let i = 0; i < 9; i++) { const p = (await ev('TAP.spots()'))[i % 2]; await mouse('mouseMoved', p[0] - 2, p[1], 0, 0); await mouse('mouseMoved', ...p, 0, 0); await sleep(900); pong.push((await ev(`TAP.chat(document.querySelector('.card.work'))`))[0]); }
+  check('Qua lại giữa hai card cùng cột: khung card trên không bị giữ mãi', pong[0] === pong[4] && pong.at(-1) > pong[0], pong.join(' '));
   // chuột nằm yên quá thời gian giữ: đứng yên gần 3 giây, rồi nút trượt đi chứ không nhảy một cú
   await ev(`TAP.setup('stop')`); await aim('stop'); const rest = await ev(`TAP.watch('stop',4500)`);
   check('Chuột nằm yên trên nút: giữ gần 3 giây rồi thả, nút trượt đi chứ không nhảy', rest.still > 2000 && rest.still < 3500 && rest.moved > 100 && rest.step < rest.moved / 2, `đứng yên ${Math.round(rest.still)} ms, dời ${Math.round(rest.moved)} px, cú lớn nhất ${Math.round(rest.step)} px`);
