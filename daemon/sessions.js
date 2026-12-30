@@ -1228,9 +1228,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const e = holder(cwd);
       if (counting.get(cwd) !== job || !e || e.carrying) return;
       const was = ['apart-half', 'apart-back'].includes(e.bring?.no?.code ?? '') ? undefined : e.bring?.no; // hai mã này theo đĩa: chỗ giữ bản cũ còn đó, hay lần dở đã trả lại mà người dùng chưa bấm lại
-      const no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : r.back ? { no: { code: 'apart-back', ...few([]) } } : back && was ? { no: was } : {}, done = e.bring?.done ?? r.done;
-      if (back && e.bring && !r.half && !r.back && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
-      mark(cwd, left ? { left, ...names(r), ...no } : { left, ...(done && { done, ...(e.bring?.auto && { auto: e.bring.auto }) }), ...names(r), ...no });
+      const no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : r.back ? { no: { code: 'apart-back', ...few([]) } } : back && was ? { no: was } : {}, done = e.bring?.done ?? r.done, old = r.old ?? e.bring?.old;
+      if (back && e.bring && !r.half && !r.back && !r.old && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
+      mark(cwd, { left, ...(!left && done && { done, ...(e.bring?.auto && { auto: e.bring.auto }) }), ...(old && { old }), ...names(r), ...no });
     }).finally(() => { overs.delete(job); if (counting.get(cwd) === job) counting.delete(cwd); });
     counting.set(cwd, job); overs.add(job);
   }
@@ -1247,8 +1247,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       return apart.bring(cwd, from, ac.signal);
     })().catch(() => ({ code: 'apart-off', files: [] })).then((r) => {
       e.carrying = null;
-      if (!('code' in r)) return mark(cwd, { left: 0, done: r.n, ...names(r) });
-      if (r.code === 'apart-none') return mark(cwd, { left: 0, ...names({ nested: r.files, auto: [] }) });
+      if (!('code' in r)) return mark(cwd, { left: 0, done: r.n, ...(r.old && { old: r.old }), ...names(r) });
+      if (r.code === 'apart-none') return mark(cwd, { left: 0, ...(had.old && { old: had.old }), ...names({ nested: r.files, auto: [] }) });
       mark(cwd, { ...had, ...(r.code !== 'apart-off' && { no: { code: r.code, ...few(r.files) } }) });
       if (holder(cwd)) recount(cwd, true); // `left` là của lúc bấm, có khi trước cả một lượt
     }).finally(() => { free(); overs.delete(job); });

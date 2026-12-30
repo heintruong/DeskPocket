@@ -1,6 +1,6 @@
 // @ts-check
 // Thư mục tạm của lần chạy này, và dọn thư mục mà daemon chết đột ngột để lại.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,14 +55,14 @@ export function fixedEmpty(dir) {
 /** Tiến trình `pid` còn sống, kể cả khi thuộc người khác (EPERM). @param {number} pid */
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
 
-/** Lúc tiến trình `pid` khởi động (ms, làm tròn xuống tới giây), 0 khi không biết: phân biệt nó với tiến trình cũ từng mang số đó. Mở một chương trình của hệ điều hành nên chỉ hỏi khi thật cần. @param {number} pid */
-export function startedAt(pid) {
-  const run = (/** @type {string} */ bin, /** @type {string[]} */ args) => execFileSync(bin, args, { encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }).trim();
-  try {
-    return Date.parse(WIN ? run(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`])
-      : run('ps', ['-o', 'lstart=', '-p', String(pid)]) + ' UTC') || 0;
-  } catch { return 0; }
-}
+/** @param {number} pid @returns {[string, string[], any]} */
+const birth = (pid) => [...(WIN ? /** @type {[string, string[]]} */ ([path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${pid}).StartTime.ToUniversalTime().ToString('o')`]])
+  : /** @type {[string, string[]]} */ (['ps', ['-o', 'lstart=', '-p', String(pid)]])), { encoding: 'utf8', timeout: 10_000, windowsHide: true, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }];
+const when = (/** @type {string} */ out) => Date.parse(out.trim() + (WIN ? '' : ' UTC')) || 0;
+/** Lúc tiến trình `pid` khởi động (ms, làm tròn xuống tới giây), 0 khi không biết: phân biệt nó với tiến trình cũ từng mang số đó. Mở một chương trình của hệ điều hành, trên Windows mất tới cả giây. @param {number} pid @returns {Promise<number>} */
+export const startedAt = (pid) => new Promise((ok) => { execFile(...birth(pid), (/** @type {any} */ e, /** @type {string} */ out) => ok(e ? 0 : when(out))); });
+/** Như trên mà daemon đứng chờ: chỉ dùng lúc mới mở. @param {number} pid */
+export const startedAtNow = (pid) => { const [bin, args, o] = birth(pid); try { return when(execFileSync(bin, args, { ...o, stdio: ['ignore', 'pipe', 'ignore'] })); } catch { return 0; } };
 
 /**
  * Xóa thư mục tạm của những daemon đã chết mà chưa kịp dọn. Chỉ đụng thư mục thật, của chính người dùng này, đúng tên `dp-<pid>-<6 ký tự>`,

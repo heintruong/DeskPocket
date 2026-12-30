@@ -2275,6 +2275,16 @@ test('đưa về (C14, N5): lần dở đã trả lại, hay đã xong mà chưa
   fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag, 'utf8')), done: 2 })); assert.deepEqual((await open({ left: 2 })).last(), { left: 0, done: 2 });
 });
 
+test('đưa về (C15, P1): bản cũ của file chưa commit: card nói chỗ giữ, còn nói khi hỏi tiếp và khi mở lại, tới lần đưa về sau', async () => {
+  const w = bringDesk(); w.work.sửa = w.work.nữa = cwd => { w.put(cwd, 'moi', String(Math.random())); }; const { id, folder } = await w.own('sửa');
+  await w.bring(id); await w.s.idle(); assert.equal(w.brings(id).at(-1).old, undefined);
+  await w.s.prompt({ card: id, text: 'nữa', cfg: { ...w.cfg, folder } }); await w.s.idle(); await w.bring(id); await w.s.idle();
+  const { old, ...rest } = w.brings(id).at(-1); assert.deepEqual([rest, old.n, fs.readdirSync(old.at)], [{ left: 0, done: 1 }, 1, ['moi']]);
+  await w.s.prompt({ card: id, text: 'nữa', cfg: { ...w.cfg, folder } }); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 1, old });
+  const tag = path.join(w.root, '.moc-' + path.basename(folder)); fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag, 'utf8')), done: 1, old: { n: 2, at: '/x' } })); // như sau một lần chết lúc đang cất
+  assert.deepEqual((await w.apart.left(folder)).old, { n: 2, at: '/x' }); execFileSync('git', ['-C', w.repo, 'add', '-A']); execFileSync('git', ['-C', w.repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x']); await w.bring(id); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 0, done: 1 });
+});
+
 test('đưa về (C11): thôi chờ, hay vướng, thì số file là của lúc này', async () => {
   const w = bringDesk(), { id, folder } = await w.own();
   await w.s.ask({ text: 'giữ A', cfg: w.cfg }); await until(() => w.gates['giữ A'], 'A'); await w.bring(id); await waiting(w, id);

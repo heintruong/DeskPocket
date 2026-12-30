@@ -35,7 +35,8 @@ async function stays(s, code, files, from = s.repo) {
   assert.deepEqual([shot(s.repo), git(s.repo, 'ls-files', '-s'), s.mark()], was, 'thư mục chính như cũ');
   clean(s);
 }
-const clean = s => assert.deepEqual(fs.readdirSync(s.root).sort(), ['.moc-' + path.basename(s.own), path.basename(s.own)], 'không sót gì ở ~/.deskpocket-wt');
+/** Không sót gì, trừ chỗ giữ bản cũ của file chưa commit (`.cu-…`): B41 tới B44 xét nó. */
+const clean = s => assert.deepEqual(fs.readdirSync(s.root).filter(n => !n.startsWith('.cu-')).sort(), ['.moc-' + path.basename(s.own), path.basename(s.own)], 'không sót gì ở ~/.deskpocket-wt');
 const blind = fs.existsSync(path.join(path.dirname(put(tmp(), 'a')), 'A')); // ổ đĩa chứa repo tạm không phân biệt hoa thường
 const N = 40, lines = (over = {}) => Array.from({ length: N }, (_, i) => (over[i] ?? 'dòng ' + i) + '\n').join('');
 
@@ -105,7 +106,7 @@ it('B6, B7, B8, B10: đã commit một nửa; đưa hai lần, có gc ở giữa
   git(s.repo, 'reflog', 'expire', '--expire=now', '--all'); git(s.repo, 'gc', '-q', '--prune=now');
   assert.equal(await s.left(), 0);
   put(s.repo, 'a', 'người dùng sửa tiếp\n'); put(s.own, 'c', 'c2\n'); // `a` không có gì mới ở bản riêng nên không vướng
-  assert.deepEqual(await s.bring(), { n: 1, nested: [], auto: [] });
+  assert.deepEqual({ ...await s.bring(), old: 0 }, { old: 0, n: 1, nested: [], auto: [] });
   assert.deepEqual(['a', 'b', 'c'].map(f => read(s.repo, f)), ['người dùng sửa tiếp\n', '2\n', 'c2\n']);
 });
 
@@ -138,7 +139,7 @@ it('B11: repo git lồng trong bản riêng: không đưa, nêu tên, chương t
   assert.deepEqual(await s.bring(), { n: 1, nested: ['ngoài/kho/'], auto: [] });
   git(s.own, 'update-index', '--add', '--cacheinfo', `160000,${git(nest, 'rev-parse', 'HEAD')},ngoài/kho`); // nay là submodule trong index
   put(s.own, 'a.txt', 'c\n');
-  assert.deepEqual(await s.bring(), { n: 1, nested: ['ngoài/kho/'], auto: [] });
+  assert.deepEqual({ ...await s.bring(), old: 0 }, { old: 0, n: 1, nested: ['ngoài/kho/'], auto: [] });
   assert.ok(!has(s.repo, 'ngoài')); assert.ok(!x.ran());
 });
 
@@ -475,6 +476,86 @@ it('B38 (N3, N4): số tiến trình bị dùng lại, daemon khác đang làm, 
     other.mend(); for (const own of [s.own, two.cwd]) { assert.equal((await other.left(own)).half, old); assert.deepEqual(await other.bring(own, s.repo), { code: 'apart-half', files: [old] }); }
     fs.writeFileSync(f, good); other.mend(); assert.deepEqual(shot(s.repo), was);
   }
+});
+
+/** Mọi file đang giữ của bản riêng ở `s`, theo từng lần. */
+const kept = s => { const at = path.join(s.root, '.cu-' + path.basename(s.own)); return fs.existsSync(at) ? fs.readdirSync(at).sort().map(n => shot(path.join(at, n)).filter(l => !l.endsWith('/'))) : []; };
+const mode = (n, x) => WIN ? '666' : x ? '700' : '600';
+it('B41 (P1): dòng chưa commit của người dùng mà bản riêng cũng có, trong một file hai bên cùng sửa: bản riêng bỏ hay viết lại dòng đó thì vướng', async () => {
+  for (const next of [{ 27: 'C' }, { 2: 'viết lại', 27: 'C' }]) {
+    const s = await pair({ 'a.txt': lines() }), now = lines({ 2: 'X', 15: 'Y', 27: 'C' }); put(s.repo, 'a.txt', lines({ 2: 'X', 15: 'Y' })); put(s.own, 'a.txt', lines({ 2: 'X', 27: 'C' }));
+    assert.equal((await s.bring()).n, 1); assert.equal(read(s.repo, 'a.txt'), now);
+    put(s.own, 'a.txt', lines(next)); await stays(s, 'apart-clash', ['a.txt']);
+    put(s.own, 'a.txt', lines({ 2: 'X', 27: 'C', 35: 'D' })); assert.equal((await s.bring()).n, 1); assert.equal(read(s.repo, 'a.txt'), lines({ 2: 'X', 15: 'Y', 27: 'C', 35: 'D' }), 'sửa chỗ khác thì không vướng');
+    put(s.own, 'a.txt', lines(next)); await stays(s, 'apart-clash', ['a.txt']); // và vẫn còn nhớ
+    commit(s.repo); put(s.repo, 'a.txt', lines({ 2: 'X', 15: 'Y', 20: 'dở', 27: 'C', 35: 'D' })); assert.equal((await s.bring()).n, 1, 'dòng đó đã commit (P4)');
+    assert.equal(read(s.repo, 'a.txt'), lines({ ...next, 15: 'Y', 20: 'dở' }));
+  }
+  // hai bên cùng xóa một dòng: bản riêng thêm nó lại thì cũng là đụng tới phần của người dùng
+  const cut = (o, n) => lines(o).split('\n').filter(l => l !== 'dòng ' + n).join('\n'), d = await pair({ 'a.txt': lines() }); put(d.repo, 'a.txt', cut({ 15: 'Y' }, 2)); put(d.own, 'a.txt', cut({ 27: 'C' }, 2));
+  assert.equal((await d.bring()).n, 1); put(d.own, 'a.txt', lines({ 27: 'C' })); await stays(d, 'apart-clash', ['a.txt']);
+  // phần dở ở chỗ khác hẳn: đưa mấy lần cũng được
+  const t = await pair({ 'a.txt': lines().slice(0, -1) }); put(t.repo, 'a.txt', lines({ 2: 'U' }).slice(0, -1)); for (const i of [20, 21, 30, 39]) { put(t.own, 'a.txt', lines({ [i]: 'C' }).slice(0, -1)); assert.equal((await t.bring()).n, 1); assert.equal(read(t.repo, 'a.txt'), lines({ 2: 'U', [i]: 'C' }).slice(0, -1)); }
+});
+
+it('B42 (P4): file vào danh sách rồi được commit, người dùng sửa dở chỗ khác: bản riêng sửa chỗ không trùng thì được', async () => {
+  const s = await pair(); put(s.repo, 'notes.md', lines()); put(s.own, 'notes.md', lines()); put(s.own, 'a.txt', 'b\n'); assert.equal((await s.bring()).n, 2);
+  commit(s.repo); put(s.repo, 'notes.md', lines({ 2: 'U' })); put(s.own, 'notes.md', lines({ 27: 'C' })); assert.equal((await s.bring()).n, 1); assert.equal(read(s.repo, 'notes.md'), lines({ 2: 'U', 27: 'C' }));
+  put(s.own, 'notes.md', lines({ 2: 'C' })); await stays(s, 'apart-clash', ['notes.md']); rm(s.own, 'notes.md'); await stays(s, 'apart-clash', ['notes.md']);
+});
+
+it('B43 (P1): mỗi lần thay hay xóa file có phần chưa commit thì bản cũ được giữ ngoài repo, đủ byte, chỉ mình đọc được', async () => {
+  const s = await pair({ 'a.txt': lines(), 'd/b': 'b\n', c: 'c\n', g: 'g\n' }), dirty = lines({ 2: 'U' });
+  put(s.repo, 'a.txt', dirty); put(s.own, 'a.txt', lines({ 30: 'C' })); put(s.own, 'c', 'c2\n'); put(s.own, 'd/moi', '1\n');
+  const r = await s.bring(); assert.equal(r.n, 3); assert.equal(r.old.n, 1); assert.equal(path.dirname(r.old.at), path.join(s.root, '.cu-' + path.basename(s.own))); assert.equal(read(r.old.at, 'a.txt'), dirty);
+  assert.deepEqual(kept(s), [[`a.txt ${mode()} ${Buffer.from(dirty).toString('latin1')}`]], '`c` đã commit thì không giữ'); if (!WIN) for (const d of [r.old.at, path.dirname(r.old.at)]) assert.equal(fs.statSync(d).mode & 0o777, 0o700);
+  // lần hai: thứ DeskPocket đặt lần trước mà chưa commit cũng được giữ, kể cả khi bị xóa
+  if (!WIN) fs.chmodSync(path.join(s.repo, 'd/moi'), 0o755); rm(s.own, 'd/moi'); const two = await s.bring(); if (WIN) assert.equal(two.old.n, 1); else assert.equal(two.code ?? two.old.n, 'apart-clash');
+  if (!WIN) { fs.chmodSync(path.join(s.repo, 'd/moi'), 0o644); assert.equal((await s.bring()).old.n, 1); } assert.deepEqual(kept(s).flat().filter(l => l.startsWith('d/')), [`d/moi ${mode()} 1\n`]);
+  commit(s.repo); put(s.own, 'c', 'c3\n'); assert.equal((await s.bring()).old, undefined, 'đã commit hết');
+  // nội dung còn ở commit cũ, nhưng nhánh đang đứng không có file đó
+  for (const how of ['nhánh khác', 'reset']) {
+    const t = await pair({ 'a.txt': 'a\n' }, { before: t => { commit(t.repo); put(t.repo, 'f', 'F\n'); } });
+    if (how === 'reset') git(t.repo, 'reset', '-q', 'HEAD~1'); else { git(t.repo, 'checkout', '-qb', 'k'); git(t.repo, 'rm', '-q', '--cached', 'f'); git(t.repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x'); }
+    rm(t.own, 'f'); const r = await t.bring(); assert.equal(r.n, 1, how); assert.ok(!has(t.repo, 'f')); assert.equal(read(r.old.at, 'f'), 'F\n');
+  }
+  // danh sách trong file mốc bị sửa tay: lớp trên hụt, bản cũ vẫn còn
+  const f = await pair(), tag = path.join(f.root, '.moc-' + path.basename(f.own)); put(f.repo, 'n', 'U\n'); put(f.own, 'n', 'U\n'); put(f.own, 'a.txt', 'b\n'); await f.bring();
+  fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag)), risky: [] })); rm(f.own, 'n'); const g = await f.bring(); assert.equal(read(g.old.at, 'n'), 'U\n');
+});
+
+it('B44 (P1): hết chỗ giữ thì không đưa; không cất được thì bản cũ ở nguyên chỗ và được nêu ra', async t => {
+  t.mock.method(console, 'error', () => {});
+  for (const shelves of [{ times: 1, size: 1e9 }, { times: 9, size: 3 }]) {
+    const s = await pair({ 'a.txt': 'a\n' }, { opts: { shelves } }), at = path.join(s.root, '.cu-' + path.basename(s.own)); put(s.own, 'n', '1\n'); assert.equal((await s.bring()).n, 1);
+    put(s.own, 'n', '2\n'); assert.equal((await s.bring()).old.n, 1); put(s.own, 'n', '3\n'); await stays(s, 'apart-full', [at]);
+    commit(s.repo); assert.equal((await s.bring()).n, 1, 'commit rồi thì không cần chỗ giữ');
+  }
+  const s = await pair(), at = path.join(s.root, '.cu-' + path.basename(s.own)); put(s.own, 'n', '1\n'); await s.bring(); put(s.own, 'n', '2\n'); fs.writeFileSync(at, 'chiếm chỗ');
+  assert.equal((await s.bring()).code, 'apart-fail'); rm(s.root, path.basename(at)); assert.equal(read(s.repo, 'n'), '1\n');
+  const real = fs.renameSync, m = t.mock.method(fs, 'renameSync', (a, b) => { if (String(b).includes('.cu-')) throw Object.assign(new Error('đĩa đầy'), { code: 'ENOSPC' }); return real(a, b); });
+  const r = await s.bring(); assert.equal(r.n, 1); assert.equal(read(s.repo, 'n'), '2\n'); assert.equal(read(r.old.at, 'n'), '1\n'); assert.equal((await s.apart.left(s.own)).half, r.old.at);
+  m.mock.restore(); const l = await s.apart.left(s.own); assert.equal(l.half, null); assert.equal(read(l.old.at, 'n'), '1\n'); clean(s); // lần sau cất nốt
+});
+
+it('B45 (P1): daemon chết trước hay giữa lúc cất: mở lại thì cất nốt và nói ra', async () => {
+  for (const at of [0, 1, 2]) {
+    const s = await pair({ a: 'a', b: 'b', c: 'c' }); for (const x of ['a', 'b']) { put(s.repo, x, x + ' dở'); put(s.own, x, x + ' dở'); } put(s.own, 'c', 'c1'); await s.bring(); commit(s.own);
+    put(s.own, 'c', 'c2'); put(s.own, 'n', '1'); await s.bring(); const had = kept(s).length; put(s.own, 'c', 'c3'); put(s.own, 'n', '2');
+    assert.ok(killed(`const [home, own, repo] = a, real = fs.renameSync; let k = 0; fs.renameSync = (x, y) => { if (String(y).includes('.cu-') && k++ === ${at}) die(); return real(x, y); }; await createApart({ home${BOX ? '' : ", box: ''"} }).bring(own, repo);`, 0, [s.home, s.own, s.repo]).cut || at === 2);
+    put(s.repo, 'c', 'người dùng sửa ngay sau đó'); if (at < 2) s.apart.mend();
+    assert.deepEqual([read(s.repo, 'n'), read(s.repo, 'c'), read(s.repo, 'a')], ['2', 'người dùng sửa ngay sau đó', 'a dở']); clean(s); assert.equal(kept(s).length, had + 1); assert.deepEqual(kept(s).at(-1), [`c ${mode()} c2`, `n ${mode()} 1`]);
+    if (at < 2) { const l = await s.apart.left(s.own); assert.deepEqual([l.done, l.old.n, read(l.old.at, 'n')], [2, 2, '1']); }
+  }
+});
+
+it('B46 (P2, P3): chết khi đã đủ mà có file thành thư mục, hay đổi tên chỉ khác hoa thường: không kéo lùi. Chỉ đổi quyền chạy mà chưa làm gì: không báo là xong', async () => {
+  for (const edit of [s => { rm(s.own, 'd'); put(s.own, 'd/x', 'x'); }, s => git(s.own, 'mv', 'Doc.md', 'doc.md')]) {
+    const s = await pair({ d: 'f', 'Doc.md': 'D' }); edit(s); cut(s, -1); commit(s.repo); const now = shot(s.repo); s.apart.mend(); assert.deepEqual(shot(s.repo), now); assert.equal((await s.apart.left(s.own)).done, 2); clean(s);
+  }
+  if (WIN) return;
+  const s = await pair({ a: 'a' }); fs.chmodSync(path.join(s.own, 'a'), 0o755); assert.ok(killed(`const [home, own, repo] = a, real = fs.renameSync; fs.renameSync = (x, y) => { if (String(y).includes('.giu-')) die(); return real(x, y); }; await createApart({ home${BOX ? '' : ", box: ''"} }).bring(own, repo);`, 0, [s.home, s.own, s.repo]).cut);
+  s.apart.mend(); const l = await s.apart.left(s.own); assert.deepEqual([l.n, l.back, l.done], [1, true, undefined]); assert.equal((await s.bring()).n, 1); assert.ok(fs.statSync(path.join(s.repo, 'a')).mode & 0o100);
 });
 
 it('B39 (N7): hai tên chỉ khác hoa thường: nói đúng chuyện đó', { skip: !blind && 'ổ đĩa phân biệt hoa thường' }, async () => {

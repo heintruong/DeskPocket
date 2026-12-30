@@ -244,6 +244,7 @@ function guideDesk(desk, on) {
 }
 
 // as the daemon does: a command of the desk is refused, unless a skill has that name (here: one of `commands`)
+const OLD = { n: 1, at: '/Users/ban/.deskpocket-wt/.cu-deskpocket-3f9a1c/2026-12-30_091502-7be2d0' }; // where what you had not committed is kept once it is replaced
 const AUTO = { files: ['.mcp.json'], more: 0 }; // what a copy of the repo brings and a tool runs commands from
 const mine = text => { if (ownCommand(text, n => backend.commands.some(c => c.name === '/' + n))) throw Object.assign(new Error(SAY['desk-command']), { code: 'desk-command' }); };
 
@@ -310,7 +311,7 @@ export const backend = {
     if (stop) return desk.update(c, { bring: had });
     desk.update(c, { bring: { ...had, going: 'wait' } }); await sleep(1600); if (!on('wait')) return;
     desk.update(c, { bring: { ...had, going: 'now' } }); await sleep(500);
-    desk.update(c, { bring: /vướng/i.test(c.title) && !no ? { ...had, no: { code: 'apart-clash', files: ['src/dang-nhap.js'], more: 0 } } : { left: 0, done: had.left, auto: AUTO } });
+    desk.update(c, { bring: /vướng/i.test(c.title) && !no ? { ...had, no: { code: 'apart-clash', files: ['src/dang-nhap.js'], more: 0 } } : { left: 0, done: had.left, auto: AUTO, old: OLD } });
   },
   async prompt(card, text, desk, cfg, id, atts) {
     mine(text);

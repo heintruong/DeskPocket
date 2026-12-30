@@ -101,7 +101,7 @@ const CARD = {
     changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
     artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str, size: num, at: num })),
     lowered: bool, // its permission mode went back to asking when the app was opened again
-    bring: shape({}, { left: num, done: num, nested: FEW, auto: FEW, no: v => FEW(v) && str(v.code) }), // what of that copy is not back in your folder yet: `Bring` in src/wire.js
+    bring: shape({}, { left: num, done: num, nested: FEW, auto: FEW, old: shape({ n: num, at: str }), no: v => FEW(v) && str(v.code) }), // what of that copy is not back in your folder yet: `Bring` in src/wire.js
     apart: shape({ from: str, branch: str }, { dirty: num }), // it works in a copy of the repo of its own (daemon/apart.js); cfg.folder is where that copy is
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
     origin: shape({ from: one('terminal', 'terminal-open', 'terminal-busy'), turn: str }), // split off from a session in a terminal · one that was open there · and was at work on a text that did not come along
