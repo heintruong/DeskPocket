@@ -2,7 +2,7 @@
 
 Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
 
-**Cập nhật lần cuối:** 30/12, 10:15. Mọi việc của đợt 29–30/12 đã gộp vào `main` (`VERSION` 24; test qua hết trên macOS): N1, N2, N3, L1 (giai đoạn 1, bước sandbox macOS, giai đoạn 2), L2 giai đoạn 1, L3, L4 (giai đoạn 1, 2, 3a, V10), V1 tới V3, V5 tới V10. Chưa làm: T1, T2, L5, L6, V14, V15 và các phần ghi "chờ chủ dự án".
+**Cập nhật lần cuối:** 30/12, 10:45. Mọi việc của đợt 29–30/12 đã gộp vào `main` và đã push lên GitHub (commit `6bd4c4b`, `VERSION` 24; không tạo tag, chưa phát hành, nên bản zip của đồng nghiệp chưa đổi): N1, N2, N3, L1 (giai đoạn 1, bước sandbox macOS, giai đoạn 2), L2 giai đoạn 1, L3, L4 (giai đoạn 1, 2, 3a, V10), V1 tới V3, V5 tới V10. Test qua hết trên macOS (21 bài, 761 ca) và trên Windows (21 bài; phần daemon 672 ca qua, 49 bỏ qua; `ui-check` 37 bước). Các phiên phụ đã lưu trữ, worktree và nhánh của đợt đã gỡ. Chưa làm: T1, T2, L5, L6, V14, V15 và các phần ghi "chờ chủ dự án".
 
 ## Cách dùng file này
 

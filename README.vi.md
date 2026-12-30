@@ -83,7 +83,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 - **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), cả skill và lệnh của các plugin bạn đã bật trong Claude Code (không gồm hook, máy chủ MCP và chương trình của plugin); tôn trọng luật cấm `permissions.deny` trong `.claude/settings.json` của dự án; dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng, và cho thấy đã dùng bao nhiêu giới hạn của gói, bao giờ đặt lại.
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
-- **Còn có:** đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
+- **Còn có:** `/compact`, `/clear` và `/rewind` ngay trong card, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
 
 ## Cách hoạt động
 

@@ -83,7 +83,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 - **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), plus the skills and commands of the plugins you enabled in Claude Code (not their hooks, MCP servers or programs). It honors the `permissions.deny` rules in the project's `.claude/settings.json`, and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them. Installed tools just work: only tools whose name says they delete something ask first.
 - **Several accounts:** each tab is a separate Claude Code login with its own desk, and shows how much of that plan's limits is used and when they reset.
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
-- **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
+- **Also:** `/compact`, `/clear` and `/rewind` inside a card, attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
 
 ## How it works
 
