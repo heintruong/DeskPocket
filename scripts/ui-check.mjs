@@ -72,6 +72,9 @@ async function tapping() {
     // vị trí nút ở từng khung hình → { top: lúc đầu, still: ms đứng yên, moved: px đã dời, step: cú dời lớn nhất giữa hai khung }
     watch(act, ms) { return new Promise(ok => { const y = () => root.querySelector(`[data-act=${act}]`).getBoundingClientRect().top, t0 = performance.now(), top = y(); let was = top, still = 0, step = 0;
       requestAnimationFrame(function f() { const n = y(), t = performance.now() - t0; if (n === top) still = t; step = Math.max(step, Math.abs(n - was)); was = n; t < ms ? requestAnimationFrame(f) : ok({ still, moved: was - top, step }); }); }); },
+    // khoảng cách nhỏ nhất giữa card trên và card dưới trong ms tới
+    gap(ms) { return new Promise(ok => { const [a, b] = made.map(c => c.el), t0 = performance.now(); let min = 1e9;
+      requestAnimationFrame(function f() { min = Math.min(min, b.getBoundingClientRect().top - a.getBoundingClientRect().bottom); performance.now() - t0 < ms ? requestAnimationFrame(f) : ok(Math.round(min)); }); }); },
     at(act) { // giữa nút đầu tiên thấy đủ trong khung chat
       const box = root.querySelector('.thread')?.getBoundingClientRect(), r = [...root.querySelectorAll(`[data-act=${act}]`)].map(e => e.getBoundingClientRect()).find(r => act !== 'lsplit' || r.top > box.top + 40 && r.bottom < box.bottom - 10);
       return r ? [r.left + r.width / 2, r.top + r.height / 2] : null;
@@ -583,6 +586,8 @@ try {
   await mouse('mouseMoved', 5, 450, 0, 0); await sleep(1200); const h2 = (await ev('TAP.chat()'))[0];
   check('Chuột ở trên nút thì khung chat giữ chiều cao, rời ra thì lớn tiếp', h0 === h1 && h2 > h1, [h0, h1, h2].join(' → '));
   check('Card ở cột khác vẫn lớn trong lúc đó', f1 > f0, [f0, f1].join(' → '));
+  await ev(`TAP.setup('under')`); await aim('allow'); await sleep(1200); const apart = ev('TAP.gap(1500)'); await mouse('mouseMoved', 5, 450, 0, 0);
+  check('Lúc card trên trượt về chiều cao thật, card dưới đi theo, không bị đè', await apart > 20, `gần nhất ${await apart} px`);
   // chuột nằm yên quá thời gian giữ: đứng yên gần 3 giây, rồi nút trượt đi chứ không nhảy một cú
   await ev(`TAP.setup('stop')`); await aim('stop'); const rest = await ev(`TAP.watch('stop',4500)`);
   check('Chuột nằm yên trên nút: giữ gần 3 giây rồi thả, nút trượt đi chứ không nhảy', rest.still > 2000 && rest.still < 3500 && rest.moved > 100 && rest.step < rest.moved / 2, `đứng yên ${Math.round(rest.still)} ms, dời ${Math.round(rest.moved)} px, cú lớn nhất ${Math.round(rest.step)} px`);

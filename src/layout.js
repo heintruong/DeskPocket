@@ -59,10 +59,10 @@ export function tidy(blocks,gap,by){
 // back from "Đã đóng" keeps its number. An id that is not a card's: Infinity
 export const madeOf=id=>{const m=/(?:^|-)[a-z](\d+)$/.exec(id??'');return m?+m[1]:Infinity};
 
-// settle cards, redraw frames and edges once per frame, however many cards rendered (R9). A phone moves no card: the desk is not on its screen
+// settle cards, redraw frames and edges once per frame, however many cards rendered (R9). One that waits is never put off: with a call in every frame it would never run. A phone moves no card: the desk is not on its screen
 let layQ=0,frames=()=>{};
 export const onRelayout=f=>{frames=f}; // who draws the frames (src/app.js)
-export const relayout=()=>{cancelAnimationFrame(layQ);layQ=requestAnimationFrame(()=>{if(!phone.on)settle();frames();if(!phone.on)drawEdges()})};
+export const relayout=()=>{layQ||=requestAnimationFrame(()=>{layQ=0;if(!phone.on)settle();frames();if(!phone.on)drawEdges()})};
 
 /* ===== edges ===== */
 export const edgeEls=new Map();
