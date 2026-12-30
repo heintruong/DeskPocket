@@ -8,11 +8,12 @@
 //   --headed  mở cửa sổ thật thay vì chạy không giao diện
 // Không nằm trong scripts/test.mjs: đây là đo, không phải kiểm đúng sai. Đừng chạy hai bản cùng lúc trên một máy.
 import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { cpus, platform, release, tmpdir, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DESK, tidy } from './browser.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const flag = k => process.argv.includes(k), arg = k => { const i = process.argv.indexOf(k); return i < 0 ? null : process.argv[i + 1]; };
@@ -39,13 +40,7 @@ const up = async (url, what) => { for (let i = 0; i < 100; i++, await sleep(200)
 
 const kids = [];
 const run = (cmd, args, env) => { const k = spawn(cmd, args, { cwd: root, env, stdio: 'ignore' }); kids.push(k); return k; };
-const gone = k => new Promise(ok => k.exitCode !== null || k.signalCode ? ok() : k.once('exit', ok));
-async function tidyUp() {
-  for (const k of kids) try { k.kill(); } catch {}
-  await Promise.race([Promise.all(kids.map(gone)), sleep(5000)]);
-  for (const d of [home, profile]) try { rmSync(d, { recursive: true, force: true, maxRetries: 40, retryDelay: 300 }); } catch (e) { console.error(`Chưa xóa được ${d}: ${e.code}`); }
-}
-process.once('SIGINT', () => tidyUp().then(() => process.exit(130)));
+process.once('SIGINT', () => tidy(kids, [home, profile]).then(() => process.exit(130)));
 
 /* ===== một phiên của cổng gỡ lỗi ===== */
 async function cdp(url) {
@@ -140,14 +135,14 @@ const fold = runs => Object.fromEntries(Object.keys(runs[0]).map(k => [k, both(r
 const report = { luc: new Date().toISOString(), may: `${cpus()[0].model.trim()}, ${cpus().length} luồng, ${Math.round(totalmem() / 2 ** 30)} GB`, he: `${platform()} ${release()}`, cua: `${W}×${H}, hệ số 1`, lap: REPS, giay: SECS, ca: [] };
 // cả máy đang bận bao nhiêu % trong một giây, kể cả việc của người khác: số đo trên máy đang bận thì không tin được
 const busyNow = async () => { const sum = () => cpus().reduce(([i, a], { times: t }) => [i + t.idle, a + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]), a = sum(); await sleep(1000); const b = sum(); return Math.round(100 * (1 - (b[0] - a[0]) / (b[1] - a[1]))); };
-const errors = []; let failed = null;
+const errors = []; let failed = null, edge;
 try {
   report.mayBanTruoc = await busyNow() + '%';
   const appPort = await freePort(), bugPort = await freePort();
   run(process.execPath, ['daemon/server.js', '--port', String(appPort)], { PATH: E.PATH, HOME: home, USERPROFILE: home, TMPDIR: home, TEMP: home, TMP: home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
     ...(process.platform === 'win32' && { SystemRoot: E.SystemRoot, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') }) });
   await up(`http://localhost:${appPort}/`, 'daemon');
-  run(browser, [...(HEADED ? [] : ['--headless=new']), `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, '--no-first-run', '--no-default-browser-check',
+  edge = run(browser, [...(HEADED ? [] : ['--headless=new']), `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', // tiện ích cài sẵn cho cả máy có thể tự mở tab che trang đang đo: trang bị che thì ngừng vẽ
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', 'about:blank']);
   const tab = (await (await up(`http://127.0.0.1:${bugPort}/json/list`, 'trình duyệt')).json()).find(t => t.type === 'page');
@@ -164,10 +159,9 @@ try {
   await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }); // máy có thể đang tắt hiệu ứng: đo lúc có hiệu ứng
   await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-  // app gọi backend.open(desk) khi backend có hàm đó (bản mock không có): lấy `desk` ra từ đây, không sửa src/
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: DESK });
   // Tiện ích trình duyệt giả của bản mock giữ một vòng requestAnimationFrame chạy mãi, bản thật không có: coi như máy chưa cài tiện ích, không thì số lúc đứng yên sai
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.search.includes('mock'))import('/src/mock.js').then(({backend})=>{backend.open=d=>{globalThis.__desk=d};
-    backend.livePort=()=>null})` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if(location.search.includes('mock'))import('/src/mock.js').then(({backend})=>{backend.livePort=()=>null})` });
   const open = async () => {
     await send('Page.navigate', { url: 'about:blank' }); await send('Page.navigate', { url: `http://localhost:${appPort}/?mock` });
     for (let i = 0; !await ev(`!!globalThis.__desk&&!document.querySelector('#splash')`); i++) { if (i > 150) throw new Error('app không lên, hoặc không lấy được desk'); await sleep(100); }
@@ -330,7 +324,7 @@ try {
   await ev('PERF.stopFeed()');
   try { await Promise.race([whole.send('Browser.close'), sleep(2000)]); } catch {}
 } catch (e) { failed = e; }
-await tidyUp();
+await tidy(kids, [home, profile], edge);
 report.loi = errors;
 
 /* bảng Markdown */

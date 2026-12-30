@@ -222,7 +222,8 @@ scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
 scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
 scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên Claude Code, chế độ điện thoại, mục Kết nối, bấm nút lúc card đang nhận chữ
-scripts/browser.mjs     phần dùng chung của ui-check và perf-check: lấy `desk` ra để thử
+scripts/browser.mjs     phần dùng chung của ui-check và perf-check: lấy `desk` ra để thử, đóng trình duyệt và dọn hồ sơ tạm
+scripts/browser-test.mjs  kiểm tra phần dọn đó (scripts/browser.mjs)
 scripts/perf-check.mjs   tùy chọn: đo độ mượt của bàn khi có nhiều card, trên bản mock
 scripts/turns-test.mjs  kiểm tra danh sách lượt (src/turns.js)
 scripts/record-test.mjs  kiểm tra dữ liệu của card (src/record.js)

@@ -4,12 +4,12 @@
 // Chrome không giao diện với hồ sơ tạm, bấm chuột và gõ phím qua cổng gỡ lỗi của trình duyệt, chụp ảnh sáng và tối, rồi dọn hết.
 // Không nằm trong scripts/test.mjs: cần một trình duyệt, và ảnh vẫn phải có người xem. Dùng để kiểm trên Windows qua ssh.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DESK } from './browser.mjs';
+import { DESK, tidy } from './browser.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const arg = k => { const i = process.argv.indexOf(k); return i < 0 ? null : process.argv[i + 1]; };
@@ -33,13 +33,6 @@ const up = async (url, what) => { for (let i = 0; i < 100; i++, await sleep(200)
 
 const kids = [];
 const run = (cmd, args, env) => { const k = spawn(cmd, args, { cwd: root, env, stdio: 'ignore' }); kids.push(k); return k; };
-const gone = k => new Promise(ok => k.exitCode !== null || k.signalCode ? ok() : k.once('exit', ok));
-async function tidyUp() {
-  for (const k of kids) try { k.kill(); } catch {}
-  await Promise.race([Promise.all(kids.map(gone)), sleep(5000)]);
-  // Windows: tiến trình con của trình duyệt còn giữ file hồ sơ thêm một lúc sau khi nó thoát
-  for (const d of [home, profile]) try { rmSync(d, { recursive: true, force: true, maxRetries: 40, retryDelay: 300 }); } catch (e) { console.error(`Chưa xóa được ${d}: ${e.code}`); }
-}
 
 // Chạy trong trang: dựng một card đang nhận chữ theo từng kiểu, và đếm lần bấm tới được nơi xử lý. Hai lệnh của bản mock chỉ được ghi lại, không chạy
 async function tapping() {
@@ -76,7 +69,7 @@ async function tapping() {
 
 const checks = [], errors = [];
 const check = (name, ok, note = '') => { checks.push({ name, ok: !!ok, note: String(note) }); console.log(`${ok ? '✓' : '✕'} ${name}${note ? ': ' + note : ''}`); };
-let send = async () => {};
+let send = async () => {}, edge;
 try {
   const appPort = await freePort(), bugPort = await freePort();
   // như daemon/test/server.test.mjs: env tối thiểu, thư mục nhà tạm, API trỏ vào cổng chết. Khóa và đăng nhập của máy không tới được daemon, và nó không gọi được Claude thật
@@ -85,7 +78,7 @@ try {
   await up(`http://localhost:${appPort}/`, 'daemon');
   // `--use-mock-keychain`: macOS không hỏi mật khẩu Keychain cho hồ sơ tạm.
   // Edge tự đăng nhập tài khoản của máy vào hồ sơ trống rồi đồng bộ tiện ích về; một tiện ích mở tab riêng, tab thử bị ẩn và thôi vẽ khung hình (30/12)
-  run(browser, ['--headless=new', '--disable-sync', '--disable-extensions', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', '--use-mock-keychain', 'about:blank']);
+  edge = run(browser, ['--headless=new', '--disable-sync', '--disable-extensions', `--remote-debugging-port=${bugPort}`, `--user-data-dir=${profile}`, '--window-size=1400,900', '--no-first-run', '--use-mock-keychain', 'about:blank']);
   const tab = (await (await up(`http://127.0.0.1:${bugPort}/json/list`, 'trình duyệt')).json()).find(t => t.type === 'page');
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error('không nối được cổng gỡ lỗi')); });
@@ -575,7 +568,7 @@ try {
 }
 check('Console không có lỗi', !errors.length, errors.slice(0, 5).join(' | '));
 try { await Promise.race([send('Browser.close'), sleep(2000)]); } catch {}
-await tidyUp();
+await tidy(kids, [home, profile], edge);
 const bad = checks.filter(c => !c.ok).length;
 console.log(bad ? `✕ ${bad} bước hỏng. Ảnh ở ${out}` : `✓ Qua hết ${checks.length} bước. Xem ảnh sáng và tối ở ${out}`);
 process.exit(bad ? 1 : 0);
