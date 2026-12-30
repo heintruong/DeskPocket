@@ -385,12 +385,12 @@ const locked = (cwd, fixed = false, os = process.platform, user = null) => ({
  * `free`: khỏi hỏi (`may`); không có thì gì cũng hỏi · `servers`: máy chủ MCP của người dùng và của dự án · `rule`: luật quyền cho công cụ của chúng, tính cả điều đã cho phép trong card ·
  * `attached`: thư mục đính kèm của card, có thể mới có ở câu gõ thêm · `attRoot`: thư mục chứa file đính kèm của mọi card ·
  * `user`: thư mục cấu hình Claude Code của tab (~/.claude…): lấy skill riêng và CLAUDE.md của người dùng ở đó ·
- * `plugins`: các bản chép **đã lọc** (daemon/plugins.js); đưa plugin nguyên bản vào đây thì nó tự duyệt được công cụ · `deny`: luật cấm của dự án (daemon/deny.js)
+ * `plugins`: các bản chép **đã lọc** (daemon/plugins.js); đưa plugin nguyên bản vào đây thì nó tự duyệt được công cụ · `deny`: luật cấm của dự án và của người dùng (daemon/deny.js)
  * @param {{model?: string, effort?: string, mode?: string}} cfg @param {string} [os] nền tảng, để kiểm cấu hình của Windows từ máy khác
  */
 export function optionsFor(t, cfg, os = process.platform) {
   const base = locked(t.cwd, t.fixed, os, t.user);
-  // luật của dự án đứng **sau** luật của ta và chỉ thêm luật cấm: không gỡ được gì (đã đo, plan 3a)
+  // luật của dự án và của người dùng đứng **sau** luật của ta và chỉ thêm luật cấm: không gỡ được gì (đã đo, plan 3a)
   const withDeny = (/** @type {any} */ s, /** @type {string[]|undefined} */ more) => ({ ...s, permissions: { deny: [...NO_READ.deny, ...(more ?? [])] } });
   return {
     ...base,
@@ -1017,10 +1017,10 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const no = stuck(e), fixed = e.folder ? null : empty();
       if (no) throw new Error(no);
       if (!e.folder) e.cwd = fixed ?? emptyDir();
-      const deny = e.folder ? denyOf(e.cwd, user, e.apart?.from) : { managed: [], settings: [], code: null };
-      if (deny.code?.startsWith('deny-big')) throw new Error(deny.code); // bỏ bớt luật cấm rồi chạy là làm trái ý dự án
+      const deny = denyOf(e.folder ? e.cwd : null, user, e.apart?.from), unread = [deny.code, ...(deny.more ?? [])].filter((c) => c !== null);
+      if (deny.code?.startsWith('deny-big')) throw new Error(deny.code); // bỏ bớt luật cấm rồi chạy là làm trái ý người viết luật
       const skip = (/** @type {string[]} */ codes) => { if (codes.length || e.skipped) update({ skipped: codes.length ? codes : null }); e.skipped = codes.length > 0; };
-      skip(deny.code ? [deny.code] : []);
+      skip(unread);
       const open = (/** @type {string[]} */ dirs) => (e.q = query({ prompt: input.gen(), options: optionsFor({
         cwd: e.cwd, folder: e.folder, fixed: !!fixed, session: opening, abortController: ac, canUseTool: permit(e, ac, send, busy),
         lock: (signal) => lockFolder(e, ac, signal, busy),
@@ -1057,7 +1057,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
         const q = open([]);
         if (!plugs.length) news();
         for await (const m of q) {
-          if (!some) { some = true; input.read(); if (plugs.length) { plugins.refuse(); skip([...(deny.code ? [deny.code] : []), 'plugins-off']); } }
+          if (!some) { some = true; input.read(); if (plugs.length) { plugins.refuse(); skip([...unread, 'plugins-off']); } }
           yield m;
         }
       };

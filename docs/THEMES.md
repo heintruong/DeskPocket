@@ -89,7 +89,7 @@ CSS của tiện ích trên bàn nằm trong module của nó (`src/widgets/<id>
 
 | Token | Dùng cho |
 |---|---|
-| `accent` | Nút chính, đường nối đang chạy, chấm sáng chạy trên đường nối, ô nhập đang focus |
+| `accent` | Nút chính, đường nối đang chạy hoặc đang chờ bạn, chấm sáng trên đường nối, ô nhập đang focus |
 | `accent-soft` | Nền nhạt đi kèm accent (bong bóng tin nhắn, chip đang chọn) |
 | `on-accent` | Chữ đặt trên nền `accent` |
 | `peach` · `peri` · `mint` · `butter` · `rose` | Màu trạng thái: Todo và Đã dừng · Đang làm · Xong · Chờ bạn · Lỗi. Trạng thái nào dùng màu nào khai báo trong `src/life.js` (mục 4). Dùng cho dải màu đầu card, chip, confetti |
@@ -159,11 +159,11 @@ Phong cách không khai báo `fuse` thì dùng cách vẽ mặc định trong `s
 
 Danh sách trạng thái là **chung cho cả app** (backend đặt bằng `desk.update(card, { status })`). Theme và phong cách chỉ quyết định trạng thái **trông và chuyển động** ra sao.
 
-| Trạng thái | Nhãn | Màu (token) | Đang bận (khóa ô gõ) | Đường nối sáng | Nhóm trên dải "Việc của bạn" |
+| Trạng thái | Nhãn | Màu (token) | Đang bận (khóa ô gõ) | Đường nối (`flow`) | Nhóm trên dải "Việc của bạn" |
 |---|---|---|---|---|---|
 | `todo` | Todo | `peach` | | | |
-| `working` | Đang làm | `peri` | "Claude đang làm…" | ✓ | `run` (Đang chạy) |
-| `wait` | Chờ bạn | `butter` | "Đang chờ bạn…" | ✓ | `you` (Cần bạn) |
+| `working` | Đang làm | `peri` | "Claude đang làm…" | sáng, chấm chạy (`true`) | `run` (Đang chạy) |
+| `wait` | Chờ bạn | `butter` | "Đang chờ bạn…" | sáng, chấm đứng yên (`'still'`) | `you` (Cần bạn) |
 | `done` | Xong | `mint` | | | `done` (Mới xong) |
 | `stopped` | Đã dừng | `peach` | | | `done` (Mới xong) |
 | `error` | Lỗi | `rose` | | | `you` (Cần bạn) |
@@ -171,7 +171,7 @@ Danh sách trạng thái là **chung cho cả app** (backend đặt bằng `desk
 Giao diện tự làm cho mọi trạng thái, kể cả trạng thái mới:
 - Dải màu đầu card và chip trạng thái lấy từ token `color` (nền chip pha từ `--<color>`, chữ dùng `--<color>-t`).
 - Ô gõ bị thay bằng chữ `busy` nếu trạng thái có `busy`.
-- Đường nối vào card sáng lên, có chấm chạy, nếu trạng thái có `flow`. Card đang ẩn (khung gập, bàn của tab khác, bản điện thoại) thì không có chấm, để trang được nghỉ.
+- Đường nối vào card theo `flow` của trạng thái: `true` là sáng, có chấm chạy; `'still'` là sáng y như vậy nhưng chấm đã tới nơi, nằm yên ở cổng của card; `false` là đường thường. Chấm chỉ chạy khi có việc đang làm thật: một chấm chạy là cả trang phải vẽ 60 lần mỗi giây, nên trạng thái chờ người dùng thì dùng `'still'`. Card đang ẩn (khung gập, bàn của tab khác, bản điện thoại) thì không có chấm, để trang được nghỉ.
 - Card được đếm vào nhóm `group` trên dải "Việc của bạn" (`you` · `run` · `done`; bỏ trống thì không đếm). Chấm màu của nhóm lấy `color` của trạng thái **đầu tiên** khai báo nhóm đó. Nhóm `done` chỉ đếm card **mới xong** (xem [UI-SPEC.md](UI-SPEC.md) mục 4).
 
 **Thêm trạng thái mới** (một dòng trong `src/life.js`):
@@ -182,7 +182,7 @@ defineState('review', { label: 'Chờ review', color: 'rose', busy: null, flow: 
 
 - `color` phải là token đã bắt buộc, có cả bản `-t` (xem mục 2). Cần màu mới thì thêm token theo mục 2 trước.
 - Không phải sửa `app.js` hay CSS. Nút **Xem thử hiệu ứng** tự chạy qua trạng thái mới.
-- `node scripts/check.mjs` báo lỗi nếu thiếu nhãn, màu không phải token bắt buộc, hoặc `group` không phải `you`, `run`, `done`.
+- `node scripts/check.mjs` báo lỗi nếu thiếu nhãn, màu không phải token bắt buộc, `flow` không phải `true`, `'still'`, `false`, hoặc `group` không phải `you`, `run`, `done`.
 
 ### Phong cách: chuyển động cho trạng thái
 

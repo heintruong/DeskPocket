@@ -626,7 +626,7 @@ function shotOf(w, h) {
 const shots = new Map(); // id → the whole picture, like the daemon while it runs
 async function mcp(c, desk, go, { text }) {
   const off = /hỏng/i.test(text);
-  desk.update(c, { noMcp: off ? ['tasks'] : null, skipped: /hỏng hết/i.test(text) ? ['deny-unread', 'plugins-off'] : null, noSkills: /hỏng hết/i.test(text) ? ['viet-bai:nhap', 'viet-bai:sua'] : null, lessSkills: /hỏng hết/i.test(text) ? [{ name: 'phat-hanh', keys: ['allowed-tools', 'hooks'] }, { name: 'ghi-chu', keys: ['*'] }] : null });
+  desk.update(c, { noMcp: off ? ['tasks'] : null, skipped: /hỏng hết/i.test(text) ? ['deny-unread', 'deny-unread-local', 'deny-unread-user', 'plugins-off'] : null, noSkills: /hỏng hết/i.test(text) ? ['viet-bai:nhap', 'viet-bai:sua'] : null, lessSkills: /hỏng hết/i.test(text) ? [{ name: 'phat-hanh', keys: ['allowed-tools', 'hooks'] }, { name: 'ghi-chu', keys: ['*'] }] : null });
   if (off) return finish(c, desk, go, 'Mình chưa xem được task: máy chủ `tasks` chưa nối được.');
   const arg = (k, v, more = 0) => ({ k, v: { text: v, more } });
   if (/riêng/i.test(text)) {

@@ -37,6 +37,8 @@ const noSkills=names=>`Bỏ qua skill: ${five(names)}. Có thể vì tác giả 
 const lessSkills=l=>`Skill dùng được nhưng thiếu vài khai báo mà DeskPocket không nhận: ${five(l.map(x=>`${x.name} (${x.keys.slice(0,4).map(k=>k==='*'?'phần đầu viết kiểu lạ':k).join(', ')}${x.keys.length>4?'…':''})`))}. Phần hướng dẫn trong skill vẫn đủ, quyền thì vẫn theo chế độ của card.`;
 const SKIPPED={ // SKIP_CODES of src/wire.js
  'deny-unread':'Không đọc được .claude/settings.json của dự án nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
+ 'deny-unread-local':'Không đọc được .claude/settings.local.json của dự án (ở thư mục này hoặc ở gốc repo) nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
+ 'deny-unread-user':'Không đọc được settings.json của riêng bạn (trong thư mục cấu hình Claude Code của tab này) nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
  'plugins-off':'Claude Code trên máy này không cho nạp plugin cá nhân nên card chạy không có chúng. Việc khác vẫn làm được.',
 };
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
@@ -101,8 +103,14 @@ const ORIGIN={terminal:'','terminal-open':' Lúc tách, phiên gốc còn đang 
 export const threadTpl=(c,all,ro)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex=${ro?nothing:0} role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>html`${turnTpl(c,t,all,ro)}${c.origin?.turn===t.id?html`<div class="split">Tách từ phiên Claude Code tới đây. Câu hỏi từ đây không sang phiên gốc.${ORIGIN[c.origin.from]}</div>`:nothing}`)}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
 // at the bottom, new text scrolls along; once you scroll up, it stays where you read (th.free) and "Xuống cuối" shows
 const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
-export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}
-document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thread'))return;th.free=!atEnd(th);th.nextElementSibling.hidden=!th.free},true);
+// The end of a chat is a size, and asking for a size makes the browser lay out the whole desk: once per card, a big desk took seconds to come up. So a chat
+// that was just made (`due`) waits: all of them are scrolled together after the layout the frame does anyway, before it is painted. From then on, at once
+const toEnd=th=>{th.scrollTop=th.scrollHeight};
+const ends=new ResizeObserver(es=>{for(const {target:th} of es){ends.unobserve(th);th.due=false;toEnd(th)}});
+export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;
+ if(th.due==null){th.due=true;ends.observe(th)}else if(!th.due&&!th.free)toEnd(th);
+ th.nextElementSibling.hidden=!th.free}
+document.addEventListener('scroll',e=>{const th=e.target;if(!th.matches?.('.thread')||th.due)return;th.free=!atEnd(th);th.nextElementSibling.hidden=!th.free},true);
 // brief: the Tiến độ card next to it has the list, so here one line does: how many, and the step at work
 export function todos(t,brief){
  const l=t?.todos||[];if(!l.length)return '';const n=l.filter(x=>x.done).length;

@@ -96,19 +96,23 @@ export function drawEdges(){
    g.innerHTML=`<path id="${id}" class="edge"/><circle class="port" r="4"/><circle class="port" r="4"/><circle class="flow" r="3.5"/>`;
    layer(c.desk).svg.appendChild(g);edgeEls.set(id,g);
    if(!c.still){g.dataset.fresh=1;g.querySelector('path').setAttribute('pathLength','1');setTimeout(()=>{delete g.dataset.fresh;g.querySelector('path').removeAttribute('pathLength');g.classList.remove('fresh')},560)}}
-  const x1=p.x+pw,y1=p.y+36,x2=c.x,y2=c.y+36;
-  g.querySelector('path').setAttribute('d',orth(x1,y1,x2,y2,c.y,c.y+ch));
-  const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
+  // from here on only what changed is written: a card that takes in text draws the edges once per frame, and nearly always none of them moved
+  const x1=p.x+pw,y1=p.y+36,x2=c.x,y2=c.y+36,line=orth(x1,y1,x2,y2,c.y,c.y+ch);
+  if(g.line!==line){
+   g.line=line;g.querySelector('path').setAttribute('d',line);
+   const [a,b]=g.querySelectorAll('.port');a.setAttribute('cx',x1);a.setAttribute('cy',y1);b.setAttribute('cx',x2);b.setAttribute('cy',y2);
+  }
   const cls=['eg'];if(c.type==='doc')cls.push('doc'); // dashed: a thing to look at, not work
   if(g.dataset.fresh)cls.push('fresh');
-  const on=!!stateOf(c.status).flow;if(on)cls.push('active');
-  // the running dot moves only while the edge is active and on show: an animation runs on when nobody can see it (a folded frame, another desk), and the page would never
+  const {flow}=stateOf(c.status);if(flow)cls.push('active');
+  // the dot runs only while the card is at work and on show: an animation runs on when nobody can see it (a folded frame, another desk), and the page would never
   // rest. No `begin`: every dot keeps to the clock of the <svg>, so it is where it would have been, whenever it is put in
-  const run=on&&onShow(c);
+  const run=flow===true&&onShow(c),rest=flow==='still'?`${x2} ${y2}`:'';
   if(run!==!!g.dataset.run){g.dataset.run=run?'1':'';g.querySelector('.flow').innerHTML=run?`<animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion>`:''}
+  if(rest!==(g.rest??'')){const f=g.querySelector('.flow');g.rest=rest;f.setAttribute('cx',rest?x2:0);f.setAttribute('cy',rest?y2:0)} // at rest on the port of the card; running, the path alone says where it is
   if(g.classList.contains('fading'))cls.push('fading');
   if(c.tucked)cls.push('tucked');
-  g.setAttribute('class',cls.join(' '));
+  const look=cls.join(' ');if(g.getAttribute('class')!==look)g.setAttribute('class',look); // as it stands on the page: others change it too (`hilite` in src/app.js)
  }
  const keep=g=>g.classList.contains('fading')||g.classList.contains('burning'); // a closing branch removes its own edges
  for(const [id,g] of edgeEls)if(!seen.has(id)&&!keep(g)){g.remove();edgeEls.delete(id)}
