@@ -7,6 +7,7 @@ import path from 'node:path';
 import { it } from 'node:test';
 import zlib from 'node:zlib';
 import { createApart } from '../apart.js';
+import { startedAt } from '../rundir.js';
 import { BOX, commit, git, put, refs, set, trap, trees } from './fixtures/repos.mjs';
 
 // Xóa bản riêng và chỗ giữ bản cũ, với `git` thật, repo tạm và thư mục nhà giả. Số trần là 9 ca của giai đoạn 4, D… và K… là hai bảng thêm 30/12 ở docs/plans/2026-12-29-worktree.md.
@@ -221,7 +222,7 @@ it('D12: graft hay object giả làm nhánh trông như đã gộp', async () =>
   const r = await b.drop(); assert.equal(r.kept, 'deskpocket/viec', JSON.stringify(r)); assert.equal(b.show('a.txt'), 'việc');
 });
 
-// D21–D52: từ bốn lượt review độc lập 30/12
+// D21–D56: từ năm lượt review độc lập 30/12
 const admin = (s) => git(s.own, 'rev-parse', '--absolute-git-dir'), ME = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'];
 it('D21, D37: symlink đặt sẵn, hay cả `.git/worktrees/<x>` bị tráo thành symlink: daemon không ghi gì ở đó', posix, async () => {
   const s = await pair(), out = path.join(s.box, 'ngoai'), at = admin(s), index = fs.readFileSync(path.join(at, 'index')), real = {}, bad = []; put(out, 'index', 'của người dùng'); put(s.own, 'a.txt', 'b\n');
@@ -532,8 +533,8 @@ it('D48: daemon chết hay tắt giữa lúc git đang xóa: git cũ còn chạy
     const files = { 'a.txt': 'a\n', 'giu/x.txt': 'x\n' }; for (let i = 0; i < (WIN ? 6000 : 20000); i++) files[`d${i % 200}/t${i}.txt`] = i + '\n';
     const s = await pair(files); put(s.own, 'a.txt', 'v2\n'); const count = (none = 0) => { try { return fs.readdirSync(s.own).length; } catch { return none; } }, was = count(); if (!WIN) fs.chmodSync(path.join(s.own, 'giu'), 0o555); // git không xóa hết được: phần còn lại phải tới tay lần bấm sau
     const c = daemon(s), over = new Promise((ok) => c.once('exit', ok)); for (const end = Date.now() + 120_000; count(was) > was - 5;) { assert.ok(Date.now() < end && c.exitCode === null, 'chưa kịp bắt gặp lúc đang xóa'); await nap(1); } // Windows: `probe` đổi tên thư mục trong chốc lát
-    let pid = 0;
-    if (!WIN) { pid = Number(execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').find((l) => l.includes('worktree remove ' + s.own))?.trim().split(/\s+/)[0]); assert.ok(pid, 'git đang xóa'); process.kill(pid, 'SIGSTOP'); } // đứng yên để chắc là nó còn sống lúc mở lại
+    let pid = 0; const born = () => JSON.parse(fs.readFileSync(s.moc, 'utf8')).leaving.act.born;
+    if (!WIN) { pid = Number(execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').find((l) => l.includes('worktree remove ' + s.own))?.trim().split(/\s+/)[0]); assert.ok(pid, 'git đang xóa'); process.kill(pid, 'SIGSTOP'); for (const end = Date.now() + 10_000; !born();) { assert.ok(Date.now() < end, 'giờ khởi động của git vào sổ'); await nap(5); } } // đứng yên để chắc là nó còn sống lúc mở lại
     c.kill(how); await over; const x = s.again(); await x.resume();
     if (pid) {
       const left = count(); assert.ok(lives(pid) && left > 1, 'git còn dở');
@@ -591,6 +592,54 @@ it('D51: nhánh giữ phần đã làm bị xóa hay dời đi giữa hai lần:
 it('D52: sparse-checkout không đặt `.gitignore` ra đĩa: thứ bị bỏ qua vẫn được nêu tên, không lên nhánh', async () => {
   const s = await pair({ 'a.txt': 'a\n', '.gitignore': '.env\n' }); git(s.own, 'sparse-checkout', 'set', '--no-cone', '/*', '!/.gitignore'); assert.ok(!has(path.join(s.own, '.gitignore'))); put(s.own, '.env', 'MAT_KHAU=1'); put(s.own, 'a.txt', 'v2\n');
   assert.deepEqual((await s.row()).hidden.files, ['.env']); assert.equal((await s.drop()).kept, 'deskpocket/viec'); assert.deepEqual(git(s.repo, 'ls-tree', '-r', '--name-only', 'deskpocket/viec').split('\n'), ['.gitignore', 'a.txt']);
+});
+
+it('D53: bản đã xóa dở có lối ra: làm đúng lời báo thì xóa được, không nhánh nào thiếu file', async (t) => {
+  const half = (s) => s.left.find((f) => /^f\d+\.txt$/.test(f)), full = (s, r) => { assert.equal(r.did, true, JSON.stringify(r)); assert.equal(git(s.repo, 'rev-parse', r.kept), s.tip); assert.deepEqual(s.tree(r.kept), s.all); assert.ok(!has(s.own)); };
+  await t.test('HEAD rời, git add rồi git reset', async () => {
+    const s = await torn((s) => { git(s.own, 'checkout', '-q', '--detach'); git(s.own, 'add', 'a.txt'); }); put(s.own, 'them.txt', 'x'); git(s.own, 'add', 'them.txt');
+    assert.deepEqual(await s.drop(), { code: 'apart-new', files: ['them.txt'] }); rm(path.join(s.own, 'them.txt')); git(s.own, 'reset', '-q'); full(s, await s.drop());
+  });
+  for (const loose of [false, true]) await t.test('sửa rồi commit tay' + (loose ? ', HEAD rời, không có nhật ký' : ''), async () => {
+    const s = await torn(), f = half(s); if (loose) { git(s.own, 'checkout', '-q', '--detach'); git(s.repo, 'config', 'core.logAllRefUpdates', 'false'); rm(path.join(git(s.own, 'rev-parse', '--absolute-git-dir'), 'logs')); }
+    put(s.own, f, 'sửa'); const c = commit(s.own); assert.deepEqual(await s.drop(), { code: 'apart-new', files: [f] }); // commit đó thiếu những file mà lần đầu đã gỡ
+    rm(path.join(s.own, f)); git(s.own, 'reset', '-q'); const r = await s.drop(); full(s, r); assert.equal(r.kept, loose ? 'deskpocket/viec' : 'deskpocket/giu-' + s.name); assert.equal(git(s.repo, 'rev-parse', loose ? r.also : 'deskpocket/viec'), c);
+  });
+});
+
+it('D54: phần ghi nhận của lần xóa dở hỏng hay mất: từ chối, không commit, không dời nhánh', async (t) => {
+  const bad = { 'was sai': (l) => ({ ...l, was: 'x' }), 'ref sai': (l) => ({ ...l, ref: 'x' }), 'thiếu commit': ({ commit: _, ...l }) => l, 'git tương đối': (l) => ({ ...l, git: 'x' }), 'thiếu git': ({ git: _, ...l }) => l, 'không phải object': () => 'x', 'mất leaving': () => undefined, 'mốc không đọc được': null, 'mất mốc': null };
+  const s = await torn(), text = fs.readFileSync(s.moc, 'utf8'), m = JSON.parse(text), had = refs(s.repo), left = fs.readdirSync(s.own).sort();
+  for (const [name, f] of Object.entries(bad)) await t.test(name, async () => {
+    if (f) fs.writeFileSync(s.moc, JSON.stringify({ ...m, leaving: f(m.leaving) })); else if (name === 'mất mốc') rm(s.moc); else fs.writeFileSync(s.moc, '{');
+    const x = s.again(); await x.resume(); const r = await s.row(x); assert.deepEqual([r.state, r.no], ['rest', 'apart-book']); assert.equal(x.leaving(s.own), 'rest'); assert.ok(!x.spare().includes(s.name));
+    for (const o of [{}, { auto: true }]) assert.equal((await s.drop(o, x)).code, 'apart-book');
+    assert.equal(refs(s.repo), had); assert.deepEqual(fs.readdirSync(s.own).sort(), left);
+  });
+  fs.writeFileSync(s.moc, text); assert.equal((await s.drop()).kept, 'deskpocket/viec'); assert.deepEqual(fs.readdirSync(s.root), []);
+  await t.test('sổ có phần tử sai: coi như mất sổ', async () => { const s = await torn(), p = path.join(s.root, '.do-' + s.name); fs.writeFileSync(p, JSON.stringify({ ...JSON.parse(fs.readFileSync(p, 'utf8')), hidden: [1] })); assert.deepEqual(await s.drop(), { code: 'apart-new', files: ['a.txt'] }); });
+  await t.test('daemon chết trước khi `leaving` vào mốc: chưa đụng gì, xóa như lần đầu', async () => {
+    const s = await pair(), real = fs.renameSync; put(s.own, 'a.txt', 'v2\n'); fs.renameSync = (a, b) => { if (b === s.moc) throw new Error('chết'); real(a, b); }; try { assert.notEqual((await s.drop()).did, true); } finally { fs.renameSync = real; }
+    assert.ok(!has(path.join(s.root, '.do-' + s.name))); const x = s.again(); await x.resume(); assert.equal((await s.row(x)).state, 'ok'); assert.equal((await s.drop({}, x)).kept, 'deskpocket/viec'); assert.equal(s.show('a.txt'), 'v2'); assert.deepEqual(fs.readdirSync(s.root), []);
+  });
+});
+
+it('D55: tên trong danh sách bị bỏ qua đổi loại giữa hai lần: là thứ mới, từ chối và nêu tên', async () => {
+  const s = await torn((s) => { put(s.repo, '.git/info/exclude', '.env\nnm/\n'); put(s.own, 'f2k/.env', 'x'); put(s.own, 'f2k/nm/i.js', 'x'); });
+  rm(path.join(s.own, 'f2k/.env')); git(s.own, 'init', '-q', 'f2k/.env'); put(s.own, 'f2k/.env/quy.txt', 'việc quý'); rm(path.join(s.own, 'f2k/nm')); put(s.own, 'f2k/nm', 'nay là file');
+  assert.deepEqual((await s.row()).hidden.files, []); const r = await s.drop(); assert.equal(r.code, 'apart-new'); assert.deepEqual(r.files.sort(), ['f2k/.env/', 'f2k/.env/quy.txt', 'f2k/nm']); assert.ok(has(path.join(s.own, 'f2k/.env/quy.txt')));
+  rm(path.join(s.own, 'f2k/.env')); rm(path.join(s.own, 'f2k/nm')); put(s.own, 'f2k/.env', 'x'); assert.deepEqual((await s.row()).hidden.files, ['f2k/.env']); assert.equal((await s.drop()).kept, 'deskpocket/viec');
+});
+
+it('D56: nhận ra git cũ theo giờ khởi động hệ điều hành trả về, không theo đồng hồ của máy', { skip: WIN && 'Windows hỏi theo dòng lệnh, không theo PID' }, async () => {
+  const s = await torn(), t = JSON.parse(fs.readFileSync(s.moc, 'utf8')), c = spawn('sleep', ['60'], { stdio: 'ignore' });
+  try {
+    const born = await startedAt(c.pid); assert.ok(born);
+    for (const [at, b, no] of [[born, born, 'apart-busy'], [born - 3_600_000, born, 'apart-busy'], [born + 3_600_000, born, 'apart-busy'], [born, born - 60_000, undefined], [born, undefined, 'apart-busy'], [born - 3_600_000, undefined, undefined]]) {
+      fs.writeFileSync(s.moc, JSON.stringify({ ...t, leaving: { ...t.leaving, act: { at, pid: c.pid, ...(b && { born: b }) } } })); assert.equal((await s.row()).no, no, JSON.stringify([at - born, b && b - born]));
+    }
+  } finally { c.kill('SIGKILL'); }
+  assert.equal((await s.drop()).kept, 'deskpocket/viec');
 });
 
 it('K1, K5, K10: xóa chỗ giữ bản cũ đúng thứ đã thấy', async () => {

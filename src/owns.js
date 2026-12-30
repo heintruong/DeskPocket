@@ -10,6 +10,7 @@ const HOLD = 900; // ms giữ nút, như khi đóng card (`askClose` của src/a
 export const names = ({ files, more }) => files.join(', ') + (more ? ` và ${more} thứ khác` : '');
 const ASIDE = 'Một chương trình đang giữ bản riêng này nên nó còn nằm tạm ở một thư mục tên .xoa-…, không mất gì. Đóng chương trình đó rồi mở lại trang này: nó tự về chỗ cũ.';
 const BUSY = 'Lần xóa trước vẫn đang chạy. Đợi một lát rồi mở lại trang này. Phần đã làm đã nằm đủ ở nhánh.';
+const BOOK = 'Phần ghi nhận của lần xóa trước bị mất hoặc hỏng, nên DeskPocket không biết file nào đã bị gỡ và không xóa tiếp. Phần đã làm có thể đã nằm ở một nhánh deskpocket/… của repo: kiểm bằng git log, chép ra thứ còn cần, rồi xóa tay thư mục này và chạy git worktree prune ở repo.';
 const SAFE = 'Bản riêng vẫn còn nguyên.';
 // vì sao chưa xóa được một bản riêng: OWN_CODES và vài mã khác của src/wire.js
 const NO = {
@@ -23,8 +24,9 @@ const NO = {
   'apart-held': () => `Có chương trình đang mở bản riêng này, như terminal hay trình soạn thảo. Đóng nó rồi thử lại. ${SAFE}`,
   'apart-aside': () => ASIDE,
   'apart-torn': () => `Ở bản riêng này có commit đã bị bỏ lại (sau amend, reset…) mà kho git thiếu một phần lịch sử của nó, nên DeskPocket không giữ giúp được, thử lại cũng vậy. Xem bằng git reflog ở thư mục đó và chép ra thứ cần giữ. Không cần nữa thì chạy git reflog expire --expire=now HEAD ở đó rồi xóa lại. ${SAFE}`,
-  'apart-new': f => `Từ lần xóa dở tới giờ, ở đó có thứ mới hoặc đã đổi mà không nhánh nào có: ${names(f)}. Chép ra chỗ khác rồi bỏ khỏi bản riêng (thứ đã git add thì chạy thêm git reset ở đó), rồi xóa lại.`,
+  'apart-new': f => `Từ lần xóa dở tới giờ, ở đó có thứ mới, hoặc khác bản đã cất ở nhánh: ${names(f)}. Thứ nào còn cần mà chưa commit thì chép ra chỗ khác. Bỏ chúng khỏi bản riêng, chạy git reset ở đó, rồi xóa lại.`,
   'apart-busy': () => BUSY,
+  'apart-book': () => BOOK,
   'apart-rest': () => 'Chưa xóa hết: còn file không xóa được. Phần đã làm đã nằm đủ ở nhánh của nó. Đóng chương trình đang mở các file đó rồi xóa lại.',
   'apart-lossy': f => `Commit không giữ được đúng nội dung của ${names(f)}, vì cấu hình git lược hoặc bỏ sót một phần. Chép ra chỗ khác, dời nó khỏi bản riêng, rồi xóa lại. ${SAFE}`,
   'apart-half': () => 'Một lần Đưa về của repo này bị ngắt giữa chừng và chưa khép lại. Bấm Đưa về ở card đó, hoặc làm theo lời trên card, rồi xóa.',
@@ -110,7 +112,7 @@ export function createOwnsPage({ owns, toast, far = () => false }) {
         <small>${gone ? 'Bản riêng đã xóa, còn giữ bản cũ của file' : facts(r, now).join(' · ')}</small></div>
         ${gone ? nothing : html`<div class="btns">${show(r, false)}${stay ? nothing : kill(r, false, 'Xóa')}</div>`}</div>
       ${r.desk.length ? html`<p class="hint">Card: ${r.desk.slice(0, 3).map(c => `“${c.title || 'chưa có tên'}”`).join(', ')}${r.desk.length > 3 ? '…' : ''}</p>` : nothing}
-      ${r.no === 'apart-busy' ? html`<p class="hint warn">${BUSY}</p>`
+      ${r.no === 'apart-busy' || r.no === 'apart-book' ? html`<p class="hint warn">${NO[r.no]()}</p>`
         : r.state === 'rest' ? html`<p class="hint warn">Lần xóa trước chưa xong. Phần đã làm đã nằm ở nhánh; xóa lại để dọn nốt. Thứ gì viết thêm vào đây từ lúc đó thì không được cất giúp nữa.</p>`
         : r.state === 'lost' ? html`<p class="hint warn">Repo gốc không còn ở chỗ cũ, nên DeskPocket không cất phần đã làm vào nhánh được và không tự xóa. Xem rồi xóa tay thư mục này.</p>`
         : r.state === 'aside' ? html`<p class="hint warn">${ASIDE}</p>`
