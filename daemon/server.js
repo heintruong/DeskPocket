@@ -36,7 +36,7 @@ const minutes = (name, def) => {
   if (v !== undefined && !(/^\d+(\.\d+)?$/.test(v) && n <= 1440)) quit(`${name} phải là số phút từ 0 đến 1440; 0 là tắt.`);
   return v === undefined ? def : n * 60_000;
 };
-const watch = { step: minutes('--watch-step', WATCH.step), check: minutes('--watch-check', WATCH.check) };
+const watch = { step: minutes('--watch-step', WATCH.step), tool: minutes('--watch-tool', WATCH.tool), check: minutes('--watch-check', WATCH.check) };
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm' };
 const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024, MAX_CONNS = 64; // `MAX_CONNS`: kết nối cùng lúc ở một cửa từ xa, dư cho 5 thiết bị mỗi cái 6 kết nối; người lạ gõ cửa liên tục cũng không ăn hết tài nguyên của daemon

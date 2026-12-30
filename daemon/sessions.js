@@ -1054,8 +1054,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     let unwatch = () => {};
     const turn = limiter.run(async () => {
       if (waited) busy(THINK);
-      if (pace.step || pace.check) unwatch = pace.every(() => {
-        if (live(e) && !cutting && clock.beat(decisions.has(e.id) || (!!e.locking && !e.release))) cut();
+      if (pace.step || pace.tool || pace.check) unwatch = pace.every(() => {
+        if (live(e) && !cutting && clock.beat(decisions.has(e.id) || (!!e.locking && !e.release), tools.size > 0)) cut();
       }, pace.tick);
       const found = mcp(e.folder ? e.cwd : null);
       hide = hider(found.map((x) => x.conf));
@@ -1170,7 +1170,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
             clearTimeout(timer);
             continue;
           }
-          if (m.type === 'result') cutting = ''; // lượt xong đúng lúc bị ngắt
+          if (m.type === 'result') { cutting = ''; tools.clear(); } // lượt xong đúng lúc bị ngắt
           if (m.type === 'user' && m.tool_use_result) noteFile(e, m, send);
           if (m.type === 'result') await showChanges(e); // có Thành quả rồi mới báo xong
           const sure = m.subtype === 'error_during_execution' && m.errors?.some((/** @type {any} */ x) => String(x).includes(LOST));

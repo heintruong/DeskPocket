@@ -423,7 +423,7 @@ async function hung(c, desk, go, { text }) {
   if (/chạy lâu/i.test(text)) { await read(c, desk, go, '› Bash npm test', '› Edit src/export.js'); desk.watch(c, { code: 'watch-check', min: 30 }); return finish(c, desk, go, 'Đang đúng hướng: đã sửa xong phần xuất CSV, bộ test qua hết.'); }
   for (const tool of /treo mãi/i.test(text) ? ['Bash', 'mcp__jira__search'] : ['Bash']) {
     await read(c, desk, go, tool === 'Bash' ? '› Bash npm test -- --watch' : '› ' + tool);
-    await go.step(700); desk.watch(c, { code: 'watch-cut', tool, min: 15 });
+    await go.step(700); desk.watch(c, { code: 'watch-cut', tool, min: 60 });
   }
   if (/treo mãi/i.test(text)) { await go.step(700); return failed(c, desk, STALLED); }
   await read(c, desk, go, '› Bash npm test -- --run');

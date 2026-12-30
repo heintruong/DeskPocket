@@ -1,26 +1,27 @@
 // @ts-check
-// Canh một lượt đang chạy: bước nào đứng im quá `step` thì ngắt, chạy liên tục quá `check` thì nhắc Claude tự kiểm (docs/plans/2026-12-31-canh-viec-treo.md).
+// Canh một lượt đang chạy: đứng im quá `step`, hay quá `tool` khi có công cụ đang chạy, thì ngắt; chạy liên tục quá `check` thì nhắc Claude tự kiểm (docs/plans/2026-12-31-canh-viec-treo.md).
 // Ở đây chỉ có đồng hồ và lời nói với Claude; ngắt, gửi, ghi chú lên card là của daemon/sessions.js.
 
 const MIN = 60_000;
 export const MAX_CUTS = 2; // số lần cứu sau mỗi câu của người dùng; treo lần nữa thì dừng và giữ
 
-/** @typedef {{step: number, check: number, tick: number, now: () => number, every: (f: () => void, ms: number) => () => void}} Watch `step`, `check`: ms, 0 là tắt · `tick`: nhịp đồng hồ · `now`, `every`: cho test */
+/** @typedef {{step: number, tool: number, check: number, tick: number, now: () => number, every: (f: () => void, ms: number) => () => void}} Watch `step`, `tool`, `check`: ms, 0 là tắt cái đó · `tool` dài hơn vì công cụ MCP có thể chạy lâu mà im lặng (chủ dự án chốt 31/12) · `tick`: nhịp đồng hồ · `now`, `every`: cho test */
 /** @type {Watch} */
-export const WATCH = { step: 15 * MIN, check: 30 * MIN, tick: 10_000, now: Date.now, every: (f, ms) => { const t = setInterval(f, ms); t.unref(); return () => clearInterval(t); } };
+export const WATCH = { step: 15 * MIN, tool: 60 * MIN, check: 30 * MIN, tick: 10_000, now: Date.now, every: (f, ms) => { const t = setInterval(f, ms); t.unref(); return () => clearInterval(t); } };
 
 /** Đồng hồ của một card, đo thời gian **thật sự chạy**: khoảng chờ người, chờ thư mục và khoảng máy ngủ không tính. @param {Watch} w */
-export function createClock({ step, check, tick, now }) {
+export function createClock({ step, tool, check, tick, now }) {
   let at = now(), quiet = 0, ran = 0;
   return {
-    /** Một nhịp. `still`: card đang chờ người hay chờ thư mục. → bước này đã đứng im quá hạn. @param {boolean} still */
-    beat(still) {
+    /** Một nhịp. `still`: card đang chờ người hay chờ thư mục. `busy`: có công cụ đang chạy. → đã đứng im quá hạn. @param {boolean} still @param {boolean} busy */
+    beat(still, busy) {
       const d = now() - at;
       at += d;
       if (still) { quiet = 0; return false; }
       if (d > 3 * tick) return false; // nhịp tới trễ: máy vừa ngủ
       quiet += d; ran += d;
-      return step > 0 && quiet >= step;
+      const most = busy ? tool : step;
+      return most > 0 && quiet >= most;
     },
     /** Claude Code vừa có động tĩnh. */
     heard() { quiet = 0; },

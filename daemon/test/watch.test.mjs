@@ -51,7 +51,7 @@ function world(script, { watch = {}, mute = false, home: old, settleMs = 200 } =
   let now = 1e6; const beats = new Set();
   const pages = createPages(), news = createNews({ alone: () => !pages.size(), os: 'darwin', spawn: (_, args) => { shown.push(args.slice(-2)); return { on() {} }; } });
   const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, settleMs,
-    watch: { step: 15 * MIN, check: 30 * MIN, now: () => now, every: f => { beats.add(f); return () => beats.delete(f); }, ...watch },
+    watch: { step: 15 * MIN, tool: 60 * MIN, check: 30 * MIN, now: () => now, every: f => { beats.add(f); return () => beats.delete(f); }, ...watch },
     emit: m => { if (['watch', 'update', 'turn'].includes(m.t)) assert.equal(check(FROM_DAEMON, m), null); pages.emit(m); out.push(m); news.hear(m); } }), s = a.of('claude');
   const of = (t, id = 'd1') => out.filter(m => m.t === t && m.card === id);
   return { a, s, out, calls, shown, beats, of, root,
@@ -89,15 +89,15 @@ test('1 · tin đều, tổng dưới CHECK: không gì xảy ra', async () => {
   assert.deepEqual([w.notes(), w.calls[0].ints, await hook(w)], [[], 0, {}]); w.calls[0].send(ok); w.calls[0].send(null); await w.status('done'); await w.a.idle(); assert.equal(w.beats.size, 0, 'xong thì thôi canh');
 });
 
-test('2 · chỉ có tool_progress suốt STEP: ngắt, câu cứu trong cùng tiến trình, một dòng ghi chú, vẫn một lượt, không thông báo', async () => {
+test('2 · chỉ có tool_progress suốt TOOL: ngắt, câu cứu trong cùng tiến trình, một dòng ghi chú, vẫn một lượt, không thông báo', async () => {
   let call; const w = world(async function* (c) { call = c; const it = hangs(1)(c); for (;;) { const p = it.next(); const r = await p; if (r.done) return; yield r.value; } });
-  w.wish(); await w.ask(); await started(w); await w.pass(14.5); assert.equal(call.ints, 0); await w.pass(1); await w.status('done');
-  assert.deepEqual([w.calls.length, call.ints, w.notes(), w.of('turn').length, w.shown], [1, 1, [['watch-cut', 'Bash', 15]], 1, [['xong', 'Chạy test']]]);
-  assert.match(call.got[1].message.content, /^\[From DeskPocket, not from the user\] The Bash step showed no sign of life for 15 minutes/);
+  w.wish(); await w.ask(); await started(w); await w.pass(59.5); assert.equal(call.ints, 0); await w.pass(1); await w.status('done');
+  assert.deepEqual([w.calls.length, call.ints, w.notes(), w.of('turn').length, w.shown], [1, 1, [['watch-cut', 'Bash', 60]], 1, [['xong', 'Chạy test']]]);
+  assert.match(call.got[1].message.content, /^\[From DeskPocket, not from the user\] The Bash step showed no sign of life for 60 minutes/);
   assert.equal(w.last().body, 'Để mình chạy.\n\nXong rồi.', 'chữ nói trước lúc treo còn đủ');
   assert.ok(!w.of('log').some(m => /user/.test(m.line)), 'không ghi là người dùng từ chối'); await w.a.idle();
   const p = world(manual); await p.ask(); await until(() => p.calls[0]?.got.length, 'nhận câu'); p.calls[0].send(said('u1', use('t1'))); await started(p);
-  await p.pass(16, () => p.calls[0].send(progress)); assert.deepEqual([p.calls[0].ints, p.notes()], [1, [['watch-cut', 'Bash', 15]]], 'tool_progress không phải động tĩnh'); await p.end();
+  await p.pass(61, () => p.calls[0].send(progress)); assert.deepEqual([p.calls[0].ints, p.notes()], [1, [['watch-cut', 'Bash', 60]]], 'tool_progress không phải động tĩnh'); await p.end();
 });
 
 test('3 · không tin nào, không công cụ nào đang chạy: như trên, không có tên công cụ', async () => {
@@ -105,23 +105,33 @@ test('3 · không tin nào, không công cụ nào đang chạy: như trên, kh�
   assert.deepEqual(w.notes(), [['watch-cut', null, 15]]); assert.match(w.calls[0].got[1].message.content, /This turn showed no sign/); await w.a.idle();
 });
 
+test('20 · hai ngưỡng đứng im: có công cụ đang chạy thì 60 phút, không thì 15; công cụ bắt đầu hay kết thúc thì tính lại', async () => {
+  const run = async watch => { const w = world(manual, { watch }); await w.ask(); await until(() => w.calls[0]?.got.length, 'nhận câu'); await wait(5); return Object.assign(w, { tell: async m => { w.calls[0].send(m); await wait(5); } }); };
+  const a = await run(); await a.pass(14); await a.tell(said(randomUUID(), use('t1'))); await a.pass(20); assert.equal(a.calls[0].ints, 0, 'công cụ vừa bắt đầu');
+  await a.pass(30); await a.tell(back('t1')); await a.pass(14.5); assert.equal(a.calls[0].ints, 0, 'công cụ vừa xong'); await a.pass(1); assert.deepEqual([a.calls[0].ints, a.notes()], [1, [['watch-cut', null, 15]]]); await a.end();
+  const b = await run(); await b.tell(said(randomUUID(), use('t1'), use('t2', 'mcp__x__y'))); await b.tell(back('t1')); await b.pass(59, () => b.calls[0].send(progress)); assert.equal(b.calls[0].ints, 0, 'còn một công cụ');
+  await b.pass(1.5); assert.deepEqual(b.notes(), [['watch-cut', 'mcp__x__y', 60]]); await b.end();
+  const c = await run({ tool: 0 }); await c.tell(said(randomUUID(), use('t1'))); await c.pass(300); assert.equal(c.calls[0].ints, 0, 'tool 0'); await c.tell(back('t1')); await c.pass(15.5); assert.deepEqual(c.notes(), [['watch-cut', null, 15]]); await c.end();
+  const d = await run({ step: 0, check: 0 }); await d.pass(300); assert.equal(d.calls[0].ints, 0, 'step 0'); await d.tell(said(randomUUID(), use('t1'))); await d.pass(60.5); assert.deepEqual(d.notes(), [['watch-cut', 'Bash', 60]]); await d.end();
+});
+
 test('4 · treo lần 3 sau cùng một câu: dừng và giữ, lỗi `stalled`, một thông báo lỗi; Thử lại thì tính từ đầu', async () => {
-  const w = world(hangs(3)); w.wish(); await w.ask(); for (let i = 1; i <= 3; i++) { await started(w, i); await w.pass(15.5); await until(() => w.calls[0].ints === i, 'ngắt ' + i); }
+  const w = world(hangs(3)); w.wish(); await w.ask(); for (let i = 1; i <= 3; i++) { await started(w, i); await w.pass(60.5); await until(() => w.calls[0].ints === i, 'ngắt ' + i); }
   await w.status('error'); await w.a.idle();
   assert.deepEqual([w.last(), w.notes().length, w.calls[0].got.length, w.shown], [{ status: 'error', busy: null, error: 'stalled' }, 2, 3, [['lỗi', 'Chạy test']]]);
-  await w.s.retry({ card: 'd1', cfg: {} }); await started(w, 4); await w.pass(15.5); await until(() => w.calls[1].got.length === 2, 'lại được cứu'); await w.end();
+  await w.s.retry({ card: 'd1', cfg: {} }); await started(w, 4); await w.pass(60.5); await until(() => w.calls[1].got.length === 2, 'lại được cứu'); await w.end();
 });
 
 test('5 · câu mới sau hai lần cứu: số lần cứu về 0; câu đó đang chờ lúc treo thì nó đi tiếp, không cần câu cứu', async () => {
-  const w = world(hangs(3)); await w.ask(); for (let i = 1; i <= 2; i++) { await started(w, i); await w.pass(15.5); await until(() => w.calls[0].got.length === i + 1, 'cứu ' + i); }
-  await started(w, 3); assert.deepEqual(await w.say('đổi cách khác'), { ok: true }); await w.pass(15.5); await w.status('done');
+  const w = world(hangs(3)); await w.ask(); for (let i = 1; i <= 2; i++) { await started(w, i); await w.pass(60.5); await until(() => w.calls[0].got.length === i + 1, 'cứu ' + i); }
+  await started(w, 3); assert.deepEqual(await w.say('đổi cách khác'), { ok: true }); await w.pass(60.5); await w.status('done');
   assert.deepEqual([w.of('turn').map(m => m.text), w.calls[0].got.at(-1).message.content, w.notes().length], [['Chạy test', 'đổi cách khác'], 'đổi cách khác', 3]); await w.a.idle();
 });
 
 test('6 · chờ quyết định 2 giờ: không tính; trả lời xong thì đồng hồ chạy lại từ lúc đó', async () => {
   const w = world(async function* (call, o) { yield init(); yield replay(await call.read()); yield said('u1', use('t1')); await o.canUseTool('Bash', { command: 'rm a' }, { signal: o.abortController.signal }); await call.cut(); yield stopped('aborted_tools'); await call.read(); yield said('u2', text('ừ')); yield ok; });
   await w.ask(); await w.status('wait'); await w.pass(120); assert.deepEqual([w.notes(), await hook(w)], [[], {}]);
-  await w.s.answer({ ask: w.out.find(m => m.t === 'ask').ask, value: true }); await w.status('working'); await w.pass(14.5); assert.equal(w.calls[0].ints, 0); await w.pass(1); await w.status('done'); assert.equal(w.notes().length, 1); await w.a.idle();
+  await w.s.answer({ ask: w.out.find(m => m.t === 'ask').ask, value: true }); await w.status('working'); await w.pass(59.5); assert.equal(w.calls[0].ints, 0); await w.pass(1); await w.status('done'); assert.equal(w.notes().length, 1); await w.a.idle();
 });
 
 test('7, 18 · chờ khóa thư mục không tính; card có thư mục, Plan mode cũng được canh', async () => {
@@ -130,8 +140,8 @@ test('7, 18 · chờ khóa thư mục không tính; card có thư mục, Plan mo
   const dir = path.join(w.root, 'repo'); fs.mkdirSync(dir); const cfg = { ...CFG, folder: dir };
   await w.ask('một', { cfg }); await until(() => w.of('log').length, 'giữ khóa'); await w.ask('hai', { cfg }); await until(() => w.of('update', 'd2').some(m => /chờ thư mục/.test(m.patch.busy)), 'chờ khóa');
   await w.pass(60, () => w.calls[0].send(said(randomUUID(), text('…')))); assert.deepEqual([w.notes('d1'), w.notes('d2')], [[], []]);
-  await w.ask('ba', { cfg: { ...cfg, mode: 'plan' } }); await until(() => w.of('log', 'd3').length, 'plan chạy'); await w.pass(15.5, () => w.calls[0].send(said(randomUUID(), text('…'))));
-  assert.deepEqual([w.notes('d1'), w.notes('d2'), w.notes('d3')], [[], [], [['watch-cut', 'Grep', 15]]]); await w.end();
+  await w.ask('ba', { cfg: { ...cfg, mode: 'plan' } }); await until(() => w.of('log', 'd3').length, 'plan chạy'); await w.pass(60.5, () => w.calls[0].send(said(randomUUID(), text('…'))));
+  assert.deepEqual([w.notes('d1'), w.notes('d2'), w.notes('d3')], [[], [], [['watch-cut', 'Grep', 60]]]); await w.end();
 });
 
 test('18 · card ở bản riêng cũng được canh: cứu trong cùng tiến trình, hay bằng tiến trình mới ở đúng bản riêng đó', async () => {
@@ -139,9 +149,9 @@ test('18 · card ở bản riêng cũng được canh: cứu trong cùng tiến 
     const w = world(async function* (call, o, k) { if (k === 1) return yield* hangs(1)(call); yield init(); yield replay(await call.read()); yield said(randomUUID(), text('Xong rồi.')); yield ok; }, { mute });
     const repo = path.join(w.root, 'repo'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' }); fs.mkdirSync(repo); fs.writeFileSync(path.join(repo, 'a.txt'), 'một');
     git('init', '-q'); git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
-    await w.ask('Sửa lỗi', { cfg: { ...CFG, folder: repo, apart: true } }); await started(w); await w.pass(15.5); await w.status('done'); await w.a.idle();
+    await w.ask('Sửa lỗi', { cfg: { ...CFG, folder: repo, apart: true } }); await started(w); await w.pass(60.5); await w.status('done'); await w.a.idle();
     const { cfg, data } = w.out.find(m => m.t === 'root'); assert.ok(data.apart && cfg.folder !== repo, 'ở bản riêng');
-    assert.deepEqual([w.calls.map(c => c.options.cwd), w.notes()], [Array(mute ? 2 : 1).fill(cfg.folder), [['watch-cut', 'Bash', 15]]]); assert.match(w.calls.at(-1).got.at(-1).message.content, /^\[From DeskPocket/);
+    assert.deepEqual([w.calls.map(c => c.options.cwd), w.notes()], [Array(mute ? 2 : 1).fill(cfg.folder), [['watch-cut', 'Bash', 60]]]); assert.match(w.calls.at(-1).got.at(-1).message.content, /^\[From DeskPocket/);
   }
 });
 
@@ -165,18 +175,18 @@ test('9, 10, 11 · quá CHECK: câu kiểm đi kèm công cụ vừa xong, kể 
 
 test('12 · Dừng lúc câu kiểm sắp tới, lúc đang ngắt, lúc câu cứu đang chạy: như Dừng thường, không gì tự chạy sau đó', async () => {
   const a = world(manual); await a.ask(); await until(() => a.calls[0]?.got.length, 'nhận câu'); await a.pass(31, () => a.calls[0].send(said(randomUUID(), text('…')))); await a.s.stop({ card: 'd1' }); assert.deepEqual([await hook(a), a.notes()], [{}, []]); await a.a.idle();
-  const b = world(hangs(2)); await b.ask(); await started(b); await b.pass(15.5); await until(() => b.calls[0].got.length === 2, 'câu cứu'); await started(b, 2); await b.s.stop({ card: 'd1' }); await b.a.idle(); await b.pass(60);
+  const b = world(hangs(2)); await b.ask(); await started(b); await b.pass(60.5); await until(() => b.calls[0].got.length === 2, 'câu cứu'); await started(b, 2); await b.s.stop({ card: 'd1' }); await b.a.idle(); await b.pass(60);
   assert.deepEqual([b.last(), b.of('log').at(-1).line, b.calls.length, b.notes().length, b.of('unsent')], [{ status: 'done', busy: null }, '✕ Đã dừng', 1, 1, []]);
   // đang chờ hồi âm của interrupt, và đang chờ tiến trình bị hủy thoát
   for (const ms of [0, 40]) { const c = world(async function* (call) { yield init(); yield replay(await call.read()); yield said('u1', use('t1')); try { await call.cut(); } finally { await wait(60); } }, { mute: true });
-    await c.ask(); await started(c); await c.pass(15.2); await wait(ms); await c.s.stop({ card: 'd1' }); await c.a.idle(); await wait(20);
+    await c.ask(); await started(c); await c.pass(60.2); await wait(ms); await c.s.stop({ card: 'd1' }); await c.a.idle(); await wait(20);
     assert.deepEqual([c.last(), c.calls.length, c.of('log').filter(m => m.line === '✕ Đã dừng').length, c.of('unsent')], [{ status: 'done', busy: null }, 1, 1, []], String(ms)); }
 });
 
 test('13, 14 · tắt daemon lúc câu cứu đang chạy, mở lại: "dừng lúc tắt", không nháp; ghi chú còn đúng chỗ qua khởi động lại và "Đã đóng"; rewind, tách nhánh chỉ theo câu của người dùng', async () => {
-  const w = world(hangs(2)); await w.ask(); await started(w); await w.pass(15.5); await started(w, 2); await w.end();
+  const w = world(hangs(2)); await w.ask(); await started(w); await w.pass(60.5); await started(w, 2); await w.end();
   await until(() => w.saved()?.cards[0]?.halted, 'đã lưu');
-  const c = readCard(w.saved().cards[0]), note = { k: 'watch', code: 'watch-cut', tool: 'Bash', min: 15, at: 1 };
+  const c = readCard(w.saved().cards[0]), note = { k: 'watch', code: 'watch-cut', tool: 'Bash', min: 60, at: 1 };
   assert.deepEqual([c.status, c.halted, c.draft, c.queue, c.title, c.turns.map(t => t.text), c.turns[0].events], ['stopped', true, undefined, [], 'Chạy test', ['Chạy test'], [note]]);
   const v = world(hangs(0), { home: w.root }); await wait(20); assert.deepEqual(await v.say('tiếp đi'), { ok: true }); await v.status('done');
   assert.deepEqual([v.calls[0].options.resume, v.calls[0].got[0].message.content], [SID, 'tiếp đi'], 'nối đúng session');
@@ -187,20 +197,20 @@ test('13, 14 · tắt daemon lúc câu cứu đang chạy, mở lại: "dừng l
   assert.deepEqual(rewinds(readCard({ ...r, id: 'd1', type: 'work' })).map(t => t.text), ['tiếp đi', 'Chạy test']); await v.end();
 });
 
-test('15 · hai ngưỡng bằng 0: không đồng hồ, không hook; mỗi cái tắt riêng được', async () => {
-  const w = world(manual, { watch: { step: 0, check: 0 } }); await w.ask(); await until(() => w.calls[0]?.got.length, 'nhận câu'); assert.deepEqual([w.beats.size, Object.keys(w.calls[0].options.hooks)], [0, ['PreToolUse']]); await w.end();
+test('15 · mọi ngưỡng bằng 0: không đồng hồ, không hook; mỗi cái tắt riêng được', async () => {
+  const w = world(manual, { watch: { step: 0, tool: 0, check: 0 } }); await w.ask(); await until(() => w.calls[0]?.got.length, 'nhận câu'); assert.deepEqual([w.beats.size, Object.keys(w.calls[0].options.hooks)], [0, ['PreToolUse']]); await w.end();
   const x = world(manual, { watch: { step: 0 } }); await x.ask(); await until(() => x.calls[0]?.got.length, 'nhận câu'); await x.pass(60); assert.equal(x.calls[0].ints, 0); assert.ok((await hook(x)).hookSpecificOutput); await x.end();
   assert.deepEqual(Object.keys(optionsFor({ cwd: '/x', folder: false }, CFG).hooks), ['PreToolUse']);
 });
 
 test('16 · máy ngủ một giờ rồi thức: khoảng đó không tính, tính tiếp từ lúc thức', async () => {
-  const w = world(hangs(1)); await w.ask(); await started(w); await w.pass(10); w.jump(60 * MIN); await wait(3); assert.equal(w.calls[0].ints, 0); await w.pass(4.5); assert.equal(w.calls[0].ints, 0); await w.pass(1); await w.status('done'); assert.deepEqual(w.notes(), [['watch-cut', 'Bash', 15]]); await w.a.idle();
-  let t = 0; const c = createClock({ ...WATCH, now: () => t }); t += 31_000; c.beat(false); assert.deepEqual([c.quiet(), c.due()], [1, false]);
+  const w = world(hangs(1)); await w.ask(); await started(w); await w.pass(55); w.jump(60 * MIN); await wait(3); assert.equal(w.calls[0].ints, 0); await w.pass(4.5); assert.equal(w.calls[0].ints, 0); await w.pass(1); await w.status('done'); assert.deepEqual(w.notes(), [['watch-cut', 'Bash', 60]]); await w.a.idle();
+  let t = 0; const c = createClock({ ...WATCH, now: () => t }); t += 31_000; c.beat(false, false); assert.deepEqual([c.quiet(), c.due()], [1, false]);
 });
 
 test('17 · interrupt không có hồi âm: hủy tiến trình rồi nối session bằng câu cứu; chưa nhận prompt thì chạy lại câu gốc; vẫn treo thì `stalled`', async () => {
   const w = world(async function* (call, o, k) { yield init(); yield replay(await call.read()); if (k > 1) { yield said('u9', text('Xong rồi.')); yield ok; return; } yield said('u1', text('Để mình chạy.'), use('t1')); await call.cut(); }, { mute: true });
-  await w.ask(); await started(w); await w.pass(15.5); await w.status('done');
+  await w.ask(); await started(w); await w.pass(60.5); await w.status('done');
   assert.deepEqual([w.calls.length, w.calls[1].options.resume, w.calls[1].options.forkSession, w.of('turn').length, w.last().body], [2, SID, undefined, 1, 'Để mình chạy.\n\nXong rồi.']); assert.match(w.calls[1].got[0].message.content, /^\[From DeskPocket/); await w.a.idle();
   const dead = world(async function* (call) { await call.read(); await call.cut(); }, { mute: true }); dead.wish(); await dead.ask('làm đi');
   for (let k = 1; k <= 3; k++) { await until(() => dead.calls[k - 1]?.got.length, 'tiến trình ' + k); await dead.pass(15.5); } await dead.status('error'); await dead.a.idle();
@@ -210,7 +220,7 @@ test('17 · interrupt không có hồi âm: hủy tiến trình rồi nối sess
 
 /** Tiến trình 1 nói, làm rồi treo; các tiến trình sau: `init` rồi im tới khi test gửi tin. Không tiến trình nào trả lời `interrupt()`. */
 const mutes = (...work) => world(async function* (call, o, k) { yield init(); yield replay(await call.read()); if (k === 1) { yield* work; yield said('00000000-0000-4000-8000-000000000001', text('Để mình chạy.'), use('t1')); } yield* call.feed(); }, { mute: true });
-const rescued = async (w, k) => { await w.pass(15.5); await until(() => w.calls[k - 1]?.got.length, 'tiến trình ' + k); await wait(5); };
+const rescued = async (w, k) => { await w.pass(k === 2 ? 60.5 : 15.5); await until(() => w.calls[k - 1]?.got.length, 'tiến trình ' + k); await wait(5); };
 
 test('17 · tiến trình cứu chưa nói gì mà bấm Dừng, hay tắt daemon: điểm nối của lượt còn nguyên, câu sau nối đúng session', async () => {
   const w = mutes(); await w.ask(); await started(w); await rescued(w, 2); await w.s.stop({ card: 'd1' }); await w.a.idle(); await w.say('tiếp đi'); await until(() => w.calls[2]?.got.length, 'câu sau');
@@ -238,7 +248,7 @@ test('17 · danh sách việc đi theo sang tiến trình cứu: việc xong ở
 
 test('câu của người dùng đang chờ mà phải hủy tiến trình: câu đó chạy ở tiến trình mới, không về nháp; /compact treo thì `stalled` ngay', async () => {
   const w = world(async function* (call, o, k) { yield init(); yield replay(await call.read()); if (k > 1) { yield said('u9', text('ừ')); yield ok; return; } yield said('u1', use('t1')); await call.cut(); }, { mute: true });
-  await w.ask(); await started(w); await w.say('đổi cách'); await w.pass(15.5); await w.status('done');
+  await w.ask(); await started(w); await w.say('đổi cách'); await w.pass(60.5); await w.status('done');
   assert.deepEqual([w.of('turn').map(m => m.text), w.calls[1].got[0].message.content, w.of('unsent')], [['Chạy test', 'đổi cách'], 'đổi cách', []]); assert.notEqual(w.calls[1].got[0].uuid, w.of('turn')[1].id, 'id mới'); await w.a.idle();
   const c = world(async function* (call, o, k) { yield init(); yield replay(await call.read()); if (k === 1) { yield said('u1', text('ừ')); yield ok; return; } await call.cut(); yield stopped('aborted_streaming'); });
   await c.ask(); await c.status('done'); await c.a.idle(); await c.say('/compact'); await until(() => c.calls[1]?.got.length, 'nén'); await wait(5); await c.pass(15.5); await c.status('error'); assert.deepEqual([c.last().error, c.notes()], ['stalled', []]); await c.a.idle();
@@ -251,7 +261,7 @@ test('Thử lại (từ một trang chưa kịp cập nhật) chen vào lúc ch�
     if (k === 1) { yield said(randomUUID(), use('t1')); try { await call.cut(); } finally { await wait(1100); } }
     for (let m = true; m;) { yield said(randomUUID(), text('Xong rồi.')); yield ok; m = await call.read(); if (m) yield replay(m); }
   }, { mute: true, settleMs: 1000 });
-  await w.ask(); await started(w); await w.pass(15.2); await until(() => w.calls[0].options.abortController.signal.aborted, 'hủy'); await wait(300);
+  await w.ask(); await started(w); await w.pass(60.2); await until(() => w.calls[0].options.abortController.signal.aborted, 'hủy'); await wait(300);
   assert.deepEqual(await w.s.retry({ card: 'd1', cfg: {} }), { ok: true }); await w.status('done'); await w.a.idle();
   assert.deepEqual([w.calls.length, w.calls[1].got.map(m => m.message.content), w.last().body], [2, ['Chạy test'], 'Xong rồi.']);
 });
@@ -259,7 +269,7 @@ test('Thử lại (từ một trang chưa kịp cập nhật) chen vào lúc ch�
 test('19 · cờ sai: daemon báo rồi thoát', () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))); process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   const server = fileURLToPath(new URL('../server.js', import.meta.url));
-  for (const [f, ...v] of [['--watch-step', '-1'], ['--watch-step', 'lâu'], ['--watch-check'], ['--watch-check', '1e3'], ['--watch-check', '1441']]) {
+  for (const [f, ...v] of [['--watch-step', '-1'], ['--watch-step', 'lâu'], ['--watch-check'], ['--watch-check', '1e3'], ['--watch-check', '1441'], ['--watch-tool', '-1'], ['--watch-tool', 'lâu'], ['--watch-tool'], ['--watch-tool', '1441']]) {
     const r = spawnSync(process.execPath, [server, f, ...v], { env: envOf(root, root), encoding: 'utf8', timeout: 20_000 }); assert.equal(r.status, 1, [f, ...v].join(' ')); assert.match(r.stderr, new RegExp(`${f} phải là số phút từ 0 đến 1440`));
   }
 });
