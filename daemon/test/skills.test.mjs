@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { OWN, builtFrom, cleanHead, configRoot, copyTree, hasSkill, inSteps, skillNotes, throughSkill } from '../skills.js';
+import { loginFiles } from '../paths.js';
+import { OWN, builtFrom, cleanHead, configRoot, copyTree, copySkill, hasSkill, inSteps, skillNotes, throughSkill } from '../skills.js';
 import { copyPlugin, ownPlugins } from '../plugins.js';
 import { optionsFor } from '../sessions.js';
 import { HEADS } from './fixtures/heads.mjs';
@@ -32,6 +33,14 @@ test('khóa giữ thêm cho skill dự án và skill riêng: giá trị như cũ
   assert.deepEqual(c('paths: [*a, b]\nbackground: có\nuser-invocable: 1\narguments: *a\nname: a'), [['name: "a"'], ['paths', 'background', 'user-invocable', 'arguments']]);
   for (const s of ['{allowed-tools: Write}', '? allowed-tools\n: Write', 'x: 1\n<<: *a']) assert.ok(c(s)[1].includes('*'), s);
   const miss = []; cleanHead('\n---\nallowed-tools: Write\n---\nx', OWN, k => miss.push(k)); assert.deepEqual(miss, ['*']);
+  // Claude Code coi `---` ở bất cứ đâu trong phần đầu là hết phần đầu: khóa đứng sau sẽ mất
+  for (const v of ['Deploy --- use carefully', '"a --- b"', "'---'", '-----', '>\n  a\n  ---- b']) for (const more of [OWN, []]) {
+    const s = `description: ${v}\narguments: [a---b, "---"]\ndisallowed-tools: Write\ndisable-model-invocation: true\nuser-invocable: true`, o = cleanHead(`---\n${s}\n---\nx --- y`, more), lines = /^---\n([^]*?)---([^]*)$/.exec(o);
+    assert.equal(lines[2], '\nx --- y', v); const got = Object.fromEntries(lines[1].trim().split('\n').map(l => [l.slice(0, l.indexOf(':')), JSON.parse(l.slice(l.indexOf(':') + 1))]));
+    assert.deepEqual([Object.keys(got).length, got.arguments, got['disallowed-tools'], got['disable-model-invocation'], got['user-invocable']], [5, ['a---b', '---'], 'Write', true, true], v); assert.match(got.description, /---/, v); assert.equal(cleanHead(o, more), o, v);
+  }
+  // nửa ký tự (surrogate lẻ) cũng làm nó bỏ cả phần đầu
+  for (const v of ['"a\\ud800b"', '"\\udc00"']) assert.deepEqual(c(`description: ${v}\narguments: [${v}]\ndisallowed-tools: Write`)[0], [`description: ${JSON.stringify(JSON.parse(v).toWellFormed())}`, `arguments: ${JSON.stringify([JSON.parse(v).toWellFormed()])}`, 'disallowed-tools: "Write"'], v);
   const w = world(t); put(J(w.root, 'pk/skills/a/SKILL.md'), `---\n${all}\n---\nx`); await copyPlugin(J(w.root, 'pk'), J(w.root, 'ra'), 'pk'); assert.equal(read(J(w.root, 'ra/skills/a/SKILL.md')), '---\nuser-invocable: true\n---\nx');
 });
 
@@ -112,7 +121,7 @@ test('không sửa được bản dựng nào, của tab hay thư mục nào, �
 test('công cụ file trỏ vào skill dự án thì chạy trên thư mục thật, và mọi phép xét của hook cũng vậy; SKILL.md, skill riêng, plugin thì để nguyên', async t => {
   const w = world(t), { S, U, at, work, user } = w; put(S('s/SKILL.md')); put(S('s/ref/phu.md')); put(S('s/.env'), 'BIMAT'); put(U('r/SKILL.md')); put(U('r/ref/x.md')); const d = at(), go = (tool, input) => throughSkill(tool, input, work).input;
   for (const [tool, input, want] of [
-    ['Glob', { path: J(d, 's'), pattern: '**/*.md' }, { path: S('s'), pattern: '**/*.md' }], ['Grep', { path: J(d, 's/ref'), pattern: 'x', glob: '*.md' }, { path: S('s/ref'), pattern: 'x', glob: '*.md' }], ['Glob', { pattern: J(d, 's/ref') + '/**/*.md' }, { path: S('s'), pattern: 'ref/**/*.md' }],
+    ['Glob', { path: J(d, 's'), pattern: '**/*.md' }, { path: S('s'), pattern: '**/*.md' }], ['Grep', { path: J(d, 's/ref'), pattern: 'x', glob: '*.md' }, { path: S('s/ref'), pattern: 'x', glob: '*.md' }], ['Glob', { pattern: J(d, 's/ref') + '/**/*.md' }, { path: S('s/ref'), pattern: '**/*.md' }], ['Glob', { pattern: J(d, 's/ref/a.md') }, { path: S('s/ref'), pattern: 'a.md' }], ['Glob', { pattern: J(d, 's') + '/{ref,x}/a/*.md' }, { path: S('s'), pattern: '{ref,x}/a/*.md' }],
     ['Edit', { file_path: J(d, 's/goc.md'), old_string: 'a', new_string: 'b' }, { file_path: S('s/goc.md'), old_string: 'a', new_string: 'b' }], ['Write', { file_path: J(d, 's/moi/a.md') }, { file_path: S('s/moi/a.md') }], ['NotebookEdit', { notebook_path: J(d, 's/a.ipynb') }, { notebook_path: S('s/a.ipynb') }], ['Read', { file_path: J(d, 's/sub/SKILL.md') }, { file_path: S('s/sub/SKILL.md') }],
     ['Read', { file_path: J(d, 's/SKILL.md') }], ['Edit', { file_path: J(d, 's/skill.md') }], ['Glob', { path: J(d, 'r'), pattern: '*' }], ['Glob', { path: d, pattern: '*' }], ['Glob', { pattern: '**/*.md' }], ['Glob', { path: J(d, 'khong-co'), pattern: '*' }], ['Read', { file_path: J(d, 's/../r/SKILL.md') }], ['Read', { file_path: J(d + '-khac', 's/goc.md') }], ['Read', {}], ['Glob', { path: 5, pattern: null }], ['Grep', undefined],
   ]) assert.deepEqual(go(tool, input), want, tool + JSON.stringify(input));
@@ -120,6 +129,12 @@ test('công cụ file trỏ vào skill dự án thì chạy trên thư mục th�
   const o = optionsFor({ cwd: work, folder: true, user, free: (n, i) => !/\.env/.test(JSON.stringify(i)) }, { model: 'haiku', effort: 'low', mode: 'ask' }), hook = async (tool_name, tool_input) => (await o.hooks.PreToolUse[0].hooks[0]({ tool_name, tool_input }, 'x', { signal: new AbortController().signal })).hookSpecificOutput;
   const r = await hook('Read', { file_path: J(d, 's/.env') }); assert.deepEqual([r.permissionDecision, r.updatedInput], ['ask', { file_path: S('s/.env') }]);
   const e = await hook('Edit', { file_path: J(d, 's/goc.md') }); assert.deepEqual([e.hookEventName, e.permissionDecision, e.updatedInput], ['PreToolUse', undefined, { file_path: S('s/goc.md') }]);
+  const k = await hook('Read', { file_path: J(d, 's/ref/.env') }); assert.deepEqual([k.permissionDecision, k.updatedInput], ['ask', undefined], 'file sau một thư mục nối: để nguyên đường dẫn, không thì Edit ngay sau bị coi là chưa đọc');
+  for (const [f, keep] of [['s/ref/phu.md', true], ['s/ref/moi.md', true], ['s/goc.md'], ['s/moi/a.md'], ['s/moi/../ref/phu.md'], ['s/SKILL.md'], ['r/ref/x.md']]) for (const [tool, key] of [['Read', 'file_path'], ['Edit', 'file_path'], ['NotebookEdit', 'notebook_path']]) assert.equal(throughSkill(tool, { [key]: d + '/' + f }, work).keep, keep, tool + f);
+  { // chỗ nối trong bản dựng bị đổi sang nơi khác giữa lượt: chạy trên file đã xét, không trên nơi nó trỏ tới
+    const far = J(work, 'ngoai'), at = J(d, 's/ref'); put(J(far, 'phu.md')); fs.rmSync(at, { recursive: WIN }); fs.symlinkSync(far, at, 'junction');
+    assert.deepEqual(throughSkill('Edit', { file_path: J(at, 'phu.md') }, work), { input: { file_path: S('s/ref/phu.md') } });
+  }
   const n = await hook('Edit', { file_path: J(d, 's/SKILL.md') }); assert.deepEqual([n.permissionDecision, n.updatedInput], ['deny', undefined]);
 });
 
@@ -172,4 +187,34 @@ test('chép từng quãng: giữa hai quãng daemon đứng ở thư mục của
   let n = 0; const tick = setInterval(() => {}, 1), g = copyTree(from, J(root, 'ra'), { head: s => s }), spy = { next: () => { n++; return g.next(); } }, seen = []; const go = inSteps(spy, -1).finally(() => { n = -1; }); while (n >= 0) { seen.push(process.cwd()); await new Promise(r => setImmediate(r)); } await go; clearInterval(tick);
   assert.ok(seen.length > 20); assert.ok(seen.every(d => d === was)); assert.equal(fs.readdirSync(J(root, 'ra'), { recursive: true }).length, 44);
   await assert.rejects(inSteps(copyTree(from, J(root, 'r2'), { head: s => s, items: 43 })), { big: true }); await assert.rejects(inSteps(copyTree(from, J(root, 'r3'), { head: s => s, bytes: 3999 })), { big: true }); assert.equal(process.cwd(), was);
+});
+
+test('skill dự án bị bỏ vì trỏ ra ngoài, trỏ tới `.env`, không đọc được: card và terminal đều nói ra, terminal chỉ một lần cho mỗi lý do', t => {
+  const { root, S, at, work, user } = world(t), lines = [], say = console.error; put(J(root, 'ngoai/SKILL.md')); put(S('kin/khac.md')); put(J(work, '.env'), 'KHOA=1'); put(S('tot/SKILL.md')); link(J(root, 'ngoai'), S('ra')); put(S('to/SKILL.md'), 'x'.repeat(4 * 1024 * 1024 + 1));
+  const names = ['ra', 'to']; if (!WIN) { fs.symlinkSync(J(work, '.env'), S('kin/SKILL.md')); names.push('kin'); }
+  console.error = l => { lines.push(l); }; t.after(() => { console.error = say; });
+  assert.deepEqual(fs.readdirSync(at()), ['tot']); const was = skillNotes(work, user); assert.deepEqual([was.map(x => x.name).sort(), was.every(x => x.cut)], [names.sort(), true]);
+  at(); assert.deepEqual(skillNotes(work, user), was, 'cùng `id`, nên card không nói lại'); assert.equal(lines.length, names.length); for (const n of names) assert.ok(lines.some(l => l.includes(`"${n}"`)), n);
+});
+
+test('chép skill: liên kết cứng tới token vừa thay bị gỡ ngay sau khi mở thì vẫn nhận ra; nhiều liên kết cứng thường thì không hỏi lại từng file', { skip: WIN }, t => {
+  const { root } = world(t), home = J(root, 'nha'), tok = J(home, '.claude/.credentials.json'), s = J(root, 'sk'), real = { open: fs.openSync, list: fs.readdirSync, now: Date.now }; t.after(() => { fs.openSync = real.open; fs.readdirSync = real.list; Date.now = real.now; });
+  put(tok, 'CU'); put(J(s, 'SKILL.md')); put(J(s, 'z')); let k = 0;
+  fs.readdirSync = (...a) => { const r = real.list(...a); if (a[0] === '.' && !k++) { put(tok + '.tmp', 'BIMAT'); fs.renameSync(tok + '.tmp', tok); fs.rmSync(J(s, 'z')); fs.linkSync(tok, J(s, 'z')); } return r; };
+  fs.openSync = (f, ...a) => { const fd = real.open(f, ...a); if (f === 'z') fs.unlinkSync('z'); return fd; };
+  const r = copySkill(s, J(root, 'ra'), () => loginFiles(home)); fs.openSync = real.open; fs.readdirSync = real.list; assert.ok(k); assert.deepEqual([fs.existsSync(J(root, 'ra/z')), r.left], [false, 1]);
+  const n = J(root, 'nhieu'); put(J(n, 'SKILL.md')); put(J(n, 'f')); for (let i = 0; i < 600; i++) fs.linkSync(J(n, 'f'), J(n, 'f' + i));
+  let asks = 0; Date.now = () => real.now() + 60_000; assert.equal(copySkill(n, J(root, 'ra2'), () => { asks++; return loginFiles(home); }).left, 0); assert.equal(fs.readdirSync(J(root, 'ra2')).length, 602); assert.ok(asks < 60, 'hỏi lại ' + asks + ' lần');
+});
+
+test('một thư mục con không tạo được ở chỗ chép: chỉ thiếu thư mục đó', t => {
+  const { root } = world(t), s = J(root, 'sk'), make = fs.mkdirSync; for (const f of ['SKILL.md', 'a/x', 'hong/x', 'hong/sau/x', 'z/x']) put(J(s, f)); t.after(() => { fs.mkdirSync = make; });
+  fs.mkdirSync = (p, ...a) => { if (path.basename(String(p)) === 'hong') throw Object.assign(new Error('x'), { code: 'ENAMETOOLONG' }); return make(p, ...a); };
+  assert.equal(copySkill(s, J(root, 'ra')).left, 1); assert.deepEqual(fs.readdirSync(J(root, 'ra')).sort(), ['SKILL.md', 'a', 'z']);
+  fs.mkdirSync = () => { throw Object.assign(new Error('x'), { code: 'ENOSPC' }); }; assert.throws(() => copySkill(s, J(root, 'ra2')), { code: 'ENOSPC' });
+});
+
+test('macOS: mở dự án qua `/System/Volumes/Data` thì vẫn đủ skill', { skip: process.platform !== 'darwin' }, t => {
+  const { S, work, user } = world(t); put(S('a/SKILL.md')); put(S('a/ref/x.md'));
+  assert.deepEqual(fs.readdirSync(J(configRoot('/System/Volumes/Data' + work, user), '.claude/skills')), ['a']);
 });

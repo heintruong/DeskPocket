@@ -45,5 +45,5 @@ assert.equal(new Set([...said, words(box({ left: 1, no: { code: 'apart-fail', ..
 assert.match(said[0], /a&lt;i&gt;\.js, b\.js và 4 file khác cũng đã đổi ở/); assert.match(said[BRING_CODES.indexOf('apart-half')], /Bản cũ của các file chưa về chỗ nằm ở a/); assert.doesNotMatch(said[BRING_CODES.indexOf('apart-half')], /Chưa file nào/);
 assert.match(box({ left: 3, going: 'wait' }, { status: 'working' }), /data-act="unbring"/); // Claude goes on in the copy while this waits
 assert.match(words(box({ left: 2, auto: few('.mcp.json') })), /Trong đó có file cấu hình.*: \.mcp\.json\./); assert.match(words(box({ left: 0, done: 2, auto: few('.mcp.json') })), /Vừa đưa về file cấu hình.*: \.mcp\.json\./);
-assert.match(words(box({ left: 0, done: 2, old: { n: 1, at: '/nha/<i>/.cu-x' } })), /1 file có phần không nằm trong commit ở du-&lt;b&gt; đã được thay hoặc xóa\. Bản cũ giữ ở \/nha\/&lt;i&gt;\/\.cu-x,/); assert.match(words(box({ left: 3, old: { n: 1, at: '/x' } })), /Bản cũ giữ ở \/x/); // it stays while Claude goes on
+assert.match(words(box({ left: 0, done: 2, old: { n: 1, at: '/nha/<i>/.cu-x' } })), /Đã thay hoặc xóa 1 file ở du-&lt;b&gt; mà bản cũ cần giữ lại\. Bản cũ giữ ở \/nha\/&lt;i&gt;\/\.cu-x,/); assert.match(words(box({ left: 3, old: { n: 1, at: '/x' } })), /Bản cũ giữ ở \/x/); // it stays while Claude goes on
 console.log('progress-test: ok');

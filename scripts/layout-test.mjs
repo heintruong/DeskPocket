@@ -17,7 +17,7 @@ const el = () => ({ style: {}, dataset: {}, classList: { add() {}, remove() {}, 
 globalThis.document = { documentElement: el(), createElement: el, createElementNS: svgEl, querySelector: el, querySelectorAll: () => [], addEventListener() {} };
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.location = { search: '?mock' };
-const { cards, layer } = await import('../src/state.js');
+const { cards, layer, phone, showLayer } = await import('../src/state.js');
 const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy, madeOf } = await import('../src/layout.js');
 
 const put = (id, x, y, h, more = {}) => {
@@ -72,7 +72,11 @@ desk(() => { // cổng ra ở mép PHẢI cha (bề ngang), đường vòng né 
 desk(() => { // chấm chạy chỉ có trong lúc đường nối hoạt động: để nó chạy ẩn thì trang vẽ mãi, bàn không bao giờ nghỉ
   put('p', 0, 0, 90); const k = put('k', 400, 0, 90, { parent: 'p' }), runs = s => { k.status = s; drawEdges(); return (edgeEls.get('e-k').dot.innerHTML ?? '').includes('animateMotion'); };
   assert.deepEqual(['todo', 'working', 'wait', 'done', 'working', 'error'].map(runs), [false, true, true, false, true, false]);
-  runs('working'); const { dot } = edgeEls.get('e-k'); dot.innerHTML = 'giữ nguyên'; drawEdges(); assert.equal(dot.innerHTML, 'giữ nguyên', 'vẽ lại lúc đang chạy thì không gắn lại');
+  const dot = () => (edgeEls.get('e-k').dot.innerHTML ?? '').includes('animateMotion'), seen = () => { drawEdges(); return [dot(), edgeEls.get('e-k').classList.contains('active')]; };
+  runs('wait'); k.tucked = 'g'; assert.deepEqual(seen(), [false, true], 'khung gập: không ai thấy chấm; đường nối vẫn giữ dáng đang chạy'); k.status = 'working'; assert.deepEqual(seen(), [false, true]); k.tucked = ''; assert.deepEqual(seen(), [true, true], 'mở khung: chấm có lại');
+  showLayer('ban-khac'); assert.deepEqual(seen(), [false, true], 'đang xem bàn khác'); showLayer('claude'); assert.deepEqual(seen(), [true, true], 'về lại bàn đó');
+  phone.on = true; assert.deepEqual(seen(), [false, true], 'bản điện thoại che cả bàn'); phone.on = false; assert.deepEqual(seen(), [true, true]);
+  runs('working'); const { dot: flow } = edgeEls.get('e-k'); flow.innerHTML = 'giữ nguyên'; drawEdges(); assert.equal(flow.innerHTML, 'giữ nguyên', 'vẽ lại lúc đang chạy thì không gắn lại');
 });
 desk(() => { // card đã đóng thì đường mất ngay, trừ đường đang tan hoặc đang cháy: việc đóng nhánh tự gỡ chúng
   put('p', 0, 0, 90); for (const id of ['xong', 'fading', 'burning']) put(id, 400, 0, 90, { parent: 'p' });

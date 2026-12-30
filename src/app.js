@@ -913,7 +913,7 @@ function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
  delete cbox.cfg; // another account: its own model and folder
  closeModal();viewing?.dlg.close();closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);board.classList.remove('panning'); // a pan in progress must not move the other desk
- showLayer(id);
+ showLayer(id);drawEdges(); // the running dots are on the edges of the desk on show only
  // model, mode, effort and folder are per desk: `settings.claude` is always the ones of the desk on show
  set({desks:{...settings.desks,[settings.desk]:settings.claude},desk:id,claude:{...DEFAULTS.claude,...settings.desks[id]}});
  applyCam();syncDesk();home.reset();
@@ -1067,7 +1067,7 @@ function syncPhone(){
  if(narrow.matches===phone.on||touch.matches&&keyed())return; // the keyboard changes the height: wait until it is gone
  phone.on=narrow.matches;document.body.classList.toggle('phone',phone.on);
  closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);ctext.enterKeyHint=fingers()?'enter':'send';
- if(phone.on)hushWidgets(); // they are out of sight, with the button that stops the music
+ if(phone.on){hushWidgets();drawEdges()} // they are out of sight, with the button that stops the music; so are the running dots
  phone.on?$('#cchips').append($('#cfgbar')):$('#conn').before($('#cfgbar')); // the chips for a new question stand with its box
  comp.classList.toggle('on',phone.on||!!ctext.value.trim()||!!cbox.atts.length);syncComposer();syncPanel();
  if(!phone.on){agHTML='';cards.forEach(c=>autoPin(c));applyCam()}

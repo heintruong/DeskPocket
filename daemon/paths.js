@@ -86,6 +86,17 @@ export function under(p, root) {
   }
 }
 
+/**
+ * Nhớ thư mục daemon đang đứng; gọi hàm trả về để đứng lại ở đó. Thư mục đó bị xóa trong lúc chờ thì về `/`: không ném lỗi, vì người gọi còn việc phải làm nốt, và không đứng lại trong
+ * thư mục của card. Windows thì không nơi nào đổi thư mục hiện tại. @returns {() => void}
+ */
+export function standing() {
+  if (WIN) return () => {};
+  let was = '/';
+  try { was = process.cwd(); } catch {} // đã bị xóa từ trước
+  return () => { try { process.chdir(was); } catch { process.chdir('/'); } };
+}
+
 /** Đường dẫn tương đối với `root`, luôn dùng dấu `/` như `listFiles`: giao diện và Thành quả lấy nó làm khóa. @param {string} root @param {string} abs */
 export const relative = (root, abs) => path.relative(root, abs).split(path.sep).join('/');
 

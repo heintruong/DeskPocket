@@ -4,13 +4,13 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { WIN, oddName } from './paths.js';
+import { WIN, oddName, standing } from './paths.js';
 
 /** @typedef {{mode: string, oid: string}|null} Side một file như git thấy; null là không có */
-/** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ */
-/** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, sum: string|null, x?: boolean}[], dirs: [string, number][], made: string[], tag?: any, n?: number, keep?: string[], kept?: string}} Note
- * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `sum`: mã băm của file mới, `x`: nó chạy được · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
- * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi · `keep`: file cũ có phần chưa commit, xong thì dời sang `kept` chứ không xóa */
+/** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean, was?: string}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ · `was`: mã băm của file cũ lúc so với git */
+/** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, was?: string, sum: string|null, x?: boolean}[], dirs: [string, number][], made: string[], tag?: any, n?: number, keep?: string[], kept?: string}} Note
+ * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `was`: mã băm của file cũ · `sum`: của file mới, `x`: nó chạy được · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
+ * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi · `keep`: file cũ phải giữ lại, xong thì dời sang `kept` chứ không xóa */
 
 const same = (/** @type {Side} */ x, /** @type {Side} */ y) => x === y || !!x && !!y && x.mode === y.mode && x.oid === y.oid;
 /**
@@ -92,9 +92,24 @@ export function* sum(f) {
   const st = stat(f), h = crypto.createHash('sha256');
   if (st?.isSymbolicLink()) return h.update('link ' + fs.readlinkSync(f)).digest('hex');
   if (!st?.isFile()) return '';
-  const fd = fs.openSync(f, 'r'), b = Buffer.alloc(1 << 20);
-  try { for (let n; (n = fs.readSync(fd, b)); yield) h.update(b.subarray(0, n)); } finally { fs.closeSync(fd); }
+  yield* pieces(f, (b) => h.update(b));
   return h.digest('hex');
+}
+/** Đọc `f` từng MB. @param {string} f @param {(b: Buffer) => void} each @returns {Generator<void, void>} */
+function* pieces(f, each) { const fd = fs.openSync(f, 'r'), b = Buffer.alloc(1 << 20); try { for (let n; (n = fs.readSync(fd, b)); yield) each(b.subarray(0, n)); } finally { fs.closeSync(fd); } }
+const GIT_OWN = /\r|(?<=\$Id): [0-9a-f]{40,64} (?=\$)/g, TAIL = 80; // `TAIL`: dài hơn một `$Id: … $` bị cắt đôi ở cuối quãng đọc
+/** Như `sum` nhưng bỏ qua những gì chính git đổi khi dựng lại file: kiểu xuống dòng, mã nó điền vào `$Id$`, thứ tự byte của UTF-16 (có BOM). Không phải file thường thì rỗng. @param {string} f @returns {Generator<void, string>} */
+export function* gist(f) {
+  if (!stat(f)?.isFile()) return '';
+  const h = crypto.createHash('sha256');
+  let rest = '', bom = -1;
+  yield* pieces(f, (b) => {
+    if (bom < 0) bom = b.length > 1 ? b.readUInt16BE() : 0;
+    if (bom === 0xfeff) b.subarray(0, b.length & ~1).swap16();
+    const as = bom === 0xfeff || bom === 0xfffe ? 'utf16le' : 'latin1', s = (rest + b.toString(as)).replace(GIT_OWN, '');
+    rest = s.slice(-TAIL); h.update(s.slice(0, -TAIL), 'utf16le');
+  });
+  return h.update(rest, 'utf16le').digest('hex');
 }
 /** Chạy hết `g`, cứ 20 mili giây lại nhường cho việc khác của daemon. @template T @param {Generator<void, T>} g @returns {Promise<T>} */
 export async function gently(g) { for (let since = Date.now(); ;) { const r = g.next(); if (r.done) return r.value; if (Date.now() - since > 20) { await new Promise((ok) => setImmediate(ok)); since = Date.now(); } } }
@@ -106,7 +121,7 @@ const heldAt = (/** @type {{bag: string}} */ n, /** @type {string} */ at) => pat
 const runs = (/** @type {fs.BigIntStats|undefined} */ st) => !WIN && !!st?.isFile() && !!(Number(st.mode) & 0o100);
 /** Mọi file của lần tráo ghi ở `n` đã đúng chỗ, đúng nội dung, đúng quyền chạy: daemon chết ngay trước khi kịp ghi là đã xong. @param {Note} n */
 export function whole(n) {
-  const was = process.cwd(), at = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
+  const back = standing(), at = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
   try {
     return n.jobs.every((j) => {
       const st = at(j.at);
@@ -114,9 +129,24 @@ export function whole(n) {
       const g = sum(enter(n.root, j.at)); let r; while (!(r = g.next()).done);
       return r.value === j.sum && (j.x === undefined || runs(st) === j.x);
     });
-  } catch { return false; } finally { if (!WIN) process.chdir(was); }
+  } catch { return false; } finally { back(); }
 }
 
+/**
+ * Xem lại file cũ của lần tráo đã đặt đủ: cái nào không còn đúng byte lúc so với git thì thêm vào `keep`. Một chương trình đang giữ nó mở vẫn ghi vào được sau khi nó bị dời đi. So mã băm chứ không so cỡ và giờ sửa:
+ * ghi qua `mmap`, hay ghi cùng cỡ rồi đặt lại giờ, thì hai thứ đó như cũ. Trả true khi có thêm. @param {Note} n @returns {Generator<void, boolean>}
+ */
+export function* late(n) {
+  const keep = new Set(n.keep), had = keep.size;
+  for (const j of n.jobs) {
+    if (!j.was || keep.has(j.at)) continue; // không có `was`: sổ của bản DeskPocket cũ
+    const f = heldAt(n, j.at);
+    let now = ''; try { if (!stat(f)) continue; now = yield* sum(f); } catch {} // không đọc được thì cũng giữ
+    if (now !== j.was) keep.add(j.at);
+  }
+  n.keep = [...keep];
+  return keep.size > had;
+}
 /** Dời các file `keep` của lần tráo đã xong từ `bag` sang `kept`, chạy lại mấy lần cũng được. Dừng sau mỗi file để người gọi nhường được. @param {Note} n @returns {Generator<void, void>} */
 export function* stow({ bag, keep = [], kept = '' }) {
   for (const at of keep) {
@@ -138,7 +168,7 @@ export function* stow({ bag, keep = [], kept = '' }) {
  * Trả false khi còn file cũ chưa về được chỗ (chỗ đó nay có file khác). @param {Note} n @param {Set<string>} [placed] vừa đặt những file nào, khi biết chắc
  */
 export function mend(n, placed) {
-  const was = process.cwd(), has = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
+  const back = standing(), has = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
   let ok = true;
   const each = (/** @type {Note['jobs']} */ l, /** @type {(j: Note['jobs'][0]) => void} */ f) => { for (const j of l) try { f(j); } catch (e) { ok = false; console.error('Chưa trả lại được', j.at, e); } };
   try {
@@ -156,7 +186,7 @@ export function mend(n, placed) {
       if (stat(f)) throw new Error('Đã có file khác ở đó');
       fs.renameSync(heldAt(n, j.at), f);
     });
-  } finally { if (!WIN) process.chdir(was); }
+  } finally { back(); }
   return ok;
 }
 
@@ -166,20 +196,20 @@ export function mend(n, placed) {
  * @param {{root: string, own: string, stage: string, jobs: Job[], bag: string, log: (n: Note) => void}} o `root`: đường dẫn thật · `bag`: cùng ổ với `root`
  */
 export async function swap({ root, own, stage, jobs, bag, log }) {
-  const was = process.cwd(), has = (/** @type {string} */ rel) => stat(path.join(root, rel)), placed = /** @type {Set<string>} */ (new Set()), dirs = /** @type {Map<string, number>} */ (new Map()), made = /** @type {Set<string>} */ (new Set()), wipe = /** @type {Map<string, string[]>} */ (new Map());
+  const back = standing(), has = (/** @type {string} */ rel) => stat(path.join(root, rel)), placed = /** @type {Set<string>} */ (new Set()), dirs = /** @type {Map<string, number>} */ (new Map()), made = /** @type {Set<string>} */ (new Set()), wipe = /** @type {Map<string, string[]>} */ (new Map());
   const keepDir = (/** @type {string} */ d) => { const st = has(d); if (st?.isDirectory()) dirs.set(d, Number(st.mode) & 0o777); };
   /** `d` và mọi thư mục bên trong, trong trước. @param {string} d @returns {string[]} */
   const inside = (d) => { keepDir(d); return [...fs.readdirSync(path.join(root, d)).map((n) => join(d, n)).filter((x) => has(x)?.isDirectory()).flatMap(inside), d]; };
   /** @type {Note} */ const n = { root, own, bag, jobs: [], dirs: [], made: [] };
   let now = '', since = Date.now(), begun = false;
-  const breathe = async () => { if (Date.now() - since < 20) return; if (!WIN) process.chdir(was); await new Promise((r) => setImmediate(r)); since = Date.now(); };
+  const breathe = async () => { if (Date.now() - since < 20) return; back(); await new Promise((r) => setImmediate(r)); since = Date.now(); };
   try {
     for (const j of jobs) {
       now = j.at;
       let hash = null;
       if (j.put) for (const g = sum(path.join(stage, j.p)); hash === null; await breathe()) { const r = g.next(); if (r.done) hash = r.value; }
       if (hash === '') throw new Error('Git không dựng file này');
-      n.jobs.push({ at: j.at, old: !!j.st, sum: hash, ...(j.put && { x: runs(j.keep && j.st?.isFile() ? j.st : stat(path.join(stage, j.p))) }) });
+      n.jobs.push({ at: j.at, old: !!j.st, was: j.was, sum: hash, ...(j.put && { x: runs(j.keep && j.st?.isFile() ? j.st : stat(path.join(stage, j.p))) }) });
       if (!j.put) above(j.at).forEach(keepDir);
       else { above(j.at).forEach((d) => { if (!has(d)?.isDirectory()) made.add(d); }); if (has(j.at)?.isDirectory()) wipe.set(j.at, inside(j.at)); }
       await breathe();
@@ -193,6 +223,7 @@ export async function swap({ root, own, stage, jobs, bag, log }) {
       fs.renameSync(enter(root, j.at), held);
       const st = stat(held); // xem sau khi dời: không còn khe nào giữa lần xem và lần thay
       if (changed(st, j.st)) throw new Error('File vừa đổi');
+      if (j.was !== undefined) for (const g = sum(held); ; await breathe()) { const r = g.next(); if (!r.done) continue; if (r.value !== j.was) throw new Error('File vừa đổi'); break; } // ghi qua `mmap`, hay ghi cùng cỡ rồi đặt lại giờ sửa: inode, cỡ, giờ đều như cũ
       if (!j.put) for (const d of above(j.at).reverse()) try { fs.rmdirSync(enter(root, d)); } catch { break; } // thư mục rỗng thì git cũng xóa
       await breathe();
     }
@@ -210,9 +241,9 @@ export async function swap({ root, own, stage, jobs, bag, log }) {
       await breathe();
     }
   } catch (err) {
-    if (!WIN) process.chdir(was);
+    back();
     throw new NoSwap(now, err, begun && !mend(n, placed) ? path.join(bag, 'old') : null);
-  } finally { if (!WIN) process.chdir(was); }
+  } finally { back(); }
 }
 /** Đặt `from` vào `f` một lần là đủ cả file: daemon chết lúc đang chép thì chỉ dở ở `tmp`. @param {string} from @param {string} f @param {string} tmp cùng ổ với `f` */
 function place(from, f, tmp) {

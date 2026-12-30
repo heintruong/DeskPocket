@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { query } from '../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
+import { denyOf } from '../deny.js';
 import { optionsFor } from '../sessions.js';
 import { api } from './fixtures/fake-api.mjs';
 import { HEADS } from './fixtures/heads.mjs';
@@ -24,10 +25,10 @@ const envFor = (w, o, url) => ({ ...envOf(w.home, J(w.root, 'tmp')), ...Object.f
 const at = (o, ...p) => J(o.projectConfigRoot, '.claude/skills', ...p);
 /** Đối chứng: skill dự án là symlink thẳng tới bản gốc, như trước V10. */
 const raw = w => o => { const root = J(w.root, 'cfg-cu'), d = J(root, '.claude/skills'); if (!fs.existsSync(d)) { fs.mkdirSync(d, { recursive: true }); for (const [src, l] of [[w.S(), 'd'], [w.U(), 'r']]) if (fs.existsSync(src)) for (const n of fs.readdirSync(src)) fs.symlinkSync(J(src, n), J(d, n), 'junction'); } return { ...o, projectConfigRoot: root }; };
-/** Một lượt; thẻ nào hiện cũng bị từ chối, trừ Skill. `calls`: mảng, hoặc hàm nhận options để biết chỗ dựng. */
-async function run(w, { prompt = 'hi', calls = [], mode = 'ask', change = o => o, free = () => mode === 'bypass' }) {
+/** Một lượt; thẻ nào hiện cũng bị từ chối, trừ Skill, hoặc khi có `yes`. `calls`: mảng, hoặc hàm nhận options để biết chỗ dựng. */
+async function run(w, { prompt = 'hi', calls = [], mode = 'ask', change = o => o, free = () => mode === 'bypass', yes = false, deny }) {
   const asks = [], out = [], reqs = []; let init;
-  const o = change(optionsFor({ free, cwd: w.work, folder: true, user: w.user, canUseTool: async (name, input) => { if (name === 'Skill') return { behavior: 'allow', updatedInput: input }; asks.push(name); return { behavior: 'deny', message: 'không' }; } }, { model: 'haiku', effort: 'low', mode }));
+  const o = change(optionsFor({ free, deny, cwd: w.work, folder: true, user: w.user, canUseTool: async (name, input) => { if (yes) asks.push(name); if (yes || name === 'Skill') return { behavior: 'allow', updatedInput: input }; asks.push(name); return { behavior: 'deny', message: 'không' }; } }, { model: 'haiku', effort: 'low', mode }));
   const keep = c => j => { reqs.push(JSON.stringify(j)); return typeof c === 'function' ? c(j) : c; }, model = await api([...(typeof calls === 'function' ? calls(o) : calls).map(keep), keep(null)]);
   try {
     for await (const m of query({ prompt, options: { ...o, env: envFor(w, o, model.url) } })) {
@@ -92,11 +93,13 @@ test('skill có `paths`: chỉ hiện khi Claude đụng một file khớp, như
 
 test('tìm trong thư mục dựng của skill thấy đủ file như ở dự án; lệnh `find` thì được nhắc chỗ thật; luật cấm của dự án vẫn chặn', { timeout: 120_000 }, async t => {
   const w = world(t); put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); for (const f of ['ref/phu.md', 'ref/sau/nua.md', 'goc.md']) put(w.S('a', f), 'KIM'); put(w.S('a/cam.md'), 'CAM-KIM');
-  const calls = o => [['Glob', { path: at(o, 'a'), pattern: '**/*.md' }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/**/*.md' }], ['Grep', { path: at(o, 'a'), pattern: 'KIM' }], ['Read', { file_path: at(o, 'a/cam.md') }], [SH, { command: WIN ? `Get-ChildItem -Recurse '${at(o, 'a')}'` : `find ${at(o, 'a')} -name '*.md'` }]];
+  put(J(w.work, 'docs/chung/x9.md'), 'KIM'); fs.symlinkSync(J(w.work, 'docs/chung'), w.S('a/noi'), 'junction');
+  const calls = o => [['Glob', { path: at(o, 'a'), pattern: '**/*.md' }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/**/*.md' }], ['Grep', { path: at(o, 'a'), pattern: 'KIM' }], ['Read', { file_path: at(o, 'a/cam.md') }], [SH, { command: WIN ? `Get-ChildItem -Recurse '${at(o, 'a')}'` : `find ${at(o, 'a')} -name '*.md'` }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/noi/**/*.md' }]];
   const old = await run(w, { calls, free: () => true, change: o => { delete o.hooks; return o; } }); assert.ok(!old.out[0].text.includes('phu.md'), 'đối chứng: không đổi đường dẫn thì Glob thiếu file: ' + old.out[0].text);
   for (const [s, change] of Object.entries(STATES)) {
     const deny = ['Read(.claude/skills/a/cam.md)'], r = await run(w, { calls, free: () => true, change: o => { o = change(o); for (const k of ['settings', 'managedSettings']) if (o[k]) o[k].permissions = { deny: [...o[k].permissions.deny, k === 'settings' ? `Read(/${w.S('a/cam.md').replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase()).replaceAll('\\', '/')})` : deny[0]] }; return o; } });
     for (const i of [0, 1, 2]) for (const f of ['phu.md', 'nua.md', 'goc.md']) assert.ok(r.out[i].text.includes(f), `${s} ${i} ${f}: ${r.out[i].text}`);
+    assert.ok(r.out[5].text.includes('x9.md'), s + ': mẫu đi qua thư mục con là symlink: ' + r.out[5].text);
     assert.ok(!r.out[3].ok && !r.out[3].text.includes('CAM-KIM'), s + r.out[3].text); assert.ok(r.reqs.at(-1).includes('Search the real folder instead'), s + ': lời nhắc tới được Claude'); assert.deepEqual(r.asks, [], s);
   }
 });
@@ -108,5 +111,47 @@ test('sửa SKILL.md ở chỗ dựng thì bị từ chối kể cả ở "Bỏ 
     assert.deepEqual(r.out.map(x => x.ok), [true, false, true, true, true, true, true, true, true], s + r.out.map(x => x.text).join('\n')); assert.deepEqual(r.asks, []);
     assert.ok(r.out[1].text.includes(JSON.stringify(': ' + w.S('a/SKILL.md')).slice(1, -1)), r.out[1].text);
     assert.equal(fs.readFileSync(w.S('a/moi.md'), 'utf8'), 'x'); assert.equal(fs.readFileSync(w.S('a/goc.md'), 'utf8'), 'DA-SUA'); assert.equal(fs.readFileSync(w.S('a/ref/phu.md'), 'utf8'), 'DA-SUA'); assert.match(fs.readFileSync(w.S('a/SKILL.md'), 'utf8'), /allowed-tools: Write[\s\S]*KHAC$/);
+  }
+});
+
+test('luật cấm của dự án viết theo tên trong skill, mà tên đó đi qua symlink (thư mục con, file, nằm sâu hơn): đường dẫn dựng không lách được, ở cả ba chế độ quyền', { timeout: 170_000 }, async t => {
+  for (const mode of ['ask', 'edits', 'bypass']) for (const [s, change] of Object.entries(STATES)) {
+    const w = world(t), id = mode + ', ' + s; put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); fs.mkdirSync(w.S('a/ref'));
+    const link = (to, at) => { put(J(w.work, to, 't.md'), 'MOT-KIN'); fs.symlinkSync(J(w.work, to), w.S('a', at), 'junction'); };
+    for (const k of ['doc', 'ghi']) { fs.mkdirSync(w.S('a/ref', k)); link(`docs/${k}1`, `noi-${k}`); link(`docs/${k}2`, `ref/${k}/noi`); if (!WIN) { put(J(w.work, `docs/${k}3.md`), 'MOT-KIN'); fs.symlinkSync(J(w.work, `docs/${k}3.md`), w.S('a/ref', k, 'lk.md')); } }
+    const of = k => [`noi-${k}/t.md`, `ref/${k}/noi/t.md`, ...(WIN ? [] : [`ref/${k}/lk.md`])]; // Windows: symlink file cần quyền quản trị, junction thì không
+    put(J(w.work, '.claude/settings.json'), { permissions: { deny: [...of('doc').map(f => `Read(.claude/skills/a/${f})`), 'Edit(.claude/skills/a/noi-ghi/**)', 'Edit(.claude/skills/a/ref/ghi/**)'] } });
+    const calls = o => [...of('doc').map(f => ['Read', { file_path: at(o, 'a', f) }]), ...of('ghi').flatMap(f => [['Read', { file_path: at(o, 'a', f) }], ['Read', { file_path: w.S('a', f) }], ['Edit', { file_path: at(o, 'a', f), old_string: 'MOT', new_string: 'HAI' }]])];
+    const r = await run(w, { calls, mode, change, yes: true, deny: denyOf(w.work), free: tool => mode === 'bypass' || tool === 'Read' }), n = of('doc').length;
+    assert.deepEqual(r.out.map(x => x.ok), [...Array(n).fill(false), ...Array(n).fill([true, true, false]).flat()], id + JSON.stringify(r.out));
+    assert.ok(r.out.slice(0, n).every(x => !x.text.includes('KIN')), id); for (const f of of('ghi')) assert.equal(fs.readFileSync(w.S('a', f), 'utf8'), 'MOT-KIN', id + f);
+  }
+});
+
+test('`Read` rồi `Edit`, `Write` đè file phụ của skill qua đường dẫn dựng: sửa đúng file của dự án ở cả ba chế độ quyền, và luật cấm vẫn chặn', { timeout: 170_000 }, async t => {
+  for (const mode of ['ask', 'edits', 'bypass']) for (const [s, change] of Object.entries(STATES)) {
+    const w = world(t), id = mode + ', ' + s; put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); for (const f of ['ref/phu.md', 'ref/de.md', 'ref/cam.md', 'ref/ghi.md', 'goc.md']) put(w.S('a', f), 'MOT');
+    put(J(w.work, '.claude/settings.json'), { permissions: { deny: ['Read(.claude/skills/a/ref/cam.md)', 'Edit(.claude/skills/a/ref/ghi.md)'] } });
+    const calls = o => { const p = (...x) => at(o, 'a', ...x), edit = (file_path, old_string, new_string) => ['Edit', { file_path, old_string, new_string }], read = f => ['Read', { file_path: p(f) }]; return [
+      read('ref/phu.md'), edit(p('ref/phu.md'), 'MOT', 'HAI'), edit(p('ref/phu.md'), 'HAI', 'BA'), read('ref/de.md'), ['Write', { file_path: p('ref/de.md'), content: 'DE' }], ['Write', { file_path: p('ref/moi.md'), content: 'MOI' }], ['Write', { file_path: p('moi.md'), content: 'MOI' }],
+      read('goc.md'), edit(w.S('a/goc.md'), 'MOT', 'HAI'), read('ref/cam.md'), read('ref/ghi.md'), edit(p('ref/ghi.md'), 'MOT', 'HAI')]; };
+    const r = await run(w, { calls, mode, change, yes: true, deny: denyOf(w.work), free: tool => mode === 'bypass' || tool === 'Read' });
+    assert.deepEqual(r.out.map(x => x.ok), [...Array(9).fill(true), false, true, false], id + JSON.stringify(r.out.filter(x => !x.ok)));
+    assert.deepEqual(['ref/phu.md', 'ref/de.md', 'ref/moi.md', 'moi.md', 'goc.md', 'ref/ghi.md'].map(f => fs.readFileSync(w.S('a', f), 'utf8')), ['BA', 'DE', 'MOI', 'MOI', 'HAI', 'MOT'], id);
+    assert.ok(!r.out[9].text.includes('MOT'), id); assert.deepEqual(r.asks, mode === 'bypass' ? [] : ['Edit', 'Edit', 'Write', 'Write', 'Write', 'Edit'], id);
+    assert.ok(r.reqs.at(-1).includes(JSON.stringify(`This file is really ${w.S('a/goc.md')}.`).slice(1, -1)), id + ': lời nhắc chỗ thật tới được Claude');
+  }
+});
+
+test('mô tả có `---`, hay có nửa ký tự (surrogate lẻ): skill ẩn với Claude vẫn ẩn, công cụ skill tự cấm vẫn bị cấm, ở skill dự án và skill riêng', { timeout: 120_000 }, async t => {
+  for (const [s, change] of Object.entries(STATES)) for (const odd of ['---', '\\ud800']) {
+    const w = world(t), f = J(w.work, 'a'); for (const [to, n] of [[w.S, 'd'], [w.U, 'r']]) {
+      put(to(n + 'an/SKILL.md'), `---\ndescription: "Mota${n}an ${odd} cẩn thận"\ndisable-model-invocation: true\n---\nTHAN`); put(to(n + 'hien/SKILL.md'), `---\ndescription: "Mota${n}hien ${odd} xem"\n---\nTHAN`);
+      put(to(n + 'cam/SKILL.md'), `---\ndescription: "Xem ${odd} chỉ đọc"\ndisallowed-tools: Write\n---\nTHAN`);
+    }
+    for (const n of ['d', 'r']) {
+      const r = await run(w, { prompt: `/${n}cam`, mode: 'bypass', change, calls: [['Write', { file_path: f, content: 'x' }]] }); assert.ok(!r.out[0].ok && !fs.existsSync(f), s + n + odd);
+      assert.ok(r.reqs[0].includes(`Mota${n}hien ${odd === '---' ? odd : '\ufffd'} xem`), s + n + odd + ': đối chứng, mô tả còn nguyên chữ'); assert.ok(!r.reqs[0].includes(n + 'an:') && !r.reqs[0].includes(`Mota${n}an`), s + n + odd);
+    }
   }
 });

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { it } from 'node:test';
+import zlib from 'node:zlib';
 import { createApart } from '../apart.js';
 import { NoSwap, goodPath, looker, merge, swap } from '../bring.js';
 import { BOX, between, commit, git, put, set, tmp, trap } from './fixtures/repos.mjs';
@@ -511,7 +513,7 @@ it('B43 (P1): mỗi lần thay hay xóa file có phần chưa commit thì bản 
   // lần hai: thứ DeskPocket đặt lần trước mà chưa commit cũng được giữ, kể cả khi bị xóa
   if (!WIN) fs.chmodSync(path.join(s.repo, 'd/moi'), 0o755); rm(s.own, 'd/moi'); const two = await s.bring(); if (WIN) assert.equal(two.old.n, 1); else assert.equal(two.code ?? two.old.n, 'apart-clash');
   if (!WIN) { fs.chmodSync(path.join(s.repo, 'd/moi'), 0o644); assert.equal((await s.bring()).old.n, 1); } assert.deepEqual(kept(s).flat().filter(l => l.startsWith('d/')), [`d/moi ${mode()} 1\n`]);
-  commit(s.repo); put(s.own, 'c', 'c3\n'); assert.equal((await s.bring()).old, undefined, 'đã commit hết');
+  commit(s.repo); put(s.own, 'c', 'c3\n'); const all = await s.bring(); assert.equal(all.old.n, 1, 'đã commit hết, nhưng là commit mới: B61'); assert.equal(read(all.old.at, 'c'), 'c2\n');
   // nội dung còn ở commit cũ, nhưng nhánh đang đứng không có file đó
   for (const how of ['nhánh khác', 'reset']) {
     const t = await pair({ 'a.txt': 'a\n' }, { before: t => { commit(t.repo); put(t.repo, 'f', 'F\n'); } });
@@ -528,7 +530,7 @@ it('B44 (P1): hết chỗ giữ thì không đưa; không cất được thì b�
   for (const shelves of [{ times: 1, size: 1e9 }, { times: 9, size: 3 }]) {
     const s = await pair({ 'a.txt': 'a\n' }, { opts: { shelves } }), at = path.join(s.root, '.cu-' + path.basename(s.own)); put(s.own, 'n', '1\n'); assert.equal((await s.bring()).n, 1);
     put(s.own, 'n', '2\n'); assert.equal((await s.bring()).old.n, 1); put(s.own, 'n', '3\n'); await stays(s, 'apart-full', [at]);
-    commit(s.repo); assert.equal((await s.bring()).n, 1, 'commit rồi thì không cần chỗ giữ');
+    commit(s.repo); await stays(s, 'apart-full', [at]); rm(s.root, path.basename(at)); assert.equal((await s.bring()).old.n, 1, 'commit không bớt được chỗ giữ, xóa bớt thì được');
   }
   const s = await pair(), at = path.join(s.root, '.cu-' + path.basename(s.own)); put(s.own, 'n', '1\n'); await s.bring(); put(s.own, 'n', '2\n'); fs.writeFileSync(at, 'chiếm chỗ');
   assert.equal((await s.bring()).code, 'apart-fail'); rm(s.root, path.basename(at)); assert.equal(read(s.repo, 'n'), '1\n');
@@ -591,7 +593,241 @@ it('B48: thư mục chính sạch thì không cất gì, kể cả khi git đổ
     const s = await pair({ 'a.txt': '$Id$\n' + lines(), ...more }, o); fresh(s); if (what.includes('máy')) t.diagnostic(`git của máy này: a.txt ${read(s.repo, 'a.txt').includes('\r\n') ? 'CRLF' : 'LF'}`); edit(s); await none(s);
   }
   const s = await pair({ 'a.txt': '1\n' }, { conf: [['core.autocrlf', 'true']] }); assert.equal(read(s.repo, 'a.txt'), '1\n'); // công cụ ghi LF rồi commit: `git status` sạch, git không viết lại file
-  put(s.own, 'a.txt', '2\r\n'); assert.equal((await s.bring()).old.n, 1); assert.equal(read(s.repo, 'a.txt'), '2\r\n'); commit(s.repo); put(s.own, 'a.txt', '3\r\n'); assert.equal((await s.bring()).old, undefined);
+  put(s.own, 'a.txt', '2\r\n'); assert.equal((await s.bring()).old.n, 1); assert.equal(read(s.repo, 'a.txt'), '2\r\n'); commit(s.repo); put(s.own, 'a.txt', '3\r\n'); assert.equal((await s.bring()).old.n, 1);
+});
+
+/** Cây `id` của repo với `lines` thay cho các mục cùng tên, và chỗ của một object rời. Nội dung mới không ghi vào kho: chỉ cây nhắc tới nó. */
+const raw = (s, input, ...a) => execFileSync('git', ['-C', s.own, ...a], { input, encoding: 'utf8' }).trim(), loose = (s, id) => path.join(s.repo, '.git/objects', id.slice(0, 2), id.slice(2));
+const treeWith = (s, id, name, text) => raw(s, [...git(s.own, 'ls-tree', id).split('\n').filter(l => !l.endsWith('\t' + name)), `100644 blob ${raw(s, text, 'hash-object', '--stdin')}\t${name}`].join('\n') + '\n', 'mktree', '--missing');
+/** Đặt nội dung của object `to` vào chỗ của `id`. */
+const forge = (s, id, to) => { fs.rmSync(loose(s, id), { force: true }); fs.mkdirSync(path.dirname(loose(s, id)), { recursive: true }); fs.writeFileSync(loose(s, id), fs.readFileSync(loose(s, to))); };
+
+it('B49 (V16): agent dựng lại `HEAD` trong kho cho có phần chưa commit của người dùng (`refs/replace`; đối chứng: commit-graph giả, ghi đè cây gốc, vốn đã không lọt): file đó vẫn không mất', async t => {
+  t.mock.method(console, 'error', () => {});
+  const sh = (s, input, ...a) => execFileSync('git', ['-C', s.own, ...a], { input, encoding: 'utf8' }).trim();
+  const objects = (s, ...p) => path.join(s.repo, '.git/objects', ...p), over = (f, b) => { fs.rmSync(f, { force: true }); fs.writeFileSync(f, b); };
+  const ways = {
+    replace: (s, head, tree) => git(s.own, 'replace', head, git(s.own, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit-tree', tree, '-m', 'x')),
+    'commit-graph': (s, head, tree) => {
+      const was = git(s.own, 'rev-parse', 'HEAD^{tree}'); git(s.own, 'commit-graph', 'write', '--reachable');
+      const f = objects(s, 'info/commit-graph'), b = fs.readFileSync(f), at = b.indexOf(Buffer.from(was, 'hex')); assert.ok(at > 0);
+      Buffer.from(tree, 'hex').copy(b, at); crypto.createHash('sha1').update(b.subarray(0, -20)).digest().copy(b, b.length - 20); over(f, b);
+    },
+    'ghi đè cây': (s, head, tree) => { const was = git(s.own, 'rev-parse', 'HEAD^{tree}'), at = x => objects(s, x.slice(0, 2), x.slice(2)); over(at(was), fs.readFileSync(at(tree))); },
+  };
+  for (const [name, forge] of Object.entries(ways)) for (const [f, was, edit] of [['moi.txt', 'chưa theo dõi\n', () => {}], ['a.txt', lines({ 2: 'U chưa commit' }), s => put(s.own, 'a.txt', lines({ 20: 'C' }))]]) {
+    const s = await pair({ 'a.txt': lines() }); put(s.repo, f, was); edit(s);
+    const oid = sh(s, was, 'hash-object', '--stdin'), head = git(s.own, 'rev-parse', 'HEAD'), rest = git(s.own, 'ls-tree', head).split('\n').filter(l => !l.endsWith('\t' + f)); // không ghi nội dung vào kho: chỉ cây nhắc tới nó
+    forge(s, head, sh(s, [...rest, `100644 blob ${oid}\t${f}`].join('\n') + '\n', 'mktree', '--missing'));
+    const r = await s.bring(), now = has(s.repo, f) && read(s.repo, f);
+    assert.ok(now === was || f === 'a.txt' && now.includes('U chưa commit') && read(r.old.at, f) === was, `${name}, ${f}: ${JSON.stringify([r, now])}`);
+  }
+});
+
+it('B55 (V16): ghi đè cây của một thư mục con: git không thấy sai mã băm, daemon tự băm lại thì thấy', async t => {
+  t.mock.method(console, 'error', () => {});
+  for (const [f, edit] of [['d/e/b.txt', 'd/e/b.txt'], ['d/e/moi.txt', 'd/e/c.txt']]) for (const at of ['HEAD:d/e', 'HEAD:d']) {
+    const s = await pair({ 'a.txt': 'a\n', 'd/e/b.txt': 'b\n', 'd/e/c.txt': 'c\n' }); put(s.repo, f, 'U chưa commit\n');
+    const was = git(s.own, 'rev-parse', at), e = treeWith(s, git(s.own, 'rev-parse', 'HEAD:d/e'), path.basename(f), 'U chưa commit\n');
+    forge(s, was, at === 'HEAD:d/e' ? e : raw(s, `040000 tree ${e}\te\n`, 'mktree'));
+    put(s.own, edit, 'C\n');
+    await stays(s, 'apart-mark', []); assert.equal(read(s.repo, f), 'U chưa commit\n');
+  }
+});
+
+it('B56 (V16): ghi đè cây con chỉ của `HEAD`, hay dời nhánh tới commit nhắc nội dung không có thật: vướng, hay bản cũ được cất', async t => {
+  t.mock.method(console, 'error', () => {});
+  const as = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'];
+  { // người dùng đã commit thêm sau khi tạo bản riêng, nên mốc và `HEAD` là hai cây khác nhau
+    const s = await pair({ 'd/b.txt': lines(), 'd/c.txt': 'c\n' }); put(s.repo, 'd/c.txt', 'c2\n'); git(s.repo, ...as, 'commit', '-qam', 'x');
+    const mine = lines({ 2: 'U chưa commit' }), was = git(s.repo, 'rev-parse', 'HEAD:d'); put(s.repo, 'd/b.txt', mine); put(s.own, 'd/b.txt', lines({ 20: 'C' }));
+    forge(s, was, treeWith(s, was, 'b.txt', mine));
+    const r = await s.bring(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'd/b.txt'), mine); assert.equal(read(s.repo, 'd/b.txt'), lines({ 2: 'U chưa commit', 20: 'C' }));
+  }
+  for (const has of ['không có', 'có mà sai nội dung']) { // `risky` đã có tên file; blob thiếu, hay là một object khác mang tên nó
+    const s = await pair(); put(s.repo, 'moi.txt', 'ghi chú\n'); put(s.own, 'moi.txt', 'ghi chú\n'); assert.equal((await s.bring()).n, 1); fs.rmSync(path.join(s.own, 'moi.txt'));
+    const id = raw(s, 'ghi chú\n', 'hash-object', '--stdin'), c = git(s.own, ...as, 'commit-tree', treeWith(s, 'HEAD', 'moi.txt', 'ghi chú\n'), '-p', 'HEAD', '-m', 'x');
+    git(s.own, 'update-ref', git(s.repo, 'symbolic-ref', 'HEAD'), c); fs.rmSync(loose(s, id), { force: true });
+    if (has !== 'không có') forge(s, id, git(s.own, 'rev-parse', 'HEAD:a.txt'));
+    await stays(s, 'apart-clash', ['moi.txt']);
+  }
+  { // commit thật, nội dung thật: không vướng, xóa theo, bản cũ được cất (B61)
+    const s = await pair(); put(s.repo, 'moi.txt', 'ghi chú\n'); put(s.own, 'moi.txt', 'ghi chú\n'); await s.bring(); fs.rmSync(path.join(s.own, 'moi.txt'));
+    git(s.repo, 'add', 'moi.txt'); git(s.repo, ...as, 'commit', '-qm', 'x'); const r = await s.bring(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'moi.txt'), 'ghi chú\n'); assert.ok(!has(s.repo, 'moi.txt'));
+  }
+});
+
+it('B56b (V16): cây lặp một tên thư mục cả nghìn lần ở mỗi tầng: không làm daemon đọc theo cấp số nhân', async t => {
+  t.mock.method(console, 'error', () => {});
+  const s = await pair({ 'a/a/a/a/b.txt': 'b\n' }); put(s.own, 'a/a/a/a/b.txt', 'C\n');
+  let id = git(s.own, 'rev-parse', 'HEAD:a/a/a/a'); for (let i = 0; i < 4; i++) id = raw(s, Buffer.concat(Array(1000).fill(Buffer.concat([Buffer.from('40000 a\0'), Buffer.from(id, 'hex')]))), 'hash-object', '-w', '-t', 'tree', '--literally', '--stdin');
+  git(s.own, 'update-ref', git(s.repo, 'symbolic-ref', 'HEAD'), git(s.own, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit-tree', id, '-m', 'x'));
+  const at = Date.now(); assert.equal((await s.bring()).n, 1); assert.ok(Date.now() - at < 20_000);
+});
+
+it('B57 (V16): file `.idx`, `multi-pack-index` giả chỉ một mã sang object khác, hay `alternates` có object giả: cũng như ghi đè object', async t => {
+  t.mock.method(console, 'error', () => {});
+  for (const midx of [false, true]) {
+    const s = await pair({ 'a.txt': 'a\n', 'd/b.txt': 'b\n' }); put(s.repo, 'd/b.txt', 'U chưa commit\n');
+    const was = git(s.own, 'rev-parse', 'HEAD:d'), to = treeWith(s, was, 'b.txt', 'U chưa commit\n'); put(s.own, 'd/b.txt', 'C\n');
+    git(s.repo, 'update-ref', 'refs/heads/giu', git(s.own, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit-tree', to, '-m', 'x')); // `repack` chỉ gói thứ có ref
+    const dir = path.join(s.repo, '.git/objects/pack'), ids = execFileSync('git', ['-C', s.repo, 'cat-file', '--batch-all-objects', '--batch-check=%(objectname)'], { encoding: 'utf8' }).split('\n').filter(x => x && x !== raw(s, 'U chưa commit\n', 'hash-object', '--stdin'));
+    raw(s, ids.join('\n') + '\n', 'pack-objects', '-q', path.join(dir, 'pack')); git(s.repo, 'prune-packed', '-q'); if (midx) git(s.repo, 'multi-pack-index', 'write');
+    const f = path.join(dir, midx ? 'multi-pack-index' : fs.readdirSync(dir).find(n => n.endsWith('.idx'))), b = fs.readFileSync(f), n = ids.length, row = x => [...ids].sort().indexOf(x);
+    // đổi chỗ trong gói của `was` thành của `to`: bảng offset 4 byte, hay của midx là 8 byte (số gói, offset)
+    const [at, wide] = midx ? [(() => { for (let i = 12; ; i += 12) if (b.toString('latin1', i, i + 4) === 'OOFF') return Number(b.readBigUInt64BE(i + 4)); })(), 8] : [8 + 1024 + n * 24, 4];
+    b.copy(b, at + row(was) * wide, at + row(to) * wide, at + row(to) * wide + wide);
+    crypto.createHash('sha1').update(b.subarray(0, -20)).digest().copy(b, b.length - 20); fs.chmodSync(f, 0o666); fs.rmSync(f); fs.writeFileSync(f, b);
+    assert.match(git(s.repo, 'ls-tree', '-r', 'HEAD'), new RegExp(raw(s, 'U chưa commit\n', 'hash-object', '--stdin')), 'git tin bản giả');
+    await stays(s, 'apart-mark', []);
+  }
+  if (WIN) return; // có `alternates` thì `vet` từ chối
+  const s = await pair({ 'd/b.txt': 'b\n' }), was = git(s.own, 'rev-parse', 'HEAD:d'), far = tmp(); put(s.repo, 'd/b.txt', 'U chưa commit\n'); put(s.own, 'd/b.txt', 'C\n');
+  const to = loose(s, treeWith(s, was, 'b.txt', 'U chưa commit\n')); fs.mkdirSync(path.join(far, was.slice(0, 2))); fs.copyFileSync(to, path.join(far, was.slice(0, 2), was.slice(2))); fs.rmSync(loose(s, was), { force: true });
+  put(s.repo, '.git/objects/info/alternates', far + '\n'); assert.match(git(s.repo, 'ls-tree', '-r', 'HEAD'), new RegExp(raw(s, 'U chưa commit\n', 'hash-object', '--stdin')), 'git tin bản giả');
+  await stays(s, 'apart-mark', []);
+});
+
+it('B58 (V20): chương trình đang giữ file mở ghi tiếp giữa lúc tráo, sau lần băm lại: phần đó được cất, kể cả khi cỡ và giờ sửa vẫn như cũ', posix, async t => {
+  for (const same of [false, true]) {
+    const s = await pair({ 'a.txt': 'aaaa\n', b: 'b' }); put(s.own, 'a.txt', 'mới\n'); put(s.own, 'b', 'b2');
+    const f = path.join(s.repo, 'a.txt'); fs.utimesSync(f, 1e9, 1e9);
+    const fd = fs.openSync(f, 'r+'), real = fs.linkSync; let done = false;
+    const m = t.mock.method(fs, 'linkSync', (...x) => { if (!done) { done = true; fs.writeSync(fd, 'UUUU', 0); if (same) fs.futimesSync(fd, 1e9, 1e9); } return real(...x); });
+    const r = await s.bring(); m.mock.restore(); fs.closeSync(fd);
+    assert.ok(done); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), 'UUUU\n'); assert.equal(read(s.repo, 'a.txt'), 'mới\n'); clean(s);
+  }
+});
+
+it('B59 (V20): daemon chết khi đã đặt đủ file, file cũ còn bị ghi thêm lúc daemon tắt: mở lại thì cất nó và nói ra', async () => {
+  for (const at of ['xong', 'mốc']) {
+    const s = await pair({ 'a.txt': 'log 1\n', b: 'b' }); put(s.own, 'a.txt', 'mới\n'); put(s.own, 'b', 'b2'); const bag = cut(s, -1);
+    if (at === 'mốc') fs.writeFileSync(path.join(bag, 'xong'), '');
+    fs.appendFileSync(path.join(bag, 'old', 'a.txt'), 'ghi lúc daemon tắt\n'); s.apart.mend();
+    const l = await s.apart.left(s.own); assert.deepEqual([l.done, l.old?.n], [2, 1], JSON.stringify(l)); assert.equal(read(l.old.at, 'a.txt'), 'log 1\nghi lúc daemon tắt\n'); assert.equal(read(s.repo, 'a.txt'), 'mới\n'); clean(s);
+  }
+});
+
+it('B60 (V20): nội dung ở `HEAD` bị ghi đè sau khi daemon đã băm, ngay trước lúc git dựng lại: phần git lược đi vẫn được thấy', posix, async () => {
+  for (const box of new Set(['', BOX])) for (const [attr, head, mine, code] of [['a.txt ident\n', '$Id$\nx\n', '$Id: ghi chú của tôi $\nx\n', 'apart-lossy'], ['a.txt text\n', 'a\nb\n', 'a\r\nb\r\n']]) {
+    const bin = tmp(), go = path.join(bin, 'go'), real = box || execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" checkout-index "*) [ -f '${go}' ] && . '${go}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const s = await pair({ '.gitattributes': attr, 'a.txt': head }, { opts: box ? { box: path.join(bin, 'git') } : { box, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } } });
+    put(s.repo, 'a.txt', mine); put(s.own, 'a.txt', 'của agent\n'); const id = git(s.repo, 'rev-parse', 'HEAD:a.txt'), at = path.join(s.repo, '.git/objects', id.slice(0, 2), id.slice(2)), fake = path.join(bin, 'fake');
+    fs.writeFileSync(fake, zlib.deflateSync(Buffer.from(`blob ${Buffer.byteLength(mine)}\0${mine}`))); fs.writeFileSync(go, `rm -f '${at}'; cp '${fake}' '${at}'\n`);
+    const r = await s.bring(); assert.equal(git(s.repo, 'cat-file', '-p', id), mine.trim(), 'git tin bản giả'); assert.equal(r.code, code, JSON.stringify(r));
+    if (code) assert.equal(read(s.repo, 'a.txt'), mine); else assert.equal(read(r.old.at, 'a.txt'), mine); clean(s);
+  }
+});
+
+it('B63: đĩa đầy, hay chỗ tạm bị xóa, đúng lúc daemon ghi nội dung đọc từ git ra file: từ chối, thư mục chính như cũ, daemon không thoát', async t => {
+  t.mock.method(console, 'error', () => {});
+  const open = fs.openSync, write = fs.writeSync, at = p => String(p).includes(path.sep + 'bytes' + path.sep), oops = code => { throw Object.assign(new Error(code), { code }); };
+  for (const how of ['ghi', 'mở']) {
+    const s = await pair({ 'a.txt': lines(), b: 'b\n' }), mine = new Set(); put(s.own, 'a.txt', lines({ 5: 'C' })); rm(s.own, 'b'); let hit = 0;
+    const o = t.mock.method(fs, 'openSync', (p, ...x) => { if (how === 'mở' && at(p)) { hit++; oops('ENOENT'); } const fd = open(p, ...x); if (at(p)) mine.add(fd); return fd; });
+    const w = t.mock.method(fs, 'writeSync', (fd, ...x) => { if (mine.has(fd)) { hit++; oops('ENOSPC'); } return write(fd, ...x); });
+    try { await stays(s, 'apart-fail', []); } finally { o.mock.restore(); w.mock.restore(); }
+    assert.equal(hit, 1, how); assert.equal((await s.bring()).n, 2, 'hết sự cố thì đưa được');
+  }
+  // file ghi thiếu mà không báo lỗi: `hash-object` ra mã khác. Không phải repo mất gì, nên không nói là mất mốc
+  const s = await pair({ 'a.txt': lines() }); put(s.own, 'a.txt', 'b\n'); const m = t.mock.method(fs, 'openSync', (p, ...x) => { const fd = open(p, ...x); return at(p) ? (fs.closeSync(fd), open(p + '.khac', ...x)) : fd; });
+  try { await stays(s, 'apart-fail', []); } finally { m.mock.restore(); }
+});
+
+/** Lệnh của agent, từ bản riêng: commit thật `text` ở `name` lên nhánh mà thư mục chính đang đứng. Trả cách gỡ: dời nhánh về, xóa object. */
+const smuggle = (s, name, text) => {
+  const head = git(s.repo, 'rev-parse', 'HEAD'), br = git(s.repo, 'symbolic-ref', 'HEAD'), id = raw(s, text, 'hash-object', '-w', '--stdin');
+  git(s.own, 'update-ref', br, git(s.own, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit-tree', treeWith(s, head, name, text), '-p', head, '-m', 'x'));
+  return () => { git(s.own, 'update-ref', br, head); fs.rmSync(loose(s, id), { force: true }); assert.throws(() => git(s.repo, 'cat-file', '-e', id)); };
+};
+it('B61 (V16): agent commit thật phần chưa commit của người dùng, đưa về, rồi gỡ commit đó: bản cũ được cất', async () => {
+  { // file chưa theo dõi: lần 1 bản riêng có y như vậy, lần 2 bản riêng xóa nó
+    const s = await pair(), t = 'ghi chú chưa commit\n'; put(s.repo, 'moi.txt', t); put(s.own, 'moi.txt', t); assert.equal((await s.bring()).n, 1); rm(s.own, 'moi.txt');
+    const undo = smuggle(s, 'moi.txt', t), r = await s.bring(); undo(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'moi.txt'), t); assert.ok(!has(s.repo, 'moi.txt')); clean(s);
+  }
+  { // commit có từ trước lần 1 và còn nguyên ở lần 2: `HEAD` lúc đưa về lần trước không làm mốc được
+    const s = await pair({ 'a.txt': lines(), b: 'b\n' }), mine = lines({ 2: 'U chưa commit' }); put(s.repo, 'a.txt', mine); put(s.own, 'a.txt', mine); put(s.own, 'b', 'b2\n');
+    const undo = smuggle(s, 'a.txt', mine), one = await s.bring(); assert.equal(one.n, 2); put(s.own, 'a.txt', lines({ 20: 'C' })); const r = await s.bring(); undo();
+    assert.equal(read(s.repo, 'a.txt'), lines({ 20: 'C' })); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), mine); clean(s);
+  }
+});
+
+it('B62: thư mục chính không còn ở commit lúc tạo bản riêng thì mọi file bị thay hay xóa đều được cất; còn ở đó thì không', async t => {
+  t.mock.method(console, 'error', () => {});
+  const as = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'], files = { a: 'a\n', b: 'b\n', c: 'c\n' }, before = s => { commit(s.repo); put(s.repo, 'cu', '1\n'); };
+  const tag = s => path.join(s.root, '.moc-' + path.basename(s.own)), edit = (s, f) => { const t = JSON.parse(fs.readFileSync(tag(s))); f(t); fs.writeFileSync(tag(s), JSON.stringify(t)); };
+  const other = s => { put(s.repo, 'khac', 'x\n'); commit(s.repo); };
+  for (const [what, move, kept] of [
+    ['không đổi gì', () => {}, 0], ['nhánh khác, cùng commit', s => git(s.repo, 'checkout', '-qb', 'k'), 0], ['HEAD tách rời, cùng commit', s => git(s.repo, 'checkout', '-q', '--detach'), 0],
+    ['commit mới rồi lùi về đúng commit lúc tạo', s => { other(s); git(s.repo, 'reset', '-q', '--hard', 'HEAD~1'); }, 0],
+    ['commit mới, không đụng file nào ở đây', other, 2], ['commit rỗng', s => git(s.repo, ...as, 'commit', '-q', '--allow-empty', '-m', 'y'), 2], ['amend, cây như cũ', s => git(s.repo, ...as, 'commit', '-q', '--amend', '-m', 'lời khác'), 2],
+    ['lùi về commit cha', s => git(s.repo, 'reset', '-q', 'HEAD~1'), 2], ['HEAD tách rời ở commit khác', s => { git(s.repo, 'checkout', '-q', '--detach'); other(s); }, 2], ['nhánh chưa có commit nào', s => git(s.repo, 'checkout', '-q', '--orphan', 'k'), 2],
+    ['bản riêng tạo từ trước khi có mốc này', s => edit(s, t => { delete t.start; }), 2], ['mốc ghi sai', s => edit(s, t => { t.start = 'HEAD'; }), 'apart-mark'],
+  ]) {
+    const s = await pair(files, { before }); put(s.own, 'a', 'a2\n'); rm(s.own, 'b'); put(s.own, 'moi', '1\n'); move(s);
+    const r = await s.bring(); if (typeof kept === 'string') { assert.equal(r.code, kept, what); assert.equal(read(s.repo, 'a'), 'a\n'); continue; }
+    assert.equal(r.n, 3, what + JSON.stringify(r)); assert.equal(r.old?.n ?? 0, kept, what); if (kept) assert.deepEqual([read(r.old.at, 'a'), read(r.old.at, 'b')], ['a\n', 'b\n'], what); clean(s);
+  }
+  { // mốc đứng yên qua các lần đưa về; bản cũ trùng từng byte với bản cất lần trước vẫn được cất
+    const s = await pair(files); other(s); for (const text of ['a2\n', 'a3\n']) { put(s.repo, 'a', 'a\n'); put(s.own, 'a', 'a\n'); await s.bring(); put(s.own, 'a', text); const r = await s.bring(); assert.equal(read(r.old.at, 'a'), 'a\n', text); }
+  }
+  { // chết giữa chừng rồi mở lại: mốc còn
+    const s = await pair(files); put(s.own, 'a', 'a2\n'); put(s.own, 'b', 'b2\n'); cut(s, -1); s.apart.mend(); put(s.own, 'c', 'c2\n'); assert.equal((await s.bring()).old, undefined); other(s); put(s.own, 'c', 'c3\n'); assert.equal((await s.bring()).old.n, 1);
+  }
+  { // hết chỗ giữ
+    const s = await pair(files, { opts: { shelves: { times: 9, size: 3 } } }); other(s); put(s.own, 'a', 'a2\n'); rm(s.own, 'b'); await stays(s, 'apart-full', [path.join(s.root, '.cu-' + path.basename(s.own))]);
+  }
+});
+
+// Giữ cờ `core.commitGraph=false` của `git()`, cho mọi lệnh hỏi git về commit. Không chứng minh gì về phần daemon tự băm lại: phần đó là B55 tới B57
+it('B49b (V16): commit-graph giả nói `HEAD` là cây khác: số file chưa commit lúc tạo bản riêng vẫn đúng', async () => {
+  const s = await pair(), head = git(s.repo, 'rev-parse', 'HEAD'), was = git(s.repo, 'rev-parse', 'HEAD^{tree}'), to = raw(s, `100644 blob ${raw(s, 'khác\n', 'hash-object', '-w', '--stdin')}\ta.txt\n`, 'mktree');
+  git(s.repo, 'commit-graph', 'write', '--reachable');
+  const f = path.join(s.repo, '.git/objects/info/commit-graph'), b = fs.readFileSync(f), at = b.indexOf(Buffer.from(was, 'hex')); assert.ok(at > 0);
+  Buffer.from(to, 'hex').copy(b, at); crypto.createHash('sha1').update(b.subarray(0, -20)).digest().copy(b, b.length - 20); fs.chmodSync(f, 0o666); fs.rmSync(f); fs.writeFileSync(f, b);
+  assert.notEqual(git(s.repo, 'status', '--porcelain'), '', 'git tin commit-graph giả'); assert.equal(git(s.repo, 'rev-parse', 'HEAD'), head);
+  assert.equal((await s.apart.create(s.repo, 'việc hai')).dirty, 0);
+});
+
+it('B50 (V17): thư mục daemon đang đứng bị xóa: đưa về vẫn xong, hay hỏng thì vẫn trả lại hết', posix, async t => {
+  t.mock.method(console, 'error', () => {});
+  const here = process.cwd(), lost = async f => { const d = tmp(); process.chdir(d); process.cwd(); fs.rmdirSync(d); try { return await f(); } finally { process.chdir(here); } };
+  const s = await pair({ a: 'a', 'd/b': 'b' }); put(s.own, 'a', 'a2'); put(s.own, 'd/b', 'b2');
+  await lost(async () => { assert.equal((await s.bring()).n, 2); assert.equal(process.cwd(), '/'); }); assert.deepEqual(shot(s.repo), shot(s.own)); clean(s);
+  await lost(async () => {
+    const r = await meddled(t, 'linkSync', 2, root => put(root, 'd/b', 'của ai đó'));
+    assert.ok(r.err instanceof NoSwap, String(r.err)); assert.deepEqual([read(r.root, 'a'), read(r.root, 'd/b')], ['cũ a', 'của ai đó']); assert.equal(r.err.half, path.join(r.bag, 'old'));
+  });
+  const x = await pair({ a: 'a', b: 'b' }); put(x.own, 'a', 'a2'); put(x.own, 'b', 'b2'); const was = shot(x.repo); cut(x, 0); await lost(() => x.apart.mend()); assert.deepEqual(shot(x.repo), was, 'khép lần dở'); clean(x);
+});
+
+it('B51 (V20): chương trình khác ghi cùng cỡ rồi đặt lại giờ sửa, sau khi daemon đã so: phần đó còn', posix, async t => {
+  t.mock.method(console, 'error', () => {});
+  const s = await pair({ 'a.txt': lines(), b: 'b' }); put(s.own, 'a.txt', lines({ 20: 'C' })); put(s.own, 'b', 'b2');
+  const f = path.join(s.repo, 'a.txt'), real = fs.renameSync; let done = false; fs.utimesSync(f, 1e9, 1e9);
+  const m = t.mock.method(fs, 'renameSync', (x, y) => { if (!done && String(y).includes('.giu-')) { done = true; const d = fs.openSync(f, 'r+'); fs.writeSync(d, 'UU'); fs.closeSync(d); fs.utimesSync(f, 1e9, 1e9); } return real(x, y); });
+  const r = await s.bring(); m.mock.restore();
+  assert.ok(done); assert.ok(has(s.repo, 'a.txt') && read(s.repo, 'a.txt').startsWith('UU'), JSON.stringify(r)); assert.deepEqual([r.code, r.files], ['apart-write', ['a.txt']]); assert.equal(read(s.repo, 'b'), 'b'); clean(s);
+});
+
+it('B52 (V20): `.gitmodules` của người dùng là symlink chưa theo dõi, bản riêng thêm một file cùng tên: vướng, không thay lặng lẽ', posix, async () => {
+  const s = await pair(); fs.symlinkSync('../cua/toi', path.join(s.repo, '.gitmodules')); put(s.own, '.gitmodules', '# agent\n'); await stays(s, 'apart-clash', ['.gitmodules']);
+});
+
+it('B53 (V20): file lớn chỉ khác kiểu xuống dòng, file UTF-16 mà git dựng lại theo thứ tự byte khác: không từ chối oan, bản cũ được cất', async () => {
+  const big = ('x'.repeat(98) + '\n').repeat(180_000), s = await pair({ 'a.txt': big }, { conf: [['core.autocrlf', 'true']] }); assert.equal(git(s.repo, 'status', '--short'), '');
+  rm(s.own, 'a.txt'); let r = await s.bring(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), big);
+  const le = t => Buffer.concat([Buffer.from([255, 254]), Buffer.from(t, 'utf16le')]), u = await pair({ 'a.txt': le(lines()), '.gitattributes': '*.txt text working-tree-encoding=UTF-16\n' }); assert.equal(git(u.repo, 'status', '--short'), '');
+  put(u.own, 'a.txt', le(lines({ 5: 'C' }))); r = await u.bring(); assert.ok(!r.code, JSON.stringify(r)); if (r.old || process.platform === 'darwin') assert.ok(fs.readFileSync(path.join(r.old.at, 'a.txt')).equals(le(lines()))); // `iconv` của hệ khác dựng lại đúng thứ tự byte thì không cần cất
+  const v = await pair({ 'a.txt': big, '.gitattributes': '*.txt filter=strip\n' }, { opts: strip() }); put(v.repo, 'a.txt', big + 'OUT\n'); rm(v.own, 'a.txt'); await stays(v, 'apart-lossy', ['a.txt']); // file lớn mà khác hơn thế thì vẫn từ chối
+});
+
+it('B54 (V20): bộ lọc mức máy đọc lại chính file của người dùng (`%f`) lúc dựng: vẫn nhận ra phần nó lược đi', posix, async () => {
+  const o = strip(); fs.appendFileSync(path.join(o.env.HOME, '.gitconfig'), '\tsmudge = "cat; grep ^OUT %f || true"\n');
+  for (const edit of [s => put(s.own, 'd/a.txt', lines({ 5: 'C' })), s => rm(s.own, 'd/a.txt')]) {
+    const s = await pair({ 'd/a.txt': lines(), 'd/.gitattributes': '*.txt filter=strip\n' }, { opts: o }); put(s.repo, 'd/a.txt', lines() + 'OUT của tôi\n'); edit(s); await stays(s, 'apart-lossy', ['d/a.txt']);
+  }
 });
 
 it('B39 (N7): hai tên chỉ khác hoa thường: nói đúng chuyện đó', { skip: !blind && 'ổ đĩa phân biệt hoa thường' }, async () => {

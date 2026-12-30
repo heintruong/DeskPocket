@@ -37,6 +37,7 @@ export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hi
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
+  let refused = false; // tin từ chối đã tới trong chính lượt này: của lượt trước thì không giải thích được lỗi của lượt này
   /** @type {string|undefined} */ let assistantError;
   /** @type {string[]} */ let texts = [];
   let streamed = false; // lượt này đã có chữ chạy ra
@@ -154,7 +155,8 @@ export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hi
       onCompact(m, compact, more);
     } else if (assistantError === 'authentication_failed') {
       update({ status: 'error', busy: null, error: AUTH_ERROR });
-    } else if (assistantError === 'rate_limit' || (limits?.status === 'rejected' && (m.is_error || assistantError || compact === 'failed'))) { // bị từ chối mà Claude vẫn trả lời xong, không lỗi nào, thì là xong; nén hỏng lúc đang bị từ chối thì là chạm giới hạn
+    // Bị từ chối mà Claude vẫn trả lời xong, không lỗi nào, thì là xong. Nén hỏng thì xét cả lần từ chối của lượt trước: giới hạn không đổi thì Claude Code không báo lại, và tin lỗi của lệnh bị bỏ qua ở `onAssistant`
+    } else if (assistantError === 'rate_limit' || (refused && (m.is_error || assistantError)) || (compact === 'failed' && limits?.status === 'rejected' && !(limits.resetsAt * 1000 < Date.now()))) {
       update({ status: 'error', busy: null, error: rateMessage() });
     } else if (m.is_error) {
       update({ status: 'error', busy: null, error: cut(hide(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.')), 160) });
@@ -188,8 +190,9 @@ export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hi
         case 'user': if (!m.parent_tool_use_id) onUser(m); break;
         case 'rate_limit_event':
           limits = m.rate_limit_info;
+          refused = limits?.status === 'rejected';
           break;
-        case 'result': onResult(m, more); break;
+        case 'result': onResult(m, more); refused = false; break;
       }
     },
     /** Claude chuyển sang câu kế: chốt câu trả lời của lượt đang chạy rồi tính lại từ đầu. Danh sách việc đi theo, lượt cũ giữ bản của nó. */

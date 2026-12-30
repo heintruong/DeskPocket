@@ -33,7 +33,7 @@ export const errBox=(c,ro)=>{
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
 const noMcp=names=>`Chưa nối được máy chủ MCP: ${names.join(', ')}. Claude chưa dùng được công cụ ở đó, việc khác vẫn làm được. Chạy claude mcp list trong terminal để kiểm tra, sửa xong thì hỏi lại.`;
 const five=l=>l.slice(0,5).join(', ')+(l.length>5?` và ${l.length-5} skill khác`:'');
-const noSkills=names=>`Bỏ qua skill: ${five(names)}. Tác giả có đặt giới hạn cho chúng nhưng DeskPocket không đọc chắc được giới hạn đó. Việc khác vẫn làm được.`;
+const noSkills=names=>`Bỏ qua skill: ${five(names)}. Có thể vì tác giả đặt giới hạn mà DeskPocket không đọc chắc được, hoặc vì skill trỏ ra ngoài dự án, quá lớn hay không đọc được. Việc khác vẫn làm được.`;
 const lessSkills=l=>`Skill dùng được nhưng thiếu vài khai báo mà DeskPocket không nhận: ${five(l.map(x=>`${x.name} (${x.keys.slice(0,4).map(k=>k==='*'?'phần đầu viết kiểu lạ':k).join(', ')}${x.keys.length>4?'…':''})`))}. Phần hướng dẫn trong skill vẫn đủ, quyền thì vẫn theo chế độ của card.`;
 const SKIPPED={ // SKIP_CODES of src/wire.js
  'deny-unread':'Không đọc được .claude/settings.json của dự án nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
@@ -189,7 +189,7 @@ const NOBRING={ // BRING_CODES of src/wire.js; any other code: the last line
  'apart-wait':(n,home,a)=>`Chưa đưa về: có thể một DeskPocket khác đang đưa kết quả về ${home}. Chờ vài phút rồi bấm lại.${KEPT(a)}`,
  'apart-back':(n,home,a)=>`Lần đưa về ${home} trước bị ngắt giữa chừng, và DeskPocket đã trả các file ở đó về như trước lần đó.${KEPT(a)}`,
  'apart-twin':(n,home,a)=>`Chưa đưa về được: ${some(n)} chỉ khác nhau ở chữ hoa, chữ thường hoặc kiểu viết dấu, mà ổ đĩa chứa ${home} coi là một. Đổi tên một bên ở bản riêng rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
- 'apart-full':(n,home,a)=>`Chưa đưa về được: lần này thay hoặc xóa file có phần không nằm trong commit ở ${home}, mà chỗ giữ bản cũ đã đầy. Commit phần đó, hoặc xóa bớt trong ${some(n)}, rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
+ 'apart-full':(n,home,a)=>`Chưa đưa về được: lần này phải giữ lại bản cũ của file ở ${home}, mà chỗ giữ đã đầy. Xóa bớt trong ${some(n)} rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
  'apart-lossy':(n,home,a)=>`Chưa đưa về được: ${some(n)} ở ${home} có phần mà git lược đi (theo bộ lọc khai cho file này), nên thay file là mất phần đó, mà commit cũng không giữ được. Chép file ra chỗ khác, trả nó về đúng bản đã commit, rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
  'apart-other':(n,home,a)=>`Chưa đưa về được: ${home} không còn là repo mà bản riêng này tách ra.${KEPT(a)}`,
  'apart-mark':(n,home,a)=>`Chưa đưa về được: repo đã mất dấu mốc của bản riêng này nên không biết phần nào là mới.${KEPT(a)}`,
@@ -203,7 +203,7 @@ export function bringBox(c){
  if(b.going)return box(`<div class="busyline" role="status"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${b.going==='wait'?`Đang chờ tới lượt sửa ở ${home}…`:`Đang đưa về ${home}…`}</span></div>`,b.going==='wait'?'<button class="btn" data-act="unbring">Thôi</button>':'');
  const t=[b.no&&`<div class="errbox" role="status" style="--c:var(--rose);--ct:var(--text)"><span>${(NOBRING[b.no.code]??NOBRING0)(b.no,home,c.apart)}</span></div>`,
   b.done&&`<div class="bt" role="status">${I.check}<span>Đã đưa ${b.done} file về ${home}, chưa commit.</span></div>`,
-  b.old&&`<div class="sum">${b.old.n} file có phần không nằm trong commit ở ${home} đã được thay hoặc xóa. Bản cũ giữ ở <b class="ltr">${reveal(b.old.at)}</b>, đúng đường dẫn như trong dự án.</div>`,
+  b.old&&`<div class="sum">Đã thay hoặc xóa ${b.old.n} file ở ${home} mà bản cũ cần giữ lại. Bản cũ giữ ở <b class="ltr">${reveal(b.old.at)}</b>, đúng đường dẫn như trong dự án.</div>`,
   b.nested&&`<div class="sum">Không đưa ${some(b.nested)}: đó là repo git riêng nằm bên trong. Phần đổi ở đó vẫn ở bản riêng.</div>`,
   b.auto&&`<div class="sum">${b.done?'Vừa đưa về':'Trong đó có'} file cấu hình: ${some(b.auto)}. Hãy xem qua trước khi commit hay mở dự án bằng công cụ khác: loại file này có thể tự chạy lệnh, hoặc đổi những file mà git bỏ qua.</div>`].filter(Boolean).join('');
  return b.left||t?box(t,b.left?`<button class="btn pri" data-act="bring" title="Thay đổi vào thư mục này ở dạng chưa commit, như thể Claude đã làm ngay ở đó">Đưa ${b.left>0?b.left+' file':'kết quả'} về ${home}</button>`:''):'';

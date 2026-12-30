@@ -336,12 +336,12 @@ const within = (p, ms) => {
 const decide = (d, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d, permissionDecisionReason: reason } });
 
 /**
- * Chạy `hook` trên đường dẫn thật của file phụ trong skill của dự án (`throughSkill`), rồi bảo Claude Code dùng đúng đường dẫn đó. Mọi phép xét của `hook`, thẻ xin quyền và luật cấm
- * của Claude Code đều xét đường dẫn đã đổi, nên ở đây không cho phép thêm gì. @param {string} cwd @param {(input: any, id: any, o: {signal: AbortSignal}) => Promise<any>} hook
+ * Chạy `hook` trên đường dẫn thật của file phụ trong skill của dự án (`throughSkill`), rồi bảo Claude Code dùng đúng đường dẫn đó, trừ khi `keep`. Mọi phép xét của `hook` và thẻ xin
+ * quyền (`permit`) đều xét đường dẫn thật; `keep` chỉ có khi đường dẫn Claude viết dẫn tới đúng file đó, nên luật cấm của Claude Code cũng khớp. Ở đây không cho phép thêm gì. @param {string} cwd @param {(input: any, id: any, o: {signal: AbortSignal}) => Promise<any>} hook
  */
 const onSkill = (cwd, hook) => async (/** @type {any} */ input, /** @type {any} */ id, /** @type {{signal: AbortSignal}} */ o) => {
-  const { input: updatedInput, note } = throughSkill(input.tool_name, input.tool_input, cwd);
-  const r = await hook(updatedInput ? { ...input, tool_input: updatedInput } : input, id, o), out = r.hookSpecificOutput;
+  const { input: seen, keep, note } = throughSkill(input.tool_name, input.tool_input, cwd), updatedInput = keep ? undefined : seen;
+  const r = await hook(seen ? { ...input, tool_input: seen } : input, id, o), out = r.hookSpecificOutput;
   if (out?.permissionDecision === 'deny' || !updatedInput && !note) return r;
   return { ...r, hookSpecificOutput: { hookEventName: 'PreToolUse', ...out, ...(updatedInput ? { updatedInput } : {}), ...(note ? { additionalContext: note } : {}) } };
 };
@@ -741,8 +741,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     const qs = tool === 'AskUserQuestion' ? questions(input) : null;
     if (gone() || (tool === 'AskUserQuestion' && !qs)) return DENY;
     if (DESK_TOOLS.includes(tool)) return { behavior: 'allow', updatedInput: input }; // chỉ đưa chữ lên bàn
-    const m = ruleOf(e)(tool);
-    if (may(e, tool, input)) { // lệnh ngoài sandbox vẫn tới đây dù hook đã cho phép (đã đo 27/12)
+    const m = ruleOf(e)(tool), seen = throughSkill(tool, input, e.cwd).input ?? input; // file phụ của skill: xét và hỏi theo file thật
+    if (may(e, tool, seen)) { // lệnh ngoài sandbox vẫn tới đây dù hook đã cho phép (đã đo 27/12)
       if (LOCK_TOOLS.includes(tool)) await before(e, tool, opts?.toolUseID); // mốc của hook vừa bị bỏ ở trên
       return { behavior: 'allow', updatedInput: input };
     }
@@ -777,9 +777,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     const one = !m && !kindOf(tool) && !EDITS.includes(tool);
     const wide = one || (kindOf(tool) === 'cmd' && e.mode !== 'plan');
     const all = (/** @type {any} */ v) => (m?.forCard && (v === 'card' || v === 'server')) || (wide && v === 'card'); // trang nói "cả card" ở thẻ không có lựa chọn đó thì là từ chối
-    const ok = await decisions.open(e.id, 'perm', { ...askData(tool, input, e.cwd), ...(wide ? { forCard: true } : {}) }, opts?.signal, {
+    const ok = await decisions.open(e.id, 'perm', { ...askData(tool, seen, e.cwd), ...(wide ? { forCard: true } : {}) }, opts?.signal, {
       got: (v) => { if (all(v)) e.granted.add(m ? v === 'card' ? tool : allOf(m.server) : !one ? ALL_CMD : READS.includes(tool) ? SECRET : tool); },
-      free: () => may(e, tool, input), // vừa bật công tắc, hoặc Claude gọi nhiều công cụ cùng lúc: thẻ trước vừa cho phép cả công cụ này
+      free: () => may(e, tool, seen), // vừa bật công tắc, hoặc Claude gọi nhiều công cụ cùng lúc: thẻ trước vừa cho phép cả công cụ này
     });
     back();
     if (ok !== true && !all(ok)) return DENY;
