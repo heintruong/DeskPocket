@@ -30,10 +30,10 @@ const pad = n => String(n).padStart(2, '0');
 
 /** @typedef {Map<string, {t: string, done: boolean, now?: true}>} Tasks danh sách việc của Claude: task id -> mục; `now`: đang làm */
 
-/** @param {{card: string, emit: (msg: any) => void, limitState?: {sent: string}, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
- * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối · `limitState.sent`: trạng thái giới hạn đã báo gần nhất, dùng chung giữa các lượt để báo được lúc trở lại `allowed` ·
+/** @param {{card: string, emit: (msg: any) => void, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
+ * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối ·
  * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) · `shoot`: cất một ảnh mà công cụ trả về */
-export function createTranslator({ card, emit, limitState = { sent: 'allowed' }, cwd = null, tasks = new Map(), hide = (s) => s, shoot = () => ({ code: 'shot-bad' }) }) {
+export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hide = (s) => s, shoot = () => ({ code: 'shot-bad' }) }) {
   /** @type {string|null} */ let sessionId = null;
   /** @type {string|null} */ let lastUuid = null;
   /** @type {any} */ let limits = null;
@@ -46,6 +46,7 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   /** @type {Set<string>} */ const quiet = new Set(); // tool_use_id của ASK_TOOLS
   /** @type {Map<string, string>} */ const mcp = new Map(); // tool_use_id -> tên công cụ MCP
   let shots = 0; // ảnh đã hiện ở lượt này
+  /** @type {string|undefined} */ let compacted; // `compact_result` của lần nén gần nhất. Gõ `/compact` lúc đang chạy thì tin này tới trước khi lượt của nó bắt đầu, nên `next()` không xóa
   /** @type {Set<string>} */ const pendingList = new Set(); // tool_use_id của TaskList
   let todos = structuredClone(tasks);
   /** Đường dẫn trong thư mục làm việc thì tương đối; ngoài thư mục, kể cả qua symlink, thì giữ nguyên. @param {string} f */
@@ -54,21 +55,15 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
   const list = () => [...todos.values()].map(x => ({ ...x }));
   const sendTodos = () => update({ todos: list() });
 
-  function sendLimits() {
-    const k = limits?.status ?? 'none';
-    if (limitState.sent === k) return;
-    limitState.sent = k;
-    emit({ t: 'status', auth: null, limits, queue: null });
-  }
-
   function rateMessage() {
     const s = limits?.resetsAt;
     if (!s) return 'Chạm giới hạn dùng Claude. Thử lại sau.';
-    const d = new Date(s * 1000);
-    return `Chạm giới hạn dùng Claude. Thử lại sau ${pad(d.getHours())}:${pad(d.getMinutes())}.`;
+    const d = new Date(s * 1000), day = d.toDateString() === new Date().toDateString() ? '' : ` ngày ${d.getDate()}/${d.getMonth() + 1}`; // giới hạn tuần: chỉ có giờ thì sai nghĩa
+    return `Chạm giới hạn dùng Claude. Thử lại sau ${pad(d.getHours())}:${pad(d.getMinutes())}${day}.`;
   }
 
   function onAssistant(/** @type {any} */ m) {
+    if (m.local_command_source && compacted === 'failed') return; // Claude Code báo nén hỏng, không phải Claude trả lời
     if (m.error) assistantError = m.error;
     // Chỉ chữ hoặc tool mới là đã trả lời: lượt mới nghĩ xong đã dừng, hay tin báo lỗi của Claude Code, thì không phải điểm nối
     else if (m.uuid && (m.message?.content ?? []).some((/** @type {any} */ b) => b.type === 'tool_use' || (b.type === 'text' && b.text?.trim()))) lastUuid = m.uuid;
@@ -140,18 +135,31 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
     return { body, summary: [...first].length > 160 ? [...first].slice(0, 159).join('') + '…' : first };
   }
 
+  /** Lượt `/compact` đã xong. Nối tiếp nó là nối ngay sau câu `/compact`: nối ở `compact_boundary` thì Claude quên sạch (đã đo). */
+  function onCompact(/** @type {any} */ m, /** @type {string} */ state, /** @type {boolean} */ more) {
+    failed = false; told = true; // chữ tiếng Anh của Claude Code không ra card
+    lastUuid = state === 'done' ? m.user_message_uuid ?? null : null;
+    emit({ t: 'compact', card, state, auto: false });
+    update(more ? { busy: 'đang nghĩ…', body: '' } : { status: 'done', busy: null, body: '' });
+  }
+
   function onResult(/** @type {any} */ m, /** @type {boolean} */ more) {
     failed = true;
+    const compact = m.local_command !== 'compact' || m.is_error ? null : compacted === 'success' ? 'done' : compacted === 'failed' ? 'failed' : 'none';
+    compacted = undefined;
     if (m.terminal_reason === 'aborted_streaming') {
       update({ status: 'done', busy: null });
       emit({ t: 'log', card, line: '✕ Đã dừng' });
+    } else if (compact === 'done') {
+      onCompact(m, compact, more);
     } else if (assistantError === 'authentication_failed') {
       update({ status: 'error', busy: null, error: AUTH_ERROR });
-    } else if (assistantError === 'rate_limit' || limits?.status === 'rejected') {
-      sendLimits();
+    } else if (assistantError === 'rate_limit' || (limits?.status === 'rejected' && (m.is_error || assistantError || compact === 'failed'))) { // bị từ chối mà Claude vẫn trả lời xong, không lỗi nào, thì là xong; nén hỏng lúc đang bị từ chối thì là chạm giới hạn
       update({ status: 'error', busy: null, error: rateMessage() });
     } else if (m.is_error) {
       update({ status: 'error', busy: null, error: cut(hide(String(m.result ?? m.errors?.[0] ?? 'Có lỗi.')), 160) });
+    } else if (compact) {
+      onCompact(m, compact, more);
     } else {
       failed = false;
       const a = answer(texts.join('\n\n') || String(m.result ?? ''));
@@ -165,6 +173,9 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
       switch (m.type) {
         case 'system':
           if (m.subtype === 'init') sessionId = m.session_id ?? sessionId;
+          else if (m.subtype === 'status' && m.status === 'compacting') update({ busy: 'compacting' });
+          else if (m.subtype === 'status' && m.compact_result) { compacted = m.compact_result; update({ busy: 'đang nghĩ…' }); } // tự nén giữa lượt: lượt còn chạy tiếp
+          else if (m.subtype === 'compact_boundary' && m.compact_metadata?.trigger === 'auto') emit({ t: 'compact', card, state: 'done', auto: true });
           break;
         case 'stream_event': {
           const d = m.event?.delta;
@@ -177,7 +188,6 @@ export function createTranslator({ card, emit, limitState = { sent: 'allowed' },
         case 'user': if (!m.parent_tool_use_id) onUser(m); break;
         case 'rate_limit_event':
           limits = m.rate_limit_info;
-          if (limits?.status) sendLimits();
           break;
         case 'result': onResult(m, more); break;
       }

@@ -72,16 +72,13 @@ test('auth-error: status error có /login', () => {
   assert.match(u.patch.error, /\/login/);
 });
 
-test('rate-limit: error có giờ, status limits', () => {
-  const { out } = run('rate-limit');
-  const d = new Date(1797933600 * 1000);
-  const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  assert.equal(last(out).patch.error, `Chạm giới hạn dùng Claude. Thử lại sau ${hm}.`);
-  assert.equal(last(out).patch.status, 'error');
-  const s = out.filter(m => m.t === 'status');
-  assert.equal(s.length, 1);
-  assert.equal(s[0].limits.status, 'rejected');
-  assert.equal(s[0].auth, null);
+test('rate-limit: error có giờ, khác ngày thì có cả ngày', () => {
+  const said = resetsAt => last(run(load('rate-limit').map(m => m.rate_limit_info ? { ...m, rate_limit_info: { ...m.rate_limit_info, resetsAt } } : m)).out).patch;
+  const now = new Date(), two = n => String(n).padStart(2, '0');
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 20), later = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 7, 0);
+  assert.deepEqual([said(today / 1000).status, said(today / 1000).error], ['error', 'Chạm giới hạn dùng Claude. Thử lại sau 19:20.']);
+  for (const t of [today / 1000, later / 1000, undefined]) assert.doesNotMatch(said(t).error, /(tab|tài khoản|instance) khác|chuyển|còn trống|nâng gói|đổi sang/i, 'không gợi ý đổi tài khoản, như scripts/desks-test.mjs');
+  assert.equal(said(later / 1000).error, `Chạm giới hạn dùng Claude. Thử lại sau ${two(7)}:00 ngày ${later.getDate()}/${later.getMonth() + 1}.`);
 });
 
 test('rate-limit không có resetsAt', () => {
@@ -90,17 +87,6 @@ test('rate-limit không có resetsAt', () => {
     { type: 'result', subtype: 'success', is_error: true, result: 'x' },
   ]);
   assert.equal(last(out).patch.error, 'Chạm giới hạn dùng Claude. Thử lại sau.');
-});
-
-test('trở lại allowed sau cảnh báo, kể cả ở lượt sau: báo đúng một lần', () => {
-  const out = [], limitState = { sent: 'allowed' };
-  const turn = status => createTranslator({ card: 'c', emit: m => out.push(m), limitState }).feed({ type: 'rate_limit_event', rate_limit_info: { status } });
-  for (const s of ['allowed', 'rejected', 'rejected', 'allowed', 'allowed']) turn(s);
-  assert.deepEqual(out.map(m => m.limits.status), ['rejected', 'allowed']);
-});
-
-test('rate_limit_event allowed không phát status', () => {
-  assert.equal(run('chat').out.some(m => m.t === 'status'), false);
 });
 
 test('lỗi khác: error rút gọn', () => {
@@ -122,15 +108,21 @@ test('bỏ qua subagent, ghép nhiều khối chữ', () => {
   assert.equal(last(out).patch.summary, 'một');
 });
 
-test('allowed_warning: phát status, không đổi card sang lỗi; đổi giá trị thì gửi lại', () => {
-  const ev = (status, uuid) => ({ type: 'rate_limit_event', rate_limit_info: { status, resetsAt: 1797933600 }, uuid });
-  const { out } = run([ev('allowed_warning', 1), ev('allowed_warning', 2), ev('allowed', 3), ev('rejected', 4),
-    { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]);
-  const s = out.filter(m => m.t === 'status');
-  assert.deepEqual(s.map(m => m.limits.status), ['allowed_warning', 'allowed', 'rejected']);
-  const w = run([ev('allowed_warning', 1), { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]).out;
-  assert.equal(w.filter(m => m.t === 'status').length, 1);
-  assert.equal(last(w).patch.status, 'done');
+test('bị từ chối kèm lỗi của Claude: card là Lỗi, câu lỗi không thành câu trả lời, kể cả khi result ghi là thành công', () => {
+  for (const error of ['billing_error', 'rate_limit', 'unknown']) {
+    const { out } = run([{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', errorCode: 'credits_required' } },
+      { type: 'assistant', error, message: { content: [{ type: 'text', text: 'Credit balance is too low' }] }, parent_tool_use_id: null, uuid: 'a' },
+      { type: 'result', subtype: 'success', is_error: false, result: 'Credit balance is too low' }]);
+    assert.deepEqual([last(out).patch.status, last(out).patch.error, last(out).patch.body], ['error', 'Chạm giới hạn dùng Claude. Thử lại sau.', undefined]);
+  }
+});
+
+test('gần hết, hay bị từ chối giữa chừng mà vẫn trả lời xong: card xong, không phải lỗi', () => {
+  for (const status of ['allowed_warning', 'rejected']) {
+    const { out } = run([{ type: 'rate_limit_event', rate_limit_info: { status, resetsAt: 1797933600 }, uuid: 1 }, { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]);
+    assert.deepEqual([last(out).patch.status, last(out).patch.body], ['done', 'ok']);
+    assert.deepEqual(out.map(m => m.t), ['update'], 'mức dùng không đi theo card');
+  }
 });
 
 test('lastUuid: chỉ chữ hoặc tool mới là đã trả lời; kết quả tool sau đó thì tính', () => {
@@ -281,3 +273,76 @@ test('kết quả lỗi của công cụ luôn đứng sau ✕, bỏ phần đ�
   const lines = run([use('1', 'mcp__a__b', {}), bad('1', '⊘ x mcp__a__b'), use('2', 'Read', { file_path: '/x' }), bad('2', 'PreToolUse:Read hook error: ngoài thư mục')]).out.filter(m => m.t === 'log').map(m => m.line);
   assert.deepEqual(lines.filter(l => l[0] !== '›'), ['✕ ⊘ x mcp__a__b', '✕ ngoài thư mục']);
 });
+
+/* ===== nén ngữ cảnh: bảng trong docs/plans/2026-12-29-tuong-duong-claude-code.md. Hình dạng và thứ tự tin lấy từ Claude Code thật (2.1.355) ===== */
+{
+  const status = f => ({ type: 'system', subtype: 'status', status: null, ...f }), compacting = status({ status: 'compacting' });
+  const boundary = trigger => ({ type: 'system', subtype: 'compact_boundary', uuid: 'B', compact_metadata: { trigger, pre_tokens: 9, post_tokens: 3 } });
+  const says = (uuid, text, f) => ({ type: 'assistant', parent_tool_use_id: null, uuid, message: { content: [{ type: 'text', text }] }, ...f });
+  const result = f => ({ type: 'result', subtype: 'success', is_error: false, result: '', ...f });
+  const summary = { type: 'user', parent_tool_use_id: null, isSynthetic: true, uuid: 'T', message: { role: 'user', content: 'This session is being continued…' } };
+  const over = f => result({ local_command: 'compact', user_message_uuid: 'C', ...f });
+  const good = [compacting, status({ compact_result: 'success' }), boundary('manual'), summary];
+  const canceled = says('X', 'Compaction canceled.', { local_command_source: '<local-command-stdout>Compaction canceled.</local-command-stdout>' });
+  const bad = [compacting, status({ compact_result: 'failed', compact_error: 'API Error: Request was aborted.' }), canceled];
+  const compacts = out => out.filter(m => m.t === 'compact').map(m => [m.state, m.auto]);
+  const DONE = { status: 'done', busy: null, body: '' };
+
+  test('nén: đang nén thì busy là mã; xong thì body rỗng, nối tiếp ở câu /compact chứ không ở boundary', () => {
+    assert.deepEqual(run([compacting]).out, [{ t: 'update', card: 'c1', patch: { busy: 'compacting' } }]);
+    const { out, tr } = run([...good, over()]);
+    assert.deepEqual([compacts(out), last(out).patch, tr.lastUuid(), tr.failed()], [[['done', false]], DONE, 'C', false]);
+  });
+
+  test('nén gõ lúc đang chạy: lượt của nó bắt đầu sau khi đã nén xong, dòng "đã nén" vẫn nằm ở lượt đó; lượt trước giữ nguyên điểm nối', () => {
+    for (const [msgs, state, uuid] of [[good, 'done', 'C'], [bad, 'failed', null]]) {
+      const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+      for (const m of [says('A', 'một'), result(), ...msgs]) tr.feed(m, true);
+      assert.deepEqual([compacts(out), tr.lastUuid()], [[], 'A']);
+      const k = out.length; tr.next(); tr.feed(over());
+      assert.deepEqual([out.slice(k).map(m => m.t), compacts(out), last(out).patch, tr.lastUuid()], [['compact', 'update'], [[state, false]], DONE, uuid]);
+    }
+  });
+
+  test('nén không thành: chưa có gì để nén, hoặc hỏng; card vẫn xong, chữ tiếng Anh không ra, không thành điểm nối', () => {
+    const none = says('E', 'Error: No messages to compact');
+    for (const [msgs, state] of [[[none, over({ result: 'Error: No messages to compact' })], 'none'], [[...bad, over()], 'failed']]) {
+      const { out, tr } = run(msgs);
+      assert.deepEqual([compacts(out), last(out).patch, tr.lastUuid()], [[[state, false]], DONE, null]);
+      assert.ok(!/Error|cancel/i.test(JSON.stringify(out)));
+    }
+  });
+
+  test('nén hỏng vì chưa đăng nhập hay chạm giới hạn: là lỗi của card, như câu thường; đã nén xong thì giới hạn không che', () => {
+    const limit = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } };
+    for (const msgs of [[says('E', 'x', { error: 'authentication_failed' }), over()], [limit, ...bad, over()], [over({ is_error: true, result: 'hỏng' })]]) {
+      const { out } = run(msgs); assert.deepEqual([last(out).patch.status, compacts(out)], ['error', []]);
+    }
+    assert.deepEqual(compacts(run([limit, ...good, over()]).out), [['done', false]]);
+  });
+
+  test('Claude Code tự nén giữa lượt: báo ngay, câu trả lời và điểm nối của lượt không đổi', () => {
+    const { out, tr } = run([says('A', 'một'), compacting, status({ compact_result: 'success' }), boundary('auto'), summary, says('A2', 'hai'), result()]);
+    assert.deepEqual([compacts(out), last(out).patch.body, tr.lastUuid()], [[['done', true]], 'một\n\nhai', 'A2']);
+    assert.deepEqual(updates(out).map(m => m.patch.busy), ['compacting', 'đang nghĩ…', null], 'nén xong thì lại đang nghĩ');
+  });
+
+  test('hai lần nén trong một tiến trình: lần sau không dùng lại kết quả lần trước', () => {
+    const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+    for (const m of [...good, over()]) tr.feed(m);
+    tr.next(); for (const m of [...bad, over()]) tr.feed(m);
+    tr.next(); tr.feed(over());
+    assert.deepEqual(compacts(out), [['done', false], ['failed', false], ['none', false]]);
+  });
+
+  test('còn câu chờ sau /compact: card vẫn đang làm', () => {
+    const out = [], tr = createTranslator({ card: 'c1', emit: m => out.push(m) });
+    for (const m of [...good, over()]) tr.feed(m, true);
+    assert.deepEqual(last(out).patch, { busy: 'đang nghĩ…', body: '' });
+  });
+
+  test('lệnh khác của Claude Code (/context): chữ của nó vẫn là câu trả lời', () => {
+    const { out } = run([result({ result: 'Context: 12%', local_command: 'context' })]);
+    assert.deepEqual([compacts(out), last(out).patch.body, last(out).patch.status], [[], 'Context: 12%', 'done']);
+  });
+}

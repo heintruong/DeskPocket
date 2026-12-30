@@ -4,9 +4,14 @@
 //   card.queue: [{id, text, atts, auto?}] said while Claude was still busy, not read yet; auto: a button wrote it (Tiếp tục), not you
 //   atts: the files that went along ([{name, kind, thumb?}], src/attach.js); these functions only carry them
 
+import { COMPACT } from './wire.js';
+
 const fresh = ({ id, text, atts = [] }) => ({ id, text, atts, state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null });
 
 export const last = c => c.turns?.at(-1);
+// Texts going back to the prompt box, in the order you said them. A `/compact` goes last: in front, sending the box again would squeeze
+// the context with your real question as a note to it, and nobody would answer that question.
+export const rejoin = texts => texts.filter(Boolean).sort((a, b) => COMPACT.test(a) - COMPACT.test(b)).join('\n');
 export function enqueue(c, { id, text, atts = [], auto }) { (c.queue ??= []).push({ id, text, atts, ...(auto && { auto }) }); }
 
 // Claude starts on this text: a new turn, or the same turn all over again when the id is the last one's (Thử lại)
@@ -37,7 +42,8 @@ export function settle(c, { status, body, error }) {
 }
 
 // You pressed Stop on the last turn and nothing was said since: the card offers Tiếp tục. `retry: false`: its session is gone.
-export const resumable = c => c.status === 'stopped' && last(c)?.state === 'stopped' && !c.queue?.length && c.retry !== false;
+// A stopped /compact left no work half done.
+export const resumable = c => c.status === 'stopped' && last(c)?.state === 'stopped' && !c.queue?.length && c.retry !== false && !COMPACT.test(last(c).text);
 
 // Claude's list of steps, [{t, done, now?}] (now: at work on it), lives on across turns: this is the turn that
 // holds its latest version, an empty one too. A question in between does not hide it.
@@ -56,6 +62,22 @@ export function unqueue(c, id) {
   return out.filter(x => !x.auto);
 }
 
+// You changed the chip of a card to `p` (model, mode, effort). The backend has to keep it (`send(p)` → Promise): refused, the chip goes back to the last one
+// it did keep, so the chip never shows a permission mode that a reload would not bring back. Changes in a row go one by one; a later one stays on show.
+export async function repick(c, p, send) {
+  const kept = c.kept ??= { cfg: { ...c.cfg }, lowered: c.lowered, n: 0 }; // what the backend has, while changes are on their way
+  Object.assign(c.cfg, p); if (p.mode) delete c.lowered;
+  const mine = { ...c.cfg }; kept.n++;
+  try { await send({ ...p }); Object.assign(kept.cfg, p); if (p.mode) delete kept.lowered; }
+  finally {
+    if (!--kept.n) {
+      delete c.kept;
+      for (const k of ['model', 'mode', 'effort']) if (c.cfg[k] === mine[k]) c.cfg[k] = kept.cfg[k]; // set by something else since: that stays
+      if (kept.lowered && c.cfg.mode === kept.cfg.mode) c.lowered = kept.lowered;
+    }
+  }
+}
+
 // A list Claude made belongs to the turn it was made in: {id, title, items: [{title, detail, ref, card, asked}], sel}.
 // The same id again in that turn replaces it; a row that already has a card keeps it. `card`: the id of the card a row became.
 export const same = (a, b) => a.title === b.title && (a.ref || '') === (b.ref || '') && (a.detail || '') === (b.detail || '');
@@ -71,3 +93,18 @@ export function claim(c, card) {
   if (row) Object.assign(row, { card: card.id, asked: false });
   return !!row;
 }
+
+// `/rewind`: the questions of this card you can go back to before, newest first. `after`: the turn to branch from; null: nothing came
+// before it, so asking it again is a new conversation. The first question of a branch is not here: what Claude knew
+// before it is not in this card. Nor is that of a card from a terminal whose older turns did not come along (`origin`, `trimmed`).
+// ponytail: a card made from a row without a `ref`, opened again without the card it came from, passes for a first card (its `summary` tells
+// nothing: every turn writes one). Asking again then leaves the work of that row out; the daemon would have to say where the card came from
+export const rewinds = c => (c.turns ?? []).map((t, i, l) => ({ id: t.id, text: t.text, files: t.atts.length, after: l[i - 1]?.id ?? null }))
+  .filter(t => t.after || t.text && !(c.parent || c.meta || c.ref || c.origin && c.trimmed)).reverse();
+
+// `/clear` and `/rewind` are the desk's own and never reach Claude Code, whatever follows them: → ['clear' | 'rewind', the text after it] or null.
+// `/reset` and `/new` are other names of `/clear` there, unless a skill has that very name: Claude Code runs the skill then. has(name): is there one?
+export const ownCommand = (text, has = () => false) => {
+  const m = /^\/(clear|reset|new|rewind)(?:\s+([\s\S]*))?$/i.exec(text ?? ''), n = m?.[1].toLowerCase(), alias = n === 'reset' || n === 'new';
+  return m && !(alias && has(n)) ? [alias ? 'clear' : n, m[2] ?? ''] : null;
+};

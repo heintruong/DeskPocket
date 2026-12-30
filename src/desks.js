@@ -10,14 +10,37 @@ export const GEAR = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none"
 export const initial = a => [...String(a?.name ?? '').trim()][0]?.toUpperCase() ?? '?';
 export const dotStyle = a => { const c = COLORS.includes(a?.color) ? a.color : 'peri'; return `--c:var(--${c});--ct:var(--${c}-t)`; };
 
+/* Mức dùng gói của một tài khoản (`limits` của src/wire.js). Chỉ nói về chính tài khoản đó: không câu nào nhắc hay gợi ý dùng tài khoản khác. */
+const NEAR = 75, STALE = 3600_000; // từ bao nhiêu phần trăm thì tab hiện con số · khung không có giờ đặt lại: số đo dùng được bao lâu (ms)
+const two = n => String(n).padStart(2, '0');
+const hm = d => `${two(d.getHours())}:${two(d.getMinutes())}`, dm = d => `${d.getDate()}/${d.getMonth() + 1}`;
+/** Lúc `ms`: cùng ngày với `now` thì "19:20", khác ngày thì "07:00 31/12". `short` (chỗ hẹp trên tab): khác ngày thì chỉ ngày, trừ khi còn dưới 12 giờ: "00:38" lúc 22:38 không thể đọc nhầm là giờ đã qua. */
+export function clock(ms, now, short = false) {
+  const d = new Date(ms), today = d.toDateString() === new Date(now).toDateString();
+  return today || (short && ms - now < 12 * 3600_000) ? hm(d) : short ? dm(d) : `${hm(d)} ${dm(d)}`;
+}
+/** Những gì còn đúng lúc `now` → {level: null|'ok'|'near'|'full', used, until, rows}. Trong một khung mức dùng chỉ tăng, nên số cũ vẫn là mức tối thiểu tới giờ
+ *  đặt lại; qua giờ đó thì bỏ khung, không đoán là 0. Giới hạn riêng của một model chỉ nằm ở `rows`: hết nó thì tài khoản vẫn dùng được. */
+export function usageOf(limits, now) {
+  const rows = (Array.isArray(limits?.windows) ? limits.windows : []).filter(w => w.resets == null ? now - limits.at < STALE : now < w.resets);
+  const all = rows.filter(w => w.kind !== 'model'), hit = all.filter(w => w.hit);
+  if (!all.length) return { level: null, used: 0, until: null, rows };
+  const used = Math.max(...all.map(w => w.used)), until = hit.length && hit.every(w => w.resets != null) ? Math.max(...hit.map(w => w.resets)) : null;
+  return { level: hit.length ? 'full' : used >= NEAR ? 'near' : 'ok', used, until, rows };
+}
+const windowName = w => w.kind === 'five_hour' ? '5 giờ' : w.kind === 'seven_day' ? 'Tuần' : w.kind === 'model' ? `Tuần, riêng ${w.name}` : 'Giới hạn khác';
+/** Các khung thành một dòng, cho lời khi rê chuột và trình đọc màn hình. */
+const usageSay = (rows, now) => rows.map(w => `${windowName(w)}: ${w.hit ? 'đã dùng hết' : w.used + '%'}${w.resets == null ? '' : `, đặt lại ${clock(w.resets, now)}`}.`).join(' ');
+
 /** Các tab. counts: {[id]: {you, run}} số card Cần bạn và Đang chạy của từng bàn; chỉ tab đang ẩn mới hiện. */
-export function tabsHtml(list, cur, counts = {}) {
+export function tabsHtml(list, cur, counts = {}, now = Date.now()) {
   return list.map(a => {
-    const on = a.id === cur, n = on ? {} : counts[a.id] ?? {}, name = esc(a.name);
+    const on = a.id === cur, n = on ? {} : counts[a.id] ?? {}, name = esc(a.name), u = usageOf(a.auth === false ? null : a.limits, now), told = esc(usageSay(u.rows, now));
     const mark = on ? GEAR : n.you ? `<b class="tc">${n.you}</b>` : n.run ? '<i class="tr"></i>' : '';
     const say = on ? `${name}, đang mở. Bấm để mở cài đặt tài khoản` : name + (n.you ? `, ${n.you} việc cần bạn` : n.run ? ', đang chạy' : '');
-    return `<button class="tab${on ? ' on' : ''}" role="tab" aria-selected="${on}" data-desk="${esc(a.id)}" title="${on ? 'Cài đặt tài khoản này' : name}" aria-label="${say}">`
-      + `<span class="dot" style="${dotStyle(a)}">${esc(initial(a))}</span><span class="tn">${name}</span>${mark}</button>`;
+    const use = u.level === 'full' ? `<span class="tu">hết${u.until ? ` tới ${clock(u.until, now, true)}` : ''}</span>` : u.level === 'near' ? `<span class="tu">${u.used}%</span>` : '';
+    return `<button class="tab${on ? ' on' : ''}" role="tab" aria-selected="${on}" data-desk="${esc(a.id)}" title="${on ? 'Cài đặt tài khoản này' : name}${told ? '\n' + told : ''}" aria-label="${say}${told ? '. ' + told : ''}">`
+      + `<span class="dot${u.level ? ' use' : ''}${u.level === 'full' ? ' full' : ''}" style="${dotStyle(a)}${u.level ? `;--u:${u.used}` : ''}">${esc(initial(a))}</span><span class="tn">${name}</span>${use}${mark}</button>`;
   }).join('');
 }
 
@@ -36,7 +59,7 @@ const noAgent = a => a?.agent === false;
 const NO_AGENT = 'DeskPocket thiếu bản Claude Code đi kèm.', GET_AGENT = 'Tắt DeskPocket, xóa thư mục <code>daemon/node_modules</code>, chạy <code>node scripts/setup.mjs</code> rồi mở lại.';
 const SAMPLE = '<a class="btn" href="?mock" target="_blank" rel="noopener">Xem bản mẫu</a>'; // chạy được mà không cần agent
 /** Kết nối chung (backend.onStatus) gộp với tài khoản đang xem → chấm kết nối và viên thuốc báo. show: có hiện viên thuốc không. */
-export function notice(conn, acct) {
+export function notice(conn, acct, now = Date.now()) {
   if (conn.connected === false) return { color: 'rose', text: conn.note, show: true, action: null };
   if (conn.connected === null) return { color: 'butter', text: conn.note, show: false, action: null };
   if (noAgent(acct)) return { color: 'rose', text: NO_AGENT, show: true, action: 'agent' };
@@ -44,7 +67,7 @@ export function notice(conn, acct) {
   const kept = [acct?.saved, acct?.savedClosed].filter(k => Object.hasOwn(SAVED, k ?? '')).map(k => SAVED[k]).join(' '); // của bàn và của Đã đóng: không che nhau
   if (kept) return { color: 'butter', text: kept, show: true, action: 'saved' };
   return { color: 'mint', show: false, action: null,
-    text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${acct?.limits?.status === 'rejected' ? ' · chạm giới hạn dùng Claude' : ''}${conn.pages > 1 ? ` · ${conn.pages} nơi đang mở bàn này` : ''}` };
+    text: `Đã nối với DeskPocket${acct?.email ? ` · ${acct.email}` : ''}${usageOf(acct?.limits, now).level === 'full' ? ' · chạm giới hạn dùng Claude' : ''}${conn.pages > 1 ? ` · ${conn.pages} nơi đang mở bàn này` : ''}` };
 }
 
 /** Menu của nút `+`. `agent` false: không có gì để chọn, nói vì sao và dẫn tới bản mẫu. Còn lại: các instance chưa mở (`list`: tên từ backend.desks.instances()), rồi ô gõ tạo instance mới. Tên là dữ liệu ngoài: escape. */
@@ -71,10 +94,23 @@ export const row = (id, name, desc, ctl, warn = false) => `<div class="set"><div
   ctl(`id="s-${id}" aria-labelledby="s-${id}-n"${desc ? ` aria-describedby="s-${id}-d"` : ''}`)}</div>`;
 const btn = (act, text, cls = '') => `<button class="btn${cls}" data-do="${act}">${text}</button>`;
 
+/** Mục "Mức dùng" của trang Tài khoản; src/panel.js vẽ nó riêng, vì nó đổi sau mỗi lượt. Chưa đăng nhập hay đang hỏi lần đầu thì trống. */
+export function usageHtml(a, now) {
+  if (a.auth !== true) return '';
+  const { rows } = usageOf(a.limits, now), hint = t => `<p class="hint">${t}</p>`;
+  return '<h3 class="pn-sec">Mức dùng</h3>' + (rows.length
+    ? `<div class="uses" style="${dotStyle(a)}">${rows.map(w => { const name = esc(windowName(w)); return `<div class="use1"><b>${name}</b><span>${w.hit ? 'Đã hết' : w.used + '%'}</span>`
+      + `<i role="meter" aria-label="${name}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.used}" style="--u:${w.used}"></i>${w.resets == null ? '' : `<small>Đặt lại lúc ${clock(w.resets, now)}</small>`}</div>`; }).join('')}</div>`
+      + hint(`Đo lúc ${clock(a.limits.at, now)}, tính cả phần dùng ngoài DeskPocket.`)
+    : a.limits && !a.limits.windows.length ? hint('Claude không báo giới hạn gói cho tài khoản này.')
+    : hint('Chưa có số. Hỏi Claude một câu, hoặc bấm Kiểm tra lại.'));
+}
+
 /** Trang "Tài khoản" của hộp Cài đặt, nói về tài khoản `a` của bàn đang xem. Dòng tên luôn là phần tử đầu (src/panel.js giữ nó lại khi đang gõ).
  *  list: mọi tài khoản · claude: mặc định cho card mới của bàn này · cfg: các lựa chọn {model, mode, effort} dạng [[id, nhãn]] (CFG của src/controls.js)
  *  login: đăng nhập được ở đây (không: trang ở thiết bị khác) · tabs: đóng được tab ở đây · asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
 export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '', login = true, tabs = true } = {}) {
+  // cùng email mà khác gói (Team và Max) thì mỗi gói một giới hạn: chỉ nói trùng, không nói chung giới hạn
   const twin = a.auth === true && a.email ? list.find(o => o.id !== a.id && o.auth === true && o.email === a.email) : null;
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
@@ -96,9 +132,10 @@ export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '', 
     <div class="conn"><p class="astat" style="--c:var(--${color})">${say}</p>
     <p class="hint">${a.main ? 'claude · đăng nhập mặc định của Claude Code trên máy' : `${esc(a.id)} · ~/.${esc(a.id)}`}</p>
     ${a.error ? `<p class="hint warn">${esc(a.error)}</p>` : ''}
-    ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}. Cần tài khoản khác thì mở một instance khác bằng nút +.</p>` : ''}
+    ${twin ? `<p class="hint">Đang trùng tài khoản với tab ${esc(twin.name)}${twin.plan === a.plan ? ', nên hai tab dùng chung một giới hạn' : ''}.</p>` : ''}
     ${tip ? `<p class="hint">${tip}</p>` : ''}
     ${btns ? `<div class="btns wrap">${btns}</div>` : ''}</div>
+    <div class="usage"></div>
     <h3 class="pn-sec">Mặc định cho card mới</h3>
     ${pick('model', 'Model')}${pick('mode', 'Chế độ quyền', risk && esc(risk) + '.', claude.mode === 'bypass')}${pick('effort', 'Mức suy nghĩ')}
     ${list.length < 2 || !tabs ? '' : asking

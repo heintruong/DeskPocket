@@ -203,13 +203,13 @@ test('dòng không so được từng dòng có thêm loại, cỡ, lúc sửa c
   const d = desk({ 'cu.png': png(1, 1), 'xoa.png': png(1, 1), 'a.txt': 'một\n' });
   await d.edit('a.txt', 'một', 'hai');
   await d.bash(at => {
-    fs.writeFileSync(at('cu.png'), png(2, 2)); fs.rmSync(at('xoa.png'));
+    fs.writeFileSync(at('cu.png'), png(2, 2, 1)); fs.rmSync(at('xoa.png'));
     fs.writeFileSync(at('lớn.mp4'), Buffer.concat([Buffer.from('\0\0\0\x20ftypisom'), Buffer.alloc(300 * 1024)])); // quá cỡ để so, vẫn phải biết là video
     fs.writeFileSync(at('chu.pdf'), '%PDF-1.4\n% toàn chữ, không byte 0\n'); // reportlab ghi như vậy
     fs.writeFileSync(at('dai.txt'), 'x'.repeat(300 * 1024)); fs.writeFileSync(at('z.zip'), 'PK\x03\x04' + '\0'.repeat(20)); fs.writeFileSync(at('ve.svg'), '<svg xmlns="x"/>');
   });
   const by = Object.fromEntries((await d.list()).map(c => [c.path, c])), at = f => Math.round(fs.statSync(d.at(f)).mtimeMs), see = f => [by[f].status, by[f].hidden, by[f].kind, by[f].size, by[f].at];
-  assert.deepEqual(see('cu.png'), ['modified', 'nhiphan', 'image', png(2, 2).length, at('cu.png')]);
+  assert.deepEqual(see('cu.png'), ['modified', 'nhiphan', 'image', png(2, 2, 1).length, at('cu.png')]); // khác cỡ với ảnh cũ: Windows có thể không đổi giờ sửa khi ghi lại ngay (`key` ở changes.js)
   assert.deepEqual(see('lớn.mp4'), ['added', 'lon', 'video', 300 * 1024 + 12, at('lớn.mp4')]);
   assert.deepEqual(see('chu.pdf').slice(0, 3), ['added', 'nhiphan', 'pdf']);
   assert.deepEqual([see('dai.txt').slice(0, 3), see('z.zip').slice(0, 3)], [['added', 'lon', 'other'], ['added', 'nhiphan', 'other']]);

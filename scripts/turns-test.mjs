@@ -1,7 +1,23 @@
 #!/usr/bin/env node
 // Checks the list of turns on a card (src/turns.js): node scripts/turns-test.mjs
 import assert from 'node:assert/strict';
-import { enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
+import { repick, rejoin, rewinds, ownCommand, enqueue, begin, last, finish, unqueue, putList, claim, listed, foldTodos, resumable, settle } from '../src/turns.js';
+
+// /rewind: mới nhất trước; nhánh mọc từ lượt ngay trước câu được chọn; câu đầu là cuộc trò chuyện mới, trừ khi trước nó còn chuyện nằm ngoài card
+{ const T = [{ id: '1', text: 'a', atts: [] }, { id: '2', text: '/compact', atts: [] }, { id: '3', text: 'c', atts: [{}] }], ids = c => rewinds(c).map(t => [t.id, t.after]);
+  assert.deepEqual(ids({ turns: T }), [['3', '2'], ['2', '1'], ['1', null]]);
+  for (const x of [{ summary: 'câu trả lời cuối' }, { trimmed: true }]) assert.deepEqual(ids({ turns: T, ...x }).at(-1), ['1', null]); // lượt nào xong cũng ghi `summary`; cắt lịch sử thì các câu hỏi vẫn còn đủ
+  assert.equal(rewinds({ turns: T })[0].files, 1); assert.deepEqual(ids({ turns: T, origin: { from: 'terminal' } }).at(-1), ['1', null], 'card từ terminal còn đủ lượt');
+  for (const x of [{ parent: 'd1' }, { meta: 'Nhánh từ: x' }, { ref: 'X-1' }, { origin: { from: 'terminal' }, trimmed: true }]) assert.deepEqual(ids({ turns: T, ...x }), [['3', '2'], ['2', '1']], JSON.stringify(x));
+  assert.deepEqual([ids({ turns: [] }), ids({ turns: [{ id: '1', text: '', atts: [] }] }), ids({ turns: T.slice(0, 1), parent: 'd1' })], [[], [], []]); }
+for (const [t, want] of [['/clear', ['clear', '']], ['/clear  câu mới\ndòng hai', ['clear', 'câu mới\ndòng hai']], ['/new x', ['clear', 'x']], ['/reset', ['clear', '']], ['/Clear', ['clear', '']], ['/rewind 2', ['rewind', '2']],
+  ['/clearly', null], ['/newfile x', null], ['nói về /clear', null], ['/compact', null], ['', null], [undefined, null]]) assert.deepEqual(ownCommand(t), want, t);
+// skill mang đúng tên `new` hay `reset` thì lệnh ấy là của nó; `/clear`, `/rewind` thì luôn của bàn
+{ const has = n => n === 'new'; assert.deepEqual([ownCommand('/new x', has), ownCommand('/reset x', has), ownCommand('/clear', () => true), ownCommand('/rewind', () => true)], [null, ['clear', 'x'], ['clear', ''], ['rewind', '']]); }
+// câu trả về ô gõ: `/compact` xuống cuối, không thì gửi lại cả khối là một lệnh nén và câu hỏi thật thành lời dặn
+assert.equal(rejoin(['/compact giữ mã', 'sửa lỗi', '', undefined, 'đang gõ']), 'sửa lỗi\nđang gõ\n/compact giữ mã');
+assert.equal(rejoin(['/compact giữ mã', '']), '/compact giữ mã');
+assert.equal(rejoin(['b', 'a']), 'b\na', 'câu thường giữ thứ tự');
 
 const card = () => ({ turns: [], queue: [] });
 const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', body: null, todos: null, lists: [], error: null };
@@ -136,9 +152,26 @@ const EMPTY = { atts: [], state: 'running', logs: [], events: [], stream: '', bo
     ['xong', { status: 'done', turns: t('stopped', 'done') }, false],
     ['lỗi: đã có Thử lại', { status: 'error', turns: t('error') }, false],
     ['phiên đã mất', { retry: false }, false],
+    ['dừng lúc nén ngữ cảnh: không có việc nào dở', { turns: [{ state: 'stopped', text: '/compact giữ mã' }] }, false],
     ['chưa có lượt nào (xem thử hiệu ứng)', { turns: [] }, false],
     ['card không có lượt (ghi chú, tài liệu)', { turns: undefined }, false],
   ]) assert.equal(resumable({ ...R, ...patch }), want, name);
+}
+{ // đổi chip: backend không giữ được (mất kết nối, tab khác đang dùng) thì chip về mức backend đang giữ
+  const make = f => ({ cfg: { model: 'opus', mode: 'bypass', effort: 'low', folder: '/x' }, ...f }), no = () => Promise.reject(new Error('mất kết nối')), yes = async () => {};
+  const go = []; const wait = cfg => new Promise((ok, bad) => go.push({ cfg, ok, bad }));
+  let c = make(), p = repick(c, { mode: 'ask' }, no); assert.equal(c.cfg.mode, 'ask', 'hiện ngay lúc bấm'); await assert.rejects(p, /mất/);
+  assert.deepEqual(c, make(), 'bị từ chối: về mức cũ, không để lại gì trên card');
+  await repick(c, { mode: 'ask', model: 'haiku' }, yes); assert.deepEqual([c.cfg.mode, c.cfg.model, c.kept], ['ask', 'haiku', undefined]);
+  c = make({ lowered: true }); c.cfg.mode = 'ask'; p = repick(c, { mode: 'edits' }, no); assert.equal(c.lowered, undefined); await assert.rejects(p); assert.deepEqual([c.cfg.mode, c.lowered], ['ask', true], 'lời báo hạ quyền trở lại cùng chip');
+  // đổi liên tiếp: lần đầu được, lần hai bị từ chối → về lần đầu. Lần đầu bị từ chối, lần hai được → giữ lần hai. Cả hai bị từ chối → về gốc
+  for (const [a, b, want] of [['ok', 'bad', 'edits'], ['bad', 'ok', 'plan'], ['bad', 'bad', 'bypass'], ['ok', 'ok', 'plan']]) {
+    c = make(); go.length = 0; const all = [repick(c, { mode: 'edits' }, wait), repick(c, { mode: 'plan' }, wait)];
+    assert.deepEqual(go.map(g => g.cfg.mode), ['edits', 'plan'], 'mỗi tin mang mức của lần bấm đó');
+    go[0][a](); await all[0].catch(() => {}); assert.equal(c.cfg.mode, 'plan', 'còn lần sau đang đi: chip chưa động'); go[1][b](); await all[1].catch(() => {});
+    assert.deepEqual([c.cfg.mode, 'kept' in c], [want, false], a + ' rồi ' + b);
+  }
+  c = make(); p = repick(c, { mode: 'ask' }, wait.bind(null)); c.cfg.mode = 'edits'; go.at(-1).bad(new Error('x')); await assert.rejects(p); assert.equal(c.cfg.mode, 'edits', 'kế hoạch vừa duyệt đổi chế độ trong lúc chờ: không đè');
 }
 finish(card(), 'done'); // chưa có lượt nào: không làm gì
 console.log('turns: ok');

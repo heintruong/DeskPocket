@@ -10,6 +10,21 @@ const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
 const CODES = {
   'folder-gone': 'Thư mục làm việc của card này không còn, nên card chỉ để xem. Đưa thư mục về chỗ cũ rồi tải lại trang để hỏi tiếp.',
+  'apart-gone': 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Nhánh git của nó vẫn còn trong repo, cùng những gì đã commit ở đó.',
+  'apart-running': 'Claude còn đang làm ở bản riêng này. Đợi xong rồi đưa về.',
+  'apart-bad': 'Bản riêng cần một thư mục làm việc. Chọn thư mục rồi hỏi lại.',
+  'apart-no-git': 'Máy này chưa có git, hoặc git cũ hơn bản 2.26. Cài git mới rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-repo': 'Thư mục này không phải repo git nên không tạo được bản riêng. Tắt Bản riêng để hỏi thẳng trong thư mục.',
+  'apart-empty': 'Repo này chưa có commit nào. Commit một lần rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-sub': 'Thư mục này chưa được commit nên bản riêng sẽ không có nó. Commit rồi thử lại, hoặc tắt Bản riêng.',
+  'apart-long': 'Có file mang đường dẫn quá dài với Windows nên không tạo được bản riêng. Bật git config core.longpaths true, hoặc tắt Bản riêng.',
+  'apart-program': 'Cấu hình git của repo này tự khai chương trình riêng (bộ lọc, hook) hoặc nạp thêm file cấu hình khác, nên DeskPocket không tạo bản riêng ở đây. Hãy tắt Bản riêng.',
+  'apart-filter': 'Cấu hình git của máy này (thường ở ~/.gitconfig) có hook, hoặc bộ lọc mà repo này dùng tới (như git-crypt). DeskPocket chặn chương trình chạy cùng git khi tạo bản riêng trên macOS. Hãy tắt Bản riêng.',
+  'apart-config': 'Cấu hình git của máy này (thường ở ~/.gitconfig) nạp một file ở chỗ cất bí mật, như ~/.ssh hay ~/.docker. DeskPocket không cho git đọc chỗ đó khi tạo bản riêng. Dời file ấy ra nơi khác, hoặc tắt Bản riêng.',
+  'apart-volume': 'Bản riêng chưa dùng được với repo ở ổ đĩa khác với thư mục nhà. Hãy tắt Bản riêng.',
+  'apart-name': 'Repo này có sẵn một nhánh tên deskpocket, nên git không tạo được nhánh deskpocket/… cho bản riêng. Đổi tên nhánh đó, hoặc tắt Bản riêng.',
+  'apart-remote': 'Bản riêng chưa dùng được với repo ở ổ mạng, hay repo lấy dữ liệu từ chỗ khác. Hãy tắt Bản riêng.',
+  'apart-fail': 'Không tạo được bản riêng, và repo vẫn như cũ. Hãy thử lại, hoặc tắt Bản riêng.',
   'folder-own': 'Đây là chỗ DeskPocket cất dữ liệu của chính nó nên Claude không làm việc ở đây được. Hãy hỏi trong một thư mục khác.',
   'closed-gone': 'Việc này không còn trong Đã đóng.',
   'closed-busy': 'Việc này còn đang dừng nên chưa mở lại được. Nó vẫn nằm trong Đã đóng, hãy thử lại sau vài giây.',
@@ -19,6 +34,9 @@ const CODES = {
   'closed-big': 'Nhánh này quá lớn nên không cất một lần được. Hãy đóng từng card con trước.',
   'closed-stuck': 'Không lưu được một card của nhánh này nên chưa cất. Card vẫn ở trên bàn.',
   'pages-full': FULL, 'page-gone': 'Trang này chưa nối với DeskPocket. Hãy thử lại.',
+  'term-gone': 'Phiên này không còn nữa.',
+  'term-empty': 'Phiên này chưa có câu nào làm xong nên chưa đưa lên bàn được. Hãy thử lại khi Claude trả lời xong ở bên đó.',
+  'term-fail': 'Không đọc được phiên Claude Code. Hãy thử lại.',
   'made-none': 'Card này không còn giữ file đó nữa.',
   'made-gone': 'File không còn ở chỗ cũ.',
   'made-open': 'Máy không mở được trình quản lý file.',
@@ -30,6 +48,8 @@ const CODES = {
   'remote-full': `Đã đủ ${MAX_DEVICES} thiết bị. Gỡ bớt một thiết bị rồi thêm lại.`,
   'remote-off': 'Kết nối chưa bật, hoặc mạng đã chọn đang không có trên máy.',
   'remote-save': 'Đã đổi, nhưng không ghi được cài đặt nên lần khởi động sau sẽ về như cũ.',
+  'deny-big': 'Dự án này khai quá nhiều luật cấm trong .claude/settings.json (tối đa 200 luật, 8.000 ký tự) nên Claude chưa chạy. Gộp bớt luật rồi thử lại.',
+  'deny-big-apart': 'Dự án này khai nhiều luật cấm hơn mức một bản riêng chứa được, vì mỗi luật phải chặn ở cả bản riêng lẫn thư mục chính, nên Claude chưa chạy. Gộp bớt luật trong .claude/settings.json, hoặc hỏi lại mà không bật bản riêng.',
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
@@ -49,10 +69,9 @@ const last = new WeakMap(); // trạng thái cuối daemon báo (card.status có
 const dirs = new Map();    // thư mục đang hỏi cho hộp chọn → hàm trả lời
 const lists = new Map();   // thư mục → danh sách file cho menu `@`
 let accts = null;          // tài khoản (mỗi tài khoản một tab, một bàn) như daemon báo; null: chưa nối lần nào
-const limits = new Map();  // id tài khoản → giới hạn dùng Claude daemon báo gần nhất
 const recent = new Map();  // id tài khoản → thư mục vừa hỏi ở bàn đó, mới nhất trước (daemon chỉ gửi lại danh sách khi tài khoản đổi)
 const adding = new Set();  // `desks.add()` đang chờ danh sách có id mới: {id, ok, no}
-const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → file đính kèm của nó: lúc hỏi chưa có card nào để giữ
+const asked = new Map();   // id câu vừa hỏi từ ô "Hỏi Claude" → {atts, cfg}: file đính kèm và cấu hình của nó. Lúc hỏi chưa có card nào để giữ
 const checked = new Set(); // tài khoản đã nhờ daemon hỏi lại vì vừa trả lời được
 
 const locked = new WeakMap(); // card chỉ để xem → vì sao
@@ -68,6 +87,7 @@ const asks = new WeakMap(); // card → id quyết định đang mở trên nó
 const read = new Map();    // id tài khoản → mã về bản lưu mà người dùng đã bấm "Đã hiểu"
 const shut = new Map();    // id tài khoản → kho "Đã đóng" của bàn đó, như daemon báo
 const coming = new Map();  // mục đang nhờ mở lại ở trang này → bàn của nó: nhánh về đủ thì đưa vào tầm nhìn
+const landing = new Set(); // card tách từ một phiên Claude Code mà `restore` tới sau `ok`: về thì đưa vào tầm nhìn
 const boxNotes = new Map(), boxRead = new Map(); // như `notes`, `read`, cho file kho "Đã đóng"
 const notes = new Map();   // id tài khoản → mã về bản lưu mà người dùng cần biết (src/desks.js, `notice`)
 
@@ -80,9 +100,10 @@ function status(patch) {
   if (st.connected) st.note = 'Đã nối với DeskPocket'; // email, giới hạn, chưa đăng nhập: giao diện ghép từ tài khoản đang xem
   listener({ ...st });
 }
-const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, limits: limits.get(a.id) ?? null, saved: notes.get(a.id) ?? null, savedClosed: boxNotes.get(a.id) ?? null }))); };
+const tell = () => { if (accts) onDesks(accts.map(a => ({ ...a, saved: notes.get(a.id) ?? null, savedClosed: boxNotes.get(a.id) ?? null }))); };
 function setAccounts(list) {
-  accts = list; checked.clear();
+  for (const a of list) if (a.auth !== accts?.find(x => x.id === a.id)?.auth) checked.delete(a.id); // chỉ khi đăng nhập đổi: danh sách còn được gửi lại sau mỗi lần đo mức dùng
+  accts = list;
   const has = id => list.some(a => a.id === id);
   for (const [k, c] of byId) if (!has(c.desk)) { byId.delete(k); idOf.delete(c); } // tab đã bị xóa: daemon đã bỏ card của nó
   for (const m of [shown, known, looks, notes, read, shut, boxNotes, boxRead]) for (const id of [...m.keys()]) if (!has(id)) m.delete(id);
@@ -93,7 +114,7 @@ function setAccounts(list) {
 /** Mất kết nối: bàn đứng yên như đang thấy, chỉ không gửi gì được. Việc đang chạy ra sao thì trang không biết: nối lại, bản chụp của daemon sẽ nói. */
 function lost(note, action = null) {
   const had = st.connected;
-  lists.clear(); asked.clear(); limits.clear(); // danh sách tài khoản thì giữ: tab vẫn hiện
+  lists.clear(); asked.clear(); landing.clear(); // danh sách tài khoản thì giữ: tab và mức dùng vẫn hiện
   for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
   adding.clear();
   status({ connected: false, note, action });
@@ -177,13 +198,13 @@ globalThis.document?.addEventListener('visibilitychange', () => { if (document.h
 
 /* ===== trình duyệt → daemon ===== */
 const post = async (msg, more) => { const m = await reply(send({ ...msg, req: ++req }, more)); if (m.t !== 'ok') throw new Error('DeskPocket gặp lỗi. Hãy thử lại.'); return m; };
-/** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã. */
+/** Câu trả lời của daemon; lỗi thành `Error` có lời cho người dùng, kèm `code` nếu daemon gửi mã, `lost` nếu không rõ daemon đã nhận tin chưa. */
 async function reply(sent) {
   const r = await sent.catch(() => null);
-  if (!r) throw new Error('Không gửi được tới DeskPocket. Hãy thử lại.');
+  if (!r) throw Object.assign(new Error('Không gửi được tới DeskPocket. Hãy thử lại.'), { lost: true });
   if (r.status === 401) throw await stale();
   const m = await r.json().catch(() => null);
-  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code });
+  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code, lost: !m });
   return m;
 }
 /** Như `fetch('/blob')` nhưng báo tiến độ: `fetch` không làm được việc đó. */
@@ -195,12 +216,15 @@ const sendBig = (file, headers, tick) => new Promise((ok, no) => {
   x.onerror = no; x.send(file);
 });
 /** Tin về một card. Bị từ chối thì Promise bị từ chối: giao diện hiện lý do, trả chữ về ô gõ. */
-async function to(card, msg) {
+async function to(card, msg, more) {
   const id = idOf.get(card);
   const why = backend.blocked(card);
   if (why) throw new Error(why);
-  await post({ ...msg, acct: card.desk, card: id });
+  await post({ ...msg, acct: card.desk, card: id }, more);
 }
+let picks = null; // lần đổi chip còn trên đường: gửi lần lượt, tin sau không về trước tin trước
+/** Việc dựa vào cấu hình daemon đang giữ: chờ các lần đổi chip tới nơi đã, không thì daemon chạy bằng mức cũ. */
+const settled = f => picks ? picks.catch(() => {}).then(f) : f();
 
 /* ===== daemon → bàn ===== */
 function apply(card, patch) {
@@ -213,7 +237,7 @@ function effects(card, { status: s, body }) {
   last.set(card, s);
   if (s === 'working') desk.mood(card, 'type');
   else if (s === 'wait') desk.mood(card, 'wait', 'cần bạn duyệt!');
-  else if (s === 'done' && card.type === 'work' && body != null) { // `done` không kèm `body` là đã dừng, không ăn mừng
+  else if (s === 'done' && card.type === 'work' && body != null && !card.turns?.at(-1)?.events.some(x => x.k === 'compact' && !x.auto)) { // `done` không kèm `body` là đã dừng, còn lượt `/compact` thì chẳng có câu trả lời nào: không ăn mừng
     desk.celebrate(card); desk.mood(card, 'done', 'xong ✨');
     setTimeout(() => { if (last.get(card) === 'done') desk.mood(card, null); }, 2000);
   } else desk.mood(card, null);
@@ -260,7 +284,6 @@ const ON = {
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
   pages(m) { status({ pages: m.n }); },
-  status(m) { if (m.limits) { limits.set(m.acct, m.limits); tell(); } },
   // Bàn đã lưu: gỡ hết card đang có rồi dựng lại, nên nối lại bao nhiêu lần cũng không nhân đôi. Vừa đứt mạng mà trang này có chỗ sắp xếp hay chữ đang gõ chưa tới được daemon thì giữ đúng những phần đó
   desk(m) {
     const on = m.acct, kept = readView(m.view) ?? { cards: {}, notes: [] }, view = shown.has(on) ? rebase(known.get(on), layoutOf(on), kept) : kept; // nối lại thì bạn vẫn đang nhìn đúng chỗ cũ
@@ -280,6 +303,7 @@ const ON = {
     cfgs.set(c, { ...d.cfg }); byId.set(c.id, c); idOf.set(c, c.id); if (why) locked.set(c, why); last.set(c, c.status);
     if (c.status === 'working') effects(c, c); // còn đang chạy ở daemon
     for (const t of c.turns ?? []) for (const s of t.shots ?? []) if (s.id && !s.thumb) small(c, s.id); // trang đóng trước khi làm xong bản nhỏ
+    if (landing.delete(m.id)) desk.returned(c);
   },
   closed(m) {
     shut.set(m.acct, m.list); onClosed(m.acct, m.list, m.note ?? null);
@@ -287,20 +311,22 @@ const ON = {
     for (const [id, on] of coming) if (on === m.acct && !m.list.some(x => x.id === id)) { coming.delete(id); const c = byId.get(id); if (c && desk.alive(c)) desk.returned(c); } // mục đã rời kho: cả nhánh đã tới trước tin này
   },
   root(m) { const d = cleanPatch(m.data); born(m.id, desk?.root({ ...d, id: m.id, cfg: m.cfg, quiet: m.by !== page }, m.acct), d, m.by === page, m.cfg); }, // card trên bàn mang luôn id của daemon: bố cục và dòng danh sách gọi card bằng nó
-  child(m) { // tách ở trang này: chip bạn đã đổi trên card cha mà chưa gửi thì đi theo card con, giao diện tự chép từ cha
+  child(m) {
     const p = byId.get(m.parent), d = cleanPatch(m.data), mine = m.by === page;
-    if (p) born(m.id, desk.child(p, { ...d, id: m.id, ...(!mine && { cfg: m.cfg }) }, { quiet: !mine }), d, mine, m.cfg);
+    if (p) born(m.id, desk.child(p, { ...d, id: m.id, cfg: m.cfg }, { quiet: !mine }), d, mine, m.cfg);
   },
   cfg(m) {
     const c = byId.get(m.card), was = cfgs.get(c); if (!c) return;
     cfgs.set(c, m.cfg);
+    if (c.kept) { if (m.cfg.mode !== was?.mode) delete c.kept.lowered; for (const k of CFG_KEYS) c.kept.cfg[k] = m.cfg[k]; } // chip đang chờ trả lời mà bị từ chối thì về mức này
     if (m.by === page) return; // card ở đây đã mang nó, và bạn có thể vừa đổi tiếp
-    const next = Object.fromEntries(CFG_KEYS.filter(k => m.cfg[k] !== c.cfg?.[k] && c.cfg?.[k] === was?.[k]).map(k => [k, m.cfg[k]])); // chip bạn đã đổi mà chưa gửi thì còn nguyên
+    const next = Object.fromEntries(CFG_KEYS.filter(k => m.cfg[k] !== c.cfg?.[k] && c.cfg?.[k] === was?.[k]).map(k => [k, m.cfg[k]])); // chip bạn vừa đổi, tin `pick` còn trên đường, thì còn nguyên
     if (Object.keys(next).length) desk.cfg(c, next);
   },
   update(m) {
     const p = cleanPatch(m.patch);
     if (p.error) p.error = said(p.error);
+    if (p.busy === 'compacting') p.busy = 'đang nén ngữ cảnh…';
     if (p.status) p.retry = undefined; // Thử lại theo luật chung của giao diện
     const c = byId.get(m.card);
     apply(c, p);
@@ -327,10 +353,11 @@ const ON = {
     }
     known.set(on, to);
   },
-  unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c); },
+  unsent(m) { const c = byId.get(m.card); if (c) desk.unsent(c, m.id); }, // có `id`: chỉ câu đó
   log(m) { const c = byId.get(m.card); if (c) desk.log(c, String(m.line)); },
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
   shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
+  compact(m) { const c = byId.get(m.card); if (c) desk.compact(c, { state: m.state, auto: m.auto }); },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },
@@ -367,7 +394,7 @@ export const backend = {
   onFiles(fn) { onFiles = fn; },
   /** Tài khoản: mỗi tài khoản một tab, một bàn. Lệnh bị từ chối thì Promise bị từ chối kèm lý do. */
   desks: {
-    on(fn) { onDesks = fn; tell(); }, // fn(list) mỗi khi có gì đổi; mỗi phần tử như trong src/wire.js, thêm `limits`
+    on(fn) { onDesks = fn; tell(); }, // fn(list) mỗi khi có gì đổi; mỗi phần tử như trong src/wire.js, thêm `saved`, `savedClosed`
     /** Các instance Claude Code có trên máy mà chưa mở thành tab: ['claude', 'claude-worker'…]. */
     instances: async () => (await post({ t: 'acct-list' })).list ?? [],
     /** Mở tab cho instance `inst` (chưa có thì daemon tạo) → id của tab, khi nó đã có trong danh sách: `accounts` (SSE) có thể tới trước hoặc sau `ok` (POST). */
@@ -391,7 +418,7 @@ export const backend = {
     const msg = uuid();
     asked.set(msg, atts); // `turn` có thể tới trước khi POST trả lời
     await post({ t: 'ask', acct: on, text, cfg, msg, atts: ids(atts) }).catch(e => { asked.delete(msg); throw e; });
-    if (cfg.folder) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
+    if (cfg.folder && ![...byId.values()].some(c => c.apart && c.cfg.folder === cfg.folder)) recent.set(on, [cfg.folder, ...recent.get(on) ?? []]);
   },
   /** Tải một file đính kèm lên cho bàn `on` → {id, kind, size}. Daemon giữ 10 phút nếu chưa câu nào dùng. `tick(0…1)`: tiến độ của file lớn. */
   upload(file, on, tick) {
@@ -400,13 +427,24 @@ export const backend = {
   },
   prompt(card, text, d, cfg, msg, atts = []) {
     saveLooks(); // ô gõ vừa trống: các trang khác biết trước khi thấy câu
-    return to(card, { t: 'prompt', text, cfg: picked(card, cfg), msg, atts: ids(atts), ...(card.queue?.find(q => q.id === msg)?.auto && { auto: true }) });
+    const { auto } = card.queue?.find(q => q.id === msg) ?? {};
+    return settled(() => to(card, { t: 'prompt', text, cfg: picked(card, cfg), msg, atts: ids(atts), ...(auto && { auto: true }) }));
   }, // cả khi card đang chạy: Claude đọc ở chỗ nghỉ kế tiếp
-  retry: (card, d, cfg, atts = []) => to(card, { t: 'retry', cfg: picked(card, cfg), atts: ids(atts) }), // `atts`: file của lượt đó, đã tải lên lại
-  split: (card, { turn, items }) => to(card, { t: 'split', turn, items }),
+  retry: (card, d, cfg, atts = []) => settled(() => to(card, { t: 'retry', cfg: picked(card, cfg), atts: ids(atts) })), // `atts`: file của lượt đó, đã tải lên lại
+  split: (card, { turn, items }) => settled(() => to(card, { t: 'split', turn, items })), // card con lấy cấu hình daemon đang giữ
+  /** Chip cấu hình của card vừa đổi `p` (một phần của cấu hình): daemon giữ lại, các trang khác theo. `keepalive`: bấm chip rồi tải lại trang ngay thì tin vẫn đi.
+   * Mất câu trả lời thì daemon có thể đã lưu rồi: gửi lại một lần (lưu hai lần cũng như một). Vẫn mất thì chip về mức cũ, và lúc nối lại daemon dựng bàn theo bản lưu. */
+  pick(card, p) {
+    const go = () => to(card, { t: 'pick', cfg: { ...p } }, { keepalive: true }), sent = settled(go).catch(e => { if (e.lost) return go(); throw e; });
+    const done = () => { if (picks === sent) picks = null; };
+    (picks = sent).then(done, done);
+    return sent;
+  },
   shot: shotUrl, // địa chỉ ảnh gốc của một ảnh do công cụ trả về; có thể không còn
   // địa chỉ một file card làm ra; `at` đổi là file đã đổi. `card.id` là id của daemon, có cả khi `desk.restore` đang dựng card, trước lúc trang này ghi nó vào `idOf`
   made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,
+  /** Đưa kết quả của bản riêng về thư mục chính; `stop` là thôi chờ. Kết quả tới ở `card.bring`. */
+  bring: (card, stop) => to(card, { t: 'bring', ...(stop && { stop: true }) }),
   reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy
   blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {
@@ -426,6 +464,15 @@ export const backend = {
     peek: async (on, item) => ((await post({ t: 'peek', acct: on, item })).cards ?? []).map(worded), // để xem thôi: các card của nhánh, gốc trước
     reopen(on, item) { coming.set(item, on); return post({ t: 'reopen', acct: on, item }).catch(e => { coming.delete(item); throw e; }); },
     forget: (on, item) => post({ t: 'forget', acct: on, item }), // `item` null: dọn hết
+    texts: on => post({ t: 'closed-texts', acct: on }).then(m => m.list ?? []), // chữ để tìm: [{id, texts}]
+  },
+  /** Phiên Claude Code của tab, ở terminal hay app Claude: chọn một phiên thì một card tách ra từ nó lên bàn, phiên gốc dùng tiếp được. */
+  terminal: {
+    list: async on => (await post({ t: 'term-list', acct: on })).list ?? [], // [{id, name, folder, at, status}], mới nhất trước; `status` có: phiên đang mở
+    async open(on, session, cfg) {
+      const { id } = await post({ t: 'term-open', acct: on, session, cfg }), c = byId.get(id);
+      if (c) desk.returned(c); else landing.add(id);
+    },
   },
   /** Kết nối từ thiết bị khác. Chỉ trang trên máy (`side` là 'local') đổi được. Bị từ chối thì Promise bị từ chối kèm lý do và `code`. */
   remote: {

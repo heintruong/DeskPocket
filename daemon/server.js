@@ -304,6 +304,7 @@ async function shutdown() {
   remote.stop();
   accounts.disconnectAll();
   accounts.stopLogins();
+  accounts.stopCopies();
   server.closeAllConnections();
   await Promise.race([accounts.idle(), new Promise((r) => setTimeout(r, 4000))]);
   process.exit(0);
@@ -312,7 +313,7 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, shutdown);
 
 server.on('error', (e) => quit(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e)));
 server.listen(PORT, '127.0.0.1', async () => {
-  sweep(); console.log(`DeskPocket: http://localhost:${PORT}`);
+  sweep(); sweep(path.join(os.homedir(), '.deskpocket-wt'), '.git'); console.log(`DeskPocket: http://localhost:${PORT}`);
   // Hai cờ cho máy không có trình duyệt, cùng luật với `remote-set` và `remote-pair`
   await remote.start();
   const https = flag('--remote-https');

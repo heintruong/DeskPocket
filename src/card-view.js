@@ -8,7 +8,7 @@ import { md, blocks, reveal, logText } from './md.js';
 import { last, resumable } from './turns.js';
 import { lineDiff } from './artifact.js';
 import { artChips, worked, todoRows, progOut } from './beside.js';
-import { label, modeTitle, risky, folderName } from './controls.js';
+import { label, modeTitle, risky, folderName, homeOf, branchName, copyTitle } from './controls.js';
 import { attsTpl, shotsTpl } from './att-view.js';
 import { html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
@@ -32,16 +32,25 @@ export const errBox=(c,ro)=>{
 // the mode is on the button below; what was chosen before does not carry over by itself
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
 const noMcp=names=>`Chưa nối được máy chủ MCP: ${names.join(', ')}. Claude chưa dùng được công cụ ở đó, việc khác vẫn làm được. Chạy claude mcp list trong terminal để kiểm tra, sửa xong thì hỏi lại.`;
+const five=l=>l.slice(0,5).join(', ')+(l.length>5?` và ${l.length-5} skill khác`:'');
+const noSkills=names=>`Bỏ qua skill: ${five(names)}. Tác giả có đặt giới hạn cho chúng nhưng DeskPocket không đọc chắc được giới hạn đó. Việc khác vẫn làm được.`;
+const lessSkills=l=>`Skill dùng được nhưng thiếu vài khai báo mà DeskPocket không nhận: ${five(l.map(x=>`${x.name} (${x.keys.slice(0,4).map(k=>k==='*'?'phần đầu viết kiểu lạ':k).join(', ')}${x.keys.length>4?'…':''})`))}. Phần hướng dẫn trong skill vẫn đủ, quyền thì vẫn theo chế độ của card.`;
+const SKIPPED={ // SKIP_CODES of src/wire.js
+ 'deny-unread':'Không đọc được .claude/settings.json của dự án nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
+ 'plugins-off':'Claude Code trên máy này không cho nạp plugin cá nhân nên card chạy không có chúng. Việc khác vẫn làm được.',
+};
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change
 export function foot(c){
- const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED)||(c.noMcp?.length&&noMcp(c.noMcp)); // lowered: without a folder there is nothing to allow
+ const why=c.locked||(c.lowered&&c.cfg.folder&&LOWERED),whys=why?[why]:[c.noMcp?.length&&noMcp(c.noMcp),...(c.skipped??[]).map(k=>SKIPPED[k]),c.noSkills?.length&&noSkills(c.noSkills),c.lessSkills?.length&&lessSkills(c.lessSkills)].filter(Boolean); // lowered: without a folder there is nothing to allow
  const st=stateOf(c.status),own=c.cfg.model!==c.baseModel;
  const ph=st.busy?'Gõ tiếp cho Claude…':c.turns.length?'Hỏi tiếp…':c.meta?'Hỏi tiếp từ lượt đó…':isTask(c)?'Dặn thêm rồi gửi cũng là bắt đầu…':'Nhờ Claude làm việc này…';
- return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${why?html`<div class="sum why">${why}</div>`:nothing}${attsTpl(c.atts,true)}
+ return html`${st.busy?html`<div class="busyline"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${c.decide?'Đang chờ bạn…':c.busy||st.busy}</span></div>`:nothing}${whys.map(t=>html`<div class="sum why">${t}</div>`)}${attsTpl(c.atts,true)}
   <div class="promptbox">${unsafeHTML(`<button class="mchip${own?' own':''}${risky('mode',c.cfg.mode)}" data-act="cfg" title="${modeTitle('Model, chế độ, effort của card này',c.cfg.mode)}">${esc(label('model',c.cfg.model))}${c.cfg.mode==='plan'?' · Plan':''}</button>`)}<textarea class="prompt" rows="1" aria-label="Nhắn cho Claude" placeholder=${ph}></textarea>${c.locked?nothing:html`<button class="ico clip" data-act="clip" title="Đính kèm ảnh, PDF hoặc file chữ (kéo thả, dán cũng được)" aria-label="Đính kèm file">${unsafeHTML(I.clip)}</button>`}${st.busy?unsafeHTML(`<button class="stop" data-act="stop" title="Dừng">${I.stop}Dừng</button>`):nothing}<button class="send" data-act="send" aria-label="Gửi">${unsafeHTML(I.send)}</button></div>`;
 }
 // the folder a card (and its whole branch) works in; fixed once the question is sent
-export const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(c.cfg.folder))}</span></div>`;
+export const folderChip=c=>c.cfg.folder===undefined?'':`<div class="fold" title="${esc(c.apart?copyTitle(c.apart,c.cfg.folder):c.cfg.folder??'Không thư mục: Claude không đọc hay sửa file')}">${I.folder}<span>${esc(folderName(homeOf(c)))}</span>${c.apart?`${I.branch}<span>${esc(branchName(c.apart))}</span>`:''}</div>`;
+// only on the card you asked for, until its second turn: after that you know
+const notHere=c=>c.apart?.dirty&&!c.parent&&c.turns.length<2?`<div class="sum">Bản riêng lấy từ commit gần nhất, không có ${c.apart.dirty} file chưa commit.</div>`:'';
 const headBtns=c=>`${c.type==='work'?`<button class="ico" data-act="expand" title="Mở rộng">${I.expand}</button>`:''}<button class="ico" data-act="close" title="Đóng">${I.close}</button>`;
 // what a line says: logText (src/md.js)
 const logLine=l=>`<div class="ll ${l[0]==='✓'?'ok':'✕⊘'.includes(l[0])?'bad':''}">${reveal(logText(l))}</div>`;
@@ -54,6 +63,8 @@ function answer(t){
  return t.ans={src,run,tail,done:bs.map((b,i)=>old[i]?.b===b?old[i]:{b,h:md(b)})};
 }
 // What Claude did in a turn, in order: tools and decisions. Running: the last lines (all of them in the panel). Over: folded.
+const COMPACTED={done:'✓ Đã nén ngữ cảnh',none:'· Chưa có gì để nén',failed:'✕ Chưa nén được, cuộc trò chuyện còn nguyên'};
+const compactLine=x=>logLine(x.auto?'· Claude đã tự nén ngữ cảnh':COMPACTED[x.state]);
 const ASKED={plan:'Kế hoạch',choice:'Câu hỏi',perm:'Xin quyền'};
 const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}</div>${
  e.kind==='plan'?`<div class="planbox md">${md(e.plan)}</div>`
@@ -61,16 +72,16 @@ const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}<
  :permBody(e)}</div>`;
 function ops(t,all){
  const run=t.state==='running',rows=[];let e=0;
- const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(!run)rows.push(askBody(x))}};
+ const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(x.k==='compact')rows.push(compactLine(x));else if(!run)rows.push(askBody(x))}};
  t.logs.forEach((l,i)=>{till(i);rows.push(logLine(l))});till(Infinity);
  if(run)return rows.length?`<div class="log">${rows.slice(all?0:-6).join('')}</div>`:'';
  const n=t.logs.filter(l=>l[0]==='›').length,d=t.events.filter(x=>x.k==='decide').length;
- if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('');
+ if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('')+t.events.filter(x=>x.k==='compact').map(compactLine).join('');
  return `<details class="ops"><summary>${[n&&`${n} thao tác`,d&&`${d} quyết định`].filter(Boolean).join(' · ')}</summary><div class="log">${rows.join('')}</div></details>`;
 }
 function endNote(c,t){ // how a turn that is over ended, when it did not just end well; boxed: errBox says it already
  if(t.state==='running')return '';
- if(t.state==='done'&&!t.body&&t!==last(c))return c.trimmed?'': logLine('· Claude trả lời gộp ở lượt sau'); // it read your next text half way and answered both there
+ if(t.state==='done'&&!t.body&&t!==last(c)&&!t.events.some(x=>x.k==='compact'&&!x.auto))return c.trimmed?'': logLine('· Claude trả lời gộp ở lượt sau'); // it read your next text half way and answered both there
  const l=t.logs.at(-1),boxed=l==='✕ Đã dừng'&&t===last(c)&&c.status==='stopped',h=l&&l[0]!=='›'&&!boxed?logLine(l):'';
  return h+(t.error&&!(t===last(c)&&c.status==='error')?logLine('✕ '+t.error):'');
 }
@@ -85,7 +96,9 @@ const turnTpl=(c,t,all,ro)=>{const a=answer(t);
  return html`<div class="turn" data-turn=${t.id}><div class="ubub">${attsTpl(t.atts)}${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${shotsTpl(t.shots)}${t.lists.map(l=>listTpl(t,l,ro))}${unsafeHTML(endNote(c,t))}${ro||t.state==='running'?nothing
   :html`<div class="tfoot"><button class="fork" data-act="fork" data-turn=${t.id} title="Mở card mới, Claude nhớ tới hết lượt này">${unsafeHTML(I.branch)}Rẽ nhánh từ đây</button></div>`}</div>`};
 // ponytail: turns are keyed by their place in the list, which never changes (they are only added, or the last one starts over)
-export const threadTpl=(c,all,ro)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex=${ro?nothing:0} role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>turnTpl(c,t,all,ro))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
+// a card split off from a Claude Code session: under the last turn that came from there, what does not travel between the two
+const ORIGIN={terminal:'','terminal-open':' Lúc tách, phiên gốc còn đang mở: hai bên cùng sửa một file thì có thể đè nhau.','terminal-busy':' Câu chưa làm xong ở phiên gốc không có trong card. Hai bên cùng sửa một file thì có thể đè nhau.'};
+export const threadTpl=(c,all,ro)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex=${ro?nothing:0} role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>html`${turnTpl(c,t,all,ro)}${c.origin?.turn===t.id?html`<div class="split">Tách từ phiên Claude Code tới đây. Câu hỏi từ đây không sang phiên gốc.${ORIGIN[c.origin.from]}</div>`:nothing}`)}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
 // at the bottom, new text scrolls along; once you scroll up, it stays where you read (th.free) and "Xuống cuối" shows
 const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
 export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}
@@ -165,12 +178,42 @@ function nextBox(c){
  const n=c.next;if(!n?.actions?.length||stateOf(c.status).busy)return '';
  return `<div class="next">${n.ask?`<div class="nq">${esc(n.ask)}</div>`:''}<div class="btns wrap">${n.actions.map((a,i)=>`<button class="btn${i?'':' pri'}" data-act="next" data-i="${i}">${esc(a.label)}</button>`).join('')}</div></div>`;
 }
-export const zones=c=>decideBox(c)+runBox(c)+nextBox(c);
+// A card in a copy of the repo (`apart`): what it made there and is not in your folder yet, and the button that brings it (`Bring` of src/wire.js)
+const some=l=>`<b class="ltr">${l.files.map(reveal).join('</b>, <b class="ltr">')}</b>${l.more?` và ${l.more} ${l.files.length?'file khác':'file'}`:''}`;
+const KEPT=a=>` Kết quả vẫn nguyên ở bản riêng, nhánh <span class="ltr">${esc(a.branch)}</span>.`;
+const NOBRING={ // BRING_CODES of src/wire.js; any other code: the last line
+ 'apart-clash':(n,home,a)=>`Chưa đưa về được: ${some(n)} cũng đã đổi ở ${home}, hoặc có phần chưa commit ở đó mà lần này sẽ thay hay xóa. Chưa file nào ở đó bị thay.${KEPT(a)}`,
+ 'apart-ignored':(n,home,a)=>`Chưa đưa về được: phần này thay hoặc xóa ${some(n)}, mà git ở ${home} đang bỏ qua file đó (.gitignore) nên sai thì không lấy lại được. Chưa file nào ở đó bị thay; muốn đổi thì chép tay.${KEPT(a)}`,
+ 'apart-write':(n,home,a)=>`Chưa đưa về được: không ghi được ${some(n)} ở ${home}. File có thể đang mở ở chương trình khác, vừa được sửa, hoặc bạn không có quyền ghi. Mọi file ở đó đã về như cũ.${KEPT(a)}`,
+ 'apart-half':(n,home)=>`Một lần đưa về ${home} bị ngắt giữa chừng và chưa trả lại hết được. Bản cũ của các file chưa về chỗ nằm ở ${some(n)}, đúng đường dẫn như trong dự án. Chép lại file bạn cần, xóa thư mục ấy rồi bấm lại.`,
+ 'apart-wait':(n,home,a)=>`Chưa đưa về: có thể một DeskPocket khác đang đưa kết quả về ${home}. Chờ vài phút rồi bấm lại.${KEPT(a)}`,
+ 'apart-back':(n,home,a)=>`Lần đưa về ${home} trước bị ngắt giữa chừng, và DeskPocket đã trả các file ở đó về như trước lần đó.${KEPT(a)}`,
+ 'apart-twin':(n,home,a)=>`Chưa đưa về được: ${some(n)} chỉ khác nhau ở chữ hoa, chữ thường hoặc kiểu viết dấu, mà ổ đĩa chứa ${home} coi là một. Đổi tên một bên ở bản riêng rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
+ 'apart-full':(n,home,a)=>`Chưa đưa về được: lần này thay hoặc xóa file có phần không nằm trong commit ở ${home}, mà chỗ giữ bản cũ đã đầy. Commit phần đó, hoặc xóa bớt trong ${some(n)}, rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
+ 'apart-lossy':(n,home,a)=>`Chưa đưa về được: ${some(n)} ở ${home} có phần mà git lược đi (theo bộ lọc khai cho file này), nên thay file là mất phần đó, mà commit cũng không giữ được. Chép file ra chỗ khác, trả nó về đúng bản đã commit, rồi bấm lại. Chưa file nào ở ${home} bị thay.${KEPT(a)}`,
+ 'apart-other':(n,home,a)=>`Chưa đưa về được: ${home} không còn là repo mà bản riêng này tách ra.${KEPT(a)}`,
+ 'apart-mark':(n,home,a)=>`Chưa đưa về được: repo đã mất dấu mốc của bản riêng này nên không biết phần nào là mới.${KEPT(a)}`,
+ 'apart-program':(n,home,a)=>`Chưa đưa về được: cấu hình git của repo này nay khai chương trình riêng (bộ lọc, hook) hoặc nạp thêm file cấu hình khác. Bỏ phần đó rồi thử lại.${KEPT(a)}`,
+ 'apart-filter':(n,home,a)=>`Chưa đưa về được: cấu hình git của máy này có hook hoặc bộ lọc mà các file này dùng tới, và DeskPocket chặn chương trình chạy cùng git trên macOS.${KEPT(a)}`,
+};
+const NOBRING0=(n,home,a)=>`Chưa đưa về được, và ${home} vẫn như cũ. Hãy thử lại.${KEPT(a)}`;
+export function bringBox(c){
+ const b=c.bring;if(!b||!c.apart||c.locked||stateOf(c.status).busy&&!b.going)return ''; // waiting for the folder: its Stop stays while Claude goes on in the copy
+ const home=`<b class="ltr">${esc(folderName(homeOf(c)))}</b>`,box=(t,btn='')=>`<div class="next bring">${t}${btn&&`<div class="btns wrap">${btn}</div>`}</div>`;
+ if(b.going)return box(`<div class="busyline" role="status"><span class="dots"><i></i><i></i><i></i></span><span class="bt">${b.going==='wait'?`Đang chờ tới lượt sửa ở ${home}…`:`Đang đưa về ${home}…`}</span></div>`,b.going==='wait'?'<button class="btn" data-act="unbring">Thôi</button>':'');
+ const t=[b.no&&`<div class="errbox" role="status" style="--c:var(--rose);--ct:var(--text)"><span>${(NOBRING[b.no.code]??NOBRING0)(b.no,home,c.apart)}</span></div>`,
+  b.done&&`<div class="bt" role="status">${I.check}<span>Đã đưa ${b.done} file về ${home}, chưa commit.</span></div>`,
+  b.old&&`<div class="sum">${b.old.n} file có phần không nằm trong commit ở ${home} đã được thay hoặc xóa. Bản cũ giữ ở <b class="ltr">${reveal(b.old.at)}</b>, đúng đường dẫn như trong dự án.</div>`,
+  b.nested&&`<div class="sum">Không đưa ${some(b.nested)}: đó là repo git riêng nằm bên trong. Phần đổi ở đó vẫn ở bản riêng.</div>`,
+  b.auto&&`<div class="sum">${b.done?'Vừa đưa về':'Trong đó có'} file cấu hình: ${some(b.auto)}. Hãy xem qua trước khi commit hay mở dự án bằng công cụ khác: loại file này có thể tự chạy lệnh, hoặc đổi những file mà git bỏ qua.</div>`].filter(Boolean).join('');
+ return b.left||t?box(t,b.left?`<button class="btn pri" data-act="bring" title="Thay đổi vào thư mục này ở dạng chưa commit, như thể Claude đã làm ngay ở đó">Đưa ${b.left>0?b.left+' file':'kết quả'} về ${home}</button>`:''):'';
+}
+export const zones=c=>decideBox(c)+runBox(c)+nextBox(c); // `bringBox` is a part of its own: it changes by itself, and these would blink
 // The card's regions are lit parts: a region whose string did not change keeps its DOM (focus, typed text, iframes).
 // The old string helpers escape themselves, so they go in through unsafeHTML.
 // Is its Tiến độ card on the desk? Only once there is something to see there. A lit part, so the box keeps the keyboard focus
 const progTick=c=>worked(c)?html`<label class="tick" title="Hiện card Tiến độ trên bàn"><input type="checkbox" data-act="prog" .checked=${cards.has(c.pins?.progress)}>Tiến độ</label>`:nothing;
 export const workTpl=c=>html`<div class="head">${unsafeHTML(stChip(c.status)+(c.ref?chip('id',reveal(c.ref)):'')+folderChip(c)+'<span class="sp"></span>')}${progTick(c)}${unsafeHTML(headBtns(c))}</div>
-  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
+  ${unsafeHTML(`${titleOf(c)}${c.meta?`<div class="from">${I.branch}<span>${esc(c.meta)}</span></div>`:''}${notHere(c)}`)}${unsafeHTML(brief(c))}${threadTpl(c)}${unsafeHTML(todos(last(c),progOut(c)))}${unsafeHTML(artChips(c))}${unsafeHTML(zones(c))}${unsafeHTML(bringBox(c))}${unsafeHTML(errBox(c))}${foot(c)}<i class="rsz" title="Kéo để đổi cỡ, bấm đúp để về cỡ thường"></i>`;
 export const noteHtml=c=>`<div class="head" style="margin:0 0 6px"><span class="sum" style="color:inherit;opacity:.6;font-size:11px;font-weight:600">GHI CHÚ</span><span class="sp"></span>${headBtns(c)}</div><div class="txt" contenteditable="true">${esc(c.text||'')}</div>`;
 export const diffRows=(ls,out=esc)=>ls.map(l=>`<div class="${l.k==='+'?'a':l.k==='-'?'d':''}">${l.k===' '?' ':l.k} ${out(l.t)}</div>`).join('');

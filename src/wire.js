@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 20; // 17: nhiều trang cùng lúc, mọi `POST` mang header `dp-page` · 18: bố cục gửi từng phần, việc làm ở một trang tới mọi trang, Kết nối; bản `main` cũng từng dùng 18 cho một giao thức khác · 19: `pages-full` có `max`, `port-denied` · 20: `peek`
+export const VERSION = 25; // 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
 // Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
@@ -26,6 +26,8 @@ export function uuid() {
 // `atts`: id các file đính kèm, đã tải lên bằng `POST /blob` (bên dưới); không có file thì mảng rỗng.
 export const FROM_UI = {
   ask: ['acct', 'text', 'cfg', 'msg', 'atts'], prompt: ['acct', 'card', 'text', 'cfg', 'msg', 'atts'], split: ['acct', 'card', 'turn', 'items'], stop: ['acct', 'card'], retry: ['acct', 'card', 'cfg', 'atts'],
+  bring: ['acct', 'card'], // đưa kết quả của bản riêng về thư mục chính; thêm `stop: true` là thôi chờ. `ok` nghĩa là đã nhận, kết quả tới ở trường `bring` của card
+  pick: ['acct', 'card', 'cfg'], // người dùng vừa đổi chip cấu hình của card; `cfg`: phần vừa đổi. Của card từ đây, nên được lưu và tới mọi trang (tin `cfg`); không đụng lần đang chạy; `cfg.folder` bị bỏ qua
   answer: ['acct', 'ask', 'value'], close: ['acct', 'card'], files: ['folder'], dirs: ['folder'], // files, dirs chạy ở tab đầu danh sách
   'acct-add': ['inst'], 'acct-list': [], 'acct-set': ['acct', 'name', 'color'], 'acct-remove': ['acct'], 'acct-login': ['acct', 'kind'],
   'acct-cancel': ['acct'], 'acct-check': ['acct'], view: ['acct', 'view'],
@@ -36,11 +38,15 @@ export const FROM_UI = {
   // · `remote-pair`: `ok` có thêm `url` để đưa cho thiết bị và `until` (ms) lúc nó hết hạn · `remote-drop`: gỡ thiết bị `device`, nó mất kết nối ngay
   'remote-nets': [], 'remote-set': ['on'], 'remote-pair': [], 'remote-drop': ['device'],
   peek: ['acct', 'item'], // xem một mục của kho "Đã đóng" mà không mở lại: `ok` có thêm `cards`, mỗi card như `restore.data`, gốc trước; không gì đổi, không phát tin nào
+  'term-list': ['acct'], 'term-open': ['acct', 'session', 'cfg'], // phiên Claude Code ở terminal: hỏi danh sách · tách phiên `session` thành một card (một `restore`, rồi `ok` có `id` của card)
   reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
+  'closed-texts': ['acct'], // chữ để tìm trong kho "Đã đóng", trang hỏi khi mở chỗ tìm; trả lời ở `ok.list`: [{id, texts: [string]}]
 };
 
 // Một phần tử của `accounts`: {id, name, color, main, agent: máy có Claude Code để chạy không, auth: true|false|null (đang hỏi lần đầu), email, plan, models: [{id, name}],
-// folders, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
+// folders, limits, login: null|'claude'|'console' (đang chờ đăng nhập), error}. Daemon luôn gửi cả danh sách khi có gì đổi.
+// `limits`: mức dùng gói. null: chưa biết · {at: lúc đo (ms), windows: [{kind: 'five_hour'|'seven_day'|'model' (tuần, riêng một model)|'other', name: tên model hoặc null,
+// used: 0…100, resets: lúc đặt lại (ms) hoặc null, hit: đã hết}]}; `windows` trống: Claude không báo giới hạn gói cho tài khoản này. Lời và ngưỡng: `usageOf` của src/desks.js.
 // Mỗi lần trang nối vào, và khi một tab vừa mở: mỗi tab một `desk` rồi một `restore` cho mỗi card đã lưu, cha trước con. Trang gỡ card cũ của bàn khi có
 // `desk`. `desk.held` (tùy chọn): {[id card]: câu Claude chưa đọc mà lần dừng trước trả lại}, đã nằm trong nháp ở `view`. `note`: null hoặc một mã trong SAVED_CODES. `restore.data`: card như `pack` + `forPage` của src/record.js; `parent` null là card đầu; `code` (tùy chọn): 'folder-gone', 'folder-own' khi card chỉ còn để xem.
 // `restore.at` (tùy chọn): chỗ của card, khi nó vừa được mở lại từ kho "Đã đóng" (lúc dựng cả bàn thì chỗ nằm trong `desk.view`).
@@ -53,7 +59,7 @@ export const FROM_DAEMON = {
   // `devices`: [{id, name, from, at, seen, live}], `from` địa chỉ lúc ghép (null: ghép qua HTTPS; chỉ gửi phía 'local'), `at` lúc ghép, `seen` lần cuối thấy (ms), `live` đang mở bàn. `side`: 'local' hoặc 'remote', trang này vào bằng cổng nào
   remote: ['on', 'addr', 'https', 'port', 'state', 'devices', 'side'],
   pages: ['n'], // số trang đang mở, cả ở máy lẫn từ thiết bị khác; mỗi khi một trang vào hay rời
-  ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance)
+  ok: ['req'], err: ['req', 'message'], // `err` có thể mang `code` (ATT_CODES): giao diện chọn lời theo mã · `ok` của acct-add có thêm `id`, của acct-list có thêm `list` (tên các instance), của closed-texts cũng vậy ([{id, texts}]), của term-list là `list: [{id, name, folder, at: ms, status: null|'idle'|'busy'|'waiting'}]`, mới nhất trước; `status` null: không mở, hoặc không biết
   // `root`, `child`, `restore` có thể mang `by`: trang đã yêu cầu. Chỉ nó xếp chỗ cho card mới và trượt camera tới
   // Việc một trang vừa làm, cho các trang khác; `by`: trang đó, nó đã làm rồi nên không làm lần nữa:
   queued: ['card', 'id', 'text', 'atts'], // câu vừa gõ, Claude chưa đọc tới; `auto` như ở `prompt`
@@ -63,15 +69,16 @@ export const FROM_DAEMON = {
   view: ['acct'], // các phần bố cục daemon vừa nhận (`cards`, `notes`, `groups`), không có camera. Trang đã gửi cũng nhận: từ đó nó biết phần nào của mình đã tới, theo đúng thứ tự daemon nhận
   root: ['acct', 'id', 'data', 'cfg'], child: ['id', 'parent', 'data', 'cfg'], // `cfg`: {model, effort, mode, folder} mà daemon giữ cho card; trang theo nó, không theo mặc định của mình
   cfg: ['card', 'cfg'], // `cfg` của card vừa đổi: có trang gửi điều người dùng chọn (`by`), hoặc kế hoạch vừa được duyệt (không có `by`)
-  turn: ['card', 'id', 'text', 'atts'], unsent: ['card'], // `atts`: [{name, kind}] file đi kèm, ở `queued` cũng vậy
+  turn: ['card', 'id', 'text', 'atts'], unsent: ['card'], // `unsent`: câu Claude chưa đọc về lại ô gõ; có thêm `id` thì chỉ câu đó · `atts`: [{name, kind}] file đi kèm, ở `queued` cũng vậy
   shot: ['card', 'id', 'tool'], // một ảnh do công cụ MCP `tool` trả về, tải ở `GET /shot/<id>`; `id` null kèm `code` (SHOT_CODES) là ảnh không hiện được
   // `attach.kind` md, html: `content` là nội dung. image, pdf, video, audio (FILES của src/artifact.js): file card tạo ra, `content` rỗng, `id` là `path`, có thêm `size` (byte)
   // và `at` (lúc sửa, ms); lấy ở `GET /made/<id card>/<path>`, mỗi đoạn của `path` qua encodeURIComponent. Cùng `id` là file đó vừa đổi
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
+  compact: ['card', 'state', 'auto'], // ngữ cảnh của lượt đang chạy vừa được nén. `state`: 'done' · 'none' (chưa có gì để nén) · 'failed' (hội thoại còn nguyên); `auto`: Claude Code tự nén, không phải người dùng gõ `/compact`. Đang nén thì `busy` là mã 'compacting'
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], // `again`: đang mở từ trước lúc trang này vào, lịch sử của card đã có nó
   usage: ['card', 'context'],
-  status: ['acct', 'auth', 'limits', 'queue'], desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'],
+  desk: ['acct', 'view', 'note'], restore: ['acct', 'id', 'parent', 'data'], closed: ['acct', 'list'], files: ['folder', 'list'], dirs: ['folder', 'path', 'home', 'list'],
 };
 
 // File đính kèm: `POST /blob`, thân là byte thô, header `dp-acct` (id tab) và `dp-name` (tên file, encodeURIComponent) → {id, kind, size}.
@@ -99,7 +106,27 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 // Từ chối `peek`: `closed-gone` như trên · `closed-huge`: cắt lịch sử cũ rồi mà vẫn quá lớn để gửi một lần; mở lại thì vẫn được.
 // Từ chối `close`, card ở lại bàn: `closed-shut`: kho không ghi được trong lần chạy này · `closed-big`: nhánh lớn hơn file kho · `closed-stuck`: có card không gói được.
 // `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
-export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge'];
+// `apart-gone`: như `folder-gone`, của card ở bản riêng.
+// Bản riêng (git worktree, daemon/apart.js): `ask` có `cfg.apart: true` thì card chạy ở một bản sao của repo. `root.cfg.folder` khi đó là chỗ của bản sao, và có `data.apart`:
+// {from: thư mục người dùng chọn, branch, dirty: số file chưa commit ở đó, không có trong bản sao}; `child` của nó cũng mang `data.apart`. Không tạo được thì từ chối câu:
+// tin hỏi sai (`apart` không phải true, hay không có thư mục) · máy không có git đủ mới · không phải repo git · repo chưa có commit · thư mục con chưa từng commit · đường dẫn quá dài (Windows) · repo tự khai chương trình cho git chạy hay nạp thêm file cấu hình · ở ổ mạng, hay trỏ tới đó (Windows) · lỗi khác.
+export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-empty', 'apart-sub', 'apart-long', 'apart-program', 'apart-filter', 'apart-config', 'apart-remote', 'apart-volume', 'apart-name', 'apart-fail'];
+/**
+ * `bring` của card giữ một bản riêng: phần chưa đưa về thư mục chính. `left`: số file, -1 là không đếm được · `going`: đang chờ thư mục, hay đang đưa (không lưu) · `done`: vừa đưa bấy nhiêu file ·
+ * `nested`: repo git nằm bên trong có thay đổi, không đưa · `auto`: file cấu hình trong phần đó mà người dùng nên xem (công cụ tự chạy lệnh từ đó, hay `.gitignore`), thứ đáng xem nhất trước · `old`: lần đưa về gần nhất đã thay hay xóa `n` file có phần chưa commit ở thư mục chính, bản cũ giữ ở thư mục `at` · `no`: vì sao chưa đưa được, một mã ở BRING_CODES hay APART_CODES. `files`: vài tên đầu, `more`: còn bấy nhiêu.
+ * @typedef {{left?: number, going?: 'wait'|'now', done?: number, nested?: {files: string[], more: number}, auto?: {files: string[], more: number}, old?: {n: number, at: string}, no?: {code: string, files: string[], more: number}}} Bring
+ */
+// File cũng đã đổi ở thư mục chính, hay phần đưa về sẽ thay, xóa một file chưa commit ở đó mà không phải DeskPocket đặt vào · file mà git ở thư mục chính bỏ qua (`.env`) nên không lấy lại được · thư mục chính không còn là repo của bản riêng · mốc trong repo đã mất · không ghi được một file, đã trả lại · một lần đưa về dở giữa chừng (có khi vì daemon bị tắt) và chưa trả lại hết, `files[0]` là chỗ giữ bản cũ · một DeskPocket khác có thể đang đưa về cùng repo · lần đưa về trước dở giữa chừng và đã trả lại hết · hai tên chỉ khác hoa thường mà ổ đĩa coi là một · hết chỗ giữ bản cũ của file chưa commit, `files[0]` là chỗ đó · file ở thư mục chính có phần mà bộ lọc của git lược đi, nên commit cũng không giữ được.
+// Từ chối thẳng tin `bring` thì là mã ở CARD_CODES: `apart-running`: Claude còn làm ở bản riêng đó · `apart-gone`.
+export const BRING_CODES = ['apart-clash', 'apart-ignored', 'apart-other', 'apart-mark', 'apart-write', 'apart-half', 'apart-wait', 'apart-back', 'apart-twin', 'apart-full', 'apart-lossy'];
+
+// Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
+// `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
+// `deny-big`: dự án khai quá nhiều luật cấm để đưa vào Claude Code nên lượt không chạy (nằm ở `error` như `session-gone`). `deny-big-apart`: ở thư mục gốc thì vừa, ở bản riêng thì không, vì mỗi luật phải chặn ở cả hai chỗ.
+// `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
+export const CARD_CODES = ['folder-gone', 'apart-gone', 'apart-running', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
+// Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
+export const COMPACT = /^\/compact(\s|$)/;
 
 const MAGIC = [['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46, 0x38]], ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]]];
 // Loại file theo nội dung, không theo tên hay Content-Type: {kind: 'image'|'pdf'|'text'|'other', mime}; file trống thì null. `bytes`: cả file.
@@ -124,7 +151,12 @@ export function check(table, msg) {
 }
 
 // Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
-export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp'];
+// `noSkills`: tên các skill, lệnh bị bỏ vì không đọc chắc được phần tác giả tự giới hạn. `lessSkills`: `[{name, keys}]`, skill, lệnh vẫn dùng được nhưng mất các khai báo `keys` ở phần đầu
+// (`*`: có phần viết theo cách daemon không đọc ra tên). Cả hai: của dự án, riêng của người dùng và của plugin; nói một lần cho mỗi bản của skill hay plugin, lượt sau là null; không lưu.
+// `skipped`: phần cấu hình không nạp được ở lượt này, mỗi thứ một mã trong SKIP_CODES, null khi đã nạp đủ; không lưu.
+export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'lessSkills', 'apart', 'bring'];
+// `deny-unread`: `.claude/settings.json` của dự án không đọc được nên lượt chạy không có luật cấm của nó · `plugins-off`: Claude Code chỉ khởi động được khi không có plugin cá nhân.
+export const SKIP_CODES = ['deny-unread', 'plugins-off'];
 
 export function cleanPatch(patch) {
   const out = {};

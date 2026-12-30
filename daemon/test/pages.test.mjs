@@ -11,6 +11,7 @@ import { createAccounts } from '../accounts.js';
 import { createPages } from '../pages.js';
 import { EventEmitter } from 'node:events';
 import { createRemote } from '../remote.js';
+import { createSaved } from '../saved.js';
 import { MAX_PAGES, MAX_TABS } from '../../src/wire.js';
 import { readCard } from '../../src/record.js';
 
@@ -165,10 +166,11 @@ test('trang vào lúc đang có quyết định mở: vẫn chờ, hiện đúng
   assert.deepEqual([c.card().turns[0].events.map(e => e.k), c.card().turns[0].events[1].t, c.all('ask').length], [['ask', 'decide'], 'Bạn đã cho phép', 0]);
 });
 
-test('trang vào sau biết giới hạn dùng đang chạm; hết chạm thì thôi', async () => {
-  const w = world(async function* (o, text, gate) { yield init(); yield { type: 'rate_limit_event', rate_limit_info: { status: 'allowed_warning', utilization: .9 } }; yield* slow(o, text, gate); }), a = await w.enter();
-  await w.ask(a); await until(() => a.last('status'), 'giới hạn'); const b = await w.enter(); assert.deepEqual(b.last('status'), a.last('status')); w.a.disconnectAll(); await w.a.idle();
-  const c = await w.enter(); assert.equal(c.last('status'), undefined);
+test('mức dùng nằm trong danh sách tài khoản: mọi trang nhận, trang vào sau có nó ở `welcome`; Claude cho chạy lại thì thôi', async () => {
+  let info = { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 4e9 };
+  const w = world(async function* (o, text, gate) { yield init(); yield { type: 'rate_limit_event', rate_limit_info: info }; yield* slow(o, text, gate); }), a = await w.enter(), b = await w.enter(), hit = l => l[0].limits?.windows.some(x => x.hit) ?? false;
+  await w.ask(a); await until(() => [a, b].every(p => p.all('accounts').some(m => hit(m.list))), 'giới hạn'); assert.equal(hit(w.a.list()), true, '`welcome` gửi đúng danh sách này'); w.go(); await until(() => b.status() === 'done', 'xong');
+  info = { status: 'allowed' }; await w.a.idle(); await w.ask(b); await until(() => [a, b].every(p => !hit(p.last('accounts').list)), 'gỡ'); assert.equal(hit(w.a.list()), false); w.a.disconnectAll(); await w.a.idle();
 });
 
 test('`root`, `child`, `restore` mang `by` của trang đã yêu cầu, tới mọi trang; trả lời của `files`, `dirs` chỉ về trang đã hỏi', async () => {
@@ -311,4 +313,32 @@ test('`cfg`: card đọc từ file vẫn về "hỏi từng lần"; hỏi tiếp
   const b = await w.enter(); assert.deepEqual([b.card().cfg.mode, b.card().lowered], ['ask', true]); await say(w, b, {}); await done(b, 1); assert.deepEqual([ran.at(-1)[0], b.all('cfg').length], ['default', 0]);
   await say(w, b, { mode: 'edits' }); await done(b, 2); const d = (await w.enter()).card(); assert.deepEqual([ran.at(-1)[0], d.cfg.mode, d.lowered], ['acceptEdits', 'edits', undefined]);
   await w.s.close({ card: 'd1', by: a.id }); await w.s.reopen({ item: 'd1', by: a.id }); assert.deepEqual([a.card().cfg.mode, a.card().lowered], ['ask', true]); await w.a.idle();
+});
+
+/* ---------- Tin và trường có từ nhánh chính (`pick`, bản riêng, plugin, `/compact`…) khi nhiều trang cùng mở ---------- */
+test('`pick`: đổi chip mà chưa gửi câu nào thì mọi trang thấy, kèm `by`; trang vào sau cũng thấy; hỏi tiếp từ trang kia chạy bằng mức đó', async () => {
+  const { ran, script } = spy(), w = world(script), a = await w.enter(), b = await w.enter(); await w.ask(a); await done(a, 1); await w.a.idle(); const plan = { ...CFG, mode: 'plan' };
+  assert.deepEqual(await w.s.pick({ card: 'd1', cfg: { mode: 'plan' }, by: b.id }), { ok: true }); assert.deepEqual(heard(a, b, 'cfg', b), [{ card: 'd1', cfg: plan }]); assert.deepEqual([(await w.enter()).card().cfg, ran.length], [plan, 1], 'không gì tự chạy');
+  const n = a.got.length; assert.deepEqual(await w.s.pick({ card: 'd1', cfg: { mode: 'plan' }, by: a.id }), { ok: true }); assert.equal((await w.s.pick({ card: 'd1', cfg: { mode: 'lạ' }, by: a.id })).ok, false); assert.equal(a.got.length, n, 'không đổi, hoặc sai: không phát');
+  await say(w, a, {}); await done(b, 2); assert.equal(ran.at(-1)[0], 'plan'); await w.a.idle();
+});
+
+test('Thử lại vừa bấm, chưa kịp chạy thì trang khác siết chip: chạy bằng mức mới nhất, không bằng mức lúc bấm', async () => {
+  const modes = [], w = world(async function* (o) { modes.push(o.permissionMode); yield init(); if (modes.length === 1) yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['x'] }; else { yield said('u1', { type: 'text', text: 'ok' }); yield result('ok'); } }), a = await w.enter(), b = await w.enter();
+  await w.s.ask({ text: 'việc', cfg: { ...CFG, mode: 'edits' }, msg: randomUUID(), by: a.id }); await until(() => a.status() === 'error', 'lỗi'); await w.a.idle();
+  const again = w.s.retry({ card: 'd1', cfg: { mode: 'bypass' }, by: a.id }); assert.deepEqual(await w.s.pick({ card: 'd1', cfg: { mode: 'ask' }, by: b.id }), { ok: true });
+  assert.deepEqual(await again, { ok: true }); await done(a, 1); assert.deepEqual([modes, (await w.enter()).card().cfg.mode], [['acceptEdits', 'default'], 'ask']); await w.a.idle();
+});
+
+test('trang vào sau biết điều chỉ có trong lượt này: plugin và skill bị bỏ, đang đưa bản riêng về', async () => {
+  const saved = createSaved({ key: 'desk-claude', store: { read: async () => {}, write: async () => {} } }), e = { turns: [], pending: new Map(), waiting: [], from: null, seed: '', folder: false, cfg: CFG };
+  await saved.flush(); saved.take({ t: 'root', acct: 'claude', id: 'd1', cfg: CFG, data: { type: 'work', title: 'T', status: 'working' } }, e); const put = p => saved.take({ t: 'update', card: 'd1', patch: p }, e);
+  const now = { noMcp: ['x'], skipped: ['a@b'], noSkills: { skills: 1 }, lessSkills: { skills: 2 }, bring: { left: 2, going: 'wait' } }; put(now);
+  const patch = () => saved.play().find(m => m.t === 'update')?.patch; assert.deepEqual(patch(), now);
+  put({ skipped: null, noSkills: null, lessSkills: null, noMcp: null, bring: { left: 2 } }); assert.equal(patch(), undefined, 'hết rồi thì thôi');
+});
+
+test('`closed-texts` chỉ trả lời trang đã hỏi; đóng card thì mọi trang nhận', async () => {
+  const w = world(spy().script), a = await w.enter(), b = await w.enter(); await w.ask(a); await done(a, 1); await w.a.idle(); await w.s.close({ card: 'd1', by: a.id }); assert.deepEqual([a, b].map(p => p.last('closed').list.map(x => x.id)), [['d1'], ['d1']]);
+  const n = [a, b].map(p => p.got.length); assert.deepEqual((await w.s['closed-texts']({ by: b.id })).list.map(x => x.id), ['d1']); assert.deepEqual([a, b].map(p => p.got.length), n);
 });

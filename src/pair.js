@@ -1,4 +1,4 @@
-// Trang ghép thiết bị: đổi mã sau `#` của đường dẫn lấy khóa thiết bị (cookie `dpd`), rồi vào bàn. Luật ở daemon: docs/ARCHITECTURE.md mục 7 điểm 22.
+// Trang ghép thiết bị: đổi mã sau `#` của đường dẫn lấy khóa thiết bị (cookie `dpd`), rồi vào bàn. Luật ở daemon: docs/ARCHITECTURE.md mục 7 điểm 24.
 // Không import gì: thiết bị chưa ghép chỉ tải được đúng file này.
 
 /** Tên gợi ý của thiết bị. iPad tự nhận là Mac, nhưng Mac không có màn cảm ứng. */

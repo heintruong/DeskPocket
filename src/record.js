@@ -11,7 +11,7 @@
 //   worth(card)             is there anything in it to come back to? An empty branch is not kept when you close it
 //   trim(packed, max)       a packed card of at most `max` bytes, the oldest and heaviest details going first
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
-import { last, begin, settle, finish, putList, unqueue } from './turns.js';
+import { last, begin, settle, finish, putList, unqueue, rejoin } from './turns.js';
 import { KINDS, FILES } from './artifact.js';
 import { MAX_THUMB, SHOT_CODES } from './wire.js';
 
@@ -68,6 +68,7 @@ const APPLY = {
     note(turn, { k: 'decide', t });
     c.status = 'working';
   },
+  compact: (c, { state, auto }) => note(last(c), { k: 'compact', state, auto }), // the context was squeezed (or not): src/wire.js
 };
 const note = (t, e) => t?.events.push({ ...e, at: t.logs.length });
 export const apply = (c, m) => APPLY[m.t]?.(c, m);
@@ -80,7 +81,7 @@ const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: one('+', '-', ' '
 // What a card shows goes through these, field by field: a file on the disk is not to be trusted, and one odd value would break the drawing of the card
 const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str }), choice: shape({ question: str, options: arr(shape({ label: str }, { hint: str })) }),
   perm: shape({ command: str }, { tool: str, outside: bool, mcp: shape({ server: str, tool: str, args: arr(shape({ k: str, v: PART })) }), change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
-const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
+const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'compact' ? one('done', 'none', 'failed')(v.state) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str, kind: one(...FILES, 'other'), size: num, at: num });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
 // The small copy of a picture. It goes into an <img> as it is
@@ -96,6 +97,7 @@ const TURN = {
 };
 // The id of a card, as the daemon makes them: `d1`, or `<tab>-d1`. It goes into the page as it is. The digits have an end, or counting on from them stops being exact
 export const isId = v => str(v) && /^([a-z0-9-]+-)?d\d{1,15}$/.test(v);
+const FEW = shape({ files: arr(str) }, { more: num });
 const CARD = {
   must: { id: isId, type: str,
     status: str, turns: arr(shape(TURN.must, TURN.may)) },
@@ -103,7 +105,10 @@ const CARD = {
     changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
     artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str, size: num, at: num })),
     lowered: bool, // its permission mode went back to asking when the app was opened again
+    bring: shape({}, { left: num, done: num, nested: FEW, auto: FEW, old: shape({ n: num, at: str }), no: v => FEW(v) && str(v.code) }), // what of that copy is not back in your folder yet: `Bring` in src/wire.js
+    apart: shape({ from: str, branch: str }, { dirty: num }), // it works in a copy of the repo of its own (daemon/apart.js); cfg.folder is where that copy is
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
+    origin: shape({ from: one('terminal', 'terminal-open', 'terminal-busy'), turn: str }), // split off from a session in a terminal · one that was open there · and was at work on a text that did not come along
     recount: one('old', 'new'), // `changes` after the app was opened again: the list from before · a new one, counted from then
     base: v => obj(v) && str(v.sid) && str(v.lastUuid) && TASKS(v.tasks), // where a branch goes on from when the card it came from is not on the desk
     cfg: shape({ model: str, effort: str, mode: str }, { folder: str }), from: shape({ card: str, turn: str }, { list: str, row: num }) }, // the daemon's own (the page gets cfg)
@@ -135,6 +140,7 @@ export function readCard(j) {
   c.turns = c.turns.map(t => ({ body: null, todos: null, error: null, ...only(t, TURN), stream: '', ...(t.state === 'running' && { stream: t.body ?? '', body: null }), ...(t.tasks ? { tasks: new Map(t.tasks) } : {}),
     lists: t.lists.map(l => ({ ...l, sel: new Set(), items: l.items.map(i => ({ ...i, card: i.card ?? null, asked: false })) })) }));
   c.queue ??= [];
+  if (c.bring) delete c.bring.going; // nothing goes on by itself after a restart
   if (c.base) c.base = { ...c.base, tasks: new Map(c.base.tasks) };
   if (c.changed) c.changed = c.turns.find(t => t.id === c.changed);
   return c;
@@ -164,7 +170,7 @@ export function revive(c) {
   }
   if (c.status === 'error' && l?.atts.length) c.retry = false; // its files are gone
   const back = unqueue(c).map(q => q.text);
-  if (back.length) c.draft = [...back, c.draft].filter(Boolean).join('\n');
+  if (back.length) c.draft = rejoin([...back, c.draft]);
   return c;
 }
 
@@ -226,7 +232,7 @@ export function rebase(base, now, to) {
 // Text Claude never read goes in front of what you typed since: there it stays until you send it or change it
 export function hold(view, id, text) {
   const p = view.cards[id] ??= {};
-  p.draft = [text, p.draft].filter(Boolean).join('\n');
+  p.draft = rejoin([text, p.draft]);
 }
 
 /* ===== a card that got too big ===== */

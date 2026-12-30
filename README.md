@@ -76,14 +76,15 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 </tr>
 </table>
 
-- **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry.
-- **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be read or reopened.
+- **Work in parallel:** ask follow-ups, branch from any answer, split a list into separate cards, stop, retry. Two jobs in the same git repo? Turn on **Bản riêng** (own copy) and the second one works in its own git worktree; one click brings its changes back to your folder, uncommitted. Edits to different parts of the same file are merged; if both sides changed the same lines, nothing is touched and the card names the file.
+- **Nothing gets lost:** your desk is saved and comes back when you reopen the app; closed cards can be read, searched by what was said in them, and reopened.
+- **Continue any Claude Code session:** bring a session you started in the terminal or the Claude desktop app onto the desk as a card and keep asking there. The card is a copy that branches off, so the original session stays as it is.
 - **A tidy desk:** gather related work into a named frame, fold it into a small pile when you don't need it, sort it by name. One button puts the whole desk in a grid, by name or by creation time, with undo. Find any card by typing a few words (`/` or `⌘/Ctrl + F`), accents optional.
-- **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them. Installed tools just work: only tools whose name says they delete something ask first.
-- **Several accounts:** each tab is a separate Claude Code login with its own desk.
+- **Your project's setup:** reads `CLAUDE.md` and skills, the project's and your own (`~/.claude`), plus the skills and commands of the plugins you enabled in Claude Code (not their hooks, MCP servers or programs). It honors the `permissions.deny` rules in the project's `.claude/settings.json`, and uses the MCP servers you installed in Claude Code. Servers declared in a project's `.mcp.json` start only after you approve them. Installed tools just work: only tools whose name says they delete something ask first.
+- **Several accounts:** each tab is a separate Claude Code login with its own desk, and shows how much of that plan's limits is used and when they reset.
 - **Your desk on your phone:** on a phone the desk becomes a list; start work, answer permission requests and open any card in full. Off by default, see [below](#use-it-from-your-phone).
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
-- **Also:** attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
+- **Also:** `/compact`, `/clear` and `/rewind` inside a card, attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
 
 ## Use it from your phone
 

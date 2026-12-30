@@ -2,7 +2,7 @@
 // Checks notifications and the page title (src/notify.js) with a fake Notification: node scripts/notify-test.mjs
 import assert from 'node:assert/strict';
 const { locks } = navigator; Object.defineProperty(globalThis, 'navigator', { value: {}, writable: true }); // không có Web Locks: báo ngay. Hai tab thì ở cuối bài
-import { shouldNotify, lostNews, tabTitle, away, permission, askPermission, show, drop, clear } from '../src/notify.js';
+import { shouldNotify, lostNews, tabTitle, canTip, topNews, addMissed, away, permission, askPermission, show, drop, clear } from '../src/notify.js';
 
 const ALL = { need: true, error: true, done: true }, HERE = { away: false, on: true, kinds: ALL }, GONE = { away: true, on: true, kinds: ALL };
 const run = (states, o) => states.slice(1).map((s, i) => shouldNotify(states[i], s, o));
@@ -39,6 +39,20 @@ for (const [what, n, o, want] of [
 /* ---- bảng 2 của plan ---- */
 for (const [need, fresh, want] of [[0, 0, 'DeskPocket'], [1, 0, '(1) DeskPocket'], [0, 2, '(2) DeskPocket'], [1, 2, '(3) DeskPocket']])
   assert.equal(tabTitle('DeskPocket', need, fresh), want);
+
+/* ---- lời gợi ý bật thông báo: hai bảng của plan 2026-12-29-goi-y-bat-thong-bao ---- */
+for (const [tip, on, permission, want] of [
+  [true, false, 'default', true], [true, false, 'granted', true], [true, false, 'denied', false], [true, false, 'none', false],
+  [true, true, 'granted', false], [true, true, 'default', false], [false, false, 'default', false],
+]) assert.equal(canTip({ tip, on, permission }), want, `canTip ${tip} ${on} ${permission}`);
+for (const [kinds, want] of [[[], null], [['done'], 'done'], [['done', 'error'], 'error'], [['done', 'error', 'need'], 'need'], [['x'], null]])
+  assert.equal(topNews(new Set(kinds)), want, `topNews ${kinds}`);
+for (const [kinds, kind, back, want] of [
+  [[], 'need', true, ['need']], // lần lỡ đầu tiên
+  [['need'], 'done', false, ['need', 'done']], // cùng một đợt đi vắng: cộng dồn
+  [['need'], 'error', true, ['error']], // đã quay lại rồi đi đợt mới: chuyện cũ bỏ
+  [['done'], 'done', false, ['done']],
+]) { const was = new Set(kinds); assert.deepEqual([...addMissed(was, kind, back)], want, `addMissed ${kinds} ${kind} ${back}`); assert.deepEqual([...was], kinds); }
 
 /* ---- lớp bọc Notification ---- */
 assert.equal(permission(), 'none'); // trình duyệt không hỗ trợ
@@ -103,6 +117,26 @@ show('lost', 'lost', ''); const l = made.at(-1);
 assert.deepEqual([l.title, l.body, l.tag], ['Mất kết nối với DeskPocket', '', 'deskpocket-lost']);
 l.onclick(); // không có việc gì để mở: chỉ đưa cửa sổ ra trước
 assert.equal(focused, 2);
+
+/* ---- bật: ý muốn được ghi ngay lúc bấm. Chrome cho phép muộn (qua biểu tượng ở thanh địa chỉ, sau khi tải lại trang…) thì thông báo vẫn chạy ---- */
+const el = () => ({ classList: { add() {} }, append() {}, setAttribute() {} }); // mấy hàm dưới và `location`: các module của bảng cài đặt cần lúc nạp
+globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} }, createTreeWalker: () => ({}), createComment() {}, querySelector: el, createElement: el, createElementNS: el }; globalThis.location = { search: '' };
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+await import('../src/themes/clean.js'); // cài đặt nào đổi cũng vẽ lại theme
+const { setNotify } = await import('../src/panel.js'), { settings } = await import('../src/look.js');
+const late = () => shouldNotify('working', 'done', { away: true, on: settings.notify.on && permission() === 'granted', kinds: settings.notify });
+let reply;
+Notification.permission = 'default';
+Notification.requestPermission = () => new Promise(r => { reply = r; });
+const asked = setNotify(true, ALL); // bảng hỏi còn mở
+assert.deepEqual([settings.notify, settings.notifyTip], [{ on: true, ...ALL }, false]);
+assert.equal(late(), null); // chưa có quyền: chưa báo
+reply('default'); assert.equal(await asked, 'default'); // bạn đóng bảng hỏi
+assert.equal(late(), null);
+Notification.permission = 'granted'; // rồi cho phép ở thanh địa chỉ
+assert.equal(late(), 'done');
+assert.equal(await setNotify(false), 'granted');
+assert.equal(late(), null); // tắt là tắt, dù còn quyền
 
 /* ---- hai tab cùng trình duyệt: một việc một thông báo, và không tab nào báo khi bạn đang nhìn một trong hai ---- */
 globalThis.navigator = { locks }; const other = await import('../src/notify.js?tab=2'), wait = ms => new Promise(r => setTimeout(r, ms)), titles = () => made.splice(0).map(n => [n.title, n.body]);

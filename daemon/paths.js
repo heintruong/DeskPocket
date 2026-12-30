@@ -7,8 +7,27 @@ import path from 'node:path';
 
 export const HOME = os.homedir();
 export const WIN = process.platform === 'win32';
+/** Tên cất bí mật trong thư mục nhà. Hai nơi dùng chung: thẻ xin quyền đọc (`PRIVATE` của daemon/sessions.js) và sandbox của `git` (`SECRET` của daemon/apart.js). */
+export const PRIVATE_NAMES = ['.ssh', '.aws', '.gnupg', '.netrc', '.npmrc', '.pypirc', '.git-credentials'];
 /** Windows: bản `native` trả về đúng chữ hoa chữ thường và tên dài (`C:\PROGRA~1`), nên so chuỗi được; bản thường để nguyên chữ người ta gõ. @type {(p: string) => string} */
 export const realpath = WIN ? fs.realpathSync.native : fs.realpathSync;
+
+/**
+ * Nội dung một file do repo lạ viết (trong `.git`); không có thì null, không phải file thường và nhỏ thì lỗi. Symlink thì git với daemon đọc ra hai file khác nhau được
+ * (`/proc/self/cwd/…`), FIFO thì `readFileSync` đứng cả daemon. Hai cờ và `fstat` cho lúc nó bị tráo hay phình ra ngay sau `lstat`. @param {string} p @param {number} [max] byte
+ */
+export function readPlain(p, max = 1024 * 1024) {
+  const small = (/** @type {fs.Stats} */ st) => { if (!st.isFile() || st.size > max) throw new Error('Không phải file thường: ' + p); return st.size; };
+  const st = fs.lstatSync(p, { throwIfNoEntry: false });
+  if (!st) return null;
+  small(st);
+  const fd = fs.openSync(p, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    const b = Buffer.alloc(small(fs.fstatSync(fd)));
+    let n = 0; for (let got; (got = fs.readSync(fd, b, n, b.length - n, null)); n += got);
+    return b.subarray(0, n);
+  } finally { fs.closeSync(fd); }
+}
 
 // Hai hàm dưới chỉ dùng trên Windows, nhưng là phép xét chữ thuần (path.win32) nên kiểm được trên mọi máy.
 const rootOf = (/** @type {string} */ p) => path.win32.parse(p).root;
@@ -118,4 +137,39 @@ export function listDrives(access = fsp.access) {
     }
   };
   return scan ??= Promise.all([ask(), ask()]).then(() => DRIVES.filter((d) => drives.has(d) && !asking.has(d)).sort()).finally(() => { scan = null; });
+}
+
+export const idOf = (/** @type {fs.BigIntStats} */ s) => `${s.dev}:${s.ino}`; // bigint: số thường làm tròn mất mã file của Windows
+/** Các file cất đăng nhập, khóa (`settings*.json`) và lịch sử câu hỏi của mọi instance ở thư mục nhà `home`, kể cả bản sao lưu, theo `idOf`: nhận ra một liên kết cứng tới chúng. @param {string} home @returns {Set<string>} */
+export function loginFiles(home) {
+  /** @type {Set<string>} */ const out = new Set();
+  const list = (/** @type {string} */ d) => { try { return fs.readdirSync(d); } catch { return []; } };
+  for (const d of [home, ...list(home).filter((n) => /^\.claude(-|$)/i.test(n)).flatMap((n) => [path.join(home, n), path.join(home, n, 'backups')])])
+    for (const n of list(d)) if (/^(\.(claude|credentials)\.json|settings.*\.json$|history\.jsonl)/i.test(n)) try { out.add(idOf(fs.statSync(path.join(d, n), { bigint: true }))); } catch {}
+  return out;
+}
+
+/** Lệnh PowerShell như khi nó chạy: `g""it` là `git`, `."."` là `..`; nháy cong cũng là nháy (đã đo: Claude Code tự cho phép các cách viết này). @param {unknown} s */
+export const unquote = (s) => String(s ?? '').replace(/[`'"\u2018-\u201e]/g, '');
+
+
+/**
+ * Lệnh nhắc tới chỗ cất đăng nhập của Claude Code: `.claude.json` và bản sao lưu của nó, `.credentials.json`, mục Keychain của macOS, hoặc thư mục cấu hình ở
+ * thư mục nhà (`~/.claude`, `~/.claude-<tên>`; trừ `skills/` và `plans/` trong đó). Từ chối ở mọi chế độ, kể cả "Bỏ qua quyền": lệnh thường nay không hỏi,
+ * lệnh ngoài sandbox và mọi lệnh trên Windows không có gì khác giữ. `.claude/` của dự án thì không tính.
+ * ponytail: xét chữ của lệnh sau khi bỏ nháy. Vẫn lọt: mẫu (`~/.cl*`), tên ghép trong biến, `cd ~` rồi đường dẫn tương đối, tìm cả thư mục nhà (`grep -r x ~`),
+ * chương trình tự mở file. Muốn chắc hơn thì cần sandbox trên Windows. @param {unknown} command @param {string} [home]
+ */
+export function store(command, home = HOME) {
+  const bare = unquote(command), at = home.replaceAll('\\', '/').replace(/[.*+?^${}()|[\]]/g, '\\$&');
+  const dir = new RegExp(`(?:~|\\$HOME|\\$\\{HOME\\}|\\$env:(?:USERPROFILE|HOME)|%USERPROFILE%|${at})/+\\.claude(?:-[a-z0-9]+)*(?![\\w.-])(?!/+(?:skills|plans)(?:[/\\s]|$))`, 'i');
+  return [bare.replaceAll('\\', '/'), bare.replaceAll('\\', '')].some((s) => /\.claude(-[a-z0-9]+)*\.json|\.credentials\.json|Claude Code-credentials/i.test(s) || dir.test(s));
+}
+
+const PRIVATE = new RegExp(`^(\\.env([.*?].*)?|${PRIVATE_NAMES.map((n) => n.replace('.', '\\.')).join('|')})$`, 'i');
+const PRIVATE_FILE = /^id_(rsa|ed25519)|\.(pem|key|pfx|p12|keystore)$|credential|secret|token|password|passwd/i;
+/** Đường dẫn có tên riêng tư: bảng "Tên riêng tư" trong docs/plans/2026-12-28-bot-hoi-quyen.md. Dấu `\` và `/` như nhau trên mọi máy. @param {string} p */
+export function secret(p) {
+  const parts = p.split(/[\\/:]+/).filter(Boolean);
+  return PRIVATE_FILE.test(parts.at(-1) ?? '') || parts.some((n, i) => n.split(/[()|]/).some((x) => PRIVATE.test(x)) || /^\.docker config\.json$|^\.kube config$/i.test(`${n} ${parts[i + 1]}`));
 }

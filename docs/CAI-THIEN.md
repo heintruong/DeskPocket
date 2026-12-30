@@ -1,0 +1,170 @@
+# Danh sách cải thiện
+
+Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn, xếp từ nhỏ tới lớn. Danh sách lấy từ cuộc nghiên cứu ngày 29/12 về điểm mạnh của DeskPocket và những điều người dùng Claude Code đang than phiền.
+
+**Cập nhật lần cuối:** 30/12, 10:45. Mọi việc của đợt 29–30/12 đã gộp vào `main` và đã push lên GitHub (commit `6bd4c4b`, `VERSION` 24; không tạo tag, chưa phát hành, nên bản zip của đồng nghiệp chưa đổi): N1, N2, N3, L1 (giai đoạn 1, bước sandbox macOS, giai đoạn 2), L2 giai đoạn 1, L3, L4 (giai đoạn 1, 2, 3a, V10), V1 tới V3, V5 tới V10. Test qua hết trên macOS (21 bài, 761 ca) và trên Windows (21 bài; phần daemon 672 ca qua, 49 bỏ qua; `ui-check` 37 bước). Các phiên phụ đã lưu trữ, worktree và nhánh của đợt đã gỡ. Chưa làm: T1, T2, L5, L6, V14, V15 và các phần ghi "chờ chủ dự án".
+
+## Cách dùng file này
+
+- Đây là **danh sách gợi ý, chưa phải việc đã duyệt**. Muốn làm một mục thì vẫn theo [AGENTS.md](../AGENTS.md) mục 4: brainstorm, viết plan, chủ dự án duyệt, rồi mới code.
+- Mỗi mục có một mã cố định (N1, T1, L1…). Không đánh số lại khi thêm hay bỏ mục, để plan và PR dẫn về đây bằng mã.
+- Một mục đổi trạng thái thì sửa file này trong cùng lần thay đổi: thêm ngày, link plan và số PR.
+- Mục làm xong vẫn ở lại, kèm phần còn thiếu nếu có.
+- Khi nhiều phiên phụ cùng làm, chỉ phiên điều phối sửa file này; phiên phụ báo trạng thái trong tin kết thúc của nó.
+- Khi gộp các nhánh của đợt 29/12: nhiều plan cùng sửa `src/wire.js` (số `VERSION`), `daemon/sessions.js`, `src/bridge.js`, `daemon/closed.js`. Gộp từng nhánh một; nhánh gộp sau phải gộp `main` mới vào trước và kiểm số `VERSION` bằng mắt, vì hai nhánh tăng cùng một số thì git không báo xung đột (29/12: L1, L2, L4 cùng đang ghi 17, `main` là 16).
+- Chủ dự án giao quyền duyệt plan cho phiên điều phối (29/12: "plan bạn thấy ổn thì triển khai, nào bạn nghĩ cần tôi review thì hả đưa tôi review"). Plan đụng điểm chưa quyết, đổi quyết định đã chốt, hoặc mở thêm bề mặt bảo mật thì vẫn đưa chủ dự án xem.
+- Plan của mục đang code nằm trên nhánh của mục đó, về `main` khi gộp; vì vậy các mục "Đang làm" ghi đường dẫn plan bằng chữ, chưa có link.
+- Đêm 30/12 chủ dự án giao chạy nốt các việc đang làm khi họ vắng: gộp khi review và test ổn, test Windows qua Dev PC, sửa nếu có lỗi; push `main` khi mọi việc xong và test qua trên cả macOS lẫn Windows (không tạo tag, không phát hành). Điểm chỉ chủ dự án quyết được thì để riêng, ghi vào mục "Chờ chủ dự án" của plan tương ứng.
+- Đợt 29/12 (chủ dự án chốt): mỗi mục một phiên phụ, viết plan ở thư mục `main`; plan được duyệt thì phiên đó code song song ở worktree và nhánh riêng, phiên điều phối review rồi gộp về `main`.
+- Điểm nào thuộc "chưa quyết" (AGENTS.md mục 6) thì ghi rõ, và hỏi chủ dự án trước khi viết plan.
+
+| Trạng thái | Nghĩa |
+|---|---|
+| Chưa làm | Chưa có plan |
+| Chưa thử | Chỉ cần chạy thử để biết, chưa cần code |
+| Đang viết plan | Chủ dự án đã giao, một phiên phụ đang brainstorm và viết plan |
+| Có plan | Plan đã viết, đang chờ duyệt hoặc chờ tới lượt code |
+| Đang làm | Plan đã duyệt, đang code |
+| Xong | Đã gộp vào `main` |
+| Không làm | Đã cân nhắc và quyết định bỏ |
+
+## Tổng quan
+
+| Mã | Gợi ý | Cỡ | Trạng thái |
+|---|---|---|---|
+| N1 | Tìm việc cũ trên bàn và trong kho "Đã đóng" | Nhỏ | Xong 30/12 |
+| N2 | Gợi ý bật thông báo ngay lần đầu | Nhỏ | Xong 30/12; còn chờ chủ dự án bấm thử trên Chrome |
+| N3 | Đo độ mượt khi bàn có 50–100 card | Nhỏ | Xong 30/12 (đo, và sửa lỗi bàn không nghỉ); ba việc tối ưu chờ chủ dự án |
+| N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
+| T1 | Gõ Telex trên Windows | Thử | Chưa thử |
+| T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Chưa thử |
+| L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1, bước sandbox macOS và giai đoạn 2 xong 30/12; giai đoạn 3, 4 chưa duyệt |
+| L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
+| L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
+| L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); hook cá nhân không làm |
+| L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết |
+| L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
+| K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
+
+## Nhỏ: rẻ, và làm dày đúng thông điệp chính
+
+Thông điệp chính của sản phẩm là "biết việc nào cần bạn, và mỗi việc một chỗ". Bốn mục này làm cho điều đó đúng hơn mà không đụng điểm nào đang chờ quyết.
+
+### N1. Tìm việc cũ trên bàn và trong kho "Đã đóng"
+
+- **Vì sao:** tìm và mở lại phiên cũ là một trong những điều người dùng Claude Code than nhiều nhất. Người dùng app dạng canvas cũng hay than khó tìm đồ.
+- **Trạng thái:** xong 29/12, [PR #8](https://github.com/heintruong/DeskPocket/pull/8), [plan](plans/2026-12-29-tim-kiem-va-khung.md). Mô tả ở [UI-SPEC.md](UI-SPEC.md) mục 4, dòng "Tìm card".
+- **Tìm trong kho "Đã đóng":** xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-thung-rac.md)). Ô tìm nằm ngay trong danh sách, tìm cả trong nội dung; dòng đã đóng trong ô "Tìm card" cũng khớp theo nội dung. Đã qua review độc lập và sửa bảy điểm. Chưa kiểm: gõ Telex thật trên Windows, trình đọc màn hình.
+- **Không làm:** tìm xuyên các tab. Chủ dự án chốt 29/12 là chưa cần, mỗi tab vẫn độc lập.
+
+### N2. Gợi ý bật thông báo ngay lần đầu
+
+- **Vì sao:** người dùng Claude Code hay phải tự viết hook để được báo khi việc xong. DeskPocket đã có sẵn thông báo nhưng ít người biết để bật.
+- **Trạng thái:** xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-goi-y-bat-thong-bao.md)). Lời gợi ý hiện một lần cho mỗi trình duyệt, khi quay lại sau khi lỡ một việc; bật từ lời gợi ý thì cả ba loại cùng bật, công tắc trong Cài đặt giữ như cũ. Đã qua review độc lập và sửa sáu điểm. Thử trên Chrome thật (30/12) lộ một lỗi và đã sửa, gộp vào `main`: Chrome cho phép muộn (ở thanh địa chỉ hoặc sau khi tải lại trang) thì công tắc trong app vẫn tắt và không có thông báo; giờ app nhớ ý muốn bật ngay lúc bấm. Còn chờ chủ dự án bấm thử: bấm vào thông báo để về card, và ca Chặn. Chưa chạy trên Windows.
+- **Liên quan:** ý "dùng bàn từ điện thoại" (chủ dự án nêu 29/12) cũng nhằm việc biết card nào cần mình khi rời máy. Ý đó đã làm: [plan](plans/2026-12-29-dien-thoai.md).
+
+### N3. Đo độ mượt khi bàn có 50–100 card
+
+- **Vì sao:** giật và bừa là lời chê phổ biến nhất với app dạng canvas. Có số đo thì mới nói được "chạy mượt trên Windows" như một điểm mạnh.
+- **Trạng thái:** đo xong, gộp vào `main` 30/12: [kết quả](plans/2026-12-30-do-do-muot.md), script `scripts/perf-check.mjs`.
+- **Kết quả chính:** trên Mac M5, bàn 100 và 200 card giữ 60 khung/giây ở mọi thao tác. Trên Dev PC Windows (không màn hình, vẽ bằng phần mềm, tức điều kiện xấu hơn máy thật): kéo dời bàn chỉ 19 đến 21 khung/giây. Chỗ chậm lớn nhất là bàn không bao giờ nghỉ: không card nào chạy mà trình duyệt vẫn tốn 75% một lõi trên Mac, vì chấm chạy trên đường nối chỉ bị ẩn chứ hiệu ứng vẫn chạy.
+- **Đã sửa (30/12):** lỗi bàn không nghỉ (khuyến nghị 1): chấm chạy chỉ có khi đường nối đang hoạt động. CPU cả trình duyệt lúc đứng yên, bàn 200 card không card nào chạy: Mac 73,7% → 0,5% một lõi, Dev PC 160% → 0,8%. Khi có card đang chạy thì gần như không đổi, vì viền thở của card vẫn làm trang vẽ liên tục. Phiên điều phối cho sửa khi chủ dự án vắng, thành một commit riêng để đảo được; chỉ tự đọc bản sửa, chưa qua review độc lập.
+- **Chờ chủ dự án:** ba việc tối ưu còn lại (lưới nền bị tô lại mỗi khung khi kéo dời trên máy vẽ yếu, có thể đổi hình ảnh rất nhẹ; gom việc cuộn khi dựng bàn lớn; đường nối chỉ ghi lại khi đổi), và một lần chạy `node scripts/perf-check.mjs --headed` trên máy Windows có người ngồi trước để có số thật của máy đồng nghiệp.
+- **Lưu ý:** máy của đồng nghiệp dùng Windows chỉ có 16 GB RAM, nên đo trên máy đó mới có nghĩa.
+
+### N4. Dọn bàn một nút
+
+- **Vì sao:** cùng lý do bừa bộn ở N3.
+- **Trạng thái:** xong 29/12, [PR #8](https://github.com/heintruong/DeskPocket/pull/8). Gồm hai phần:
+  - Khung: gom card, gập thành một xấp, "Xếp theo tên" trong khung ([plan](plans/2026-12-29-tim-kiem-va-khung.md)).
+  - Nút "Sắp xếp lại bàn": xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác ([plan](plans/2026-12-29-sap-xep-ban.md)).
+- **Đã cân nhắc và để lại** (theo plan sắp xếp bàn): luôn tự sắp xếp; sắp theo trạng thái hay thư mục.
+
+## Thử: chưa cần code
+
+Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm mạnh có sẵn, kết quả xấu thì thành một mục phải sửa.
+
+### T1. Gõ Telex trên Windows
+
+- **Vì sao:** lỗi gõ tiếng Việt trong terminal của Claude Code từng bị đóng mà không sửa. Nếu DeskPocket gõ ổn thì đó là điểm mạnh với người dùng Việt.
+- **Trạng thái:** chưa thử.
+- **Cách thử:** gõ Telex vào ô soạn, ô gõ trong card và ô tìm card, trên Windows với Unikey hoặc bộ gõ của Windows.
+
+### T2. Card quá 30 ngày còn hỏi tiếp được không
+
+- **Vì sao:** Claude Code mặc định xóa hội thoại cũ sau một thời gian (thiết lập `cleanupPeriodDays`). DeskPocket hứa card cũ hỏi tiếp đúng mạch, nên cần biết lời hứa đó giữ được bao lâu.
+- **Trạng thái:** chưa thử. Repo chưa xử lý thiết lập này. Khảo sát của L2 ghi theo tài liệu Claude Code: phiên bị xóa sau `cleanupPeriodDays`, mặc định 30 ngày.
+
+## Lớn: tạo khác biệt thật, cần plan và chủ dự án duyệt
+
+### L1. Việc song song trong cùng một repo
+
+- **Vì sao:** thông điệp chính là "nhiều việc cùng lúc", nhưng hai việc sửa file trong cùng thư mục hiện phải xếp hàng. Các công cụ cùng loại coi git worktree là thứ phải có.
+- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-worktree.md)): ô soạn có nút "Bản riêng", việc được hỏi trong một git worktree do daemon tạo ở `~/.deskpocket-wt` nên không phải chờ thư mục. Người dùng chọn, không bao giờ tự động; bản riêng bắt đầu từ commit gần nhất. Bước sandbox cho `git` của bản riêng trên macOS cũng xong, gộp 30/12: reviewer tắt các lớp xét rồi thử riêng sandbox, nó chặn ghi ra ngoài repo, đọc chỗ cất bí mật, mạng và chạy chương trình khác; `sandbox-exec` hỏng thì daemon từ chối tạo chứ không chạy trần. Giai đoạn 2 (nút "Đưa về") xong, gộp 30/12: thay đổi của bản riêng vào thư mục chính ở dạng chưa commit, gộp ba bên theo từng file; vướng thì không đổi gì và nêu tên file. Qua bốn lượt review độc lập, mỗi lượt đều tìm ra lối treo hoặc mất dữ liệu và đều đã sửa: treo daemon khi nhiều bản riêng cùng đưa về; xóa file chưa commit; mất dòng chưa commit; mất phần mà git không thấy (CRLF, bộ lọc). Lượt cuối: hơn 6.000 lần đưa ngẫu nhiên và 80 lần giết daemon, không mất byte nào; phiên điều phối tự chạy lại các ca của lượt bốn trên bản sửa cuối, không còn ca mất nào (bản sửa cuối chưa qua một lượt review độc lập đầy đủ).
+- **Lưới an toàn của "Đưa về":** file có phần chưa commit mà bị thay hay xóa thì bản cũ được giữ ở `~/.deskpocket-wt/.cu-<bản riêng>/<lần>/`, card nói mấy file và ở đâu; trần 200 lần và 1 GB mỗi bản riêng, quá thì không đưa. File mà bộ lọc của git sẽ lược mất nội dung thì bị từ chối với lời riêng.
+- **Chờ chủ dự án (giai đoạn 2):** chỗ giữ bản cũ không tự dọn và đầy khá nhanh nếu đưa nhiều lần mà không commit (50 lần với một file 5 MB là 245 MB); file cấu hình tự chạy (`.mcp.json`, `.claude/settings.json`, `.envrc`…) được đưa về như file thường, card chỉ nêu tên chứ không chặn; cách gộp là ba bên theo từng file thay cho `git apply` của plan gốc; hạn thời gian bài test daemon nới lên 600 giây vì trên Windows bài này mất hơn 5 phút.
+- **Bảo mật:** qua bốn lượt review độc lập; ba lượt đầu tìm ra các đường chạy lệnh, xóa và đọc ngoài repo, đều đã đóng (script tấn công của cả bốn lượt không còn tái hiện). Daemon xét cấu hình của repo trước mọi lệnh `git`, từ chối repo có `include`, chương trình tự khai hay symlink ở chỗ nhạy cảm, và chạy `git` ở một chỗ dựng riêng rồi mới chuyển vào repo.
+- **Giới hạn đã chấp nhận:** Windows không có lớp sandbox, chỉ có lớp xét rồi từ chối (chủ dự án chốt 30/12: "Bật cả Windows"). Trên macOS và Linux, repo ở ổ đĩa khác thư mục nhà bị từ chối tạo bản riêng. Người dùng có hook hay bộ lọc khai trong `~/.gitconfig` thì không tạo được bản riêng trên macOS (lời báo nói rõ là do cấu hình git của máy). Chưa có nút xóa bản riêng: phải dùng `git worktree remove` (thuộc giai đoạn 4, chưa duyệt).
+- **Chờ chủ dự án xem:** `/clear` ở card bản riêng giữ câu mới trong chính bản riêng đó (chưa ai chốt); hạn mỗi bài trong `scripts/test.mjs` nới từ 120 lên 240 giây vì các bài của bản riêng chạy `git` thật.
+- **Chưa duyệt:** giai đoạn 3 và 4. Hai điểm chờ quyết sau khi dùng thử: card con có bản riêng không (đổi một luật ở UI-SPEC mục 3), và máy chủ `.mcp.json` đã đồng ý ở repo gốc có dùng luôn ở bản riêng không (nới một lớp bảo mật). [ARCHITECTURE.md](ARCHITECTURE.md) mục 2 ghi "Git worktree để sau".
+
+### L2. Đưa phiên đang chạy ở terminal lên bàn
+
+- **Vì sao:** người dùng bắt đầu ở terminal rồi muốn theo dõi tiếp ở chỗ dễ nhìn hơn.
+- **Trạng thái:** giai đoạn 1 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-phien-terminal-len-ban.md)). Ô "Hỏi Claude" có dòng "Tiếp một phiên ở terminal…"; card là bản tách ra, terminal dùng tiếp được; hiện 50 lượt gần nhất. Đã qua review độc lập (không nới lớp bảo mật nào) và thử với Haiku trên phiên thật: phiên gốc không đổi byte nào. Giai đoạn 2 (card tự cập nhật theo terminal) để sau. Chưa kiểm: Claude thật sau khi gộp và trên Windows, phiên `claude --bg`, phiên có việc hẹn giờ.
+
+### L3. Hiện mức dùng của từng tài khoản trên tab
+
+- **Vì sao:** giới hạn gói là điều người dùng Claude Code than nhiều nhất.
+- **Trạng thái:** xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-muc-dung-tai-khoan.md)). Vòng mảnh quanh chấm của tab, từ 75% thêm con số, hết thì ghi giờ đặt lại; mục Mức dùng trong trang Tài khoản. Dùng một hàm hỏi mức dùng còn thử nghiệm của SDK: mất hàm thì không có phần trăm, còn "đã hết" vẫn hiện và tự gỡ khi Claude cho chạy lại. Đã qua review độc lập. Câu ở ca hai tab trùng email đổi theo lời chủ dự án 30/12. Chưa kiểm: chạm giới hạn thật, tín dụng mua thêm.
+- **Lưu ý:** chỉ hiện thông tin. Không quảng bá nhiều tab thành cách né giới hạn.
+
+### L4. Lấp khoảng trống so với Claude Code
+
+- **Vì sao:** nguyên tắc của dự án là việc gì làm được trong Claude Code thì trong card cũng phải làm được.
+- **Trạng thái:** giai đoạn 1 và 2 xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-tuong-duong-claude-code.md)); nhánh `worktree-l4-tuong-duong-claude-code` còn làm tiếp giai đoạn 3a. Từng phần:
+  - `/compact`: xong. Nén thật trong card, xếp hàng, Dừng và rẽ nhánh được; card báo cả khi Claude Code tự nén.
+  - `/clear`, `/rewind`: xong. `/clear` mở ô "Hỏi Claude" với đúng thư mục, model, chế độ của card, card cũ ở nguyên; `/rewind` mở card nhánh từ ngay trước câu được chọn, card cũ và file trên đĩa không đổi. `/new`, `/reset` làm như `/clear`, trừ khi có skill trùng tên.
+  - Kèm theo: sửa một lỗi quyền có sẵn (card tách ra chép mức quyền của lần chạy trước thay vì mức đang hiện trên chip).
+  - Plugin cá nhân và luật cấm của dự án (giai đoạn 3a): xong, gộp 30/12. Skill và lệnh của plugin người dùng tự cài và bật được nạp qua một bản chép có lọc (chỉ giữ các khóa đã biết; không `allowed-tools`, hook, máy chủ MCP, `bin/`, và không giữ `model`, `effort`); `permissions.deny` trong `.claude/settings.json` của dự án được cộng sau luật cấm của DeskPocket, có tác dụng cả ở bản riêng, trần 200 luật. Qua hai lượt review độc lập với Claude Code thật. Luật cấm trong `settings.local.json` và `~/.claude/settings.json`: chưa làm.
+  - V10 (skill của dự án và skill cá nhân cũng qua phép lọc, cho máy có cấu hình quản lý của công ty): xong, gộp 30/12 ([plan](plans/2026-12-30-loc-skill.md)). Mỗi skill của dự án giờ là một thư mục do daemon dựng: `SKILL.md` được viết lại qua phép lọc, `.claude-plugin` bị bỏ, file phụ vẫn nối về dự án. Qua review độc lập; mới thử ở trạng thái mô phỏng máy công ty, chưa thử máy thật. Đánh đổi chờ chủ dự án xem: sửa `SKILL.md` giữa lượt thì lượt sau card mới thấy; `find`, `grep -r` trong thư mục skill không còn thấy file phụ (`Glob`, `Grep`, `Read` thì vẫn thấy); skill dự án và cá nhân giữ `model`, `effort` còn plugin thì bỏ.
+  - Hook cá nhân: **không làm lúc này** (chốt 29/12). Hook chạy ngoài sandbox và đổi được lệnh sau khi daemon đã xét. Xem lại khi có người cần một hook cụ thể.
+
+### L5. Cài đặt nhẹ hơn
+
+- **Vì sao:** bản hiện tại là file zip và cần Node. Đây là rào cản với người không phải lập trình viên.
+- **Trạng thái:** chưa làm. Bản cài desktop thuộc mục chưa quyết; trước khi viết plan phải đọc [ARCHITECTURE.md](ARCHITECTURE.md) mục 11.
+
+### L6. Giao diện tiếng Anh
+
+- **Vì sao:** là điều kiện để ra ngoài nhóm người dùng Việt. README đã có bản tiếng Anh, app và `docs/` thì chưa.
+- **Trạng thái:** chưa làm. AGENTS.md ghi việc đa ngôn ngữ để sau MVP.
+
+## Chưa nên tốn công
+
+### K1. Thêm theme, kênh radio, bộ nhân vật
+
+- **Vì sao không:** cuộc nghiên cứu không tìm thấy bằng chứng nào cho thấy mấy thứ này kéo được người dùng. Chúng làm sản phẩm dễ thương hơn, nhưng không phải lý do người ta chọn dùng.
+- **Xem lại khi:** các mục Nhỏ đã xong và có người dùng thật hỏi tới.
+
+## Lỗi và việc lặt vặt tìm ra trong lúc làm
+
+Không thuộc mục nào ở trên. Mỗi dòng là một việc nhỏ chờ xếp lịch.
+
+| Mã | Việc | Tìm ra khi | Trạng thái |
+|---|---|---|---|
+| V1 | Danh sách "Đã đóng" đang mở mà bấm chuột vào nút "Đã đóng" thì không đóng (`focusout` đóng trước, cú bấm mở lại). `Esc` vẫn đóng được. Có sẵn ở `main` | Làm N1, 29/12 | Xong 30/12 |
+| V2 | `scripts/ui-check.mjs` chập chờn: thỉnh thoảng một cú bấm đầu kịch bản không ăn, trên cả Mac và Windows. Nghi `clickOn` không chờ phần tử đứng yên; chưa chứng minh | Làm N1, 29/12 | Xong 30/12 |
+| V3 | Cài đặt lưu ở `localStorage` theo kiểu tab ghi sau cùng thắng: hai tab DeskPocket cùng mở thì theme, âm lượng… có thể ghi đè nhau. Riêng phần thông báo đã được N2 sửa | Review N2, 29/12 | Xong 30/12 |
+| V4 | Sau khi một card đã nén (`/compact`, L4), quay về bản 16 làm card đó bị ẩn và "Dọn hết" của bản cũ có thể xóa nó. Cần ghi vào ghi chú phát hành | Review L4, 29/12 | Chờ ghi khi phát hành |
+| V5 | `daemon/test/changes.test.mjs:202` lúc đỏ lúc xanh trên Windows: `changes.js` nhận ra file đổi bằng giờ sửa và cỡ, mà hai ảnh trong bài cùng 29 byte. Cho hai ảnh khác cỡ là ổn định | Làm L4, 29/12 | Xong 30/12 |
+| V6 | Đổi chip chế độ quyền của một card mà chưa gửi câu nào, rồi tải lại trang: card về mức của lần chạy trước (có thể rộng hơn mức vừa chọn). Sửa thì cần một tin từ trang sang daemon mỗi lần đổi chip. Phần card tách ra đã sửa trong L4 | Review L4, 30/12 | Xong 30/12 |
+| V7 | Danh sách "Tiếp một phiên ở terminal…" có cả phiên của app Claude desktop và phiên có thư mục không có trên máy. Chủ dự án chốt 30/12: giữ mọi phiên, đổi tên mục thành "Tiếp một phiên Claude Code…", ẩn phiên thiếu thư mục | Thử L2, 30/12 | Xong 30/12 |
+| V8 | Menu "Khung" dùng `menuitemradio` cho hành động (nên là `menuitem`), như menu `/rewind` trước khi sửa | Review L4, 30/12 | Xong 30/12 |
+| V9 | Skill cá nhân trong `~/.claude/skills` có symlink trỏ tới `~/.claude.json` thì daemon chép luôn nội dung file đó sang bản chép cho card, và Claude đọc được mà không hỏi: vòng qua luật cấm đọc chỗ cất token. Đã tái hiện trên macOS với thư mục nhà giả | Đo L4 3a, 30/12 | Xong 30/12 |
+| V10 | Máy có cấu hình quản lý của công ty: ở đó `managedSettings` của daemon bị bỏ, nên skill của repo lạ có `allowed-tools` ghi file không hỏi. Mới mô phỏng bằng cách bỏ `managedSettings`, chưa thử trên máy như vậy | Đo L4 3a, 30/12 | Xong 30/12 (mô phỏng máy công ty; chưa thử máy thật) |
+| V11 | Card có thể tự sửa `.claude/settings.json` của dự án để gỡ luật cấm cho lần chạy sau (hỏi ở "Hỏi từng lần" và "Tự nhận sửa file", không hỏi ở "Bỏ qua quyền"; lệnh ngoài sandbox ghi được không hỏi). Có nên coi file đó là tên cần hỏi ở mọi chế độ không | Review L4 3a, 30/12 | Chờ chủ dự án |
+| V12 | V6 đổi một hành vi có chủ ý: chip vừa nâng lên "Bỏ qua quyền" mà chưa gửi câu nào nay cũng sống qua lần tải lại trang (trước đây về mức cũ); khởi động lại daemon thì vẫn hạ | Review V6, 30/12 | Chờ chủ dự án xem |
+| V13 | Skill cá nhân quản lý bằng symlink từng file (kiểu stow) hoặc trỏ vào `~/.claude/plugins/…` nay bị bỏ vì V9 siết việc chép; daemon báo tên skill bị bỏ ở terminal. Có nới để nhận lại không | Review V9, 30/12 | Chờ chủ dự án |
+| V14 | Nút "Tách ra" bấm trượt khi card còn đang dài ra theo chữ (6/8 lần khi thử tay). Lỗi thật của app, không chỉ của `ui-check` | Làm V2, 30/12 | Chưa sửa |
+| V15 | `scripts/ui-check.mjs` đôi khi không xóa được hồ sơ Edge tạm trên Windows (`EPERM`), để lại thư mục `deskpocket-edge-*` trong Temp | Thử N2 trên Windows, 30/12 | Chưa sửa |

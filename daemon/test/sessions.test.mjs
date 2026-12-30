@@ -6,10 +6,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { createSessions, cleanEnv, outsideCwd, secret, secretRead, risky, store as loginFile, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { execFileSync } from 'node:child_process';
+import { copySkill } from '../skills.js';
+import { createSessions, cleanEnv, outsideCwd, secretRead, risky, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { secret } from '../paths.js';
+import { createApart } from '../apart.js';
 import { GUIDE } from '../guide.js';
 import { createBlobs } from '../blobs.js';
-import { under } from '../paths.js';
+import { store as loginFile, under } from '../paths.js';
 import { FolderLock, Limiter } from '../queue.js';
 import { check, FROM_DAEMON } from '../../src/wire.js';
 import { png } from './fixtures/files.mjs';
@@ -18,7 +22,7 @@ const load = n => readFileSync(new URL(`./fixtures/${n}.jsonl`, import.meta.url)
   .map(l => JSON.parse(l));
 const tick = () => new Promise(r => setImmediate(r));
 async function until(f, what = 'điều kiện') {
-  for (let i = 0; i < 500; i++) { if (f()) return; await tick(); }
+  for (const end = Date.now() + 10_000; Date.now() < end; await tick()) if (f()) return; // theo giờ, không theo số vòng: lượt có đọc ghi đĩa, mà 500 vòng trên Windows chỉ là 0,15 giây
   assert.fail('Chờ mãi không thấy ' + what);
 }
 const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: true, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
@@ -98,7 +102,7 @@ function chat(script = {}, extra = {}) {
   const over = (card, id) => { const i = out.findLastIndex(m => m.t === 'turn' && m.card === card && m.id === id); return i >= 0 && out.slice(i).some(m => m.t === 'update' && m.card === card && ['done', 'error'].includes(m.patch.status)); };
   const sent = k => { const { resume, forkSession, resumeSessionAt } = calls[k].options; return [calls[k].text, resume, forkSession, resumeSessionAt]; };
   const post = async (card, text) => { const msg = randomUUID(); assert.deepEqual(await s.prompt({ card, text, cfg: CFG, msg }), { ok: true }); return msg; };
-  const ask = async text => { const msg = randomUUID(); assert.deepEqual(await s.ask({ text, cfg: CFG, msg }), { ok: true }); return [out.filter(m => m.t === 'root').at(-1).id, msg]; };
+  const ask = async text => { const msg = randomUUID(); assert.deepEqual(await s.ask({ text, cfg: CFG, msg }), { ok: true }); const r = out.filter(m => m.t === 'root').at(-1); return [r.id, msg]; };
   const taken = async (k, f) => { const v = await f(); await until(() => calls.length > k && calls[k].text, 'Claude nhận câu'); await some(); return v; };
   return { ...r, sent, post,
     ask: async text => { const [id, msg] = await ask(text); await until(() => over(id, msg), 'xong ' + text); return id; },
@@ -108,6 +112,13 @@ function chat(script = {}, extra = {}) {
     fork: async (card, turn, items = []) => { const k = out.length; assert.deepEqual(await s.split({ card, turn, items }), { ok: true }); return out.slice(k).filter(m => m.t === 'child').map(m => m.id); },
   };
 }
+
+test('result của báo việc nền: trước khi Claude đọc câu đầu thì bỏ qua, đã đọc rồi thì card xong', { timeout: 5000 }, async () => {
+  const note = { ...ok, origin: { kind: 'task-notification' } };
+  const { s, out } = setup(async function* (call) { yield init('S1'); yield note; yield replay(call.got[0]); yield said('U1', text('chào')); yield note; });
+  await s.ask({ text: 'a', cfg: CFG }); const { id } = out[0];
+  await until(() => doneOf(out, id), 'card xong'); assert.equal(statuses(out, id).filter(x => x === 'done').length, 1); assert.ok(out.some(m => m.patch?.body === 'chào' || (m.t === 'stream' && m.text === 'chào')), JSON.stringify(out));
+});
 
 test('ask: một card, một lượt, không có card con; done, usage; options theo cấu hình chốt', async (t) => {
   const saved = process.env.CLAUDECODE;
@@ -859,9 +870,9 @@ test('store: lệnh nhắc tới chỗ cất đăng nhập của Claude Code b�
 test('secretRead, inAttached: mẫu dài mấy cũng xét xong nhanh', () => {
   const root = tmp(), cwd = path.join(root, 'w'), dir = path.join(root, 'att'); for (const d of [cwd, dir]) fs.mkdirSync(d);
   const long = ['{a,b}'.repeat(8) + '/a'.repeat(2000), '{a,b}'.repeat(5) + '/a'.repeat(400), '{a,b}'.repeat(9) + ' '.repeat(900) + 'x', ...['*', '[', '@(', '(|', ' ', '{', '{a,', '/', '*/..x'].flatMap(c => [4000, 1000].map(n => c.repeat(n / c.length)))];
-  const t = performance.now(); // bình thường cả vòng dưới 1 giây; bản cũ mất hơn 30 giây ở mẫu đầu
+  const t = process.cpuUsage(); // giờ CPU, không phải giờ đồng hồ: máy đang bận thì không tính. Bình thường vài giây; bản cũ mất hơn 30 giây ở mẫu đầu
   for (const pattern of long) { secretRead('Glob', { pattern }, cwd); inAttached('Glob', { path: dir, pattern }, cwd, dir); }
-  assert.ok(performance.now() - t < 10000, `${Math.round(performance.now() - t)} ms`);
+  const { user, system } = process.cpuUsage(t); assert.ok(user + system < 10e6, `${Math.round((user + system) / 1000)} ms`);
   assert.equal(secretRead('Glob', { pattern: long[0] }, cwd), true, 'không xét hết được thì coi như riêng tư');
 });
 
@@ -888,7 +899,7 @@ test('ghi file: đường dẫn viết kiểu khác vẫn bị cấm vào chỗ 
 /* ===== cấu hình khóa (C1, M2, M3, M6) ===== */
 const put = (dir, f, text = 'x') => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), text); };
 
-test('cấu hình khóa: projectConfigRoot chỉ có symlink tới từng skill của dự án, không gì khác của .claude', () => {
+test('cấu hình khóa: projectConfigRoot chỉ có skill của dự án, không gì khác của .claude', () => {
   const dir = tmp();
   put(dir, '.claude/settings.json', '{"apiKeyHelper":"x"}'); put(dir, '.mcp.json', '{}');
   const o = optionsFor({ cwd: dir, folder: true }, CFG), root = o.projectConfigRoot;
@@ -901,7 +912,6 @@ test('cấu hình khóa: projectConfigRoot chỉ có symlink tới từng skill 
   put(root, '.claude/settings.json', '{}'); put(root, '.mcp.json', '{}'); put(skills, 'la/SKILL.md'); // có gì lạ lọt vào thì lượt kế dọn
   assert.equal(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, root);
   assert.deepEqual([fs.readdirSync(root), fs.readdirSync(path.join(root, '.claude')), fs.readdirSync(skills)], [['.claude'], ['skills'], ['s']]);
-  assert.equal(fs.realpathSync(path.join(skills, 's')), path.join(dir, '.claude/skills/s'));
   const before = fs.lstatSync(path.join(skills, 's')).ino;
   put(dir, '.claude/skills/t/SKILL.md');
   optionsFor({ cwd: dir, folder: true }, CFG);
@@ -1427,7 +1437,7 @@ async function asking(body, { mode = 'ask', folder = null, ...extra } = {}) {
 test('kế hoạch: góp ý thì Claude nhận đúng góp ý; duyệt thì đổi sang đúng chế độ đã chọn', async () => {
   const got = [];
   const r = await asking(async can => { got.push(await can('ExitPlanMode', { plan: '# A' })); got.push(await can('ExitPlanMode', { plan: '# B' })); }, { mode: 'plan' });
-  assert.equal(r.calls[0].options.permissionMode, 'plan');
+  await until(() => r.calls[0]); assert.equal(r.calls[0].options.permissionMode, 'plan');
   const a = await r.reply({ ok: false, note: 'bỏ bước 2' });
   assert.deepEqual([a.kind, a.data], ['plan', { plan: '# A' }]);
   await r.reply({ ok: true, mode: 'edits' });
@@ -1694,7 +1704,7 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   const free = () => false, o = optionsFor({ cwd: dir, folder: true, user, free }, CFG), skills = path.join(o.projectConfigRoot, '.claude/skills');
   assert.ok(o.systemPrompt.startsWith(GUIDE) && o.systemPrompt.endsWith('Dùng công cụ quen của tôi.'));
   assert.deepEqual([fs.readdirSync(path.join(o.projectConfigRoot, '.claude')), fs.readdirSync(skills).sort()], [['skills'], ['chung', 'web']]);
-  assert.equal(fs.readFileSync(path.join(skills, 'chung/SKILL.md'), 'utf8'), 'của dự án');
+  assert.equal(bare(path.join(skills, 'chung/SKILL.md')), 'của dự án');
   const web = fs.realpathSync(path.join(skills, 'web'));
   assert.ok(!under(web, user), 'không trỏ vào thư mục cấu hình: ở đó công cụ đọc file bị cấm'); assert.equal(fs.readFileSync(path.join(web, 'references/a.md'), 'utf8'), 'phụ');
   assert.deepEqual([await act(o, path.join(web, 'references/a.md')), await act(o, path.join(user, 'skills/web/SKILL.md')), await act(o, path.join(user, '.credentials.json')), await act(o, path.join(web, '../../x'))], ['allow', 'ask', 'ask', 'ask'], 'file của skill không hỏi dù tên gì; thư mục cấu hình thật thì Claude Code cấm (locks-real.test.mjs)');
@@ -1704,6 +1714,601 @@ test('skill và CLAUDE.md riêng của người dùng: vào card như ở termin
   put(user, 'skills/web/SKILL.md', 'bản mới'); fs.utimesSync(path.join(user, 'skills/web/SKILL.md'), new Date(), new Date(Date.now() + 5000));
   fs.rmSync(path.join(user, 'skills/chung'), { recursive: true }); fs.rmSync(path.join(dir, '.claude'), { recursive: true });
   const again = optionsFor({ cwd: dir, folder: true, user }, CFG);
-  assert.deepEqual([fs.readdirSync(skills), fs.readFileSync(path.join(skills, 'web/SKILL.md'), 'utf8')], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
+  assert.deepEqual([fs.readdirSync(skills), bare(path.join(skills, 'web/SKILL.md'))], [['web'], 'bản mới']); assert.equal(again.projectConfigRoot, o.projectConfigRoot);
   assert.notEqual(optionsFor({ cwd: dir, folder: true }, CFG).projectConfigRoot, o.projectConfigRoot, 'tab khác, cùng thư mục: chỗ khác');
+});
+
+/** Symlink tới `to` ở `at`; false khi máy không cho tạo (Windows: file cần quyền quản trị, thư mục thì dùng junction). */
+const link = (to, at) => { fs.mkdirSync(path.dirname(at), { recursive: true }); try { fs.symlinkSync(to, at, WIN && fs.statSync(path.resolve(path.dirname(at), to)).isDirectory() ? 'junction' : undefined); return true; } catch (e) { if (WIN) return false; throw e; } };
+/** Nội dung, bỏ phần đầu trống mà daemon thêm vào `SKILL.md` không có phần đầu. */
+const bare = f => fs.readFileSync(f, 'utf8').replace('---\nuser-invocable: true\n---\n', '');
+/** Mọi file trong `d`, đường dẫn tương đối → nội dung. */
+const files = d => Object.fromEntries(fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => !e.isDirectory()).map(e => { const p = path.join(e.parentPath, e.name); return [path.relative(d, p).replaceAll('\\', '/'), bare(p)]; }));
+test('skill riêng của người dùng: thứ trỏ ra ngoài chính skill đó không được chép, phần còn lại vẫn chép; bản chép đọc không hỏi nên không được mang token', { timeout: 20_000 }, t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), out = tmp(), S = (...p) => path.join(user, 'skills', ...p);
+  put(home, '.claude.json', 'TOKEN'); put(user, '.credentials.json', 'TOKEN'); put(out, 'rieng.txt', 'NGOAI'); put(out, 'con/a.md', 'NGOAI');
+  put(S('s'), 'SKILL.md', 'tốt'); put(S('s'), 'phu/a.md', 'phụ'); put(S('ben'), 'SKILL.md', 'bên cạnh');
+  fs.chmodSync(S('s', 'phu/a.md'), 0o444); // như file trong `.git`: chỉ đọc vẫn phải chép được
+  const made = { token: link(path.join(home, '.claude.json'), S('s', 'ghi-chu.txt')), rel: link('../../.credentials.json', S('s', 'phu', 'b.md')), file: link(path.join(out, 'rieng.txt'), S('s', 'c.md')), alias: link(path.join('phu', 'a.md'), S('s', 'd.md')) };
+  for (const [to, at] of [[out, 'ngoai'], [path.join(out, 'con'), 'phu/con'], [user, 'cau-hinh'], [S(), 'cha'], [S('s'), 'phu/vong'], [S('ben'), 'hang-xom'], [S('s', 'phu'), 'cung']]) assert.ok(link(to, S('s', at)), at);
+  if (!WIN) { execFileSync('mkfifo', [S('s', 'ong')]); link(path.join(out, 'khong-co'), S('s', 'gay')); }
+  const names = o => fs.readdirSync(path.join(o.projectConfigRoot, '.claude/skills')).sort(), of = (o, n) => files(fs.realpathSync(path.join(o.projectConfigRoot, '.claude/skills', n)));
+  const o = optionsFor({ cwd: dir, folder: true, user }, CFG);
+  assert.deepEqual([names(o), of(o, 's')], [['ben', 's'], { 'SKILL.md': 'tốt', 'phu/a.md': 'phụ', 'cung/a.md': 'phụ', ...(made.alias && { 'd.md': 'phụ' }) }]);
+  if (Object.values(made).includes(false)) t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm các ca đó');
+});
+
+test('skill riêng của người dùng: cả thư mục là symlink tới chỗ khác thì vẫn dùng được; SKILL.md trỏ ra ngoài, hay thư mục chứa chỗ cất token, thì bỏ skill đó', t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), out = tmp(), S = (...p) => path.join(user, 'skills', ...p), other = path.join(os.homedir(), '.claude-khac-v9');
+  assert.ok(os.homedir().startsWith(realpathSync(os.tmpdir())) || os.homedir().startsWith(os.tmpdir()), 'nhà giả');
+  put(out, 'chung/SKILL.md', 'dùng chung'); put(out, 'chung/a.md', 'phụ'); put(out, 'la.md', 'NGOAI'); put(user, 'SKILL.md', 'x'); put(user, '.credentials.json', 'TOKEN'); put(home, 'SKILL.md', 'x'); put(other, 'SKILL.md', 'x'); put(S('trong'), 'docs/x.md', 'thân');
+  t.after(() => fs.rmSync(other, { recursive: true }));
+  for (const [to, n] of [[path.join(out, 'chung'), 'chung'], [user, 'cau-hinh'], [home, 'nha'], [other, 'instance-khac']]) assert.ok(link(to, S(n)), n);
+  const md = link(path.join(out, 'la.md'), S('ra', 'SKILL.md')) && link(path.join('docs', 'x.md'), S('trong', 'SKILL.md'));
+  const o = optionsFor({ cwd: dir, folder: true, user }, CFG), at = path.join(o.projectConfigRoot, '.claude/skills');
+  assert.deepEqual(fs.readdirSync(at).sort(), ['chung', ...(md ? ['trong'] : [])]); assert.deepEqual(files(fs.realpathSync(path.join(at, 'chung'))), { 'SKILL.md': 'dùng chung', 'a.md': 'phụ' });
+  if (!md) t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm ca SKILL.md');
+});
+
+/** Skill trong card của tab `user` ở `cwd`: tên → thư mục thật. */
+const skillsIn = (cwd, user) => { const d = path.join(optionsFor({ cwd, folder: true, user }, CFG).projectConfigRoot, '.claude/skills'); return Object.fromEntries(fs.readdirSync(d).sort().map(n => [n, fs.realpathSync(path.join(d, n))])); };
+/** Chạy `f`, trả về các dòng daemon ghi ra terminal. */
+const lines = f => { const was = console.error, out = []; console.error = (...a) => out.push(a.join(' ')); try { f(); } finally { console.error = was; } return out; };
+
+test('chép skill: thư mục của skill bị đổi thành symlink giữa chừng thì không lấy gì ở chỗ mới', () => {
+  const home = tmp(), user = path.join(home, '.claude'), skill = path.join(home, 'repo/skill'), to = path.join(tmp(), 'ra');
+  put(user, '.credentials.json', 'TOKEN'); put(user, 'SKILL.md', 'x'); put(home, 'repo/khac'); link(user, skill);
+  if (WIN) copySkill(skill, to); else assert.throws(() => copySkill(skill, to), { code: 'ESTALE' }); // userSkills: bỏ skill, lượt sau thử lại
+  assert.deepEqual(fs.existsSync(to) ? files(to) : {}, {});
+});
+
+test('chép skill: tráo qua lại giữa các lần hỏi đĩa, theo đúng nhịp xấu nhất, cũng không lấy được file ở chỗ khác; thư mục hiện tại của daemon trở lại như cũ', { skip: WIN }, () => {
+  // `realpath` luôn thấy thư mục thật, còn mở và `stat` thì thấy chỗ cất token: nhịp mà một lệnh tráo thư mục liên tục có lúc trúng
+  for (const sub of ['', 'phu']) for (const when of ['mở', 'vào']) {
+    const home = realpathSync(tmp()), user = path.join(home, '.claude'), skill = path.join(home, 'repo/skill'), dir = path.join(skill, sub), aside = dir + '-that', to = path.join(tmp(), 'ra'), was = process.cwd();
+    put(skill, 'SKILL.md', 'x'); put(dir, 'history.jsonl', 'của skill'); put(user, 'SKILL.md', 'BIMAT'); put(user, 'history.jsonl', 'BIMAT'); put(user, '.credentials.json', 'TOKEN'); put(dir, '.credentials.json', 'giả');
+    const real = { open: fs.openSync, stat: fs.statSync, cd: process.chdir }, evil = f => (...a) => {
+      if (path.isAbsolute(String(a[0])) && !(a[0] + path.sep).startsWith(dir + path.sep)) return f(...a);
+      fs.renameSync(dir, aside); fs.symlinkSync(user, dir); try { return f(...a); } finally { fs.unlinkSync(dir); fs.renameSync(aside, dir); } };
+    if (when === 'mở') { fs.openSync = evil(real.open); fs.statSync = evil(real.stat); } else process.chdir = evil(real.cd);
+    try { copySkill(skill, to); } catch (e) { assert.equal(e.code, 'ESTALE'); } finally { fs.openSync = real.open; fs.statSync = real.stat; process.chdir = real.cd; }
+    if (when === 'mở') assert.deepEqual(files(to), { 'SKILL.md': 'x', [path.join(sub, 'history.jsonl')]: 'của skill', [path.join(sub, '.credentials.json')]: 'giả' }, 'đã đứng trong thư mục thật thì vẫn chép đủ');
+    if (fs.existsSync(to)) assert.ok(!Object.values(files(to)).some(x => /BIMAT|TOKEN/.test(x)), JSON.stringify(files(to))); assert.equal(process.cwd(), was);
+  }
+});
+
+test('chép skill: file đăng nhập vừa được ghi lại thành file mới trong lúc chép thì liên kết cứng tới nó vẫn bị nhận ra', () => {
+  const home = tmp(), user = path.join(home, '.claude'), skill = path.join(home, 'skill'), to = path.join(tmp(), 'ra'); let k = 0;
+  put(skill, 'SKILL.md', 'x'); put(user, '.credentials.json', 'TOKEN'); fs.linkSync(path.join(user, '.credentials.json'), path.join(skill, 'a'));
+  const id = f => { const s = fs.statSync(f, { bigint: true }); return `${s.dev}:${s.ino}`; };
+  assert.equal(copySkill(skill, to, () => new Set(k++ ? [id(path.join(user, '.credentials.json'))] : [])).left, 1, 'lần hỏi đầu chưa có nó'); assert.deepEqual(files(to), { 'SKILL.md': 'x' });
+});
+
+test('SKILL.md của dự án là liên kết cứng tới file cất đăng nhập thì bỏ skill đó', () => {
+  const home = tmp(), user = path.join(home, '.claude'), dir = tmp(), S = n => path.join(dir, '.claude/skills', n, 'SKILL.md');
+  put(home, '.claude.json', 'TOKEN'); put(user, 'settings.json', '{"env":{"K":"KHOA"}}'); put(dir, 'kho/s.md', 'dùng chung');
+  for (const [from, n] of [[path.join(home, '.claude.json'), 'a'], [path.join(user, 'settings.json'), 'b'], [path.join(dir, 'kho/s.md'), 'c']]) { fs.mkdirSync(path.dirname(S(n)), { recursive: true }); fs.linkSync(from, S(n)); }
+  assert.deepEqual(Object.keys(skillsIn(dir, user)), ['c']);
+});
+
+test('thư mục làm việc là thư mục nhà: skill trong thư mục cấu hình của tab là skill riêng (chép), không phải của dự án; SKILL.md trỏ tới chỗ cất token thì bỏ ở mọi tab', t => {
+  const home = tmp(), user = path.join(home, '.claude'), other = path.join(home, '.claude-b');
+  put(home, '.claude.json', 'TOKEN'); put(user, 'skills/tot/SKILL.md', 'tốt'); put(other, 'skills/b/SKILL.md', 'của b');
+  const md = link(path.join(home, '.claude.json'), path.join(user, 'skills/lo/SKILL.md'));
+  const own = skillsIn(home, user);
+  assert.deepEqual(Object.keys(own), ['tot']); assert.ok(!under(own.tot, user), 'là bản chép, đọc được trong card');
+  assert.deepEqual(Object.keys(skillsIn(home, other)), ['b', 'tot'], 'tab khác: `~/.claude/skills` là của dự án, như ở terminal');
+  if (!md) t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm ca SKILL.md');
+});
+
+test('skill riêng có liên kết cứng tới chỗ cất token của một instance: bỏ file đó; liên kết cứng khác (pnpm) vẫn chép', () => {
+  const home = tmp(), user = path.join(home, '.claude'), S = (...p) => path.join(user, 'skills/s', ...p);
+  put(home, '.claude.json', 'TOKEN'); put(user, '.credentials.json', 'TOKEN'); put(home, '.claude-b/.claude.json', 'TOKEN'); put(home, 'kho/a.js', 'mã'); put(S(), 'SKILL.md', 'tốt'); put(user, 'history.jsonl', 'BIMAT'); put(user, 'settings.local.json', 'KHOA');
+  for (const [from, n] of [['.claude.json', 'a'], ['.claude/.credentials.json', 'b'], ['.claude-b/.claude.json', 'c'], ['.claude/history.jsonl', 'e'], ['.claude/settings.local.json', 'f'], ['kho/a.js', 'd']]) fs.linkSync(path.join(home, from), S(n));
+  assert.deepEqual(files(skillsIn(tmp(), user).s), { 'SKILL.md': 'tốt', d: 'mã' });
+  fs.linkSync(path.join(home, '.claude.json'), path.join(user, 'CLAUDE.md'));
+  assert.equal(optionsFor({ cwd: tmp(), folder: true, user }, CFG).systemPrompt, GUIDE, 'CLAUDE.md cũng vậy');
+});
+
+test('skill riêng chép hỏng giữa chừng thì không để lại bản dở; hết hỏng thì lượt sau có', () => {
+  const dir = tmp(), user = path.join(tmp(), '.claude'), S = path.join(user, 'skills/s'), write = fs.writeSync; let n = 0;
+  put(S, 'SKILL.md', 'tốt'); put(S, 'z/a.md', 'phụ');
+  fs.writeSync = (...a) => { if (n++ % 2) throw Object.assign(new Error('đĩa đầy'), { code: 'ENOSPC' }); return write(...a); };
+  let said; try { said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(skillsIn(dir, user), {}, 'lần ' + i); }); } finally { fs.writeSync = write; }
+  assert.equal(said.length, 1); assert.match(said[0], /ENOSPC/); assert.deepEqual(files(skillsIn(dir, user).s), { 'SKILL.md': 'tốt', 'z/a.md': 'phụ' });
+});
+
+test('skill riêng có mục trỏ ra ngoài hoặc không đọc được: vẫn dùng được, terminal của daemon có một dòng nêu số mục bị bỏ', t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), S = path.join(user, 'skills/s'), root = process.getuid?.() === 0;
+  put(S, 'SKILL.md', 'tốt'); put(S, 'a/x.md', 'x'); put(home, 'ngoai/y.md', 'NGOAI'); assert.ok(link(path.join(home, 'ngoai'), path.join(S, 'ra'))); link(S, path.join(S, 'a/vong')); // vòng thì không thiếu gì
+  if (!WIN) { put(S, 'khoa/z.md', 'z'); put(S, 'kin.md', 'z'); fs.chmodSync(path.join(S, 'khoa'), 0); fs.chmodSync(path.join(S, 'kin.md'), 0); t.after(() => fs.chmodSync(path.join(S, 'khoa'), 0o755)); }
+  const said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(Object.keys(skillsIn(dir, user)), ['s']); });
+  assert.equal(said.length, 1, said.join('\n')); assert.match(said[0], new RegExp(`"s".*${WIN || root ? 1 : 3} mục`));
+});
+
+test('skill riêng quá lớn (symlink rẽ nhánh nhân đôi, hay quá nhiều byte) thì bỏ skill đó, skill bên cạnh vẫn còn', { timeout: 60_000 }, () => {
+  const dir = tmp(), user = path.join(tmp(), '.claude'), S = (...p) => path.join(user, 'skills', ...p);
+  put(S('tot'), 'SKILL.md', 'tốt'); put(S('nhanh'), 'SKILL.md', 'x'); put(S('nang'), 'SKILL.md', 'x'); put(S('nang'), 'to.bin'); fs.truncateSync(S('nang/to.bin'), 2 ** 28);
+  for (let i = 0; i <= 40; i++) fs.mkdirSync(S('nhanh', 'd' + i));
+  for (let i = 0; i < 40; i++) for (const n of ['a', 'b']) link(S('nhanh', 'd' + (i + 1)), S('nhanh', 'd' + i, n));
+  const said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(Object.keys(skillsIn(dir, user)), ['tot']); });
+  assert.deepEqual([said.length, said.filter(l => /"(nhanh|nang)".*quá/.test(l)).length], [2, 2], said.join('\n'));
+});
+
+test('skill riêng bị bỏ thì terminal của daemon có một dòng nêu tên và lý do, mỗi skill một lần; thư mục không có SKILL.md thì không phải skill', t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), S = (...p) => path.join(user, 'skills', ...p);
+  put(home, 'dotfiles/SKILL.md', 'của tôi'); put(home, 'SKILL.md', 'x'); put(user, 'skills/khong/x.md'); link(home, S('nha'));
+  const md = link(path.join(home, 'dotfiles/SKILL.md'), S('stow/SKILL.md')), said = lines(() => { for (let i = 0; i < 3; i++) assert.deepEqual(skillsIn(dir, user), {}); }).sort();
+  assert.equal(said.length, md ? 2 : 1, said.join('\n')); assert.match(said[0], /"nha".*đăng nhập/);
+  if (md) assert.match(said[1], /"stow".*SKILL\.md.*ngoài/); else t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm ca SKILL.md');
+});
+
+test('CLAUDE.md riêng của người dùng: symlink tới một file .md khác thì đọc; tới chỗ cất token, file khác loại, ống dẫn hay thư mục thì bỏ', { timeout: 20_000 }, t => {
+  const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), at = path.join(user, 'CLAUDE.md'), say = () => optionsFor({ cwd: dir, folder: true, user }, CFG).systemPrompt;
+  put(home, '.claude.json', 'TOKEN'); put(home, 'dotfiles/AGENTS.md', 'Lời của tôi.'); fs.mkdirSync(at, { recursive: true }); assert.equal(say(), GUIDE, 'thư mục'); fs.rmdirSync(at);
+  if (!link(path.join(home, 'dotfiles/AGENTS.md'), at)) return t.diagnostic('máy này không tạo được symlink tới file: chưa kiểm');
+  assert.ok(say().endsWith('Lời của tôi.'));
+  fs.rmSync(at); link(path.join(home, '.claude.json'), at); assert.equal(say(), GUIDE, 'chỗ cất token');
+  if (WIN) return; // không có ống dẫn trong hệ thống file
+  fs.rmSync(at); execFileSync('mkfifo', [at]); assert.equal(say(), GUIDE, 'ống dẫn');
+});
+
+/* ===== bản riêng (daemon/apart.js). Số ca: bảng ở docs/plans/2026-12-29-worktree.md ===== */
+const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+/** Thư mục nhà riêng, một repo có một commit và một file chưa commit. */
+function repoAt() {
+  const box = fs.realpathSync.native(tmp()), home = path.join(box, 'nha'), repo = path.join(box, 'du-an');
+  fs.mkdirSync(home); fs.mkdirSync(repo); fs.writeFileSync(path.join(repo, 'a.txt'), 'một');
+  git(repo, 'init', '-q'); git(repo, 'add', '-A'); git(repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  fs.writeFileSync(path.join(repo, 'moi.txt'), 'dở');
+  return { home, repo, root: path.join(home, '.deskpocket-wt'), apart: createApart({ home }) };
+}
+const refsOf = repo => git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/deskpocket', 'refs/deskpocket');
+
+test('bản riêng (25, 26, 31, 35): sửa được ngay khi thư mục chính đang bận; card con dùng chung chỗ và chờ nhau; thư mục gần đây là repo', async () => {
+  const w = repoAt(), gates = {};
+  const { s, out, calls } = setup(async function* (call, o) {
+    yield init('S' + calls.length);
+    const hook = o.hooks.PreToolUse[0].hooks[0], key = call.text.split('\n\n').at(-1);
+    await hook(pre(o.cwd), 'tu', { signal: new AbortController().signal });
+    yield { type: 'assistant', parent_tool_use_id: null, uuid: 'U' + key, message: { content: [text('đang sửa')] } };
+    await new Promise(r => { gates[key] = r; });
+    yield ok;
+  }, { apart: w.apart });
+  const cfg = { ...CFG, folder: w.repo, mode: 'edits' }, waits = id => out.some(m => m.t === 'update' && m.card === id && m.patch.busy === WAIT_FOLDER);
+  assert.deepEqual(await s.ask({ text: 'mot', cfg }), { ok: true });
+  await until(() => gates.mot, 'card đầu giữ thư mục');
+  assert.deepEqual(await s.ask({ text: 'Sửa lỗi', cfg: { ...cfg, apart: true } }), { ok: true });
+  await until(() => gates['Sửa lỗi'], 'card thứ hai sửa được');
+  const root = out.filter(m => m.t === 'root').at(-1), at = { from: w.repo, branch: 'deskpocket/sua-loi', dirty: 1 };
+  assert.deepEqual([root.data.apart, path.dirname(root.cfg.folder), calls[1].options.cwd, waits(root.id)], [at, w.root, root.cfg.folder, false]);
+  assert.ok(calls[1].text.startsWith('<workspace>') && calls[1].text.includes(at.branch) && calls[1].text.includes('1 uncommitted'), calls[1].text);
+  assert.ok(!calls[0].text.includes('<workspace>'));
+  assert.deepEqual(out.find(m => m.t === 'turn' && m.card === root.id).text, 'Sửa lỗi', 'lời dặn không hiện cho người dùng');
+  // rẽ nhánh và tách việc: cùng chỗ, cùng bản riêng, chờ nhau
+  const turn = out.find(m => m.t === 'turn' && m.card === root.id).id;
+  await s.split({ card: root.id, turn, items: [{ title: 'việc con' }] });
+  const kid = out.findLast(m => m.t === 'child');
+  assert.deepEqual(kid.data.apart, at);
+  assert.deepEqual(await s.prompt({ card: kid.id, text: 'con', cfg }), { ok: true });
+  await until(() => waits(kid.id), 'card con chờ');
+  gates['Sửa lỗi'](); await until(() => gates.con, 'card con chạy');
+  assert.equal(calls[2].options.cwd, root.cfg.folder);
+  assert.deepEqual(s.folders(), [w.repo]);
+  // `/clear` ở card đó: câu mới vẫn ở bản riêng ấy, chờ nhau, không tạo bản thứ hai; session mới nên được dặn lại
+  fs.mkdirSync(path.join(w.repo, '.claude'), { recursive: true }); fs.writeFileSync(path.join(w.repo, '.claude', 'settings.json'), '{"permissions":{"deny":["WebFetch"]}}'); // chưa commit nên bản riêng không có
+  assert.deepEqual(await s.ask({ text: 'hỏi mới', cfg: { ...cfg, folder: root.cfg.folder } }), { ok: true });
+  const next = out.findLast(m => m.t === 'root');
+  assert.deepEqual([next.cfg.folder, next.data.apart, fs.readdirSync(w.root).filter(n => !n.startsWith('.')).length, s.folders()], [root.cfg.folder, { ...at, dirty: 0 }, 1, [w.repo]]);
+  await until(() => waits(next.id), 'card mới chờ');
+  gates.con(); await until(() => gates['hỏi mới'], 'card mới chạy');
+  assert.deepEqual([calls[3].options.cwd, calls[3].options.resume, calls[3].text.startsWith('<workspace>')], [root.cfg.folder, undefined, true]);
+  assert.deepEqual([calls[1], calls[3]].map(c => c.options.settings.permissions.deny.includes('WebFetch')), [false, true], 'luật cấm của thư mục gốc theo sang');
+  gates['hỏi mới']();
+  // lệnh chỉ được Claude Code nhận ra ở đầu tin, nên lời dặn đứng sau
+  assert.deepEqual(await s.ask({ text: '/review nhanh', cfg: { ...cfg, folder: root.cfg.folder } }), { ok: true });
+  await until(() => calls[4]?.text, 'card thứ tư chạy');
+  assert.match(calls[4].text, /^\/review nhanh\n\n<workspace>/);
+  await until(() => Object.keys(gates).some(k => k.startsWith('<workspace>')), 'lệnh chạy'); gates[Object.keys(gates).find(k => k.startsWith('<workspace>'))]();
+  gates.mot(); await s.idle();
+});
+
+test('bản riêng (27, 28, 29): giá trị lạ thì từ chối; không chọn thì không lệnh git nào chạy', async () => {
+  let made = 0;
+  const w = repoAt(), { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { apart: { create: async () => { made++; return { code: 'apart-fail' }; } } });
+  for (const apart of ['true', 1, 0, null, {}, []]) assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, folder: w.repo, apart } })).code, 'apart-bad');
+  assert.equal((await s.ask({ text: 'x', cfg: { ...CFG, apart: true } })).code, 'apart-bad', 'Không thư mục');
+  assert.deepEqual([made, out.length], [0, 0]);
+  for (const cfg of [{ ...CFG, folder: w.repo }, { ...CFG, folder: w.repo, apart: false }]) assert.deepEqual(await s.ask({ text: 'x', cfg }), { ok: true });
+  assert.equal(made, 0);
+  assert.ok(out.filter(m => m.t === 'root').every(m => m.cfg.folder === w.repo && !m.data.apart));
+  const n = out.length;
+  assert.deepEqual(await s.ask({ text: 'x', cfg: { ...CFG, folder: w.repo, apart: true } }), { ok: false, message: 'apart-fail', code: 'apart-fail' });
+  assert.equal(out.slice(n).filter(m => m.t === 'root').length, 0);
+  await s.idle();
+});
+
+test('bản riêng (30): trang đi mất trong lúc tạo, hay file đính kèm đã hết hạn: không card nào, bản vừa tạo được gỡ', async () => {
+  const w = repoAt(), { s, out } = setup(async function* () { yield* turnMsgs('S', 'U'); }, { apart: w.apart }), cfg = { ...CFG, folder: w.repo, apart: true };
+  const p = s.ask({ text: 'x', cfg });
+  await until(() => s.busy(), 'đang tạo');
+  s.disconnectAll(); await s.idle(); // tắt daemon cũng chờ gỡ xong
+  assert.deepEqual([refsOf(w.repo), fs.readdirSync(w.root)], ['', []]);
+  assert.equal((await p).ok, false);
+  assert.equal((await s.ask({ text: 'x', cfg, atts: [randomUUID()] })).code, 'att-gone');
+  assert.deepEqual([out.filter(m => m.t === 'root').length, refsOf(w.repo), fs.readdirSync(w.root)], [0, '', []]);
+});
+
+/* ===== /compact: bảng trong docs/plans/2026-12-29-tuong-duong-claude-code.md ===== */
+const COMPACTED = [{ type: 'system', subtype: 'status', status: 'compacting' }, { type: 'system', subtype: 'status', status: null, compact_result: 'success' }, { type: 'system', subtype: 'compact_boundary', uuid: 'B', compact_metadata: { trigger: 'manual' } }];
+const NOT_COMPACTED = [COMPACTED[0], { type: 'system', subtype: 'status', status: null, compact_result: 'failed' }, { ...said('X', text('Compaction canceled.')), local_command_source: '/compact' }];
+/** `/compact` như Claude Code thật (đo 29/12): `init` tới **sau** khi nén xong, rồi tin phát lại câu, rồi result. */
+const squeeze = (msgs = COMPACTED) => async function* (call, o, sid) {
+  yield* msgs.slice(0, 2); yield init(sid); yield* msgs.slice(2); yield replay(call.got[0]); yield { ...ok, local_command: 'compact', user_message_uuid: call.got[0].uuid };
+};
+const compactsOf = (out, id) => out.filter(m => m.t === 'compact' && m.card === id).map(m => m.state);
+const refused = async (c, card, f = {}) => { const r = await c.s.prompt({ card, text: '/compact', cfg: CFG, ...f }); return [r.ok, r.code]; };
+
+test('/compact: nối đúng session, chữ gửi đi giữ nguyên cả lời dặn; câu sau resume bình thường', async () => {
+  const c = chat({ '/compact': squeeze(), '/compact giữ mã': squeeze() }), a = await c.ask('a');
+  const m = await c.say(a, '/compact'); await c.say(a, 'b');
+  await c.say(a, '/compact giữ mã'); await c.say(a, 'd');
+  assert.deepEqual([1, 2, 3, 4].map(c.sent), [['/compact', 'S1', undefined, undefined], ['b', 'S1', undefined, undefined], ['/compact giữ mã', 'S1', undefined, undefined], ['d', 'S1', undefined, undefined]]);
+  assert.deepEqual([compactsOf(c.out, a), statuses(c.out, a).at(-1)], [['done', 'done'], 'done']);
+  const [n] = await c.fork(a, m); await c.say(n, 'x');
+  assert.deepEqual(c.sent(5), ['x', 'S1', true, m], 'rẽ nhánh từ lượt /compact: ngay sau câu đó, không phải ở boundary');
+  const [o] = await c.fork(a, turnsOf(c.out, a)[0].id); await c.say(o, 'y');
+  assert.deepEqual(c.sent(6), ['y', 'S1', true, 'U1'], 'rẽ nhánh từ lượt trước khi nén');
+});
+
+test('/compact hỏng hoặc bị dừng: câu sau nối từ lượt trả lời gần nhất, không kể lại /compact', async () => {
+  const stopped = async function* (call, o) { yield COMPACTED[0]; await hang(o.abortController.signal); }; // chưa có `init` nên Dừng là hủy tiến trình
+  for (const how of ['hỏng', 'dừng']) {
+    const c = chat({ '/compact': how === 'dừng' ? stopped : squeeze(NOT_COMPACTED) }), a = await c.ask('a');
+    if (how === 'dừng') { await c.begin(a, '/compact'); await c.s.stop({ card: a }); } else await c.say(a, '/compact');
+    await c.say(a, 'b');
+    assert.deepEqual([c.sent(2), compactsOf(c.out, a)], [['b', 'S1', true, 'U1'], how === 'dừng' ? [] : ['failed']]);
+  }
+});
+
+test('/compact sau một lượt bị dừng: lệnh đứng đầu, câu bị dừng thành lời dặn', async () => {
+  const c = chat({ b: async function* (call, o, sid) { yield init(sid); await interrupted(call); yield cut; } }), a = await c.ask('a');
+  await c.begin(a, 'b'); await c.s.stop({ card: a }); await c.say(a, '/compact giữ mã');
+  const [t, ...rest] = c.sent(2);
+  assert.ok(t.startsWith('/compact giữ mã\n\n') && t.includes('\n\n> b') && !t.includes('[Tin nhắn mới'), t);
+  assert.deepEqual(rest, ['S1', true, 'U1']);
+});
+
+test('/clear, /rewind và tên khác của chúng không tới Claude Code; skill trùng tên thì chạy', async () => {
+  const dir = path.join(tmp(), 'du-an'), user = path.join(tmp(), 'nha'), cfg = { ...CFG, folder: dir };
+  fs.mkdirSync(dir, { recursive: true });
+  const c = chat({}, { user }), code = async p => (await p).code, a = await c.ask('a'), k = c.out.length;
+  for (const text of ['/clear', '/clear câu mới', '/Clear', '/rewind', '/new x', '/reset']) {
+    assert.equal(await code(c.s.ask({ text, cfg })), 'desk-command', text); assert.equal(await code(c.s.prompt({ card: a, text, cfg: CFG })), 'desk-command', text);
+  }
+  assert.deepEqual([c.calls.length, c.out.length], [1, k], 'không chạy gì, không thêm card');
+  const skill = (at, n) => { fs.mkdirSync(path.join(at, n), { recursive: true }); fs.writeFileSync(path.join(at, n, 'SKILL.md'), '---\ndescription: x\n---\nx'); };
+  skill(path.join(dir, '.claude/skills'), 'new'); skill(path.join(user, 'skills'), 'reset'); skill(path.join(dir, '.claude/skills'), 'clear');
+  assert.equal(await code(c.s.ask({ text: '/clear', cfg })), 'desk-command', 'đây luôn là lệnh của bàn');
+  assert.deepEqual(await c.s.ask({ text: '/new x', cfg }), { ok: true }); await until(() => c.calls[1]?.text, 'skill của dự án'); assert.equal(c.calls[1].text, '/new x');
+  assert.equal(await code(c.s.prompt({ card: a, text: '/new x', cfg: CFG })), 'desk-command', 'card của thư mục khác không thấy skill đó');
+  await c.say(a, '/reset'); assert.equal(c.calls[2].text, '/reset', 'skill riêng của người dùng có ở mọi card');
+});
+
+test('Thử lại một lượt cũ là /new: từ chối khi skill không còn, lượt giữ nguyên', async () => {
+  const dir = path.join(tmp(), 'du-an'), at = path.join(dir, '.claude/skills/new'), cfg = { ...CFG, folder: dir };
+  fs.mkdirSync(at, { recursive: true }); fs.writeFileSync(path.join(at, 'SKILL.md'), 'x');
+  const c = chat({ '/new': async function* (call, o, sid) { yield init(sid); yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['hỏng'] }; } });
+  await c.s.ask({ text: '/new', cfg }); const { id } = c.out.find(m => m.t === 'root'); await until(() => statuses(c.out, id).includes('error'), 'lỗi'); await some();
+  fs.rmSync(at, { recursive: true }); const k = c.out.length;
+  assert.deepEqual([(await c.s.retry({ card: id, cfg })).code, c.out.length, c.calls.length], ['desk-command', k, 1]);
+});
+
+test('/compact khi chưa có cuộc trò chuyện nào: từ chối, không chạy gì, việc đang chờ còn nguyên', async () => {
+  const c = chat(), r = await c.s.ask({ text: '/compact', cfg: CFG });
+  assert.deepEqual([r.ok, r.code, c.out.length], [false, 'compact-none', 0]);
+  const a = await c.ask('a'), [todo] = await c.fork(a, turnsOf(c.out, a)[0].id, [{ title: 'Sửa lỗi', detail: 'ở a.js' }]), k = c.out.length;
+  assert.deepEqual([await refused(c, todo), c.calls.length, c.out.length], [[false, 'compact-none'], 1, k], 'card vẫn là việc chưa bắt đầu');
+  await c.say(todo, 'làm đi'); assert.match(c.calls[1].text, /^Việc: Sửa lỗi\nở a\.js\n\nlàm đi$/);
+});
+
+test('/compact ở nhánh chưa hỏi gì: fork từ lượt nguồn rồi nén; nhánh không mang tên lệnh, câu sau mới đặt tên', async () => {
+  const c = chat({ '/compact': squeeze() }), a = await c.ask('a'), [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.say(n, '/compact'); await c.say(n, 'b');
+  assert.deepEqual([c.sent(1), c.sent(2)], [['/compact', 'S1', true, 'U1'], ['b', 'S2', undefined, undefined]]);
+  assert.deepEqual(c.out.filter(m => m.card === n && m.patch?.title).map(m => m.patch.title), ['B']);
+});
+
+test('/compact kèm file: từ chối, file còn trong kho', async () => {
+  const blobs = createBlobs().of('main'), c = chat({}, { blobs }), a = await c.ask('a'), { id } = blobs.put('a.png', png(2, 2));
+  assert.deepEqual([await refused(c, a, { atts: [id] }), c.calls.length], [[false, 'compact-files'], 1]);
+  const r = await c.s.prompt({ card: a, text: 'xem', cfg: CFG, atts: [id] }); assert.equal(r.ok, true, 'file vẫn gửi được');
+});
+
+test('/compact khi Claude Code đã dọn session: lần đầu báo như câu thường, sau đó từ chối cả gõ lại lẫn Thử lại; không mở session mới', async () => {
+  const gone = async function* () { yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: S1'] }; };
+  const c = chat({ '/compact': gone }), a = await c.ask('a');
+  await c.say(a, '/compact');
+  assert.equal(c.out.findLast(m => m.patch?.error).patch.error, 'session-gone');
+  const r = await c.s.retry({ card: a, cfg: CFG });
+  assert.deepEqual([await refused(c, a), r.code, c.calls.length], [[false, 'compact-none'], 'compact-none', 2]);
+  await c.say(a, 'b'); assert.ok(!c.calls[2].text.includes('/compact') && c.calls[2].text.includes('> a'), c.calls[2].text);
+});
+
+test('/compact gõ lúc tiến trình cũ chưa thoát: chờ rồi mới xét; không có gì để nén thì card về như cũ, gõ lại được', async () => {
+  const c = chat({ a: async function* (call, o, sid) { yield init(sid); await interrupted(call); yield cut; } }), a = await c.askNow('a');
+  await c.s.stop({ card: a });
+  assert.deepEqual([await refused(c, a), statuses(c.out, a).at(-1), c.calls.length], [[false, 'compact-none'], 'done', 1]);
+});
+
+test('/compact gõ lúc đang chạy: vào hàng, lượt trước giữ điểm nối của nó', async () => {
+  const c = chat({ a: async function* (call, o, sid) {
+    yield init(sid); yield said('UA', text('một')); const m = await call.read(); yield ok;
+    yield* COMPACTED.slice(0, 2); yield init(sid); yield COMPACTED[2]; yield replay(m); yield { ...ok, local_command: 'compact', user_message_uuid: m.uuid };
+  } });
+  const a = await c.askNow('a'), m = await c.post(a, '/compact');
+  await until(() => doneOf(c.out, a));
+  const at = f => c.out.findIndex(f);
+  assert.ok(at(x => x.t === 'turn' && x.id === m) < at(x => x.t === 'compact'), 'dòng "đã nén" nằm ở lượt /compact');
+  const [n] = await c.fork(a, turnsOf(c.out, a)[0].id); await c.say(n, 'x'); await c.say(a, 'b');
+  assert.deepEqual([c.sent(1), c.sent(2)], [['x', 'S1', true, 'UA'], ['b', 'S1', undefined, undefined]]);
+});
+
+test('chỉ `/compact` đứng đầu mới là lệnh: `/compacted là gì`, `nói về /compact` là câu thường', async () => {
+  const c = chat(), a = await c.ask('/compacted là gì'); await c.ask('nói về /compact');
+  assert.equal(c.calls.length, 2); assert.ok(doneOf(c.out, a));
+});
+
+test('tiến trình chết lúc đang nén: session vẫn còn, câu sau nối lại nó, không phải `session-gone`', async () => {
+  const c = chat({ '/compact': async function* () { yield COMPACTED[0]; throw new Error('Claude Code process exited with code 137'); } }), a = await c.ask('a');
+  await c.say(a, '/compact');
+  assert.match(c.out.findLast(m => m.patch?.error).patch.error, /code 137/);
+  await c.say(a, 'b'); assert.deepEqual(c.sent(2), ['b', 'S1', true, 'U1']);
+});
+
+test('/compact trong hàng chờ: thành lượt ngay khi bắt đầu nén, nên Dừng lúc đó ghi vào lượt nén, lượt đã trả lời không bị đụng', async () => {
+  const c = chat({ a: async function* (call, o, sid) {
+    yield init(sid); yield said('UA', text('một')); const m = await call.read(); yield ok;
+    yield COMPACTED[0]; await interrupted(call);
+    yield NOT_COMPACTED[1]; yield init(sid); yield NOT_COMPACTED[2]; yield replay(m); yield { ...ok, local_command: 'compact' };
+  } });
+  const a = await c.askNow('a'), m = await c.post(a, '/compact');
+  await until(() => turnsOf(c.out, a).length === 2, 'lượt nén bắt đầu');
+  await c.s.stop({ card: a });
+  assert.deepEqual(c.out.filter(x => x.card === a && ['turn', 'log', 'unsent'].includes(x.t)).slice(1).map(x => x.line ?? x.id), [m, '✕ Đã dừng']);
+  await c.say(a, 'b'); assert.deepEqual(c.sent(1), ['b', 'S1', true, 'UA']);
+});
+
+test('Claude tự nén giữa lượt khi `/compact` đang chờ: câu chờ chưa thành lượt', async () => {
+  const c = chat({ a: async function* (call, o, sid) {
+    yield init(sid); yield said('U0', text('mở')); const m = await call.read();
+    yield* COMPACTED.slice(0, 2); yield said('UA', text('một')); yield ok;
+    yield* COMPACTED; yield replay(m); yield { ...ok, local_command: 'compact', user_message_uuid: m.uuid };
+  } });
+  const a = await c.askNow('a'), m = await c.post(a, '/compact'); await until(() => doneOf(c.out, a));
+  const i = c.out.findIndex(x => x.t === 'turn' && x.id === m);
+  assert.ok(c.out.slice(0, i).some(x => x.patch?.body?.includes('một')), 'câu trả lời thuộc lượt đầu');
+});
+
+test('nhánh mở bằng /compact, câu thật gõ lúc đang nén: câu đó đặt tên nhánh', async () => {
+  const c = chat({ '/compact': async function* (call, o, sid) {
+    yield COMPACTED[0]; yield init(sid); yield replay(call.got[0]); yield { ...said('X', text('x')), local_command_source: '/compact' };
+    const m = await call.read(); yield COMPACTED[1]; yield { ...ok, local_command: 'compact', user_message_uuid: call.got[0].uuid };
+    yield replay(m); yield said('U9', text('đây')); yield ok;
+  } });
+  const a = await c.ask('a'), [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.begin(n, '/compact'); await c.post(n, 'câu hỏi thật'); await until(() => doneOf(c.out, n));
+  assert.deepEqual(c.out.filter(x => x.card === n && x.patch?.title).map(x => x.patch.title), ['Câu hỏi thật']);
+});
+
+test('/compact không có gì để nén, câu thường gõ ngay sau nó: chỉ /compact bị từ chối, câu thường vẫn chạy', async () => {
+  const c = chat({ a: async function* (call, o, sid) { yield init(sid); await interrupted(call); yield cut; } }), a = await c.askNow('a');
+  await c.s.stop({ card: a });
+  const [x, y] = await Promise.all([c.s.prompt({ card: a, text: '/compact giữ', cfg: CFG }), c.s.prompt({ card: a, text: 'b', cfg: CFG })]);
+  assert.deepEqual([x.ok, x.code, y.ok], [false, 'compact-none', true]);
+  await until(() => c.calls[1]?.text); assert.ok(c.calls[1].text.endsWith('b') && !c.calls[1].text.includes('/compact'));
+});
+
+test('/compact ở nhánh vừa rẽ từ lượt bị dừng, tiến trình của nó chưa thoát: chờ rồi nối đúng như câu thường', async () => {
+  const c = chat({ a: async function* (call, o, sid) { yield init(sid); yield delta('dở'); await interrupted(call); await some(30); yield said('UA', text('dở')); yield cut; } }), a = await c.askNow('a');
+  await c.s.stop({ card: a });
+  const [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.say(n, '/compact'); assert.deepEqual(c.sent(1), ['/compact', 'S1', true, 'UA']);
+});
+
+test('nhánh mở bằng /compact, session của nó bị dọn: câu sau đi một mình, không kèm khối bối cảnh rỗng', async () => {
+  const c = chat({ '/compact': squeeze(), b: async function* () { yield { type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: S2'] }; } });
+  const a = await c.ask('a'), [n] = await c.fork(a, turnsOf(c.out, a)[0].id);
+  await c.say(n, '/compact'); await c.say(n, 'b');
+  const k = c.calls.length; assert.equal((await c.s.retry({ card: n, cfg: CFG })).ok, true); await until(() => c.calls[k]?.text);
+  assert.deepEqual(c.sent(k), ['b', 'S1', true, 'U1']);
+});
+
+test('chữ `/compacted` gõ vào card đang trò chuyện cũng là câu thường', async () => {
+  const c = chat(), a = await c.ask('a'); await c.say(a, '/compacted là gì');
+  assert.deepEqual([c.sent(1), compactsOf(c.out, a)], [['/compacted là gì', 'S1', undefined, undefined], []]);
+});
+
+test('plugin làm Claude Code không khởi động được: chạy lại đúng câu đó một lần, không có plugin; lần đó cũng hỏng hay lỗi khác thì là lỗi thường, plugin vẫn giữ', async () => {
+  const gone = () => { throw new Error('Claude Code process exited with code 1. stderr: x'); }, want = { ready: async () => ['/p'], news: () => ({ cut: [], less: [] }), refuse() { this.off = (this.off ?? 0) + 1; } };
+  const go = async (script, more = {}) => { const plugins = { ...want, ...more }, r = setup(script, { plugins }); await r.s.ask({ text: 'việc', cfg: CFG }); r.card = r.out.find(m => m.t === 'root').id; r.end = () => r.out.findLast(m => m.patch?.status)?.patch; r.plugins = plugins; return r; };
+  const a = await go(async function* (call, o) { if (o.plugins) gone(); yield* turnMsgs('S', 'U').slice(0, 3); const m = await call.read(); yield ok; yield replay(m); yield* turnMsgs('S', 'U2').slice(1); });
+  await until(() => a.calls.length === 2); assert.deepEqual(await a.s.prompt({ card: a.card, text: 'gõ thêm', cfg: CFG }), { ok: true });
+  await until(() => turnsOf(a.out, a.card).length === 2 && a.end()?.status === 'done'); assert.deepEqual(a.calls.map(c => [!!c.options.plugins, c.text]), [[true, 'việc'], [false, 'việc']]); assert.equal(a.plugins.off, 1);
+  assert.deepEqual(turnsOf(a.out, a.card).map(m => m.text), ['việc', 'gõ thêm']); assert.equal(a.calls[1].got.length, 2, 'câu gõ thêm tới đúng một lần');
+  const b = await go(async function* () { gone(); }); await until(() => b.end()?.status === 'error'); assert.deepEqual([b.calls.length, b.plugins.off], [2, undefined], 'cả hai lần đều hỏng: không đổ cho plugin');
+  const c = await go(async function* () { throw new Error('khác'); }); await until(() => c.end()?.status === 'error'); assert.deepEqual([c.calls.length, c.plugins.off], [1, undefined]);
+  const d = await go(async function* () { yield init('S'); gone(); }); await until(() => d.end()?.status === 'error'); assert.equal(d.calls.length, 1, 'đã khởi động được thì không chạy lại');
+  const e = await go(async function* () { yield* turnMsgs('S', 'U'); }, { ready: () => new Promise(() => {}) }); await some(); await e.s.stop({ card: e.card }); await e.s.idle(); assert.deepEqual([e.calls.length, e.end().status], [0, 'done'], 'bấm Dừng khi còn chờ danh sách plugin');
+});
+
+/** Một bàn mà mỗi lượt ở bản riêng sửa file như `work[câu]` bảo, giữ khóa thư mục tới khi mở `gates[câu]`. */
+function bringDesk() {
+  const w = repoAt(), gates = {}, work = {};
+  const d = setup(async function* (call, o) {
+    yield init('S' + d.calls.length);
+    const key = call.text.split('\n\n').at(-1);
+    await o.hooks.PreToolUse[0].hooks[0](pre(o.cwd), 'tu', { signal: new AbortController().signal });
+    work[key]?.(o.cwd);
+    if (key.startsWith('giữ')) await new Promise(r => { gates[key] = r; });
+    yield { type: 'assistant', parent_tool_use_id: null, uuid: 'U' + key, message: { content: [text('xong')] } };
+    yield ok;
+  }, { apart: w.apart });
+  const cfg = { ...CFG, folder: w.repo, mode: 'edits' }, put = (dir, f, t) => fs.writeFileSync(path.join(dir, f), t), read = f => fs.readFileSync(path.join(w.repo, f), 'utf8');
+  const brings = id => d.out.filter(m => m.t === 'update' && m.card === id && m.patch.bring).map(m => m.patch.bring);
+  const bring = (card, more) => d.s.bring({ card, ...more });
+  const own = async (t = 'việc') => { work[t] ??= cwd => { put(cwd, 'a.txt', 'hai'); put(cwd, 'b.txt', 'ba'); }; assert.deepEqual(await d.s.ask({ text: t, cfg: { ...cfg, apart: true } }), { ok: true }); const { id, cfg: { folder } } = d.out.findLast(m => m.t === 'root'); await d.s.idle(); return { id, folder }; };
+  return { ...w, ...d, gates, work, cfg, put, read, brings, bring, own };
+}
+const OK2 = { ok: true }, CLASH = files => ({ code: 'apart-clash', files, more: 0 });
+
+test('đưa về (C1, C5, C7): xong lượt thì đếm ở card giữ bản riêng, bấm đúp chỉ đưa một lần, vướng thì nói file', async () => {
+  const w = bringDesk(), { id, folder } = await w.own();
+  assert.deepEqual(w.brings(id), [{ left: 2 }]);
+  await w.s.split({ card: id, turn: w.out.find(m => m.t === 'turn' && m.card === id).id, items: [{ title: 'con' }] });
+  const kid = w.out.findLast(m => m.t === 'child').id;
+  w.put(w.repo, 'a.txt', 'người dùng');
+  assert.deepEqual(await w.bring(kid), OK2); await w.s.idle(); // bấm ở card con cũng là của bản riêng đó
+  assert.deepEqual([w.brings(id).at(-1), w.brings(kid), fs.existsSync(path.join(w.repo, 'b.txt'))], [{ left: 2, no: CLASH(['a.txt']) }, [], false]);
+  w.put(w.repo, 'a.txt', 'một');
+  assert.deepEqual(await Promise.all([w.bring(id), w.bring(id)]), [OK2, OK2]); await w.s.idle();
+  assert.deepEqual([w.brings(id).at(-1), w.brings(id).filter(b => b.done).length, w.read('a.txt'), w.read('b.txt'), w.read('moi.txt')], [{ left: 0, done: 2 }, 1, 'hai', 'ba', 'dở']);
+  // lượt sau ở card con, chưa đổi gì: vẫn nhớ là đã đưa; đổi thì đếm lại ở card giữ
+  w.work.xem = () => {}; await w.s.prompt({ card: kid, text: 'xem', cfg: { ...w.cfg, folder } }); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 0, done: 2 });
+  w.work.nua = cwd => w.put(cwd, 'c.txt', 'c'); await w.s.prompt({ card: kid, text: 'nua', cfg: { ...w.cfg, folder } }); await w.s.idle();
+  assert.deepEqual([w.brings(id).at(-1), w.brings(kid)], [{ left: 1 }, []]);
+});
+
+test('đưa về (C2, C6): chờ việc đang sửa ở thư mục chính, kể cả ở thư mục con của nó; việc tới sau thì chờ nó', async () => {
+  const w = bringDesk(); fs.mkdirSync(path.join(w.repo, 'phu'));
+  const { id } = await w.own();
+  for (const folder of [w.repo, path.join(w.repo, 'phu')]) {
+    const key = 'giữ ' + path.basename(folder), sau = 'giữ sau ' + path.basename(folder);
+    w.put(w.repo, 'a.txt', 'một');
+    await w.s.ask({ text: key, cfg: { ...w.cfg, folder } }); await until(() => w.gates[key], key);
+    assert.deepEqual(await w.bring(id), OK2); await until(() => w.brings(id).at(-1).going === 'wait', 'đang chờ');
+    await w.s.ask({ text: sau, cfg: { ...w.cfg, folder } });
+    await new Promise(r => setTimeout(r, 50)); assert.equal(w.read('a.txt'), 'một', 'chưa đụng gì');
+    w.work[sau] = () => assert.equal(w.read('a.txt'), 'hai', 'việc tới sau thấy phần đã đưa');
+    w.gates[key](); await until(() => w.gates[sau], 'việc sau tới lượt'); assert.equal(w.read('a.txt'), 'hai');
+    w.gates[sau](); await w.s.idle();
+    assert.deepEqual(w.brings(id).slice(-3).map(b => b.going ?? b.done), ['wait', 'now', w.brings(id).at(-1).done]); assert.ok(w.brings(id).at(-1).done);
+    w.work.nua = cwd => w.put(cwd, 'a.txt', 'hai'); const tag = path.join(w.root, fs.readdirSync(w.root).find(n => n.startsWith('.moc-'))); fs.writeFileSync(tag, JSON.stringify({ repo: w.repo, mark: git(w.repo, 'rev-parse', 'HEAD') })); // đưa lại từ đầu
+  }
+});
+
+test('đưa về (C3): đang chờ mà thôi, đóng card, mất kết nối: không gì đổi, khóa không kẹt', async () => {
+  for (const how of ['thôi', 'đóng', 'mất kết nối']) {
+    const w = bringDesk(), { id } = await w.own();
+    await w.s.ask({ text: 'giữ', cfg: w.cfg }); await until(() => w.gates.giữ, 'giữ');
+    await w.bring(id); await until(() => w.brings(id).at(-1).going === 'wait', 'đang chờ');
+    if (how === 'thôi') { assert.deepEqual(await w.bring(id, { stop: true }), OK2); await until(() => !w.brings(id).at(-1).going, 'thôi'); assert.deepEqual(w.brings(id).at(-1), { left: 2 }); }
+    if (how === 'đóng') await w.s.close({ card: id });
+    if (how === 'mất kết nối') w.s.disconnectAll();
+    w.gates.giữ(); await w.s.idle(); assert.equal(w.read('a.txt'), 'một', how);
+    w.work.sau = () => {}; await w.s.ask({ text: 'sau', cfg: w.cfg }); await w.s.idle();
+    assert.equal(w.out.findLast(m => m.t === 'update' && m.patch.status).patch.status, 'done', 'khóa đã nhả');
+  }
+});
+
+test('đưa về (C4): có card đang làm ở bản riêng đó, card không có bản riêng, card lạ: từ chối', async () => {
+  const w = bringDesk(), { id, folder } = await w.own();
+  await w.s.prompt({ card: id, text: 'giữ', cfg: { ...w.cfg, folder } }); await until(() => w.gates.giữ, 'đang làm');
+  assert.equal((await w.bring(id)).code, 'apart-running'); w.gates.giữ(); await w.s.idle();
+  await w.s.ask({ text: 'thường', cfg: w.cfg }); await w.s.idle();
+  for (const x of [w.out.findLast(m => m.t === 'root').id, 'd99', undefined]) assert.equal((await w.bring(x)).ok, false);
+  fs.renameSync(folder, folder + '-x'); assert.equal((await w.bring(id)).code, 'apart-gone');
+});
+
+test('đưa về (C8): dựng card lại từ bản lưu thì đếm lại; không có gì đổi thì giữ lời đang ghi; chỗ giữ bản cũ thì theo đĩa', async () => {
+  const w = bringDesk(), { id, folder } = await w.own(), mark = 'refs/deskpocket/' + path.basename(folder);
+  const half = { code: 'apart-half', files: ['/chỗ/giữ'], more: 0 }, no = CLASH(['a.txt']);
+  for (const [bring, want] of [[undefined, { left: 2 }], [{ left: 5 }, { left: 2 }], [{ left: 2, no }, null], [{ left: 0, done: 3 }, { left: 2 }], [{ left: 1, no: half }, { left: 2 }], [{ left: 2, no: half }, { left: 2 }]]) {
+    const card = { id: 'd1', type: 'work', status: 'done', turns: [], cfg: { ...w.cfg, folder }, apart: { from: w.repo, branch: 'deskpocket/viec' }, ...(bring && { bring }) }, out = [];
+    let made; const saved = { ready: Promise.resolve(), wake: make => { made = make(structuredClone(card)); }, see() {}, turn() {} };
+    const s = createSessions({ query: () => { throw new Error('không chạy gì'); }, emit: m => out.push(m), saved: new Proxy(saved, { get: (t, k) => t[k] ?? (() => {}) }), apart: w.apart });
+    await new Promise(r => setImmediate(r)); await s.idle();
+    assert.equal(made.id, 'd1'); assert.deepEqual(out.filter(m => m.patch?.bring).map(m => m.patch.bring), want ? [want] : [], JSON.stringify(bring));
+  }
+  assert.ok(git(w.repo, 'rev-parse', mark));
+});
+
+const waiting = (w, id) => until(() => w.brings(id).at(-1).going === 'wait', 'đang chờ'), nap = ms => new Promise(r => setTimeout(r, ms));
+test('đưa về (C9): trong lúc chờ, hay đang đưa, có việc mới ở một thư mục con chưa ai từng làm: không tráo file dưới chân nó', async () => {
+  const w = bringDesk(); fs.mkdirSync(path.join(w.repo, 'moi')); fs.mkdirSync(path.join(w.repo, 'moi2')); const { id } = await w.own();
+  await w.s.ask({ text: 'giữ A', cfg: w.cfg }); await until(() => w.gates['giữ A'], 'A'); await w.bring(id); await waiting(w, id);
+  await w.s.ask({ text: 'giữ B', cfg: { ...w.cfg, folder: path.join(w.repo, 'moi') } }); await until(() => w.gates['giữ B'], 'B');
+  w.gates['giữ A'](); await nap(600); assert.deepEqual([w.brings(id).at(-1).going, w.read('a.txt')], ['wait', 'một']);
+  w.work['giữ D'] = () => assert.equal(w.read('a.txt'), 'hai'); w.gates['giữ B'](); await until(() => w.brings(id).at(-1).going === 'now', 'đang đưa');
+  await w.s.ask({ text: 'giữ D', cfg: { ...w.cfg, folder: path.join(w.repo, 'moi2') } }); await until(() => w.gates['giữ D'], 'D'); assert.ok(w.brings(id).at(-1).done); w.gates['giữ D'](); await w.s.idle();
+});
+
+test('đưa về (C10): hỏi tiếp ở bản riêng trong lúc chờ: không chặn việc mới ở thư mục chính, rồi đưa cả phần mới', async () => {
+  const w = bringDesk(), { id, folder } = await w.own();
+  await w.s.ask({ text: 'giữ A', cfg: w.cfg }); await until(() => w.gates['giữ A'], 'A'); await w.bring(id); await waiting(w, id);
+  w.work['giữ R'] = cwd => w.put(cwd, 'r.txt', 'r'); await w.s.prompt({ card: id, text: 'giữ R', cfg: { ...w.cfg, folder } }); await until(() => w.gates['giữ R'], 'R');
+  w.gates['giữ A'](); await nap(100); await w.s.ask({ text: 'giữ C', cfg: w.cfg }); await until(() => w.gates['giữ C'], 'việc mới ở thư mục chính làm được ngay');
+  w.gates['giữ R'](); await nap(100); assert.equal(w.brings(id).at(-1).going, 'wait'); w.gates['giữ C'](); await w.s.idle();
+  assert.deepEqual([w.brings(id).at(-1), w.read('r.txt')], [{ left: 0, done: 3 }, 'r']);
+});
+
+test('đưa về (C13, N1): ba bản riêng cùng chờ một thư mục con đang có việc, bản thứ tư bấm lúc bản đầu đang đưa: lần lượt về hết, bản đã thôi thì thôi', async () => {
+  const w = bringDesk(); fs.mkdirSync(path.join(w.repo, 'phu')); const ids = [];
+  for (const n of [1, 2, 3, 4, 5]) { w.work['việc' + n] = cwd => w.put(cwd, `f${n}`, 'x'); ids.push((await w.own('việc' + n)).id); }
+  await w.s.ask({ text: 'giữ', cfg: { ...w.cfg, folder: path.join(w.repo, 'phu') } }); await until(() => w.gates.giữ, 'giữ');
+  for (const id of [ids[4], ...ids.slice(0, 3)]) { assert.deepEqual(await w.bring(id), OK2); await waiting(w, id); }
+  assert.deepEqual(await w.bring(ids[4], { stop: true }), OK2); w.gates.giữ(); await until(() => w.brings(ids[0]).at(-1).going === 'now', 'bản đầu đang đưa'); await w.bring(ids[3]); await w.s.idle();
+  assert.deepEqual(ids.map(id => w.brings(id).at(-1)), [...Array(4).fill({ left: 0, done: 1 }), { left: 1 }]); assert.equal(fs.readdirSync(w.repo).filter(n => /^f\d/.test(n)).length, 4);
+});
+
+test('đưa về (C14, N5): lần dở đã trả lại, hay đã xong mà chưa kịp nói: mở lại thì card nói ra; bấm lại thì hết lời đó', async () => {
+  const w = bringDesk(), { folder } = await w.own(), tag = path.join(w.root, '.moc-' + path.basename(folder)), was = JSON.parse(fs.readFileSync(tag, 'utf8')), BACK = { code: 'apart-back', files: [], more: 0 };
+  const open = async bring => {
+    const card = { id: 'd1', type: 'work', status: 'done', turns: [], cfg: { ...w.cfg, folder }, apart: { from: w.repo, branch: 'deskpocket/viec' }, bring }, out = [];
+    const saved = { ready: Promise.resolve(), wake: make => { make(structuredClone(card)); }, see() {}, turn() {} };
+    const s = createSessions({ query: () => { throw new Error('không chạy gì'); }, emit: m => out.push(m), saved: new Proxy(saved, { get: (t, k) => t[k] ?? (() => {}) }), apart: w.apart });
+    await new Promise(r => setImmediate(r)); await s.idle(); return { s, last: () => out.filter(m => m.patch?.bring).map(m => m.patch.bring).at(-1) };
+  };
+  fs.writeFileSync(tag, JSON.stringify({ ...was, back: true })); const a = await open({ left: 2 }); assert.deepEqual(a.last(), { left: 2, no: BACK });
+  await a.s.bring({ card: 'd1' }); await a.s.idle(); assert.deepEqual(a.last(), { left: 0, done: 2 }); assert.equal(JSON.parse(fs.readFileSync(tag, 'utf8')).back, undefined);
+  assert.equal((await open({ left: 2, no: BACK })).last()?.no, undefined);
+  fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag, 'utf8')), done: 2 })); assert.deepEqual((await open({ left: 2 })).last(), { left: 0, done: 2 });
+});
+
+test('đưa về (C15, P1): bản cũ của file chưa commit: card nói chỗ giữ, còn nói khi hỏi tiếp và khi mở lại, tới lần đưa về sau', async () => {
+  const w = bringDesk(); w.work.sửa = w.work.nữa = cwd => { w.put(cwd, 'moi', String(Math.random())); }; const { id, folder } = await w.own('sửa');
+  await w.bring(id); await w.s.idle(); assert.equal(w.brings(id).at(-1).old, undefined);
+  await w.s.prompt({ card: id, text: 'nữa', cfg: { ...w.cfg, folder } }); await w.s.idle(); await w.bring(id); await w.s.idle();
+  const { old, ...rest } = w.brings(id).at(-1); assert.deepEqual([rest, old.n, fs.readdirSync(old.at)], [{ left: 0, done: 1 }, 1, ['moi']]);
+  await w.s.prompt({ card: id, text: 'nữa', cfg: { ...w.cfg, folder } }); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 1, old });
+  const tag = path.join(w.root, '.moc-' + path.basename(folder)); fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag, 'utf8')), done: 1, old: { n: 2, at: '/x' } })); // như sau một lần chết lúc đang cất
+  assert.deepEqual((await w.apart.left(folder)).old, { n: 2, at: '/x' }); execFileSync('git', ['-C', w.repo, 'add', '-A']); execFileSync('git', ['-C', w.repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x']); await w.bring(id); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 0, done: 1 });
+});
+
+test('đưa về (C11): thôi chờ, hay vướng, thì số file là của lúc này', async () => {
+  const w = bringDesk(), { id, folder } = await w.own();
+  await w.s.ask({ text: 'giữ A', cfg: w.cfg }); await until(() => w.gates['giữ A'], 'A'); await w.bring(id); await waiting(w, id);
+  w.work.them = cwd => { for (const f of 'cde') w.put(cwd, f, f); }; await w.s.prompt({ card: id, text: 'them', cfg: { ...w.cfg, folder } });
+  await until(() => w.out.some(m => m.t === 'update' && m.card === id && m.patch.status === 'done' && fs.existsSync(path.join(folder, 'e'))), 'lượt xong'); await nap(50);
+  await w.bring(id, { stop: true }); await until(() => w.brings(id).at(-1).left === 5, 'đếm lại'); w.gates['giữ A'](); await w.s.idle();
+  w.put(w.repo, 'a.txt', 'người dùng'); w.put(folder, 'f', 'f'); await w.bring(id); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 6, no: CLASH(['a.txt']) });
+});
+
+test('đưa về (C12): mở lại bàn có nhiều bản riêng: mỗi lúc chỉ đếm hai', async () => {
+  let on = 0, most = 0; const folders = Array.from({ length: 6 }, () => tmp()), out = [];
+  const apart = { left: async () => { most = Math.max(most, ++on); await nap(10); on--; return { n: 1, nested: [], auto: [], half: null }; } };
+  const saved = { ready: Promise.resolve(), wake: make => folders.forEach((folder, i) => make({ id: 'd' + (i + 1), type: 'work', status: 'done', turns: [], cfg: { ...CFG, folder }, apart: { from: tmp(), branch: 'deskpocket/v' } })) };
+  const s = createSessions({ query: () => {}, emit: m => out.push(m), saved: new Proxy(saved, { get: (t, k) => t[k] ?? (() => {}) }), apart });
+  await tick(); await s.idle(); assert.deepEqual([most, out.filter(m => m.patch?.bring?.left === 1).length], [2, 6]);
+});
+
+test('skill bị phép lọc bỏ hay làm mất khóa: card nói ra, mỗi bản của skill một lần cho cả tab, lượt sau dòng đó mất; sửa skill thì nói lại', async () => {
+  const dir = tmp(), S = (n, s) => put(dir, `.claude/skills/${n}/SKILL.md`, s), r = setup(async function* () { yield* turnMsgs('S', 'U'); }), cfg = { ...CFG, folder: dir };
+  S('mat', '---\nallowed-tools: Write\nhooks: {}\nlicense: MIT\n---\nx'); S('bo', '---\ndisallowed-tools: *a\n---\nx'); S('tot', '---\nname: tot\nlicense: MIT\n---\nx');
+  const said = () => r.out.filter(m => m.patch && ('noSkills' in m.patch || 'lessSkills' in m.patch)).map(m => m.patch), dones = () => r.out.filter(m => m.patch?.status === 'done').length;
+  const go = async f => { const n = dones() + 1; assert.equal((await f()).ok, true); await until(() => dones() === n); }, card = () => r.out.find(m => m.t === 'root').id;
+  await go(() => r.s.ask({ text: 'một', cfg })); const first = [{ noSkills: ['bo'] }, { lessSkills: [{ name: 'mat', keys: ['allowed-tools', 'hooks'] }] }]; assert.deepEqual(said(), first);
+  await go(() => r.s.prompt({ card: card(), text: 'hai', cfg })); assert.deepEqual(said(), [...first, { noSkills: null }, { lessSkills: null }]);
+  await go(() => r.s.ask({ text: 'card khác', cfg })); assert.equal(said().length, 4, 'đã nói ở tab này');
+  S('mat', '---\nallowed-tools: Edit\n---\nx'); await go(() => r.s.prompt({ card: card(), text: 'ba', cfg })); assert.deepEqual(said().slice(4), [{ lessSkills: [{ name: 'mat', keys: ['allowed-tools'] }] }]);
 });

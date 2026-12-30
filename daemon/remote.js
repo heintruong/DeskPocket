@@ -1,6 +1,6 @@
 // @ts-check
 // Kết nối từ thiết bị khác: dò mạng, công tắc, các cửa của cổng từ xa, ghép và gỡ thiết bị. Không biết HTTP: daemon/server.js đưa vào hàm nghe.
-// Luật: docs/ARCHITECTURE.md mục 7 điểm 22, bảng đầy đủ ở docs/plans/2026-12-29-dien-thoai.md phần C.
+// Luật: docs/ARCHITECTURE.md mục 7 điểm 24, bảng đầy đủ ở docs/plans/2026-12-29-dien-thoai.md phần C.
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 import { MAX_DEVICES } from '../src/wire.js';

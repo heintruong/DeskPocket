@@ -104,6 +104,19 @@ test('bấm Dừng, Thử lại, rẽ nhánh, tách việc, đóng nhánh', asyn
   await w.s.close({ card: 'd1' }); await w.a.idle(); assert.deepEqual([w.doc().n, w.doc().cards.map(c => c.id)], [4, ['d2']]);
 });
 
+test('chip vừa siết mà chưa gửi câu nào: card tách ra giữ mức đang hiện khi tải lại trang, không lấy lại mức của lần chạy trước', async () => {
+  const w = world(async function* (o, text) { yield init(); yield said('u-' + text, { type: 'text', text: 'ừ' }); yield result('ừ'); }), wide = { cfg: { ...CFG, mode: 'bypass' } }, shown = { ...CFG, effort: 'high' };
+  await w.ask('một', wide); await w.status('d1', 'done'); await w.a.idle(); await w.prompt('d1', 'hai', wide); await until(() => card(w.doc())?.turns[1]?.state === 'done', 'câu hai'); await w.a.idle();
+  const [one, two] = w.out.filter(m => m.t === 'turn').map(m => m.id), split = f => w.s.split({ card: 'd1', turn: two, items: [], ...f });
+  assert.deepEqual(await split(), { ok: true }); assert.deepEqual(await w.s.pick({ card: 'd1', cfg: shown }), { ok: true });
+  for (const f of [{}, { turn: one }, { items: [{ title: 'Việc' }] }]) assert.deepEqual(await split(f), { ok: true }); // Rẽ nhánh · `/rewind` về trước câu hai · tách một việc
+  await w.s.split({ card: 'd2', turn: one, items: [] }).then(r => assert.equal(r.ok, false, 'card chưa hỏi thì không có lượt để tách'));
+  w.out.length = 0; w.a.disconnectAll(); await w.a.play();
+  const got = w.out.filter(m => m.t === 'restore').map(m => [m.id, m.data.cfg.mode, m.data.cfg.effort]);
+  assert.deepEqual(got, [['d1', 'ask', 'high'], ['d2', 'bypass', 'low'], ['d3', 'ask', 'high'], ['d4', 'ask', 'high'], ['d5', 'ask', 'high']]);
+  await w.prompt('d3', 'ba'); await w.status('d3', 'done'); await w.a.idle(); assert.deepEqual(card(w.doc(), 'd3').cfg, CFG, 'chạy rồi thì theo câu vừa gửi');
+});
+
 test('dòng danh sách đã tách nhớ card của nó; đóng card rồi tách lại thì là card mới', async () => {
   const saved = createSaved({ key: 'desk-claude', store: { read: async () => {}, write: async (_, d) => { doc = JSON.parse(JSON.stringify(d)); } } }); let doc;
   const e = f => ({ turns: [], pending: new Map(), waiting: [], from: null, seed: '', folder: false, ...f }), p = e(), kid = e({ from: { card: 'd1', turn: 'a', list: 'l', row: 1 } });

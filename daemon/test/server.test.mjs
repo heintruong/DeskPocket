@@ -7,9 +7,10 @@ import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { png, pad } from './fixtures/files.mjs';
+import { VERSION } from '../../src/wire.js';
 
 const SERVER = fileURLToPath(new URL('../server.js', import.meta.url));
 let home, tmp, port, child, cookie, page = '', err = '';
@@ -155,6 +156,8 @@ test('không có trang nào đang nối thì không nhận tin; nối rồi thì
   assert.equal((await post(m)).code, 200);
   for (const bad of ['{', 'null', '[]', '{"t":"constructor","req":1}', '{"t":"folders","req":1}', '{"t":"busy","req":1}', '{"t":"close","card":"x","req":1}']) assert.equal((await post(bad)).code, 400, bad);
   for (const acct of ['lạ', 'main', '__proto__', 'constructor', ['claude'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
+  assert.deepEqual(JSON.parse((await post({ t: 'closed-texts', acct: 'claude', req: 2 })).text), { t: 'ok', req: 2, list: [] });
+  assert.equal((await post({ t: 'closed-texts', req: 2 })).code, 400, 'thiếu acct'); assert.match((await post({ t: 'closed-texts', acct: 'lạ', req: 2 })).text, /Tab này không còn/);
   assert.match((await post({ t: 'acct-login', acct: 'claude', kind: 'x', req: 2 })).text, /không hợp lệ/);
   assert.match((await post({ t: 'acct-remove', acct: 'claude', req: 3 })).text, /tab cuối cùng/);
   assert.equal((await post({ t: 'acct-logout', acct: 'claude', req: 4 })).code, 400, 'không còn tin đăng xuất');
@@ -206,7 +209,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   let got = '';
   await new Promise(r => res.on('data', c => { got += c; if (/"auth":false/.test(got)) r(); }));
   const first = JSON.parse(got.split('\n')[0].slice(6));
-  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', 20, [['claude', true]]]);
+  assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', VERSION, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
   res.destroy();
   await new Promise(r => setTimeout(r, 50));
@@ -244,6 +247,24 @@ test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạ
   assert.equal(mine().length, 0);
   assert.deepEqual([fs.readdirSync(desk).sort(), modeOf(path.join(desk, 'desk-claude.json'))], [['accounts.json', 'desk-claude.json', 'empty'], mode(0o600)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(desk, 'desk-claude.json'), 'utf8')).cards.map(c => [c.id, c.turns[0].text]), [['d1', 'giữ câu này']]);
+});
+
+test('SIGTERM giữa lúc tạo bản riêng: git dừng, bản dở được gỡ rồi daemon mới thoát', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM' }, async () => {
+  const repo = path.join(home, 'repo'), wt = path.join(home, '.deskpocket-wt'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { env: envOf(home, tmp), encoding: 'utf8' });
+  fs.mkdirSync(repo); git('init', '-q'); fs.writeFileSync(path.join(repo, 'a.txt'), 'a');
+  git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  const id = git('rev-parse', 'HEAD:a.txt').trim(), slow = path.join(repo, '.git', 'objects', id.slice(0, 2), id.slice(2)); fs.rmSync(slow, { force: true }); execFileSync('mkfifo', [slow]); // `git` đứng ở đây lúc chép file: bộ lọc chậm thì sandbox trên macOS chặn
+  await start();
+  cookie = (await req('/')).headers['set-cookie'][0].split(';')[0];
+  await enter();
+  post({ t: 'ask', req: 1, acct: 'claude', text: 'bản dở', cfg: { model: 'opus', mode: 'ask', effort: 'low', folder: repo, apart: true }, msg: crypto.randomUUID(), atts: [] }).catch(() => {});
+  const copying = () => fs.existsSync(wt) && fs.readdirSync(wt).some(d => fs.existsSync(path.join(wt, d, '.git')));
+  for (let i = 0; i < 500 && !copying(); i++) await new Promise(r => setTimeout(r, 20));
+  await new Promise(r => setTimeout(r, 300)); assert.ok(copying(), 'đang chép ' + err);
+  const code = new Promise(r => child.once('exit', r)); child.kill('SIGTERM');
+  assert.equal(await code, 0);
+  assert.throws(() => fs.openSync(slow, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK), { code: 'ENXIO' }, 'không còn `git` nào đứng đọc');
+  assert.deepEqual([git('for-each-ref', '--format=%(refname)').trim().split('\n').length, fs.readdirSync(wt)], [1, []]);
 });
 
 test('daemon chết đột ngột: lần khởi động sau dọn thư mục cũ; của daemon còn sống, symlink và tên khác thì để yên', async () => {

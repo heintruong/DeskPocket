@@ -21,6 +21,10 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   upd(c, { status: 'working' }); apply(c, { t: 'turn', id: 'a', text: 'câu a' });
   assert.deepEqual([c.turns.length, last(c).state, last(c).logs, last(c).error], [1, 'running', [], null]);
 }
+{ // card tách từ terminal: dấu ấy ở lại qua mọi lần lưu; giá trị lạ thì bỏ card như mọi trường sai kiểu
+  assert.deepEqual(['terminal', 'terminal-open', 'terminal-busy'].map(from => again(asked({ origin: { from, turn: 'a' } })).origin.from), ['terminal', 'terminal-open', 'terminal-busy']);
+  assert.equal(readCard({ ...json(pack(asked())), origin: { from: 'lạ', turn: 'a' } }), null); assert.equal(again(asked()).origin, undefined);
+}
 { // `done` kèm body: xong, body thay chữ đang chạy; không body: đã dừng
   const c = asked(); apply(c, { t: 'stream', text: 'đang chạy' }); upd(c, { status: 'done', body: 'cả câu', summary: 's', busy: null });
   assert.deepEqual([c.status, last(c).state, last(c).body, last(c).stream, c.summary, 'body' in c], ['done', 'done', 'cả câu', '', 's', false]);
@@ -57,6 +61,11 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   apply(c, { t: 'ask', kind: 'choice', data: { question: 'q', at: '1/2', sel: new Set() } });
   assert.deepEqual(last(c).events[2], { k: 'ask', kind: 'choice', question: 'q', at: 1 }, 'lựa chọn đang mở không vào lịch sử');
 }
+{ // nén ngữ cảnh: một sự kiện của lượt cuối, còn nguyên sau khi lưu; chưa có lượt nào thì không hỏng
+  const c = asked(); apply(c, { t: 'log', line: '› Read x' }); apply(c, { t: 'compact', state: 'done', auto: true }); apply(c, { t: 'compact', state: 'none', auto: false });
+  assert.deepEqual(last(again(c)).events, [{ k: 'compact', state: 'done', auto: true, at: 1 }, { k: 'compact', state: 'none', auto: false, at: 1 }]);
+  apply(card(), { t: 'compact', state: 'done', auto: true });
+}
 { // lời ghi quyết định vào đúng lượt lúc hỏi, kể cả khi lượt đó đã bị thay (Thử lại cùng id) hay lúc hỏi chưa có lượt nào
   const c = asked(), was = last(c); apply(c, { t: 'ask', kind: 'perm', data: {} }); apply(c, { t: 'turn', id: 'a', text: 'lại' });
   apply(c, { t: 'decide', note: 'x', turn: was }); assert.deepEqual([was.events.length, last(c).events, c.status], [2, [], 'working']);
@@ -87,13 +96,24 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   assert.equal(r.changed, r.turns[0], 'trỏ lại đúng lượt'); assert.deepEqual([r.parent, r.cfg, r.from], ['d0', c.cfg, c.from]);
   assert.deepEqual(json(pack(r)), j, 'ghi lại lần nữa vẫn y như cũ');
 }
+{ // card ở bản riêng: đi rồi về còn nguyên; sai hình dạng thì không đọc
+  const apart = { from: '/r', branch: 'deskpocket/x', dirty: 2 }, j = json(pack(asked({ apart })));
+  assert.deepEqual([readCard(j).apart, forPage(j).apart], [apart, apart]);
+  for (const bad of ['x', [], { from: '/r' }, { from: '/r', branch: 1 }, { ...apart, dirty: '<b>' }]) assert.equal(readCard({ ...j, apart: bad }), null);
+}
+{ // phần chưa đưa về của bản riêng: đi rồi về còn nguyên, trừ việc đang đưa (không gì tự chạy tiếp sau khi mở lại); sai hình dạng thì không đọc
+  const no = { code: 'apart-clash', files: ['a.js'], more: 0 }, bring = { left: 2, no, nested: { files: ['kho/'], more: 0 }, auto: { files: ['.mcp.json'], more: 1 }, old: { n: 2, at: '/nha/.cu-x/1' } }, read = b => readCard(json(pack(asked({ bring: b }))));
+  assert.deepEqual([read(bring).bring, read({ left: 2, going: 'now' }).bring, read({ left: 0, done: 3 }).bring], [bring, { left: 2 }, { left: 0, done: 3 }]);
+  const j = json(pack(asked({ bring })));
+  for (const bad of ['x', [], { left: '<b>' }, { left: 1, done: '1' }, { no: { ...no, code: 1 } }, { no: { ...no, files: [1] } }, { nested: ['a'] }, { auto: ['a'] }, { old: { n: 1 } }, { old: { n: '1', at: 'x' } }]) assert.equal(readCard({ ...j, bring: bad }), null);
+}
 { // thiếu `turns` hoặc sai kiểu: bỏ riêng card đó; cha không có thì thành card đầu
   const ok = json(pack(asked())), t = ok.turns[0], bad = [null, 1, [], {}, { ...ok, turns: undefined }, { ...ok, turns: {} }, { ...ok, id: 3 }, { ...ok, title: {} }, { ...ok, turns: [null] }, { ...ok, turns: [{ ...t, text: 1 }] },
     { ...ok, turns: [{ ...t, state: 'lạ' }] }, { ...ok, turns: [{ ...t, logs: [1] }] }, { ...ok, turns: [{ ...t, tasks: [['1']] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [] }] }, { ...ok, artifacts: [{ id: 'x', kind: 'exe', title: '', versions: [{ content: '' }] }] },
     { ...ok, changes: [{}] }, { ...ok, queue: 'x' }, { ...ok, from: {} },
     // thứ vẽ thẳng lên trang: id, trạng thái file, số dòng, dấu của dòng diff, sự kiện, nút gợi ý
     { ...ok, id: 'd1" onclick="x' }, { ...ok, id: 'D1' }, { ...ok, id: 'c1' }, ...[{ status: '<b>' }, { add: '<b>' }, { del: 'x' }, { lines: [{ k: '<b>', t: '' }] }, { kind: '<b>' }, { kind: 'md' }, { size: '<b>' }, { at: '1' }].map(f => ({ ...ok, changes: [{ path: 'a', status: 'added', ...f }] })),
-    ...[{ k: 'ask', kind: 'constructor', at: 0 }, { k: 'ask', kind: 'choice', question: 'q', at: 0 }, { k: 'ask', kind: 'plan', at: 0 }, { k: 'decide', at: 0 }, { k: 'lạ', at: 0 }, { k: 'ask', kind: 'perm', command: 'x', change: { new: { text: '', more: '<b>' } }, at: 0 }].map(e => ({ ...ok, turns: [{ ...t, events: [e] }] })),
+    ...[{ k: 'ask', kind: 'constructor', at: 0 }, { k: 'ask', kind: 'choice', question: 'q', at: 0 }, { k: 'ask', kind: 'plan', at: 0 }, { k: 'decide', at: 0 }, { k: 'lạ', at: 0 }, { k: 'compact', at: 0 }, { k: 'compact', state: 'constructor', at: 0 }, { k: 'ask', kind: 'perm', command: 'x', change: { new: { text: '', more: '<b>' } }, at: 0 }].map(e => ({ ...ok, turns: [{ ...t, events: [e] }] })),
     { ...ok, artifacts: [{ id: 'x', kind: 'image', title: '', size: '<b>', versions: [{ content: '' }] }] }, { ...ok, next: { actions: 'x' } }, { ...ok, assignee: 'x' }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [{ content: {} }] }] }];
   for (const id of ['d12', 'claude-a-d1']) assert.equal(readCard({ ...ok, id }).id, id);
   for (const b of bad) assert.equal(readCard(b), null, JSON.stringify(b));

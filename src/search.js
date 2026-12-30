@@ -1,21 +1,17 @@
 // Ô tìm card (docs/UI-SPEC.md §4). Chỉ giao diện: src/app.js đưa các dòng vào, khớp chữ là việc của src/find.js.
-//   createSearch({button, rows, closed}) → {open(), close(), toggle()}
-//   rows(filter) → [{name, texts, status?, closed?, folder, frame?, go()}]: những dòng của nút lọc đang chọn, gom lại mỗi lần gõ · closed: backend có kho "Đã đóng"
+//   createSearch({button, rows, closed, note}) → {open(), close(), toggle(), refresh()}; refresh: các dòng vừa đổi, ô đang mở thì tìm lại
+//   rows(filter) → [{id, name, texts, status?, closed?, folder, frame?, go()}]: những dòng của nút lọc đang chọn, gom lại mỗi lần gõ · closed: backend có kho "Đã đóng"
+//   note(filter) → một câu nói rõ danh sách còn thiếu gì, hoặc rỗng
 import { render, html, nothing } from './vendor/lit-html/lit-html.js';
 import { life, stateOf } from './life.js';
-import { find, marks } from './find.js';
+import { find, pieces } from './find.js';
 
 const MAX = 50, WAIT = 120; // số dòng vẽ ra · ms chờ sau phím cuối
 export const FILTERS = [['all', 'Tất cả'], ['you', 'Cần bạn'], ['run', 'Đang chạy'], ['done', 'Xong'], ['closed', 'Đã đóng']];
 
-// chữ khớp được tô; `q` rỗng thì nguyên văn
-export function lit(text, q) {
-  const s = text.normalize('NFC'), out = []; let at = 0;
-  for (const [a, b] of marks(s, q)) { out.push(s.slice(at, a), html`<mark>${s.slice(a, b)}</mark>`); at = b; }
-  return [...out, s.slice(at)];
-}
+export const lit = (text, q) => pieces(text, q).map(([t, hit]) => hit ? html`<mark>${t}</mark>` : t); // chữ khớp được tô
 
-export function createSearch({ button, rows, closed }) {
+export function createSearch({ button, rows, closed, note }) {
   const box = document.createElement('div'); box.id = 'find'; box.className = 'ui'; box.hidden = true;
   box.setAttribute('role', 'search');
   document.body.append(box);
@@ -42,10 +38,17 @@ export function createSearch({ button, rows, closed }) {
           ${r.snippet && ![r.folder, r.frame].includes(r.snippet) ? html`<span class="sn">${lit(r.snippet, q)}</span>` : nothing}</button>`)}
         ${more ? html`<p>Còn ${more} kết quả, gõ thêm để thu hẹp.</p>` : nothing}
         ${list.length ? nothing : html`<p>Không thấy card nào khớp.</p>`}
+        ${note(filter) ? html`<p>${note(filter)}</p>` : nothing}
       </div>`, box);
     // dáng vẻ trạng thái của chấm đi qua life như card: màu --state, hiệu ứng là của phong cách đang chọn
     box.querySelectorAll('[data-status]').forEach(d => life.state(d, d.dataset.status));
   };
+  // các dòng đổi trong lúc bạn đang xem: dòng đang chọn vẫn là việc đó, dù nó đứng chỗ khác
+  function refresh() {
+    if (box.hidden || timer || !q.trim()) return; // sắp tự tìm · chưa gõ gì: chữ mới không đổi danh sách
+    const id = list[sel]?.id, top = box.querySelector('.fl').scrollTop;
+    scan(); sel = Math.max(0, list.findIndex(r => r.id === id)); draw(); box.querySelector('.fl').scrollTop = top;
+  }
   function close(restore) {
     if (box.hidden) return;
     const had = box.contains(document.activeElement); clearTimeout(timer); box.hidden = true; button.setAttribute('aria-expanded', 'false');
@@ -70,5 +73,5 @@ export function createSearch({ button, rows, closed }) {
     else if (step) { e.preventDefault(); if (timer) scan(); if (!list.length) return; sel = (sel + step + list.length) % list.length; draw(); box.querySelector('.fr.on').scrollIntoView({ block: 'nearest' }); }
     else if (e.key === 'Enter' && e.target === input()) { e.preventDefault(); if (e.repeat) return; if (timer) scan(); pick(sel); } // trên nút lọc hay một dòng, Enter là bấm nút đó
   });
-  return { open, close, toggle: () => box.hidden ? open() : close() };
+  return { open, close, toggle: () => box.hidden ? open() : close(), refresh };
 }
