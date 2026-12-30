@@ -120,6 +120,8 @@ test('công cụ file trỏ vào skill dự án thì chạy trên thư mục th�
   const o = optionsFor({ cwd: work, folder: true, user, free: (n, i) => !/\.env/.test(JSON.stringify(i)) }, { model: 'haiku', effort: 'low', mode: 'ask' }), hook = async (tool_name, tool_input) => (await o.hooks.PreToolUse[0].hooks[0]({ tool_name, tool_input }, 'x', { signal: new AbortController().signal })).hookSpecificOutput;
   const r = await hook('Read', { file_path: J(d, 's/.env') }); assert.deepEqual([r.permissionDecision, r.updatedInput], ['ask', { file_path: S('s/.env') }]);
   const e = await hook('Edit', { file_path: J(d, 's/goc.md') }); assert.deepEqual([e.hookEventName, e.permissionDecision, e.updatedInput], ['PreToolUse', undefined, { file_path: S('s/goc.md') }]);
+  const k = await hook('Read', { file_path: J(d, 's/ref/.env') }); assert.deepEqual([k.permissionDecision, k.updatedInput], ['ask', undefined], 'file sau một thư mục nối: để nguyên đường dẫn, không thì Edit ngay sau bị coi là chưa đọc');
+  for (const [f, keep] of [['s/ref/phu.md', true], ['s/ref/moi.md', true], ['s/goc.md'], ['s/moi/a.md'], ['s/moi/../ref/phu.md'], ['s/SKILL.md'], ['r/ref/x.md']]) for (const [tool, key] of [['Read', 'file_path'], ['Edit', 'file_path'], ['NotebookEdit', 'notebook_path']]) assert.equal(throughSkill(tool, { [key]: d + '/' + f }, work).keep, keep, tool + f);
   const n = await hook('Edit', { file_path: J(d, 's/SKILL.md') }); assert.deepEqual([n.permissionDecision, n.updatedInput], ['deny', undefined]);
 });
 

@@ -133,3 +133,10 @@ test('trang mất kết nối: hai công tắc về tắt', async t => {
 });
 
 test('card "Không thư mục" không có lệnh', () => assert.deepEqual(optionsFor({ cwd: os.tmpdir(), folder: false }, { mode: 'ask' }).tools, ['AskUserQuestion', 'ToolSearch']));
+
+test('sửa hay đọc file phụ của skill dự án qua đường dẫn dựng: thẻ hiện file thật, không báo ở ngoài thư mục; việc sửa vẫn chạy với đường dẫn Claude viết', async t => {
+  const w = await desk(t), S = (...p) => path.join(w.work, '.claude/skills/a', ...p); fs.mkdirSync(S('ref'), { recursive: true }); for (const f of ['SKILL.md', 'ref/phu.md', 'ref/.env']) fs.writeFileSync(S(f), 'x');
+  const c = await w.card(), at = path.join(c.o.projectConfigRoot, '.claude/skills/a/ref'), input = { file_path: path.join(at, 'phu.md'), old_string: 'x', new_string: 'y' };
+  const e = await w.call(c, ['Edit', input]); assert.deepEqual([e.data.command, e.data.change.outside], [S('ref/phu.md'), undefined]); await e.answer(true); assert.equal(await e.done, 'chạy');
+  const r = await w.call(c, ['Read', { file_path: path.join(at, '.env') }]); assert.equal(r.data.command, S('ref/.env')); await r.answer(false);
+});
