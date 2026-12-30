@@ -130,9 +130,10 @@ const look = (p) => fs.lstatSync(p, { throwIfNoEntry: false });
  * @param {() => Set<string>} login chỗ cất đăng nhập theo `idOf`; hỏi lại được: Claude Code ghi file đăng nhập bằng cách thay file mới
  */
 function reader(login) {
+  let asked = Date.now();
   const secrets = login();
-  /** @param {string} dir đường dẫn thật (`native`) */
-  const enter = (dir) => { if (WIN) return; process.chdir(dir); if (process.cwd() !== dir) throw Object.assign(new Error('Thư mục vừa bị đổi: ' + dir), { code: 'ESTALE' }); };
+  /** So chữ, không so mã file: `stat(dir)` cũng đi theo symlink vừa bị tráo vào. macOS: `/System/Volumes/Data/Users` và `/Users` là một chỗ, `cwd` luôn trả tên ngắn. @param {string} dir đường dẫn thật (`native`) */
+  const enter = (dir) => { if (WIN) return; process.chdir(dir); if (![dir, dir.replace(/^\/System\/Volumes\/Data(?=\/)/, '')].includes(process.cwd())) throw Object.assign(new Error('Thư mục vừa bị đổi: ' + dir), { code: 'ESTALE' }); };
   const list = (/** @type {string} */ dir) => { enter(dir); return fs.readdirSync(WIN ? dir : '.', { withFileTypes: true }); };
   /** Mở file thường ở đường dẫn thật `abs`; null: không nhận. Người gọi đóng `fd`. @param {string} abs */
   const open = (abs) => {
@@ -141,7 +142,9 @@ function reader(login) {
     if (!f) return null;
     try {
       const id = idOf(fs.fstatSync(f.fd, { bigint: true }));
-      if (f.st.nlink > 1) for (const x of login()) secrets.add(x);
+      // Token vừa được thay file mới, hay file vừa thêm hoặc gỡ một liên kết cứng, thì `ctime` mới hơn lần hỏi trước (trừ 2 giây: có hệ file ghi giờ chỉ tới giây). Chỉ xét `nlink` thì sót:
+      // liên kết gỡ ngay sau `open` thì nó đã về 1. Vẫn xét, phòng khi đồng hồ của ổ mạng lệch, nhưng không hỏi lại cho từng file: skill cài bằng pnpm thì file nào cũng nhiều liên kết
+      if (f.st.ctimeMs > asked - 2000 || f.st.nlink > 1 && Date.now() - asked > 100) { asked = Date.now(); for (const x of login()) secrets.add(x); }
       if (!secrets.has(id) && (!WIN || native(abs) === abs && idOf(fs.statSync(abs, { bigint: true })) === id)) return f;
     } catch {}
     fs.closeSync(f.fd);
@@ -176,7 +179,7 @@ export function* copyTree(root, to, { subs = [''], login = () => new Set(), head
   const walk = function* (dir, to, up, cmd) {
     let all;
     try { all = list(dir); } catch (e) { if (dir === root) throw e; left++; return; }
-    fs.mkdirSync(to, { recursive: true, mode: 0o700 });
+    try { fs.mkdirSync(to, { recursive: true, mode: 0o700 }); } catch (e) { if (dir === root) throw e; left++; return; } // tên quá dài ở đĩa đích, trùng một file chỉ khác hoa thường…
     for (const { name: n } of all) {
       yield;
       if (--items < 0) throw new TooBig('quá nhiều mục');
@@ -227,7 +230,7 @@ export async function inSteps(g, ms = 10) {
 }
 
 /**
- * Điều phép lọc đã làm với một skill, để báo cho người dùng. `id`: đổi khi nội dung đổi · `cut`: bỏ cả skill, vì không đọc chắc được phần nó tự giới hạn · `keys`: khóa bị mất
+ * Điều đã xảy ra với một skill, để báo cho người dùng. `id`: đổi khi nội dung hay lý do đổi · `cut`: bỏ cả skill, vì không đọc chắc được phần nó tự giới hạn, hay (skill dự án) vì trỏ ra ngoài, quá lớn, không đọc được · `keys`: khóa bị mất
  * @typedef {{id: string, name: string, cut: boolean, keys: string[]}} Note
  */
 const MAX_NAME = 60, MAX_KEYS = 10;
@@ -428,14 +431,18 @@ export const hasSkill = (n, cwd, user) => fs.existsSync(path.join(configRoot(cwd
 export function configRoot(cwd, user = null) {
   const root = rootOf(cwd, user), dir = path.join(root, '.claude'), skills = path.join(dir, 'skills'), from = path.join(cwd, '.claude');
   const login = () => user ? loginFiles(path.dirname(user)) : new Set(), own = user ? userSkills(user) : { dirs: new Map(), notes: [] };
-  const mine = user && fs.existsSync(from) && under(from, user) ? new Map() : skillsOf(path.join(from, 'skills'), cwd, undefined, login);
+  /** @type {Note[]} */ const all = [];
+  const drop = (/** @type {string} */ n, /** @type {string} */ why) => {
+    say(path.join(skills, n), `skill "${oneLine(n)}" của dự án`, why);
+    all.push({ id: hashOf([cwd, n, why].join('\0')), name: short(n), cut: true, keys: [] });
+  };
+  const mine = user && fs.existsSync(from) && under(from, user) ? new Map() : skillsOf(path.join(from, 'skills'), cwd, drop, login);
   const keep = (/** @type {string} */ d, /** @type {(n: string) => boolean} */ ok) => { for (const n of fs.readdirSync(d)) if (!ok(n)) gone(path.join(d, n)); };
   for (const d of [root, dir, skills]) if (!look(d)?.isDirectory()) { gone(d); fs.mkdirSync(d, { mode: 0o700 }); }
   keep(root, (n) => n === '.claude');
   keep(dir, (n) => n === 'skills');
   linked.set(root, skills);
   /** @type {Set<string>} */ const built = new Set();
-  /** @type {Note[]} */ const all = [];
   if (mine.size) stay(() => {
     const base = native(cwd), disk = reader(login);
     for (const [n, src] of mine) {
@@ -444,7 +451,7 @@ export function configRoot(cwd, user = null) {
         const note = build(src, to, n, base, disk);
         all.push(note);
         if (!note.cut) { built.add(n); origin.set(to, src); told.delete(to); }
-      } catch (e) { say(to, `skill "${oneLine(n)}" của dự án`, /** @type {any} */ (e)?.code ?? /** @type {any} */ (e)?.message); }
+      } catch (e) { drop(n, /** @type {any} */ (e)?.code ?? /** @type {any} */ (e)?.message); }
     }
   });
   const tied = (/** @type {string} */ n) => own.dirs.has(n) && linkOf(path.join(skills, n)) === own.dirs.get(n);
@@ -510,5 +517,7 @@ export function throughSkill(tool, input, cwd) {
     return { input: seen, ...(tool === 'Read' ? { note: `This file is really ${file}. To change it, use that path.` } : {}) };
   }
   const pat = tool === 'Glob' && path.isAbsolute(String(input.pattern ?? '')) ? find(input.pattern) : null; // mẫu viết cả đường dẫn; `find` nối `..` theo chữ, như khi Claude Code tách phần đầu của mẫu
-  return pat?.rest.length ? { input: { ...input, path: pat.src, pattern: pat.rest.join('/') } } : {};
+  if (!pat?.rest.length) return {};
+  const wild = pat.rest.findIndex((s) => /[*?[\]{}()!@+\\]/.test(s)), cut = wild < 0 ? pat.rest.length - 1 : wild; // phần không có ký tự đại diện vào `path`: Glob đi theo symlink ở `path`, không đi theo symlink trong mẫu
+  return { input: { ...input, path: path.join(pat.src, ...pat.rest.slice(0, cut)), pattern: pat.rest.slice(cut).join('/') } };
 }

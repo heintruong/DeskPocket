@@ -93,11 +93,13 @@ test('skill có `paths`: chỉ hiện khi Claude đụng một file khớp, như
 
 test('tìm trong thư mục dựng của skill thấy đủ file như ở dự án; lệnh `find` thì được nhắc chỗ thật; luật cấm của dự án vẫn chặn', { timeout: 120_000 }, async t => {
   const w = world(t); put(w.S('a/SKILL.md'), '---\nname: a\ndescription: x\n---\nTHAN'); for (const f of ['ref/phu.md', 'ref/sau/nua.md', 'goc.md']) put(w.S('a', f), 'KIM'); put(w.S('a/cam.md'), 'CAM-KIM');
-  const calls = o => [['Glob', { path: at(o, 'a'), pattern: '**/*.md' }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/**/*.md' }], ['Grep', { path: at(o, 'a'), pattern: 'KIM' }], ['Read', { file_path: at(o, 'a/cam.md') }], [SH, { command: WIN ? `Get-ChildItem -Recurse '${at(o, 'a')}'` : `find ${at(o, 'a')} -name '*.md'` }]];
+  put(J(w.work, 'docs/chung/x9.md'), 'KIM'); fs.symlinkSync(J(w.work, 'docs/chung'), w.S('a/noi'), 'junction');
+  const calls = o => [['Glob', { path: at(o, 'a'), pattern: '**/*.md' }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/**/*.md' }], ['Grep', { path: at(o, 'a'), pattern: 'KIM' }], ['Read', { file_path: at(o, 'a/cam.md') }], [SH, { command: WIN ? `Get-ChildItem -Recurse '${at(o, 'a')}'` : `find ${at(o, 'a')} -name '*.md'` }], ['Glob', { pattern: at(o, 'a').replaceAll('\\', '/') + '/noi/**/*.md' }]];
   const old = await run(w, { calls, free: () => true, change: o => { delete o.hooks; return o; } }); assert.ok(!old.out[0].text.includes('phu.md'), 'đối chứng: không đổi đường dẫn thì Glob thiếu file: ' + old.out[0].text);
   for (const [s, change] of Object.entries(STATES)) {
     const deny = ['Read(.claude/skills/a/cam.md)'], r = await run(w, { calls, free: () => true, change: o => { o = change(o); for (const k of ['settings', 'managedSettings']) if (o[k]) o[k].permissions = { deny: [...o[k].permissions.deny, k === 'settings' ? `Read(/${w.S('a/cam.md').replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase()).replaceAll('\\', '/')})` : deny[0]] }; return o; } });
     for (const i of [0, 1, 2]) for (const f of ['phu.md', 'nua.md', 'goc.md']) assert.ok(r.out[i].text.includes(f), `${s} ${i} ${f}: ${r.out[i].text}`);
+    assert.ok(r.out[5].text.includes('x9.md'), s + ': mẫu đi qua thư mục con là symlink: ' + r.out[5].text);
     assert.ok(!r.out[3].ok && !r.out[3].text.includes('CAM-KIM'), s + r.out[3].text); assert.ok(r.reqs.at(-1).includes('Search the real folder instead'), s + ': lời nhắc tới được Claude'); assert.deepEqual(r.asks, [], s);
   }
 });

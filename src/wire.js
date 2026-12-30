@@ -151,7 +151,7 @@ export function check(table, msg) {
 }
 
 // Các trường card mà `update` được đổi; khóa khác bị bỏ. `noMcp`: tên các máy chủ MCP không nối được ở lượt này, null khi đã nối lại; không lưu.
-// `noSkills`: tên các skill, lệnh bị bỏ vì không đọc chắc được phần tác giả tự giới hạn. `lessSkills`: `[{name, keys}]`, skill, lệnh vẫn dùng được nhưng mất các khai báo `keys` ở phần đầu
+// `noSkills`: tên các skill, lệnh bị bỏ: không đọc chắc được phần tác giả tự giới hạn, hoặc skill của dự án trỏ ra ngoài, quá lớn, không đọc được. `lessSkills`: `[{name, keys}]`, skill, lệnh vẫn dùng được nhưng mất các khai báo `keys` ở phần đầu
 // (`*`: có phần viết theo cách daemon không đọc ra tên). Cả hai: của dự án, riêng của người dùng và của plugin; nói một lần cho mỗi bản của skill hay plugin, lượt sau là null; không lưu.
 // `skipped`: phần cấu hình không nạp được ở lượt này, mỗi thứ một mã trong SKIP_CODES, null khi đã nạp đủ; không lưu.
 export const CARD_FIELDS = ['type', 'status', 'busy', 'title', 'summary', 'body', 'text', 'meta', 'todos', 'error', 'next', 'context', 'ref', 'changes', 'noMcp', 'skipped', 'noSkills', 'lessSkills', 'apart', 'bring'];

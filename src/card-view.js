@@ -33,7 +33,7 @@ export const errBox=(c,ro)=>{
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
 const noMcp=names=>`Chưa nối được máy chủ MCP: ${names.join(', ')}. Claude chưa dùng được công cụ ở đó, việc khác vẫn làm được. Chạy claude mcp list trong terminal để kiểm tra, sửa xong thì hỏi lại.`;
 const five=l=>l.slice(0,5).join(', ')+(l.length>5?` và ${l.length-5} skill khác`:'');
-const noSkills=names=>`Bỏ qua skill: ${five(names)}. Tác giả có đặt giới hạn cho chúng nhưng DeskPocket không đọc chắc được giới hạn đó. Việc khác vẫn làm được.`;
+const noSkills=names=>`Bỏ qua skill: ${five(names)}. Có thể vì tác giả đặt giới hạn mà DeskPocket không đọc chắc được, hoặc vì skill trỏ ra ngoài dự án, quá lớn hay không đọc được. Việc khác vẫn làm được.`;
 const lessSkills=l=>`Skill dùng được nhưng thiếu vài khai báo mà DeskPocket không nhận: ${five(l.map(x=>`${x.name} (${x.keys.slice(0,4).map(k=>k==='*'?'phần đầu viết kiểu lạ':k).join(', ')}${x.keys.length>4?'…':''})`))}. Phần hướng dẫn trong skill vẫn đủ, quyền thì vẫn theo chế độ của card.`;
 const SKIPPED={ // SKIP_CODES of src/wire.js
  'deny-unread':'Không đọc được .claude/settings.json của dự án nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
