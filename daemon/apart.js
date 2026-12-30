@@ -494,7 +494,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     });
   }
   const repoOf = (/** @type {string} */ own) => { try { return noted(path.join(root, own))?.repo; } catch {} };
-  /** Chỗ giữ bản cũ của các file có phần chưa commit mà bản riêng `own` đã thay hay xóa, mỗi lần đưa về một thư mục. Đó là dữ liệu của người dùng: không gì ở đây tự bị xóa. @param {string} own */
+  /** Chỗ giữ bản cũ của các file mà bản riêng `own` đã thay hay xóa (file nào thì cất: xem `spare`), mỗi lần đưa về một thư mục. Đó là dữ liệu của người dùng: không gì ở đây tự bị xóa. @param {string} own */
   const shelf = (own) => path.join(root, '.cu-' + own);
   /** Còn giữ thêm được `size` byte cho bản riêng `own` không. ponytail: đếm lại mọi file đang giữ; chỉ tới `shelves.times` lần. @param {string} own @param {number} size */
   const room = async (own, size) => {
@@ -723,7 +723,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     pair(cwd, from) { try { return pair(cwd, from); } catch { return null; } },
     /**
      * Đưa phần mới của bản riêng ở `cwd` về repo của `from`, chưa commit. Người gọi giữ khóa cả hai nơi. Không được thì trả mã, và thư mục chính như cũ (trừ `apart-half`).
-     * `n`: số file bản riêng đã đổi · `nested`: repo git lồng bên trong, không đưa · `auto`: file cấu hình tự chạy được (AUTO), đã đưa · `old`: bản cũ của những file có phần chưa commit. @param {string} cwd @param {string} from @param {AbortSignal} [signal] @returns {Promise<{n: number, nested: string[], auto: string[], old?: Old}|{code: string, files: string[]}>}
+     * `n`: số file bản riêng đã đổi · `nested`: repo git lồng bên trong, không đưa · `auto`: file cấu hình tự chạy được (AUTO), đã đưa · `old`: bản cũ được giữ, xem `Old`. @param {string} cwd @param {string} from @param {AbortSignal} [signal] @returns {Promise<{n: number, nested: string[], auto: string[], old?: Old}|{code: string, files: string[]}>}
      */
     async bring(cwd, from, signal) { try { return await carry(cwd, from, signal); } catch (err) { return failed(err, 'Không đưa bản riêng về được:'); } },
     /** Lúc daemon vừa mở, chưa card nào chạy: khép những lần đưa về mà lần chạy trước chết giữa chừng. */

@@ -10,7 +10,7 @@ import { WIN, oddName, standing } from './paths.js';
 /** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean, was?: string}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ · `was`: mã băm của file cũ lúc so với git */
 /** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, was?: string, sum: string|null, x?: boolean}[], dirs: [string, number][], made: string[], tag?: any, n?: number, keep?: string[], kept?: string}} Note
  * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `was`: mã băm của file cũ · `sum`: của file mới, `x`: nó chạy được · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
- * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi · `keep`: file cũ có phần chưa commit, xong thì dời sang `kept` chứ không xóa */
+ * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi · `keep`: file cũ phải giữ lại, xong thì dời sang `kept` chứ không xóa */
 
 const same = (/** @type {Side} */ x, /** @type {Side} */ y) => x === y || !!x && !!y && x.mode === y.mode && x.oid === y.oid;
 /**
