@@ -6,11 +6,33 @@ import path from 'node:path';
 const abortError = (signal) =>
   signal?.reason ?? new DOMException('Đã hủy', 'AbortError');
 
+/**
+ * Hàng chờ. `take` lấy hết chỗ nó cần rồi trả null; còn chỗ nào bận thì không lấy gì, trả chỗ đó để đứng chờ ở đấy. Nó chạy liền một mạch lúc có người nhả, nên không ai thấy một chỗ
+ * bị giữ tạm: người chờ nhiều chỗ mà giữ tạm một chỗ rồi nhả thì vài người như vậy chuyền nhau mãi, daemon đứng hẳn.
+ * @param {() => Semaphore|null} take @param {() => () => void} give cách nhả, hỏi sau khi đã lấy @param {AbortSignal} [signal] @param {() => void} [wait] gọi khi phải chờ @returns {Promise<() => void>}
+ */
+function line(take, give, signal, wait) {
+  if (signal?.aborted) return Promise.reject(abortError(signal));
+  return new Promise((resolve, reject) => {
+    /** @type {Semaphore|null} */ let at = null;
+    const go = () => { at = take(); if (at) at.q.push(go); else { signal?.removeEventListener('abort', off); resolve(give()); } };
+    const off = () => { if (at) at.q.splice(at.q.indexOf(go), 1); reject(abortError(signal)); };
+    go();
+    if (at) { signal?.addEventListener('abort', off, { once: true }); wait?.(); }
+  });
+}
+/** Nhả hết `held` rồi mới gọi người chờ, để ai cần nhiều chỗ thì thấy đủ ngay. Gọi lần nữa thì không làm gì. @param {Semaphore[]} held */
+const releaser = (held) => () => {
+  const all = held.splice(0);
+  for (const s of all) s.free++;
+  for (const s of all) while (s.free > 0 && s.q.length) s.q.shift()?.(); // mỗi người chờ được thử một lần: chưa đủ chỗ thì nó sang đứng ở chỗ còn bận
+};
+
 /** Semaphore FIFO; chờ có thể hủy bằng signal. */
 class Semaphore {
   /** @param {number} max */
   constructor(max) {
-    this.free = max;
+    this.free = max; // âm: thư mục mới nằm trong nhiều cây đang có người giữ
     /** @type {Array<() => void>} */
     this.q = [];
   }
@@ -18,31 +40,7 @@ class Semaphore {
   get waiting() { return this.q.length; }
 
   /** @param {AbortSignal} [signal] @returns {Promise<() => void>} */
-  acquire(signal) {
-    if (signal?.aborted) return Promise.reject(abortError(signal));
-    if (this.free > 0) { this.free--; return Promise.resolve(this.#releaser()); }
-    return new Promise((resolve, reject) => {
-      const grant = () => { signal?.removeEventListener('abort', onAbort); resolve(this.#releaser()); };
-      const onAbort = () => {
-        const i = this.q.indexOf(grant);
-        if (i >= 0) this.q.splice(i, 1);
-        reject(abortError(signal));
-      };
-      this.q.push(grant);
-      signal?.addEventListener('abort', onAbort, { once: true });
-    });
-  }
-
-  #releaser() {
-    let done = false;
-    return () => {
-      if (done) return;
-      done = true;
-      const next = this.q.shift();
-      if (next) next(); // chuyển thẳng chỗ cho người chờ kế tiếp
-      else this.free++;
-    };
-  }
+  acquire(signal) { return line(() => { if (this.free <= 0) return this; this.free--; return null; }, () => releaser([this]), signal); }
 }
 
 const near = (/** @type {string} */ a, /** @type {string} */ b) => a === b || [[a, b], [b, a]].some(([x, y]) => y.startsWith(x.endsWith(path.sep) ? x : x + path.sep));
@@ -56,39 +54,40 @@ export class FolderLock {
   constructor() {
     /** @type {Map<string, Semaphore>} */
     this.locks = new Map();
-    /** @type {Set<{roots: string[], got: Promise<() => void>[]}>} */
+    /** @type {Set<{roots: string[], held: Semaphore[]}>} */
     this.trees = new Set();
   }
 
-  /** @param {string} folder @param {AbortSignal} [signal] @returns {Promise<() => void>} */
-  async acquire(folder, signal) {
+  /** @param {string} folder */
+  #at(folder) {
     let s = this.locks.get(folder);
     if (!s) {
       this.locks.set(folder, (s = new Semaphore(1)));
-      for (const t of this.trees) if (t.roots.some((r) => near(r, folder))) t.got.push(s.acquire()); // người giữ cả cây giữ luôn chỗ mới
+      for (const t of this.trees) if (t.roots.some((r) => near(r, folder))) { s.free--; t.held.push(s); } // người giữ cả cây giữ luôn chỗ mới
     }
-    const release = await s.acquire(signal);
     // ponytail: Map không dọn thư mục cũ; chỉ vài thư mục mỗi phiên.
-    return release;
+    return s;
   }
 
+  /** @param {string} folder @param {AbortSignal} [signal] @returns {Promise<() => void>} */
+  async acquire(folder, signal) { return this.#at(folder).acquire(signal); }
+
   /**
-   * Giữ `roots` và mọi thư mục nằm trong hay chứa chúng, tất cả cùng lúc: việc sửa cả cây (đưa bản riêng về). Còn một chỗ bận thì không giữ chỗ nào khác trong lúc chờ nó, để việc
+   * Giữ `roots` và mọi thư mục nằm trong hay chứa chúng, tất cả cùng lúc: việc sửa cả cây (đưa bản riêng về). Còn một chỗ bận thì không giữ chỗ nào trong lúc chờ nó, để việc
    * khác khỏi xếp hàng sau một người chưa làm được gì. Tới lượt thì xem lại từ đầu, vì trong lúc chờ có thể đã có người ở một thư mục con mới.
    * ponytail: nhiều thư mục con thay nhau bận suốt thì chờ mãi; cần thì xếp chỗ trước cho người chờ lâu.
    * @param {string[]} roots @param {AbortSignal} signal @param {() => void} wait gọi khi phải chờ @returns {Promise<() => void>}
    */
   async acquireTree(roots, signal, wait) {
-    for (let mine = () => {}, at = ''; ;) {
-      const all = [...new Set([...roots, ...[...this.locks.keys()].filter((f) => roots.some((r) => near(r, f)))])].filter((f) => f !== at), busy = all.find((f) => this.locks.get(f)?.free === 0);
-      if (busy === undefined) {
-        const tree = { roots, got: all.map((f) => this.acquire(f)) }; // đều đang trống nên có ngay, không ai chen được
-        this.trees.add(tree);
-        return () => { this.trees.delete(tree); mine(); tree.got.forEach((p) => p.then((r) => r())); };
-      }
-      mine(); mine = () => {}; wait();
-      mine = await this.acquire(at = busy, signal);
-    }
+    for (const r of roots) this.#at(r);
+    const tree = { roots, held: /** @type {Semaphore[]} */ ([]) };
+    return line(() => {
+      const all = [...this.locks].filter(([f]) => roots.some((r) => near(r, f))).map(([, s]) => s), busy = all.find((s) => s.free <= 0);
+      if (busy) return busy;
+      for (const s of all) s.free--;
+      tree.held = all; this.trees.add(tree);
+      return null;
+    }, () => { const give = releaser(tree.held); return () => { this.trees.delete(tree); give(); }; }, signal, wait);
   }
 }
 
