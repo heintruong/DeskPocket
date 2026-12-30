@@ -617,6 +617,18 @@ it('B49 (V16): agent dựng lại `HEAD` trong kho cho có phần chưa commit c
   }
 });
 
+it('B50 (V17): thư mục daemon đang đứng bị xóa: đưa về vẫn xong, hay hỏng thì vẫn trả lại hết', posix, async t => {
+  t.mock.method(console, 'error', () => {});
+  const here = process.cwd(), lost = async f => { const d = tmp(); process.chdir(d); process.cwd(); fs.rmdirSync(d); try { return await f(); } finally { process.chdir(here); } };
+  const s = await pair({ a: 'a', 'd/b': 'b' }); put(s.own, 'a', 'a2'); put(s.own, 'd/b', 'b2');
+  await lost(async () => { assert.equal((await s.bring()).n, 2); assert.equal(process.cwd(), '/'); }); assert.deepEqual(shot(s.repo), shot(s.own)); clean(s);
+  await lost(async () => {
+    const r = await meddled(t, 'linkSync', 2, root => put(root, 'd/b', 'của ai đó'));
+    assert.ok(r.err instanceof NoSwap, String(r.err)); assert.deepEqual([read(r.root, 'a'), read(r.root, 'd/b')], ['cũ a', 'của ai đó']); assert.equal(r.err.half, path.join(r.bag, 'old'));
+  });
+  const x = await pair({ a: 'a', b: 'b' }); put(x.own, 'a', 'a2'); put(x.own, 'b', 'b2'); const was = shot(x.repo); cut(x, 0); await lost(() => x.apart.mend()); assert.deepEqual(shot(x.repo), was, 'khép lần dở'); clean(x);
+});
+
 it('B39 (N7): hai tên chỉ khác hoa thường: nói đúng chuyện đó', { skip: !blind && 'ổ đĩa phân biệt hoa thường' }, async () => {
   for (const [x, y, files] of [['Moi.txt', 'moi.txt', ['Moi.txt', 'moi.txt']], ['Src/a', 'src/b', ['Src', 'src']]]) {
     const s = await pair(), oid = git(s.own, 'hash-object', '-w', 'a.txt'); for (const p of [x, y]) { put(s.own, p, 'a\n'); git(s.own, 'update-index', '--add', '--cacheinfo', `100644,${oid},${p}`); }

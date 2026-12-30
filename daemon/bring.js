@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { WIN, oddName } from './paths.js';
+import { WIN, oddName, standing } from './paths.js';
 
 /** @typedef {{mode: string, oid: string}|null} Side một file như git thấy; null là không có */
 /** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ */
@@ -106,7 +106,7 @@ const heldAt = (/** @type {{bag: string}} */ n, /** @type {string} */ at) => pat
 const runs = (/** @type {fs.BigIntStats|undefined} */ st) => !WIN && !!st?.isFile() && !!(Number(st.mode) & 0o100);
 /** Mọi file của lần tráo ghi ở `n` đã đúng chỗ, đúng nội dung, đúng quyền chạy: daemon chết ngay trước khi kịp ghi là đã xong. @param {Note} n */
 export function whole(n) {
-  const was = process.cwd(), at = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
+  const back = standing(), at = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
   try {
     return n.jobs.every((j) => {
       const st = at(j.at);
@@ -114,7 +114,7 @@ export function whole(n) {
       const g = sum(enter(n.root, j.at)); let r; while (!(r = g.next()).done);
       return r.value === j.sum && (j.x === undefined || runs(st) === j.x);
     });
-  } catch { return false; } finally { if (!WIN) process.chdir(was); }
+  } catch { return false; } finally { back(); }
 }
 
 /** Dời các file `keep` của lần tráo đã xong từ `bag` sang `kept`, chạy lại mấy lần cũng được. Dừng sau mỗi file để người gọi nhường được. @param {Note} n @returns {Generator<void, void>} */
@@ -138,7 +138,7 @@ export function* stow({ bag, keep = [], kept = '' }) {
  * Trả false khi còn file cũ chưa về được chỗ (chỗ đó nay có file khác). @param {Note} n @param {Set<string>} [placed] vừa đặt những file nào, khi biết chắc
  */
 export function mend(n, placed) {
-  const was = process.cwd(), has = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
+  const back = standing(), has = (/** @type {string} */ rel) => stat(path.join(n.root, rel));
   let ok = true;
   const each = (/** @type {Note['jobs']} */ l, /** @type {(j: Note['jobs'][0]) => void} */ f) => { for (const j of l) try { f(j); } catch (e) { ok = false; console.error('Chưa trả lại được', j.at, e); } };
   try {
@@ -156,7 +156,7 @@ export function mend(n, placed) {
       if (stat(f)) throw new Error('Đã có file khác ở đó');
       fs.renameSync(heldAt(n, j.at), f);
     });
-  } finally { if (!WIN) process.chdir(was); }
+  } finally { back(); }
   return ok;
 }
 
@@ -166,13 +166,13 @@ export function mend(n, placed) {
  * @param {{root: string, own: string, stage: string, jobs: Job[], bag: string, log: (n: Note) => void}} o `root`: đường dẫn thật · `bag`: cùng ổ với `root`
  */
 export async function swap({ root, own, stage, jobs, bag, log }) {
-  const was = process.cwd(), has = (/** @type {string} */ rel) => stat(path.join(root, rel)), placed = /** @type {Set<string>} */ (new Set()), dirs = /** @type {Map<string, number>} */ (new Map()), made = /** @type {Set<string>} */ (new Set()), wipe = /** @type {Map<string, string[]>} */ (new Map());
+  const back = standing(), has = (/** @type {string} */ rel) => stat(path.join(root, rel)), placed = /** @type {Set<string>} */ (new Set()), dirs = /** @type {Map<string, number>} */ (new Map()), made = /** @type {Set<string>} */ (new Set()), wipe = /** @type {Map<string, string[]>} */ (new Map());
   const keepDir = (/** @type {string} */ d) => { const st = has(d); if (st?.isDirectory()) dirs.set(d, Number(st.mode) & 0o777); };
   /** `d` và mọi thư mục bên trong, trong trước. @param {string} d @returns {string[]} */
   const inside = (d) => { keepDir(d); return [...fs.readdirSync(path.join(root, d)).map((n) => join(d, n)).filter((x) => has(x)?.isDirectory()).flatMap(inside), d]; };
   /** @type {Note} */ const n = { root, own, bag, jobs: [], dirs: [], made: [] };
   let now = '', since = Date.now(), begun = false;
-  const breathe = async () => { if (Date.now() - since < 20) return; if (!WIN) process.chdir(was); await new Promise((r) => setImmediate(r)); since = Date.now(); };
+  const breathe = async () => { if (Date.now() - since < 20) return; back(); await new Promise((r) => setImmediate(r)); since = Date.now(); };
   try {
     for (const j of jobs) {
       now = j.at;
@@ -210,9 +210,9 @@ export async function swap({ root, own, stage, jobs, bag, log }) {
       await breathe();
     }
   } catch (err) {
-    if (!WIN) process.chdir(was);
+    back();
     throw new NoSwap(now, err, begun && !mend(n, placed) ? path.join(bag, 'old') : null);
-  } finally { if (!WIN) process.chdir(was); }
+  } finally { back(); }
 }
 /** Đặt `from` vào `f` một lần là đủ cả file: daemon chết lúc đang chép thì chỉ dở ở `tmp`. @param {string} from @param {string} f @param {string} tmp cùng ổ với `f` */
 function place(from, f, tmp) {

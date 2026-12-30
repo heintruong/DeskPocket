@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { oneLine } from './blobs.js';
 import { openFile } from './made.js';
-import { WIN, idOf, inside, loginFiles, oddName, real, realpath, remote, secret, store, target, under } from './paths.js';
+import { WIN, idOf, inside, loginFiles, oddName, real, realpath, remote, secret, standing, store, target, under } from './paths.js';
 import { runDir } from './rundir.js';
 
 // Khóa được giữ trong phần đầu của `SKILL.md` và file lệnh. Danh sách **cho phép**: khóa nào không có ở đây thì mất, kể cả khóa Claude Code thêm sau này.
@@ -147,12 +147,7 @@ function reader(login) {
   return { list, open };
 }
 /** Chạy `f` rồi trả thư mục hiện tại của daemon về chỗ cũ. @template T @param {() => T} f @returns {T} */
-function stay(f) {
-  if (WIN) return f();
-  let was = '/';
-  try { was = process.cwd(); } catch {} // thư mục daemon đang đứng đã bị xóa
-  try { return f(); } finally { try { process.chdir(was); } catch { process.chdir('/'); } } // chỗ cũ vừa bị xóa: đừng đứng lại trong thư mục của card
-}
+function stay(f) { const back = standing(); try { return f(); } finally { back(); } }
 
 /**
  * Chép thư mục `root` sang `to`, symlink thành nội dung: hàm chép chung của skill riêng và plugin. Bản chép được đọc mà không hỏi, còn luật cấm đọc chỗ cất token xét theo
