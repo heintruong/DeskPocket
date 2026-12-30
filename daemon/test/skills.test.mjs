@@ -39,6 +39,8 @@ test('khóa giữ thêm cho skill dự án và skill riêng: giá trị như cũ
     assert.equal(lines[2], '\nx --- y', v); const got = Object.fromEntries(lines[1].trim().split('\n').map(l => [l.slice(0, l.indexOf(':')), JSON.parse(l.slice(l.indexOf(':') + 1))]));
     assert.deepEqual([Object.keys(got).length, got.arguments, got['disallowed-tools'], got['disable-model-invocation'], got['user-invocable']], [5, ['a---b', '---'], 'Write', true, true], v); assert.match(got.description, /---/, v); assert.equal(cleanHead(o, more), o, v);
   }
+  // nửa ký tự (surrogate lẻ) cũng làm nó bỏ cả phần đầu
+  for (const v of ['"a\\ud800b"', '"\\udc00"']) assert.deepEqual(c(`description: ${v}\narguments: [${v}]\ndisallowed-tools: Write`)[0], [`description: ${JSON.stringify(JSON.parse(v).toWellFormed())}`, `arguments: ${JSON.stringify([JSON.parse(v).toWellFormed()])}`, 'disallowed-tools: "Write"'], v);
   const w = world(t); put(J(w.root, 'pk/skills/a/SKILL.md'), `---\n${all}\n---\nx`); await copyPlugin(J(w.root, 'pk'), J(w.root, 'ra'), 'pk'); assert.equal(read(J(w.root, 'ra/skills/a/SKILL.md')), '---\nuser-invocable: true\n---\nx');
 });
 

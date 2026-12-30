@@ -41,9 +41,9 @@ function sure(s) {
   }
   return /^[&*!|>%@`{}[\],?]/.test(s) || /:(\s|$)/.test(s.replace(/(^|\s)#.*$/, '')) ? null : plain(s);
 }
-/** Giá trị viết ra phần đầu mới. Claude Code coi `---` ở bất cứ đâu, kể cả trong nháy, là hết phần đầu: mọi khóa đứng sau sẽ mất, có khi là khóa tác giả tự giới hạn.
+/** Giá trị viết ra phần đầu mới. Claude Code coi `---` ở bất cứ đâu, kể cả trong nháy, là hết phần đầu: mọi khóa đứng sau sẽ mất, có khi là khóa tác giả tự giới hạn. Nửa ký tự (surrogate lẻ) cũng làm nó bỏ cả phần đầu.
  * @param {string|(string|null)[]} v */
-const quote = (v) => JSON.stringify(v).replace(/-(?=--)/g, '\\u002d');
+const quote = (v) => JSON.stringify(v, (_, x) => typeof x === 'string' ? x.toWellFormed() : x).replace(/-(?=--)/g, '\\u002d');
 /** Danh sách `[a, "b"]` viết trên một dòng → các mục, `null` khi không chắc. Mỗi khoảng trắng chỉ một chỗ trong regex nhận được: hai chỗ cùng nhận thì một dòng toàn khoảng
  * trắng trong skill của repo lạ làm daemon đứng hàng giờ. @param {string} s */
 function flow(s) {
