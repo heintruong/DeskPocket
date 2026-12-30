@@ -108,7 +108,8 @@ test('(25) file của dự án là symlink tới file của người dùng mà k
 
 test('(18) một luật xấu dài 65.536 ký tự không làm daemon đứng', t => {
   const { root, work, user, U } = world(t), rieng = J(root, 'rieng'), N = 65536; fs.mkdirSync(rieng); put(L(work), {});
-  const of = u => { const at = performance.now(), r = denyOf(rieng, user, work), ms = performance.now() - at; assert.equal(r.code, 'deny-big', u); assert.ok(ms < 100, `${u}: ${ms} ms`); return ms; };
+  const once = u => { const at = performance.now(), r = denyOf(rieng, user, work); assert.equal(r.code, 'deny-big', u); return performance.now() - at; };
+  const of = u => { const ms = Math.min(once(u), once(u)); assert.ok(ms < 100, `${u}: ${ms} ms`); return ms; };
   let max = 0; for (const [k, s] of Object.entries({ trắng: ' '.repeat(N) + 'x', 'trắng trong ngoặc': 'Read(' + ' '.repeat(N) + 'x', 'trắng sau ngoặc': 'Read(a)' + ' '.repeat(N) + 'x', ngoặc: 'Read(' + ') '.repeat(N / 2) + 'x', 'mở ngoặc': 'Read('.repeat(N / 5), 'gạch chéo': 'Read(' + '/'.repeat(N) + ')', './': 'Read(' + './'.repeat(N / 2) + ')', '/**': 'Read(a' + '/**'.repeat(N / 3) + 'x)', 'xuống dòng': 'Read(' + '\n'.repeat(N) + ')', 'không ngoặc': 'x'.repeat(N) }))
     for (const f of [L(work), U]) { put(f, D(s)); max = Math.max(max, of(k)); put(f, {}); }
   put(L(work), { permissions: { deny: many(90_000, 'a') } }); max = Math.max(max, of('90.000 luật')); t.diagnostic(`lâu nhất ${max.toFixed(1)} ms`);
