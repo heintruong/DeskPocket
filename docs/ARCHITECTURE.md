@@ -94,6 +94,7 @@ Vấn đề cần giải: `render(c)` dựng lại cả card, và `refreshModal`
 | `src/owns.js` | Mục Bản riêng trong Cài đặt: danh sách, lời trước khi xóa, nút giữ để xóa |
 | `src/groups.js` | Khung có tên gom việc: danh sách khung của từng bàn, ghi và dựng lại, id nào vào và rời khung, card nào đang ẩn trong khung gập (`tuck`), vẽ khung và xấp | Không bắt kéo thả, không dời card: `app.js` làm, kể cả khi bấm nút gập, mở, xếp theo tên (`onGroup`). Backend không biết khung |
 | `src/card-view.js` | Nội dung card việc và ghi chú: hội thoại, danh sách, xin quyền, câu hỏi, kế hoạch, bước chạy, khung gõ | Nhận card, trả template; không đổi gì trên bàn |
+| `src/still.js` | Giữ yên nút đang ngắm hay đang nhấn: `steady` bọc quanh mỗi lần vẽ card và khung mở rộng, khung chat của card chứa nút và của những card đẩy được nó tạm giữ chiều cao; `pressing` để dải "Việc của bạn" chờ tay thả ra rồi mới dựng lại | Không biết card nói gì, chỉ biết card đứng đâu, khung chat và nút |
 | `src/record.js` | Dữ liệu của card: áp một tin vào card (`apply`), đổi ra JSON và ngược lại (`pack`, `readCard`, `revive`), cắt bớt (`trim`). Daemon dùng chung | Không DOM, không vẽ, không chứa lời cho người dùng: lời ghi quyết định, tên mặc định do `app.js` đưa vào |
 | `src/beside.js` | Nội dung card đi kèm: tài liệu, Thành quả, Tiến độ (`worked`, `progTpl`); khung chạy HTML của agent | Không tự ghim hay gỡ card |
 | `src/attach.js` | File đính kèm: chọn, dán, kéo thả, kiểm loại và cỡ, tải lên, lời cho mã lỗi (`SAY`) | Không biết card, không import lit-html (cầu nối và test Node cũng dùng) |
@@ -115,6 +116,7 @@ app.js → layout.js   → state.js
 app.js → groups.js   → layout.js, controls.js, card-view.js, record.js, wire.js
 app.js → search.js   → find.js, life.js
 app.js, folders.js, controls.js, mock.js, daemon/closed.js → find.js
+app.js → still.js    → card-view.js, layout.js, state.js
 app.js → live.js     ⇢ extension/ (tin nhắn, không import)
 app.js, daemon/saved.js → record.js → turns.js, artifact.js
 app.js → widgets.js  → widgets/*.js → ui.js, controls.js
