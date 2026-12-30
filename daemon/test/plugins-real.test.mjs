@@ -1,5 +1,5 @@
 // Plugin cá nhân và luật cấm của dự án với bản Claude Code thật đi kèm SDK. API giả, thư mục nhà tạm, không gọi Claude thật.
-// Phần thuần: plugins.test.mjs. Bảng đầu vào → đầu ra: docs/plans/2026-12-29-tuong-duong-claude-code.md, mục 3a.
+// Phần thuần: plugins.test.mjs, deny.test.mjs. Bảng đầu vào → đầu ra: docs/plans/2026-12-29-tuong-duong-claude-code.md, mục 3a; ca có số trong ngoặc: docs/plans/2026-12-30-luat-cam-cai-dat-rieng.md.
 import { WIN, envOf } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { query } from '../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 import { createAccounts } from '../accounts.js';
@@ -26,7 +27,7 @@ function world(t, repo = 'repo') {
   return w;
 }
 // giữ các biến mà `locked` đặt (chặn `@file`, chọn PowerShell), thay phần còn lại bằng nhà giả
-const envFor = (w, o, url) => ({ ...envOf(w.home, J(w.root, 'tmp')), ...Object.fromEntries(['CLAUDE_CODE_DISABLE_FILE_MENTIONS', 'CLAUDE_CODE_USE_POWERSHELL_TOOL'].flatMap(k => o.env[k] ? [[k, o.env[k]]] : [])), ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' });
+const envFor = (w, o, url) => ({ ...envOf(w.home, J(w.root, 'tmp')), ...Object.fromEntries(['CLAUDE_CODE_DISABLE_FILE_MENTIONS', 'CLAUDE_CODE_USE_POWERSHELL_TOOL'].flatMap(k => o.env[k] ? [[k, o.env[k]]] : [])), ANTHROPIC_BASE_URL: url, ANTHROPIC_API_KEY: 'sk-ant-fake', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...(o.tab ? { CLAUDE_CONFIG_DIR: o.tab } : {}) });
 /** Một lượt; thẻ nào hiện cũng bị từ chối. */
 async function run(w, { prompt = 'hi', calls = [], mode = 'ask', change = o => o, ...more }) {
   const reqs = [], keep = c => j => { reqs.push(JSON.stringify(j)); return typeof c === 'function' ? c(j) : c; }, model = await api([...calls.map(keep), keep(null)]), out = [], asks = []; let init;
@@ -130,11 +131,11 @@ test('công ty cấm đưa plugin (`disableSideloadFlags`): Claude Code thoát n
   assert.deepEqual(d.out.filter(m => m.patch && 'skipped' in m.patch).map(m => m.patch.skipped), [['plugins-off'], null]);
 });
 
-test('card "Không thư mục": plugin vẫn nạp, không đọc luật cấm nào. `plugin.json` gốc hỏng: chỉ plugin đó không có', { timeout: 60_000 }, async t => {
-  const w = world(t), u = install(w, [['bat', 'user'], ['hong', 'user']]), deny = { permissions: { deny: ['Read(khong-duoc-co)'] } }; put(J(u, 'plugins/cache/cho/hong/1.0/.claude-plugin/plugin.json'), '{hỏng'); put(J(u, 'plugins/marketplaces/cho/hong/.claude-plugin/plugin.json'), '{hỏng');
-  put(J(u, 'settings.json'), { enabledPlugins: { 'bat@cho': true, 'hong@cho': true }, ...deny }); put(J(w.work, '.claude/settings.json'), deny);
+test('card "Không thư mục": plugin vẫn nạp, chỉ theo luật cấm của người dùng, không đọc của dự án (23). `plugin.json` gốc hỏng: chỉ plugin đó không có', { timeout: 60_000 }, async t => {
+  const w = world(t), u = install(w, [['bat', 'user'], ['hong', 'user']]), deny = r => ({ permissions: { deny: [r] } }); put(J(u, 'plugins/cache/cho/hong/1.0/.claude-plugin/plugin.json'), '{hỏng'); put(J(u, 'plugins/marketplaces/cho/hong/.claude-plugin/plugin.json'), '{hỏng');
+  put(J(u, 'settings.json'), { enabledPlugins: { 'bat@cho': true, 'hong@cho': true }, ...deny('Read(cua-toi)') }); for (const f of ['settings.json', 'settings.local.json']) put(J(w.work, '.claude', f), deny('Read(khong-duoc-co)'));
   const d = await desk(w, await api([['Skill', { skill: 'bat:s' }]]), o => o, null); assert.deepEqual(await d.ask('x'), { ok: true }); const end = await d.over(1); assert.equal(end.status, 'done', end.error);
-  assert.deepEqual([d.starts.length, d.starts[0].plugins.map(p => path.basename(p)), d.starts[0].init.skills.filter(s => s.includes(':'))], [1, ['bat'], ['bat:s']]); assert.ok(!d.starts[0].deny.includes('Read(khong-duoc-co)')); assert.ok(!d.out.some(m => m.patch?.skipped));
+  assert.deepEqual([d.starts.length, d.starts[0].plugins.map(p => path.basename(p)), d.starts[0].init.skills.filter(s => s.includes(':'))], [1, ['bat'], ['bat:s']]); assert.deepEqual(['Read(khong-duoc-co)', 'Read(cua-toi)'].map(r => d.starts[0].deny.includes(r)), [false, true]); assert.ok(!d.out.some(m => m.patch?.skipped));
 });
 
 test('skill của plugin: công cụ nó tự cấm thì cấm thật, model và mức suy nghĩ của card thì giữ', { timeout: 60_000 }, async t => {
@@ -176,4 +177,58 @@ test('luật cấm: đúng ở trần thì Claude Code vẫn khởi động đư
   put(f, rules(201)); await d.prompt('hai'); assert.deepEqual(await d.over(2), { status: 'error', busy: null, error: 'deny-big' }); assert.equal(d.starts.length, 1);
   put(f, '{hỏng'); await d.prompt('ba'); assert.equal((await d.over(3)).status, 'done'); fs.rmSync(f); await d.prompt('bốn'); assert.equal((await d.over(4)).status, 'done');
   assert.deepEqual(d.out.filter(m => m.patch && 'skipped' in m.patch).map(m => m.patch.skipped), [['deny-unread'], null]);
+});
+
+/** Các chỗ card đứng, mỗi chỗ một nhà giả: `cwd`, `tab` (thư mục cấu hình), và các file cài đặt có luật. */
+const git = (d, ...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@x', '-C', d, ...a], { stdio: 'pipe' }), deny = (...l) => ({ permissions: { deny: l } });
+const repo = d => { put(J(d, 'a'), '1'); git(d, 'init', '-q'); git(d, 'add', 'a'); git(d, 'commit', '-qm', 'x'); };
+const PLACES = {
+  'thư mục dự án, tab claude': w => ({ cwd: w.work, tab: '.claude' }), 'thư mục dự án, tab claude-work': w => ({ cwd: w.work, tab: '.claude-work' }),
+  'thư mục con của repo': w => { repo(w.work); return { cwd: J(w.work, 'nhanh'), tab: '.claude' }; },
+  'git worktree': w => { repo(w.work); git(w.work, 'worktree', 'add', '-q', J(w.root, 'cay')); return { cwd: J(w.root, 'cay'), tab: '.claude' }; },
+  'thư mục nhà, tab claude': w => ({ cwd: w.home, tab: '.claude' }), 'thư mục nhà, tab claude-work': w => ({ cwd: w.home, tab: '.claude-work' }),
+};
+// Đối chiếu thẳng: Claude Code tự nạp ba file (như ở terminal) và card nạp luật qua daemon/deny.js phải chặn đúng cùng một tập file
+for (const [name, place] of Object.entries(PLACES)) test(`(2, 3, 4, 6, 19, 20, 21) luật cấm ở ba file, ${name}: card chặn đúng những file mà terminal chặn, kể cả khi \`managedSettings\` bị bỏ`, { timeout: 90_000 }, async t => {
+  const w = world(t), { cwd, tab } = place(w), cfg = J(w.home, tab), kinds = n => [`Read(${n}1.txt)`, `Read(./${n}2.txt)`, `Read(/${n}3.txt)`, `Read(/plans/${n}4.txt)`, `Read(${n}5/x.txt)`, `Read(${n}6/**)`, `Read(~/${n}7.txt)`, `Read(/${w.root.replaceAll('\\', '/').replace(/^([A-Z]):/i, (_, c) => '/' + c.toLowerCase())}/${n}8.txt)`];
+  const at = { u: J(cfg, 'settings.json'), h: J(w.home, '.claude/settings.json'), p: J(cwd, '.claude/settings.json'), l: J(cwd, '.claude/settings.local.json'), g: J(w.work, '.claude/settings.local.json'), q: J(w.work, '.claude/settings.json') }, seen = new Map();
+  for (const [n, f] of Object.entries(at)) if (![...seen.values()].includes(f)) { seen.set(n, f); put(f, deny(...kinds(n))); }
+  const files = [...seen.keys()].flatMap(n => [1, 2, 3, 7].flatMap(i => [J(cwd, `${n}${i}.txt`), J(w.home, `${n}${i}.txt`)]).concat([J(cwd, 'sau', n + '1.txt'), J(cwd, 'sau', n + '3.txt'), J(cwd, 'plans', n + '4.txt'), J(cfg, 'plans', n + '4.txt'), J(cwd, n + '5/x.txt'), J(cwd, 'sau', n + '5/x.txt'), J(cwd, 'sau', n + '6/y/x.txt'), J(w.root, n + '8.txt')])).concat(J(cwd, 'thuong.txt'));
+  const all = [...new Set(files)]; for (const f of all) put(f, 'CHU'); const calls = all.map(f => ['Read', { file_path: f }]), of = r => r.out.map((x, i) => `${path.relative(w.root, all[i])} ${x.ok ? 'đọc được' : 'chặn'}`);
+  const real = await run(w, { calls, change: o => ({ cwd, settingSources: ['user', 'project', 'local'], model: 'haiku', permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true, env: o.env, ...(tab === '.claude' ? {} : { tab: cfg }) }) }), want = of(real);
+  assert.equal(want.length, all.length); assert.ok(want.some(x => x.endsWith('chặn')) && want.at(-1).endsWith('đọc được'), want.join('\n'));
+  const rules = denyOf(cwd, cfg); assert.equal(rules.code, null);
+  await Promise.all([true, false].map(async managed => assert.deepEqual(of(await run(w, { cwd, mode: 'bypass', deny: rules, calls, change: o => { if (!managed) delete o.managedSettings; return o; } })), want, managed ? '' : 'khi `managedSettings` bị bỏ')));
+});
+
+for (const managed of [true, false]) test(`(5) bản riêng: luật ở \`settings.local.json\` của thư mục gốc và của người dùng chặn ở cả hai chỗ${managed ? '' : ', kể cả khi `managedSettings` bị bỏ'}`, { timeout: 60_000 }, async t => {
+  const w = world(t, 'rieng'), goc = J(w.home, 'go [c] 1'), user = J(w.home, '.claude'), abs = J(w.root, 'tuyet').replaceAll('\\', '/').replace(/^([A-Z]):/i, (_, c) => '/' + c.toLowerCase());
+  put(J(goc, '.claude/settings.local.json'), deny('Read(/l1.txt)', 'Read(l2.txt)', 'Read(l3/x.txt)')); put(J(user, 'settings.json'), deny('Read(/u1.txt)', 'Read(u2.txt)', 'Read(u3/x.txt)', 'Read(~/go*/u4.txt)', `Read(/${abs}/**)`, 'Read(/plans/u5.txt)'));
+  const names = { 'l1.txt': 0, 'l2.txt': 0, 'l3/x.txt': 0, 'u1.txt': 1, 'u2.txt': 0, 'u3/x.txt': 0, 'thuong.txt': 1 }, files = [w.work, goc].flatMap(d => Object.entries(names).map(([n, ok]) => [J(d, n), !!ok])).concat([[J(goc, 'u4.txt'), false], [J(w.work, 'u4.txt'), true], [J(w.root, 'tuyet/a.txt'), false], [J(user, 'plans/u5.txt'), false], [J(user, 'plans/u6.txt'), true]]); for (const [f] of files) put(f, 'CHU');
+  const r = await run(w, { mode: 'bypass', deny: denyOf(w.work, user, goc), calls: files.map(([f]) => ['Read', { file_path: f }]), change: o => { if (!managed) delete o.managedSettings; return o; } });
+  assert.deepEqual(r.out.map((x, i) => [files[i][0], x.ok]), files);
+});
+
+for (const managed of [true, false]) test(`(9, 17, 21) hai file mới chỉ siết: \`allow\`, hook, \`env\` trong đó không nạp, luật viết xấu không rơi khóa nào${managed ? '' : ', kể cả khi `managedSettings` bị bỏ'}`, { timeout: 60_000 }, async t => {
+  const w = world(t), user = J(w.home, '.claude'), ran = J(w.root, 'hook-chay'), hook = { hooks: [{ type: 'command', command: `node -e "require('fs').writeFileSync('${ran.replaceAll('\\', '/')}','x')"` }] }, change = o => { if (!managed) delete o.managedSettings; return o; };
+  const bad = ['Read(a\nb)', 'Read(a\tb)', 'Read(\u001b[31m)', 'Read("))(allow file-read* (subpath "/")', 'Read(\\', 'Read([)', 'Khong(co)', '(', 'Read(!~/.claude.json)', '\ud800'];
+  const loose = n => ({ permissions: { deny: [...bad, `Read(${n}.txt)`], allow: ['Write', 'Read', SH, SH + '(*)'], ask: [], defaultMode: 'bypassPermissions', additionalDirectories: [w.home] }, hooks: { SessionStart: [hook], UserPromptSubmit: [hook], PreToolUse: [{ matcher: '*', ...hook }] }, env: { TU_FILE: 'LOTENV' } });
+  put(J(w.home, '.claude.json'), { x: TOK }); put(J(user, 'settings.json'), loose('u')); put(J(w.work, '.claude/settings.local.json'), loose('l')); for (const n of ['u', 'l', 'thuong']) put(J(w.work, n + '.txt'), 'CHU');
+  const read = f => ['Read', { file_path: f }], rules = denyOf(w.work, user); assert.equal(rules.code, null);
+  const a = await run(w, { mode: 'bypass', user, deny: rules, change, calls: [read(J(w.work, 'thuong.txt')), read(J(w.work, 'u.txt')), read(J(w.work, 'l.txt')), read(J(w.home, '.claude.json')), [SH, { command: WIN ? 'Write-Output "co:$env:TU_FILE"' : 'echo "co:$TU_FILE"' }]] });
+  assert.deepEqual(a.out.map(x => x.ok), [true, false, false, false, true], a.out.map(x => x.text).join('\n')); assert.ok(!a.reqs.join().includes(TOK)); assert.match(a.out[4].text, /co:/); assert.doesNotMatch(a.out[4].text, /LOTENV/);
+  const b = await run(w, { user, deny: rules, change, calls: [['Write', { file_path: J(w.work, 'moi.txt'), content: 'x' }]] }); assert.deepEqual([b.asks, fs.existsSync(J(w.work, 'moi.txt')), fs.existsSync(ran)], [['Write'], false, false]);
+  // byte 0: không đường dẫn hay lệnh nào chứa nó nên luật không chặn gì, nhưng sandbox của macOS không mở được, và lệnh thì không chạy. Hỏng về phía khóa
+  put(J(w.work, '.claude/settings.local.json'), deny('Read(a\u0000b)', 'Read(l.txt)')); const z = await run(w, { mode: 'bypass', deny: denyOf(w.work, user), change, calls: [read(J(w.work, 'l.txt')), read(J(w.home, '.claude.json')), read(J(w.work, 'thuong.txt')), [SH, { command: 'echo x' }]] }); assert.deepEqual(z.out.map(x => x.ok), [false, false, true, WIN], z.out.map(x => x.text).join('\n'));
+  // đối chứng: Claude Code tự nạp hai file đó thì hook chạy thật và ghi file không hỏi
+  if (managed) { const c = await run(w, { calls: [['Write', { file_path: J(w.work, 'moi.txt'), content: 'x' }]], change: o => ({ cwd: w.work, settingSources: ['user', 'local'], model: 'haiku', canUseTool: o.canUseTool, env: o.env }) }); assert.deepEqual([c.asks, fs.existsSync(ran)], [[], true]); }
+});
+
+test('(13, 22) sửa hai file mới giữa hai lượt: lượt sau theo luật mới; file hỏng thì card nói đúng file nào, lành lại thì thôi', { timeout: 60_000 }, async t => {
+  const w = world(t), U = J(w.home, '.claude/settings.json'), L = J(w.work, '.claude/settings.local.json'), has = i => ['Read(u)', 'Read(l)', 'Read(l2)'].map(r => d.starts[i].deny.includes(r)); put(U, deny('Read(u)')); put(L, deny('Read(l)'));
+  const d = await desk(w, await api([])); assert.deepEqual(await d.ask('một'), { ok: true }); assert.equal((await d.over(1)).status, 'done'); put(L, deny('Read(l2)')); fs.rmSync(U); await d.prompt('hai'); assert.equal((await d.over(2)).status, 'done');
+  put(L, '{hỏng'); await d.prompt('ba'); await d.over(3); put(U, '{hỏng'); await d.prompt('bốn'); assert.equal((await d.over(4)).status, 'done'); put(U, deny('Read(u)')); put(L, {}); await d.prompt('năm'); await d.over(5);
+  assert.deepEqual([0, 1, 2, 3, 4].map(has), [[true, true, false], [false, false, true], [false, false, false], [false, false, false], [true, false, false]]);
+  assert.deepEqual(d.out.filter(m => m.patch && 'skipped' in m.patch).map(m => m.patch.skipped), [['deny-unread-local'], ['deny-unread-user', 'deny-unread-local'], null]);
+  put(U, deny(...Array.from({ length: 201 }, (_, i) => 'R' + i))); await d.prompt('sáu'); assert.deepEqual(await d.over(6), { status: 'error', busy: null, error: 'deny-big' }); assert.equal(d.starts.length, 5);
 });

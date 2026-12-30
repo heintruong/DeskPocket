@@ -37,6 +37,8 @@ const noSkills=names=>`Bỏ qua skill: ${five(names)}. Có thể vì tác giả 
 const lessSkills=l=>`Skill dùng được nhưng thiếu vài khai báo mà DeskPocket không nhận: ${five(l.map(x=>`${x.name} (${x.keys.slice(0,4).map(k=>k==='*'?'phần đầu viết kiểu lạ':k).join(', ')}${x.keys.length>4?'…':''})`))}. Phần hướng dẫn trong skill vẫn đủ, quyền thì vẫn theo chế độ của card.`;
 const SKIPPED={ // SKIP_CODES of src/wire.js
  'deny-unread':'Không đọc được .claude/settings.json của dự án nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
+ 'deny-unread-local':'Không đọc được .claude/settings.local.json của dự án (ở thư mục này hoặc ở gốc repo) nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
+ 'deny-unread-user':'Không đọc được settings.json của riêng bạn (trong thư mục cấu hình Claude Code của tab này) nên lượt này không có các luật cấm trong đó. Hãy xem lại file rồi hỏi lại.',
  'plugins-off':'Claude Code trên máy này không cho nạp plugin cá nhân nên card chạy không có chúng. Việc khác vẫn làm được.',
 };
 // Your prompt box is one lit template: the text you are typing (and a Vietnamese syllable half way) lives through every state change

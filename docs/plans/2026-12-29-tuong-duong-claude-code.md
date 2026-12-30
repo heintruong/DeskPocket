@@ -363,7 +363,7 @@ Bộ đo: Claude Code thật đi kèm SDK (2.1.355), API giả, thư mục nhà 
 
 #### Kết quả (code 30/12)
 
-Hai câu hỏi của bản trước: nạp plugin qua bản chép có lọc, **duyệt**; đọc thêm `settings.local.json` và `settings.json` của người dùng, **chưa**.
+Hai câu hỏi của bản trước: nạp plugin qua bản chép có lọc, **duyệt**; đọc thêm `settings.local.json` và `settings.json` của người dùng, **chưa** (làm sau đó trong ngày: [plan](2026-12-30-luat-cam-cai-dat-rieng.md), thay dòng 13 của bảng luật cấm và các chỗ nói "thư mục nhà thì không đọc" ở dưới).
 
 Khác với "Cách làm" ở trên, đều chặt hơn hoặc rõ hơn:
 
