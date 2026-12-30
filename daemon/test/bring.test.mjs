@@ -720,6 +720,7 @@ it('B60 (V20): nội dung ở `HEAD` bị ghi đè sau khi daemon đã băm, nga
   }
 });
 
+// Giữ cờ `core.commitGraph=false` của `git()`, cho mọi lệnh hỏi git về commit. Không chứng minh gì về phần daemon tự băm lại: phần đó là B55 tới B57
 it('B49b (V16): commit-graph giả nói `HEAD` là cây khác: số file chưa commit lúc tạo bản riêng vẫn đúng', async () => {
   const s = await pair(), head = git(s.repo, 'rev-parse', 'HEAD'), was = git(s.repo, 'rev-parse', 'HEAD^{tree}'), to = raw(s, `100644 blob ${raw(s, 'khác\n', 'hash-object', '-w', '--stdin')}\ta.txt\n`, 'mktree');
   git(s.repo, 'commit-graph', 'write', '--reachable');
