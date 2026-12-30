@@ -51,12 +51,12 @@ const isDevice = (d) => typeof d?.id === 'string' && !!d.id && typeof d.name ===
 const no = (code) => ({ ok: false, code, message: code });
 
 /**
- * @param {{store: {read: Function, write: Function}, port: number, main: number, emit: (msg: any) => void, link: (on: boolean) => void,
+ * @param {{store: {read: Function, write: Function}, port: number, main: number, emit: (msg: any) => void,
  *   listen: (url: string, host: string) => Promise<() => Promise<void>>, nets?: () => ReturnType<typeof netsOf>, now?: () => number, every?: number}} o
  * `port`: cổng từ xa · `main`: cổng chính. Mỗi cổng chính một file `remote-<cổng>.json`: hai daemon chung một file thì ghi đè nhau, thiết bị vừa gỡ ở bên này sống lại từ bên kia
- * `listen`: mở một cửa ở `host`:<cổng từ xa> cho địa chỉ `url`, trả hàm đóng cửa và mọi kết nối của nó · `link`: công tắc đang bật hay tắt · `every`: nhịp xem lại mạng, ms
+ * `listen`: mở một cửa ở `host`:<cổng từ xa> cho địa chỉ `url`, trả hàm đóng cửa và mọi kết nối của nó · `every`: nhịp xem lại mạng, ms
  */
-export function createRemote({ store, port, main, emit, link, listen, nets = () => netsOf(os.networkInterfaces()), now = Date.now, every = 30_000 }) {
+export function createRemote({ store, port, main, emit, listen, nets = () => netsOf(os.networkInterfaces()), now = Date.now, every = 30_000 }) {
   const key = `remote-${main}`;
   let on = false, shut = false, stopped = false, state = 'off';
   /** @type {string|null} */ let addr = null;
@@ -115,7 +115,7 @@ export function createRemote({ store, port, main, emit, link, listen, nets = () 
       return no(why);
     }
     code = null; // đường dẫn đã đưa có thể mang địa chỉ cũ
-    link(on); tell();
+    tell();
     return save();
   });
   /** @returns {Reply} */
@@ -175,7 +175,6 @@ export function createRemote({ store, port, main, emit, link, listen, nets = () 
       addr = typeof doc?.addr === 'string' ? doc.addr : null;
       https = httpsOf(doc?.https);
       on = doc?.on === true && !!(addr || https);
-      link(on);
       await sync(); tell();
     }),
     /** Daemon đang tắt: đóng mọi cửa cùng lúc, không chờ việc đang xếp hàng. Cửa đang mở dở thì `sync` đóng lại ngay. */

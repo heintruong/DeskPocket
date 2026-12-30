@@ -23,7 +23,7 @@ const said = (uuid, ...content) => ({ type: 'assistant', parent_tool_use_id: nul
 const chars = text => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
 const result = text => ({ type: 'result', subtype: 'success', is_error: false, result: text });
 
-/** `script(options, text, gate)`: các tin của một lượt; `gate()` treo tới khi bài gọi `go()`, hoặc tới khi lượt bị hủy. */
+/** `script(options, text, gate, next)`: các tin của một lượt; `gate()` treo tới khi bài gọi `go()`, hoặc tới khi lượt bị hủy · `next()`: tin kế tiếp daemon đẩy vào tiến trình này. */
 function world(script) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-pages-'))), home = path.join(root, 'home');
   process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
@@ -33,11 +33,12 @@ function world(script) {
     if (!options.tools.length) return { accountInfo: async () => ({}), supportedModels: async () => [] };
     const cut = new Promise((_, no) => options.abortController.signal.addEventListener('abort', () => no(new DOMException('Đã hủy', 'AbortError')))); cut.catch(() => {});
     const gate = () => Promise.race([new Promise(r => { go = r; }), cut]);
-    const it = (async function* () { const { value } = await prompt[Symbol.asyncIterator]().next(); yield* script(options, value.message.content, gate); })();
+    const input = prompt[Symbol.asyncIterator](), next = async () => (await input.next()).value;
+    const it = (async function* () { const { message } = await next(); yield* script(options, message.content, gate, next); })();
     return Object.assign(it, { interrupt: async () => { stopped++; options.abortController.abort(); }, getContextUsage: async () => ({ percentage: 7 }) });
   };
-  let a; const pages = createPages({ empty: () => a.left() });
-  a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, emit: pages.emit });
+  const pages = createPages();
+  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, emit: pages.emit });
   const s = a.of('claude');
   /** Như `events` của daemon/server.js. */
   const enter = async (who = 'local') => {
@@ -57,50 +58,81 @@ const perm = async function* (o) {
 };
 const streamed = p => p.all('stream').map(m => m.text).join('');
 
-test('bất kỳ · một trang rời, còn trang khác: lượt chạy tiếp, quyết định giữ nguyên, trang còn lại không nhận tin gì thêm', async () => {
-  for (const link of [false, true]) {
-    const w = world(slow); w.a.link(link); const a = await w.enter(), b = await w.enter();
-    await w.ask(a); await until(() => streamed(b) === 'một ', 'chữ'); const n = b.got.length;
-    a.leave(); assert.deepEqual([b.got.length, w.stopped()], [n, 0]);
-    w.go(); await until(() => b.status() === 'done', 'xong'); assert.deepEqual([streamed(b), b.all('update', m => m.patch.body).at(-1).patch.body], ['một hai', 'một hai']); assert.equal(streamed(a), 'một ', 'trang đã rời không nhận gì nữa');
-    const p = world(perm); p.a.link(link); const x = await p.enter(), y = await p.enter();
-    await p.ask(x); await until(() => y.last('ask'), 'xin quyền'); x.leave(); await new Promise(r => setTimeout(r, 10));
-    assert.deepEqual(await p.s.answer({ ask: y.last('ask').ask, value: true, note: 'ok' }), { ok: true }, 'quyết định còn đó'); await until(() => y.status() === 'done', 'xong');
-    assert.equal(y.all('update', m => m.patch.body).at(-1).patch.body, 'allow');
-  }
+/* ---------- Trang cuối cùng rời: bảng phần A của docs/plans/2026-12-31-chay-khi-vang.md. Không gì nối Kết nối vào đây nữa: bật hay tắt như nhau ---------- */
+test('A1 · một trang rời, còn trang khác: lượt chạy tiếp, quyết định giữ nguyên, trang còn lại không nhận tin gì thêm', async () => {
+  const w = world(slow), a = await w.enter(), b = await w.enter();
+  await w.ask(a); await until(() => streamed(b) === 'một ', 'chữ'); const n = b.got.length;
+  a.leave(); assert.deepEqual([b.got.length, w.stopped()], [n, 0]);
+  w.go(); await until(() => b.status() === 'done', 'xong'); assert.deepEqual([streamed(b), b.all('update', m => m.patch.body).at(-1).patch.body], ['một hai', 'một hai']); assert.equal(streamed(a), 'một ', 'trang đã rời không nhận gì nữa');
+  const p = world(perm), x = await p.enter(), y = await p.enter();
+  await p.ask(x); await until(() => y.last('ask'), 'xin quyền'); x.leave(); await new Promise(r => setTimeout(r, 10));
+  assert.deepEqual(await p.s.answer({ ask: y.last('ask').ask, value: true, note: 'ok' }), { ok: true }, 'quyết định còn đó'); await until(() => y.status() === 'done', 'xong');
+  assert.equal(y.all('update', m => m.patch.body).at(-1).patch.body, 'allow');
 });
 
-test('Kết nối tắt · trang cuối cùng rời: dừng và giữ, quyết định bị từ chối', async () => {
+test('A2 · trang cuối cùng rời lúc lượt đang chạy: chạy tới xong, trang vào sau thấy đủ, card không mang `halted`', async () => {
   const w = world(slow), a = await w.enter(), b = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ');
-  a.leave(); assert.equal(w.stopped(), 0); b.leave(); await w.a.idle(); assert.equal(w.stopped(), 1);
-  const c = await w.enter(); assert.deepEqual([c.card().status, c.card().halted, c.card().turns[0].state, c.card().turns[0].body], ['stopped', true, 'stopped', 'một ']);
-  const p = world(perm), x = await p.enter(); await p.ask(x); await until(() => x.last('ask'), 'xin quyền'); x.leave(); await p.a.idle();
-  assert.match((await p.s.answer({ ask: x.last('ask').ask, value: true })).message, /không còn/);
-  const y = await p.enter(); assert.deepEqual([y.card().status, y.all('ask').length], ['stopped', 0]);
+  a.leave(); b.leave(); await new Promise(r => setTimeout(r, 50)); assert.deepEqual([w.stopped(), w.s.busy()], [0, true], 'quá `stopMs` mà vẫn chạy');
+  w.go(); await w.a.idle(); const c = await w.enter();
+  assert.deepEqual([w.stopped(), c.card().status, c.card().halted, c.card().turns[0].state, c.card().turns[0].body], [0, 'done', undefined, 'done', 'một hai']);
 });
 
-test('Kết nối bật · trang cuối cùng rời: lượt chạy tiếp tới xong, quyết định đang mở chờ trang vào', async () => {
-  const w = world(slow); w.a.link(true); const a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ'); a.leave();
-  w.go(); await until(() => w.s.busy() === false, 'lượt thoát'); const b = await w.enter();
-  assert.deepEqual([w.stopped(), b.card().status, b.card().halted, b.card().turns[0].body], [0, 'done', undefined, 'một hai']);
-  const p = world(perm); p.a.link(true); const x = await p.enter(); await p.ask(x); await until(() => x.last('ask'), 'xin quyền'); x.leave(); await new Promise(r => setTimeout(r, 30));
+test('A3 · trang cuối cùng rời lúc quyết định đang mở: chờ, trang vào sau nhận lại nó và trả lời được', async () => {
+  const p = world(perm), x = await p.enter(); await p.ask(x); await until(() => x.last('ask'), 'xin quyền'); x.leave(); await new Promise(r => setTimeout(r, 30));
   const y = await p.enter(); assert.deepEqual([y.card().status, y.all('ask').map(m => [m.ask, m.again])], ['wait', [[x.last('ask').ask, true]]]);
-  assert.deepEqual(await p.s.answer({ ask: y.last('ask').ask, value: true, note: 'ok' }), { ok: true }); await until(() => y.status() === 'done', 'xong');
+  assert.deepEqual(await p.s.answer({ ask: y.last('ask').ask, value: true, note: 'ok' }), { ok: true }); await until(() => y.status() === 'done', 'xong'); assert.equal(y.all('update', m => m.patch.body).at(-1).patch.body, 'allow');
 });
 
-test('Kết nối bật · quyết định mới mở lúc không có trang: chạy tới đó thì chờ, hiện khi có trang vào', async () => {
-  const w = world(async function* (o, text, gate) { yield init(); yield chars('…'); await gate(); yield* perm(o); }); w.a.link(true);
-  const a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ'); a.leave(); w.go(); await new Promise(r => setTimeout(r, 30));
+/** Một lượt viết chữ, chờ, rồi xin quyền. */
+const later = async function* (o, text, gate) { yield init(); yield chars('…'); await gate(); yield* perm(o); };
+test('A4 · quyết định mới mở lúc không có trang: chạy tới đó thì chờ, hiện khi có trang vào', async () => {
+  const w = world(later), a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ'); a.leave(); w.go(); await new Promise(r => setTimeout(r, 30));
   assert.equal(w.s.busy(), true); const b = await w.enter();
   assert.deepEqual([b.card().status, b.all('ask').length, b.last('ask').data.command, b.card().turns[0].events.length], ['wait', 1, 'rm a', 1]);
   await w.s.answer({ ask: b.last('ask').ask, value: false, note: 'không' }); await until(() => b.status() === 'done', 'xong'); assert.equal(b.all('update', m => m.patch.body).at(-1).patch.body, 'deny');
 });
 
-test('tắt daemon: dừng và giữ, quyết định bị từ chối, dù Kết nối đang bật và còn trang', async () => {
-  const w = world(slow); w.a.link(true); const a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ');
-  w.a.disconnectAll(); await w.a.idle(); assert.deepEqual([w.stopped(), a.status()], [1, 'done']); const b = await w.enter(); assert.deepEqual([b.card().status, b.card().halted], ['stopped', true]);
-  const p = world(perm); p.a.link(true); const x = await p.enter(); await p.ask(x); await until(() => x.last('ask'), 'xin quyền'); p.a.disconnectAll(); await p.a.idle();
-  assert.match((await p.s.answer({ ask: x.last('ask').ask, value: true })).message, /không còn/);
+test('A5 · câu Claude chưa đọc lúc trang cuối cùng rời: ở lại hàng chờ, được đọc như thường, không về nháp', async () => {
+  const w = world(async function* (o, text, gate, next) {
+    yield init(); yield chars('một '); await gate(); yield said('u1', { type: 'text', text: 'một' }); yield result('một');
+    const { uuid, message } = await next(); yield { type: 'user', isReplay: true, uuid, message }; yield said('u2', { type: 'text', text: 'hai' }); yield result('hai');
+  }), a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ');
+  await w.s.prompt({ card: 'd1', text: 'câu thêm', cfg: CFG, msg: randomUUID() }); a.leave(); await new Promise(r => setTimeout(r, 30));
+  const b = await w.enter(); assert.deepEqual([b.card().queue.map(q => q.text), b.last('desk').held, b.last('desk').view.cards.d1?.draft], [['câu thêm'], undefined, undefined]); b.leave();
+  w.go(); await w.a.idle(); const c = await w.enter();
+  assert.deepEqual([c.card().status, c.card().queue, c.card().turns.map(t => [t.text, t.body]), a.all('unsent').length + b.all('unsent').length], ['done', [], [['việc', 'một'], ['câu thêm', 'hai']], 0]);
+});
+
+test('A6 · việc đang chờ lúc trang cuối cùng rời (chờ tiến trình cũ thoát, kiểm thư mục): chạy tiếp', async () => {
+  let n = 0;
+  const w = world(async function* (o) {
+    yield init(); if (n++) { yield said('u2', { type: 'text', text: 'ok' }); return yield result('ok'); }
+    yield chars('…'); await new Promise(r => o.abortController.signal.addEventListener('abort', () => setTimeout(r, 40))); throw new Error('thoát chậm');
+  }), a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ'); await w.s.stop({ card: 'd1' });
+  const p = w.s.prompt({ card: 'd1', text: 'nữa', cfg: CFG, msg: randomUUID(), by: a.id }); assert.equal(n, 1, 'tiến trình cũ chưa thoát'); a.leave(); assert.deepEqual(await p, { ok: true }); await w.a.idle();
+  const b = await w.enter(); assert.deepEqual([n, b.card().status, b.card().turns.map(t => [t.text, t.state])], [2, 'done', [['việc', 'stopped'], ['nữa', 'done']]]);
+  const asked = w.ask(b, 'mới'); assert.equal(b.last('root'), undefined, 'còn đang kiểm thư mục'); b.leave(); assert.deepEqual(await asked, { ok: true }); await w.a.idle(); assert.equal((await w.enter()).card('d2').status, 'done');
+});
+
+test('A7 · `auto` đang bật, trang cuối cùng rời: lệnh nguy hiểm tới lúc vắng được cho phép, trang vào sau thấy nó vẫn bật', async () => {
+  const w = world(later), a = await w.enter(); await w.a.handle.auto({ cmd: true, mcp: false }); await w.ask(a); await until(() => streamed(a), 'chữ'); a.leave(); w.go(); await w.a.idle();
+  const b = await w.enter(); assert.deepEqual([b.auto, b.card().status, b.card().turns[0].body, b.card().turns[0].events.length], [{ cmd: true, mcp: false }, 'done', 'allow', 0]);
+  // tắt ở trang này thì lúc vắng cũng là tắt
+  await w.a.handle.auto({ cmd: false, mcp: false }); await w.ask(b); await until(() => b.all('stream', m => m.card === 'd2').length, 'chữ'); b.leave(); w.go(); await new Promise(r => setTimeout(r, 30)); assert.equal((await w.enter()).card('d2').status, 'wait'); w.a.disconnectAll(); await w.a.idle();
+});
+
+test('A8 · chưa trang nào nói `auto`: tắt, và trang vào sau cũng biết là chưa ai nói', async () => {
+  const w = world(perm), a = await w.enter(); assert.equal(a.auto, null); await w.ask(a); await until(() => a.last('ask'), 'xin quyền'); a.leave(); assert.equal((await w.enter()).auto, null); w.a.disconnectAll(); await w.a.idle();
+});
+
+test('A11 · tắt daemon, dù còn trang hay không: dừng và giữ, quyết định bị từ chối, `auto` mất', async () => {
+  for (const seen of [true, false]) {
+    const w = world(slow), a = await w.enter(); await w.a.handle.auto({ cmd: true, mcp: true }); await w.ask(a); await until(() => streamed(a), 'chữ'); if (!seen) a.leave();
+    w.a.disconnectAll(); await w.a.idle(); assert.deepEqual([w.stopped(), w.a.auto()], [1, null]); if (seen) assert.equal(a.status(), 'done');
+    const b = await w.enter(); assert.deepEqual([b.card().status, b.card().halted, b.card().turns[0].state, b.card().turns[0].body], ['stopped', true, 'stopped', 'một ']);
+    const p = world(perm), x = await p.enter(); await p.ask(x); await until(() => x.last('ask'), 'xin quyền'); if (!seen) x.leave(); p.a.disconnectAll(); await p.a.idle();
+    assert.match((await p.s.answer({ ask: x.last('ask').ask, value: true })).message, /không còn/); const y = await p.enter(); assert.deepEqual([y.card().status, y.all('ask').length], ['stopped', 0]);
+  }
 });
 
 test('tắt daemon: từ lúc đó không trang nào vào thêm hay giao thêm được việc; trang đang mở vẫn nhận tin tới cuối', async () => {
@@ -108,40 +140,29 @@ test('tắt daemon: từ lúc đó không trang nào vào thêm hay giao thêm �
   assert.deepEqual([w.pages.has(a.id, 'local'), await w.enter(), w.pages.full('local')], [false, null, 0]); w.pages.emit({ t: 'x' }); assert.ok(a.last('x'));
 });
 
-/** Kết nối thật nối vào `w` như daemon/server.js, cửa giả. `shutting`: chờ nó rồi cửa mới đóng xong. */
-async function linked(w, o = {}) {
-  const addr = '100.101.102.103', remote = createRemote({ port: 2, main: 1, store: { read: async () => ({ doc: null }), write: async () => {} }, emit: w.pages.emit, nets: () => [{ addr, name: 'Tailscale', kind: 'private' }],
-    link: on => w.a.link(on, !w.pages.size()), listen: async () => async () => { await o.shutting; } });
+/** Kết nối thật bên cạnh `w` như daemon/server.js, cửa giả. */
+async function linked(w) {
+  const addr = '100.101.102.103', remote = createRemote({ port: 2, main: 1, store: { read: async () => ({ doc: null }), write: async () => {} }, emit: w.pages.emit, nets: () => [{ addr, name: 'Tailscale', kind: 'private' }], listen: async () => async () => {} });
   await remote.start(); await remote.set({ on: true, addr }); return remote;
 }
 
-test('tắt Kết nối đúng lúc trang cuối cùng rời: việc đang chạy vẫn dừng và giữ, không chạy tiếp khi không ai xem', async () => {
-  let shutDoor; const o = { shutting: new Promise(r => { shutDoor = r; }) }, w = world(slow), remote = await linked(w, o), a = await w.enter();
-  await w.ask(a); await until(() => streamed(a), 'chữ'); const off = remote.set({ on: false }); await new Promise(r => setTimeout(r, 5));
-  a.leave(); assert.equal(w.stopped(), 0, 'cửa còn đang đóng: công tắc chưa tắt'); shutDoor(); assert.equal((await off).ok, true); await w.a.idle(); assert.equal(w.stopped(), 1);
-  const b = await w.enter(); assert.deepEqual([b.card().status, b.card().halted], ['stopped', true]);
-  // còn trang đang xem thì tắt không đụng tới việc
-  const v = world(slow), r2 = await linked(v), x = await v.enter(); await v.ask(x); await until(() => streamed(x), 'chữ'); await r2.set({ on: false }); assert.equal(v.stopped(), 0); v.go(); await until(() => x.status() === 'done', 'xong');
+test('A9 · tắt Kết nối lúc không còn trang nào, hay còn trang đang xem: lượt chạy tiếp', async () => {
+  for (const seen of [true, false]) {
+    const w = world(slow), remote = await linked(w), a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ'); if (!seen) a.leave();
+    assert.equal((await remote.set({ on: false })).ok, true); await new Promise(r => setTimeout(r, 30)); assert.deepEqual([w.stopped(), w.s.busy()], [0, true]);
+    w.go(); await w.a.idle(); assert.equal((await w.enter()).card().status, 'done');
+  }
 });
 
-test('gỡ thiết bị khi lượt của nó đang chạy: nó rời ngay, lượt chạy tiếp và trang trên máy trả lời được; không còn trang nào thì vẫn chạy vì Kết nối đang bật', async () => {
+test('A10 · gỡ thiết bị khi lượt của nó đang chạy: nó rời ngay, lượt chạy tiếp và trang trên máy trả lời được; không còn trang nào thì cũng vậy', async () => {
   for (const seen of [true, false]) {
-    const w = world(async function* (o, text, gate) { yield init(); yield chars('…'); await gate(); yield* perm(o); }), remote = await linked(w), pc = seen && await w.enter();
+    const w = world(later), remote = await linked(w), pc = seen && await w.enter();
     const d = remote.device(`dpd=${await remote.claim(remote.pair().url.split('#')[1], 'iPhone', 'x')}`, 'x'), far = await w.enter('direct ' + d.id);
     const res = Object.assign(new EventEmitter(), { destroy() { this.emit('close'); } }); res.on('close', far.leave); remote.hold(d, res, true);
     await w.ask(far); await until(() => streamed(far), 'chữ'); await remote.handle['remote-drop']({ device: d.id });
     assert.deepEqual([w.pages.has(far.id, 'direct ' + d.id), w.stopped(), w.s.busy()], [false, 0, true]); w.go(); await new Promise(r => setTimeout(r, 30));
     const p = pc || await w.enter(); await until(() => p.last('ask'), 'xin quyền'); assert.equal(far.last('ask'), undefined, 'thiết bị đã gỡ không nhận gì nữa');
     await w.s.answer({ ask: p.last('ask').ask, value: true, note: 'ok' }); await until(() => p.status() === 'done', 'xong');
-  }
-});
-
-test('không còn trang nào: `auto` về tắt, dù Kết nối bật hay tắt; còn trang thì giữ, và trang vào sau biết nó đang thế nào', async () => {
-  for (const link of [false, true]) {
-    const w = world(perm); w.a.link(link); const a = await w.enter(); assert.equal(a.auto, null, 'chưa trang nào nói');
-    await w.a.handle.auto({ cmd: true, mcp: false }); const b = await w.enter(); assert.deepEqual(b.auto, { cmd: true, mcp: false });
-    a.leave(); assert.deepEqual(w.a.auto(), { cmd: true, mcp: false }); await w.ask(b); await until(() => b.status() === 'done', 'xong'); assert.equal(b.all('ask').length, 0, 'đang bật: không hỏi');
-    b.leave(); assert.equal(w.a.auto(), null); w.a.link(true); const c = await w.enter(); await w.ask(c); await until(() => c.last('ask'), 'hỏi lại'); w.a.disconnectAll(); await w.a.idle();
   }
 });
 
@@ -181,9 +202,9 @@ test('`root`, `child`, `restore` mang `by` của trang đã yêu cầu, tới m�
   await w.s.dirs({ folder: null, by: a.id }); assert.deepEqual([a.all('dirs').length, b.all('dirs').length, 'to' in a.last('dirs')], [1, 0, false]);
 });
 
-test('câu Claude chưa đọc lúc trang cuối cùng rời: trang vào sau nhận ở nháp, và riêng ở `held` cho trang đang giữ bố cục của mình; báo bố cục rồi thì thôi', async () => {
+test('câu Claude chưa đọc lúc tắt daemon: trang vào sau nhận ở nháp, và riêng ở `held` cho trang đang giữ bố cục của mình; báo bố cục rồi thì thôi', async () => {
   const w = world(slow), a = await w.enter(); await w.ask(a); await until(() => streamed(a), 'chữ'); await w.s.prompt({ card: 'd1', text: 'câu thêm', cfg: CFG, msg: randomUUID() });
-  await w.s.view({ view: { cards: { d1: { x: 1, y: 2, draft: 'đang gõ' } }, notes: [] } }); a.leave(); await w.a.idle();
+  await w.s.view({ view: { cards: { d1: { x: 1, y: 2, draft: 'đang gõ' } }, notes: [] } }); w.a.disconnectAll(); await w.a.idle();
   for (let i = 0; i < 2; i++) { const b = await w.enter(); assert.deepEqual([b.last('desk').view.cards.d1.draft, b.last('desk').held, b.card().queue], ['câu thêm\nđang gõ', { d1: 'câu thêm' }, []]); }
   await w.s.view({ view: { cards: { d1: { x: 1, y: 2, draft: 'câu thêm\nđang gõ' } }, notes: [] } }); assert.equal((await w.enter()).last('desk').held, undefined);
 });

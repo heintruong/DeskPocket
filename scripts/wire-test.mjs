@@ -9,7 +9,14 @@ assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', te
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 26);
+assert.equal(VERSION, 27);
+{ // `notify`: đúng ba loại, đúng kiểu; lời từ 1 đến 40 ký tự
+  const kinds = { need: true, error: true, done: false }, say = { need: 'a', error: 'b', done: 'x'.repeat(40) }, m = { t: 'notify', req: 1, on: true, kinds, say }, odd = s => JSON.parse(s);
+  assert.equal(check(FROM_UI, m), null); assert.equal(check(FROM_UI, { ...m, on: false }), null);
+  for (const bad of [{ on: 1 }, { on: null }, { on: 'true' }, { kinds: undefined }, { kinds: null }, { kinds: [true, true, true] }, { kinds: { need: true, error: true } }, { kinds: { ...kinds, done: 1 } }, { kinds: { ...kinds, lạ: true } }, { say: undefined }, { say: 'x' }, { say: { ...say, done: '' } },
+    { say: { ...say, done: '  ' } }, { say: { ...say, done: 'x'.repeat(41) } }, { say: { ...say, done: 'x'.repeat(1000) } }, { say: { ...say, done: 5 } }, { kinds: odd('{"__proto__":{"need":true,"error":true,"done":true}}') }, { kinds: odd('{"need":true,"error":true,"done":true,"__proto__":{}}') },
+    { say: odd('{"__proto__":{"need":"a","error":"b","done":"c"}}') }, { say: Object.create(say) }]) assert.ok(check(FROM_UI, { ...m, ...bad }), JSON.stringify(bad));
+}
 for (const c of SKIP_CODES) assert.ok(readFileSync(new URL('../src/card-view.js', import.meta.url), 'utf8').includes(`\n '${c}':'`), `${c}: card phải có lời, không thì nó im lặng`);
 assert.equal(check(FROM_UI, { t: 'pick', req: 1, acct: 'claude', card: 'a', cfg: {} }), null);
 for (const k of ['acct', 'card', 'cfg']) { const m = { t: 'pick', req: 1, acct: 'claude', card: 'a', cfg: {} }; delete m[k]; assert.match(check(FROM_UI, m), new RegExp(k)); }

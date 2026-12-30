@@ -47,6 +47,17 @@ const autos = () => sent.filter(m => m.t === 'auto').map(m => [m.cmd, m.mcp]), t
 assert.deepEqual(autos().at(-1), [false, false]); await backend.setAuto({ cmd: true, mcp: false }); assert.deepEqual(autos().at(-1), [true, false]);
 sent = []; welcome(); assert.deepEqual(autos(), [[true, false]]); welcome({ auto: { cmd: false, mcp: true } }); assert.deepEqual([autos().length, told], [1, [{ cmd: false, mcp: true }]]);
 welcome(); assert.deepEqual(autos().at(-1), [false, true], 'về lại một mình: nói điều vừa theo'); await backend.setAuto({ cmd: false }); assert.deepEqual(autos().at(-1), [false, false]);
+{ // daemon đang giữ `auto` từ trước lúc trang này vào: theo nó, không ghi đè. Bạn đổi trong lúc mất kết nối thì điều bạn vừa chọn thắng, và chỉ lần nối lại đó
+  sent = []; told.length = 0; welcome({ auto: { cmd: true, mcp: false } }); assert.deepEqual([autos(), told], [[], [{ cmd: true, mcp: false }]]);
+  es.onerror(); await tick(); assert.equal(st.connected, false); await backend.setAuto({ cmd: false, mcp: false }); assert.deepEqual(autos(), [], 'chưa gửi được');
+  told.length = 0; welcome({ auto: { cmd: true, mcp: false } }); await tick(); assert.deepEqual([autos(), told], [[[false, false]], []], 'không bị bật lại');
+  welcome({ auto: { cmd: true, mcp: false } }); assert.deepEqual([autos().length, told], [1, [{ cmd: true, mcp: false }]], 'daemon đã nhận: từ đây lại theo nó'); await backend.setAuto({ cmd: false, mcp: false });
+}
+{ // cài đặt thông báo: gửi khi có, khi đổi, và mỗi lần nối vào; không đổi thì thôi; bị từ chối (ở thiết bị khác) thì im
+  const news = () => sent.filter(m => m.t === 'notify').map(({ req, t, ...m }) => m), n = { on: true, kinds: { need: true, error: true, done: false }, say: { need: 'a', error: 'b', done: 'c' } };
+  sent = []; welcome(); assert.deepEqual(news(), [], 'giao diện chưa nói gì'); backend.setNotify(n); backend.setNotify({ ...n }); assert.deepEqual(news(), [n]); welcome(); assert.deepEqual(news(), [n, n]);
+  es.onerror(); await tick(); backend.setNotify({ ...n, on: false }); assert.equal(news().length, 2, 'chưa nối'); reply = m => ({ t: 'err', req: m.req, code: 'remote-local' }); welcome({ auto: { cmd: false, mcp: false } }); await tick(); assert.deepEqual(news().at(-1), { ...n, on: false }); reply = m => ({ t: 'ok', req: m.req });
+}
 assert.ok(heads.slice(1).every(h => h['dp-page'] === ME), 'mọi tin mang mã của trang');
 
 await backend.ask('hỏi', desk, { folder: '/y' }, 'claude');
@@ -352,7 +363,7 @@ assert.deepEqual([halt.status, halt.queue.length, halt.back], ['stopped', 1, und
 assert.equal(losses, 1, 'báo cho bàn đúng một lần');
 es.onerror(); await tick();
 assert.equal(losses, 1, 'thử nối lại mà vẫn hỏng: không báo thêm');
-welcome(); assert.ok(st.connected); assert.deepEqual([backend.blocked(r), sent.map(m => m.t)], [null, ['auto']]);
+welcome(); assert.ok(st.connected); assert.deepEqual([backend.blocked(r), sent.map(m => m.t)], [null, ['auto', 'notify']]);
 backend.files('/y'); await tick();
 assert.equal(sent.at(-1).t, 'files', 'nối lại thì hỏi lại danh sách file');
 

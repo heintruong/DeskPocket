@@ -349,7 +349,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
      */
     wake,
     /**
-     * Card `id` vừa bị dừng vì mất kết nối. `texts`: câu Claude chưa đọc, không có trang nào nhận nên vào nháp ở đây · `on`: lượt đang chạy,
+     * Card `id` vừa bị dừng vì daemon đang tắt. `texts`: câu Claude chưa đọc, vào nháp ở đây · `on`: lượt đang chạy,
      * chưa trả lời xong thì card mang cờ "dừng lúc tắt". @param {string} id @param {string[]} texts @param {boolean} on
      */
     paused(id, texts, on) {

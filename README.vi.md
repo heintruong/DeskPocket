@@ -84,6 +84,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 - **Nhiều tài khoản:** mỗi tab là một instance Claude Code (`~/.claude` hoặc `~/.claude-<tên>`, dùng chung với terminal) với bàn riêng, và cho thấy đã dùng bao nhiêu giới hạn của gói, bao giờ đặt lại.
 - **Bàn trên điện thoại:** ở điện thoại, bàn thành một danh sách; giao việc, trả lời xin quyền và mở trọn từng card. Mặc định tắt, xem [bên dưới](#dùng-trên-điện-thoại).
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
+- **Đóng trang, việc vẫn chạy:** việc đang làm chạy tiếp cả khi không còn trang nào mở, và máy báo bạn khi có việc cần duyệt, lỗi hoặc xong (bật trong Cài đặt).
 - **Còn có:** `/compact`, `/clear` và `/rewind` ngay trong card, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
 
 ## Dùng trên điện thoại
@@ -94,7 +95,7 @@ DeskPocket mở cửa trong một mạng riêng đã mã hóa như [Tailscale](h
 2. Trong DeskPocket, mở **Cài đặt → Kết nối** rồi bật công tắc.
 3. Bấm **Thêm thiết bị**, quét mã bằng máy ảnh của điện thoại. Mỗi mã dùng một lần, trong 5 phút.
 
-HTTPS là tùy chọn, cách thêm có ngay trong mục đó. Trỏ proxy vào đúng cổng ghi ở đó, không bao giờ trỏ vào cổng chính của DeskPocket (5180): cổng chính không hỏi khóa thiết bị. Khi công tắc đang bật, việc đang làm chạy tiếp cả khi không còn trang nào mở.
+HTTPS là tùy chọn, cách thêm có ngay trong mục đó. Trỏ proxy vào đúng cổng ghi ở đó, không bao giờ trỏ vào cổng chính của DeskPocket (5180): cổng chính không hỏi khóa thiết bị.
 
 Tên miền công khai thì cả internet gõ được vào cổng đó: giữa người lạ và quyền chạy lệnh trên máy bạn chỉ có khóa thiết bị và mã 5 phút. Nên đặt nó sau một mạng riêng, hoặc thêm một lớp đăng nhập ở proxy.
 
@@ -198,6 +199,7 @@ daemon/terminal.js      phiên Claude Code ở terminal hay app Claude: danh sá
 daemon/terminal-read.js tiến trình con đọc phiên bằng hàm của SDK, theo môi trường của tab
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/pages.js         các trang đang mở bàn, tin nào tới trang nào
+daemon/notify.js        thông báo của hệ điều hành khi không còn trang nào mở
 daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
@@ -205,6 +207,7 @@ daemon/test/            kiểm tra daemon (`node --test "daemon/test/*.test.mjs"
 extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khác đang điều khiển (bg.js), lệnh được phép (input.js), icon xuất từ assets/icon.svg (icons/)
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
+assets/icon.png         logo cho thông báo, 256×256, xuất từ icon.svg (macOS: đặt width và height 256 trong bản chép của SVG rồi `sips -s format png`)
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
 scripts/update.mjs      bản zip tự cập nhật từ GitHub Releases khi mở (docs/ARCHITECTURE.md mục 11)
 DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs)

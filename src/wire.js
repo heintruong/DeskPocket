@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 26; // 26: mã `deny-unread-local`, `deny-unread-user` (trang cũ không biết hai mã này nên card im lặng khi luật cấm không đọc được); 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
+export const VERSION = 27; // 27: tin `notify`, và đóng hết trang thì việc chạy tiếp, `auto` giữ nguyên (trang cũ không gửi `notify` nên daemon không báo được gì khi vắng, và còn nói điều ngược lại ở Cài đặt); 26: mã `deny-unread-local`, `deny-unread-user` (trang cũ không biết hai mã này nên card im lặng khi luật cấm không đọc được); 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
 // Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
@@ -33,6 +33,9 @@ export const FROM_UI = {
   'acct-cancel': ['acct'], 'acct-check': ['acct'], view: ['acct', 'view'],
   thumb: ['acct', 'card', 'shot', 'data'], // bản nhỏ của một ảnh, do trang làm từ bản gốc ở `GET /shot/<id>`; `data`: data URL, dạng ở `isThumb` (src/record.js)
   auto: ['cmd', 'mcp'], // công tắc tự cho phép lệnh, công cụ MCP: trang gửi mỗi khi nối vào và mỗi khi đổi; daemon không lưu
+  // cài đặt thông báo, để daemon báo thay khi không còn trang nào: {on, kinds: {need, error, done}, say: {need, error, done}}, `say` là tiêu đề của từng loại (1…40 ký tự), do trang chọn. Gửi khi nối vào và mỗi khi đổi,
+  // tin sau cùng thắng, daemon không lưu. Chỉ nhận ở cổng chính (`remote-local`): thông báo hiện trên máy đó
+  notify: ['on', 'kinds', 'say'],
   reveal: ['acct', 'card', 'path'], // chỉ ra một file của card trong trình quản lý file của máy, không mở nó; `path`: đúng như ở `changes` hoặc `artifacts` của card. Từ chối: MADE_CODES
   // Kết nối từ thiết bị khác, chỉ nhận ở cổng chính. `remote-nets`: `ok.list` là [{addr, name, kind: 'private'|'lan'}] · `remote-set`: có thêm `addr`, `https`, mỗi cái có thể null, bật thì phải có ít nhất một
   // · `remote-pair`: `ok` có thêm `url` để đưa cho thiết bị và `until` (ms) lúc nó hết hạn · `remote-drop`: gỡ thiết bị `device`, nó mất kết nối ngay
@@ -52,7 +55,7 @@ export const FROM_UI = {
 // `restore.at` (tùy chọn): chỗ của card, khi nó vừa được mở lại từ kho "Đã đóng" (lúc dựng cả bàn thì chỗ nằm trong `desk.view`).
 // `closed.list`: cả kho "Đã đóng" của tab, mới nhất trước: [{id, name, count, folder: string|null, at: ms}]; gửi sau loạt `restore` và mỗi khi kho đổi. `closed.note` chỉ có ở tin đi sau loạt `restore`: null hoặc mã `closed-…` của SAVED_CODES.
 export const FROM_DAEMON = {
-  // `welcome` có thêm `page` (ở trên) và `auto`: hai công tắc {cmd, mcp} đang áp dụng, null khi chưa trang nào nói từ lúc bàn không có ai: trang này nói của nó (tin `auto`).
+  // `welcome` có thêm `page` (ở trên) và `auto`: hai công tắc {cmd, mcp} đang áp dụng, còn nguyên cả khi trước đó không còn trang nào; null khi chưa trang nào nói từ lúc daemon chạy: trang này nói của nó (tin `auto`).
   // Hai trường đó không nằm trong bảng: gặp daemon bản cũ thì tin vẫn phải tới chỗ so `version`, để trang nói ra là lệch bản
   welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
   // Kết nối, trong bản chụp và mỗi khi đổi. `state`: 'off' · 'on' · 'net-gone' (địa chỉ mạng không còn trên máy) · 'port-busy' (cổng từ xa bị chiếm) · 'port-denied' (hệ điều hành không cho mở cổng đó); ba trạng thái sau thì daemon tự thử lại.
@@ -141,12 +144,16 @@ export function fileKind(bytes) {
   return { kind: 'text', mime: 'text/plain' };
 }
 
+const NEWS = ['need', 'error', 'done'], each = (o, ok) => !!o && typeof o === 'object' && Object.keys(o).length === NEWS.length && NEWS.every(k => Object.hasOwn(o, k) && ok(o[k]));
+const goodNotify = ({ on, kinds, say }) => typeof on === 'boolean' && each(kinds, v => typeof v === 'boolean') && each(say, v => typeof v === 'string' && v.length <= 40 && !!v.trim());
+
 // Trả lỗi ngắn (tiếng Việt) hoặc null nếu tin hợp lệ.
 export function check(table, msg) {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return 'Tin phải là một object';
   if (typeof msg.t !== 'string' || !Object.hasOwn(table, msg.t)) return `Loại tin lạ: ${msg.t}`;
   for (const f of table[msg.t]) if (msg[f] === undefined) return `Tin ${msg.t} thiếu trường ${f}`;
   if (table === FROM_UI && !Number.isInteger(msg.req)) return `Tin ${msg.t} thiếu trường req`;
+  if (table === FROM_UI && msg.t === 'notify' && !goodNotify(msg)) return 'Tin notify sai dạng';
   return null;
 }
 

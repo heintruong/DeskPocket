@@ -1,6 +1,7 @@
 // Telling you about a card while you are somewhere else: which change of state is worth a system notification, the page title, and a thin
 // layer over the browser's Notification. It knows no card and no setting: src/app.js calls it from the one place every state goes through.
 // A notification also shows on the lock screen: it says the state and the name of the work, never a command, a path or an answer.
+// With no page open the daemon tells you (daemon/notify.js), by the same `shouldNotify` and `short`, in the words of `wish`.
 
 const KIND = { wait: 'need', error: 'error', done: 'done' }; // card status → kind; the others are no news (`stopped`: you did that yourself)
 const SAY = { need: 'Cần bạn duyệt', error: 'Có lỗi', done: 'Xong', lost: 'Mất kết nối với DeskPocket' };
@@ -27,12 +28,14 @@ export const tabTitle = (base, need, fresh) => (need + fresh ? `(${need + fresh}
 const MAX = 80;
 const letters = new Intl.Segmenter('vi', { granularity: 'grapheme' }); // letters as you see them: a joined emoji, or a letter with its marks, is one
 // control characters count as spaces; the ones that turn the direction of the text could make a name read as something else: out
-const short = s => {
+export const short = s => {
   const l = [...letters.segment(s.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim())].map(x => x.segment);
   return l.length > MAX ? l.slice(0, MAX - 1).join('') + '…' : l.join('');
 };
 
 /* ---- the browser's side ---- */
+/** What the daemon may tell you once no page is open: `on` as the switch shows it, the kinds, and the words. set: settings.notify */
+export const wish = ({ on, ...kinds }) => ({ on: on && permission() === 'granted', kinds, say: { need: SAY.need, error: SAY.error, done: SAY.done } });
 export const away = () => document.hidden || !document.hasFocus();
 /** 'granted' · 'denied' · 'default' (not asked yet) · 'none' (this browser has no notifications). */
 export const permission = () => globalThis.Notification?.permission ?? 'none';
@@ -64,7 +67,7 @@ const shown = new Map(); // card id (or 'lost') → its notification, while it i
 /** One per id: a new one takes the place of the one before (`tag`) and still alerts (`renotify`). open: runs when you click it. */
 function tell(kind, id, text, open) {
   let n;
-  try { n = new Notification(SAY[kind], { body: short(text), tag: 'deskpocket-' + id, renotify: true, icon: 'assets/icon.svg' }); }
+  try { n = new Notification(SAY[kind], { body: short(text), tag: 'deskpocket-' + id, renotify: true, icon: 'assets/icon.png' }); }
   catch { return; } // Chrome on Android has the class but refuses to make one
   shown.set(id, n);
   n.onclick = () => { window.focus(); n.close(); open?.(); };
