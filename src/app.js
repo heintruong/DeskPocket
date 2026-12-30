@@ -5,6 +5,7 @@ import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, phone, world, layers, layer, cur, cam, showLayer, cards, here, onShow, kids, branchOf, alive, nameOf, cardOf } from './state.js';
 import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf } from './layout.js';
+import { steady, pressing } from './still.js';
 import { textsOf } from './find.js';
 import { drawGroups, loadGroups, saveGroups, dropGroups, gather, join, aim, groupAt, groupOf, groupTops, groupCards, groupBoxes, groupNames, around, tuck, setFold, onGroup, LIFT, rename, kept, heardClosed } from './groups.js';
 import { PILES, pileOf, pileColor, workTpl, folderChip, noteHtml, threadTpl, foot, brief, titleOf, todos, zones, bringBox, decideBox, permBody, permBtns, cardWide, planBtns, errBox, diffRows, isTask, rowsOpen, stick, watchPerm } from './card-view.js';
@@ -132,8 +133,9 @@ function render(c){
  if(c.status!==c.was){tellAway(c,c.was);c.fresh=stateOf(c.status).group==='done'&&c.type==='work';c.was=c.status;rows(c);queueMicrotask(()=>live.sync())}
  drawAgenda();refreshModal(c);
  c.el.dataset.status=c.status;life.state(c.el,c.status);
+ const keep=steady(c.inner);
  paint(c.type==='work'?workTpl(c):c.art==='progress'?progTpl(c):c.art==='browser'?html`${unsafeHTML(liveHtml(c))}`:c.type==='doc'?html`${unsafeHTML(docHtml(c))}${docAsk(c)?docFoot(c):nothing}`:html`${unsafeHTML(noteHtml(c))}`,c.inner);
- syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'&&n!=='/compact'?cards.get(c.src):c));stick(c.inner);
+ syncSend(c.inner);watchPerm(c.inner);wire(c.inner,()=>c,n=>runCommand(n,c.type==='doc'&&n!=='/compact'?cards.get(c.src):c));stick(c.inner);keep();
  if(c.art==='browser'&&alive(cards.get(c.src)))drawLive(cards.get(c.src));
  relayout();
  if(settings.autoPin&&(c.artifacts?.length||c.changes?.length||worked(c)))requestAnimationFrame(()=>autoPin(c));
@@ -982,6 +984,7 @@ const agRow=c=>{const ask=agAsk(c);
 const cutOff=()=>here().filter(c=>c.halted&&resumable(c)&&!backend.blocked?.(c));
 const resumeAll=()=>cutOff().forEach((c,i)=>onPrompt(c,RESUME,false,[],true,i>0)); // the backend runs a few at a time; one sound for all
 function drawAgenda(){drawTitle();cancelAnimationFrame(agQ);agQ=requestAnimationFrame(()=>{
+ if(pressing())return drawAgenda(); // the strip and the tabs are built anew, and a button that is gone when you let it go was never clicked
  const p=piles(),counts={}; // the strip speaks about the desk on show; the tabs and the page title about every desk
  for(const c of cards.values()){const g=pileOf(c),n=counts[c.desk]??={you:0,run:0};if(g==='you')n.you++;else if(g==='run')n.run++}
  drawTabs(counts);if(phone.on)return home.draw(); // the list of the desk says all the rest
@@ -1168,7 +1171,7 @@ const saveDraft=()=>{const v=modal.querySelector('.prompt')?.value,b=mcard?.el.q
 function refreshModal(c){
  if(!mcard||!modal.classList.contains('on'))return;
  if(c!==mcard&&c.parent!==mcard.id&&c.id!==mcard.parent)return;
- cancelAnimationFrame(mQ);mQ=requestAnimationFrame(()=>mcard&&openModal(mcard)); // it may close within the frame
+ cancelAnimationFrame(mQ);mQ=requestAnimationFrame(()=>{if(!mcard)return;const keep=steady(modal,'.panel');openModal(mcard);keep()}); // it may close within the frame
 }
 modal.addEventListener('click',e=>{
  if(e.target===modal||e.target.closest('#mclose'))return closeModal();

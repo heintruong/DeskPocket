@@ -20,7 +20,7 @@ node scripts/start.mjs        # cài nếu cần, chạy, mở trình duyệt; b
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N)
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
 node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test "daemon/test/*.test.mjs"
-node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao diện qua các kịch bản chính trên bản mock (tìm card, khung, sắp xếp lại bàn, kho "Đã đóng", phiên Claude Code, bản riêng và "Đưa về"), chụp ảnh sáng và tối. Dùng để xem giao diện trên Windows qua ssh; ảnh vẫn phải có người xem
+node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao diện qua các kịch bản chính trên bản mock (tìm card, khung, sắp xếp lại bàn, kho "Đã đóng", phiên Claude Code, bản riêng và "Đưa về", bấm nút lúc card đang nhận chữ), chụp ảnh sáng và tối. Dùng để xem giao diện trên Windows qua ssh; ảnh vẫn phải có người xem
 node scripts/perf-check.mjs   # tùy chọn: đo độ mượt của bàn 50, 100, 200 card trên bản mock, 15 phút trở lên (`--quick` để thử nhanh). Kết quả lần đầu: docs/plans/2026-12-30-do-do-muot.md
 ```
 
