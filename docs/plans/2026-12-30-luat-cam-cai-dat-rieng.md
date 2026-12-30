@@ -28,7 +28,7 @@ Claude Code tự nạp cả ba nguồn; mỗi ca là một loạt `Read` ở "B�
 
 - **Nguồn:** `<tab>/settings.json`, `<thư mục>/.claude/settings.json`, `<thư mục>/.claude/settings.local.json` và `<gốc repo chính>/.claude/settings.local.json` (trừ các ngoại lệ ở bảng trên). Bản riêng thì thêm các file của thư mục gốc, như trước. Đọc lại ở mỗi lần tiến trình của card khởi động.
 - **`/x` của người dùng** viết lại thành `~/<thư mục cấu hình>/x` ở cả hai chỗ đặt luật. Không đổi thành đường dẫn tuyệt đối: `~` ngắn hơn và dùng được cả khi thư mục nhà ở ổ mạng.
-- **Trần tính chung:** 200 luật và 8.000 ký tự cho mọi nguồn cộng lại, vì trần đến từ dòng lệnh của Windows mà mọi luật đều nằm ở đó. Quá thì lượt không chạy (`deny-big`, ở bản riêng còn `deny-big-apart`): bỏ nguồn nào cũng là âm thầm nới. Một file được tính cho hai nguồn (thư mục nhà) thì chỉ đếm một lần. Trần 24.000 ký tự cho toàn bộ luật nay áp dụng ở mọi card, để bản nhân đôi đó không làm tràn dòng lệnh; card thường không bao giờ chạm tới nó.
+- **Trần tính chung:** 200 luật và 8.000 ký tự cho mọi nguồn cộng lại, vì trần đến từ dòng lệnh của Windows mà mọi luật đều nằm ở đó. Quá thì lượt không chạy (`deny-big`, ở bản riêng còn `deny-big-apart`): bỏ nguồn nào cũng là âm thầm nới. Một file được tính cho hai nguồn (thư mục nhà) thì chỉ đếm một lần. Chỉ khi đọc được ở cả hai vai: một file mà vai dự án không đọc được thì vẫn đếm cho người dùng. Trần 24.000 ký tự cho toàn bộ luật nay áp dụng ở mọi card, để bản nhân đôi đó không làm tràn dòng lệnh; card thường không bao giờ chạm tới nó.
 - **Không đọc được:** mỗi nguồn một mã, vì người dùng phải biết sửa file nào: `deny-unread` (đã có, `settings.json` của dự án), `deny-unread-local`, `deny-unread-user`. Lượt vẫn chạy, card nói ra. Trang cũ không biết mã mới thì im lặng, nên `VERSION` lên 26 để nó phải tải lại.
 - **Đọc file:** như file của dự án, thêm `readPlain` (`daemon/paths.js`): mở với `O_NONBLOCK`, xét lại bằng `fstat`, nên file bị tráo thành FIFO giữa chừng không làm daemon đứng. File trong repo là symlink ra ngoài thì không đọc và báo. File của người dùng thì đi theo symlink: nhiều người để nó trong kho dotfiles, và đó là file của chính họ.
 - **Card "Không thư mục"** nay theo luật của người dùng (không đọc file nào của dự án): card đó vẫn có máy chủ MCP của người dùng, nên `mcp__x__xoa` bị cấm ở terminal thì ở đây cũng phải bị cấm.
@@ -60,6 +60,8 @@ Claude Code tự nạp cả ba nguồn; mỗi ca là một loạt `Read` ở "B�
 | 21 | `managedSettings` bị bỏ (mô phỏng máy công ty) | Luật ở cả hai file mới vẫn chặn |
 | 22 | Sửa hai file giữa hai lượt | Lượt sau theo luật mới; file lành lại thì lời báo mất |
 | 23 | Card "Không thư mục" | Chỉ luật của người dùng |
+| 24 | Bản riêng: `settings.json`, `settings.local.json`, hay cả `.claude` là symlink tới đúng chỗ đó ở thư mục gốc | Luật của thư mục gốc còn nguyên, tính một lần, không báo. File ở thư mục gốc hỏng thì vẫn báo |
+| 25 | File của dự án là symlink tới `settings.json` của người dùng, không đọc được ở vai dự án (`.claude` của dự án trỏ tới `~/.claude`; thư mục nhà mà `~/.claude` nằm ở kho dotfiles bên ngoài) | Luật của người dùng vẫn tính vào trần: 200 thì chạy, 201 thì `deny-big` |
 
 ## Kết quả
 
@@ -75,6 +77,7 @@ Bài test: `daemon/test/deny.test.mjs` (phần thuần), các ca có số ở cu
 
 **Còn hở, đã đo:**
 
+- Card tự gỡ được luật ở `settings.local.json` cho lần chạy sau, y như ở `settings.json` của dự án. Ở "Bỏ qua quyền", `Write` và lệnh ngoài sandbox ghi được cả hai file mà không hỏi; lệnh trong sandbox thì không ghi được (đo trên macOS). Ở "Hỏi từng lần" và "Tự nhận sửa file", `Write` hiện thẻ. Đây là V11 trong [CAI-THIEN.md](../CAI-THIEN.md), đang chờ chủ dự án; quyết thế nào thì áp dụng cho cả hai file.
 - Luật `Read(~/.claude/skills/<tên>/…)` chặn file gốc nhưng không chặn bản chép skill riêng mà daemon dựng cho card, vì bản chép ở đường dẫn khác. `Skill(<tên>)` thì chặn được cả skill.
 - Luật chứa byte 0 làm sandbox của macOS không mở được, nên mọi lệnh của card bị từ chối. Đây là hỏng về phía khóa, và luật như vậy không chặn được gì ở đâu cả, nên để nguyên.
 

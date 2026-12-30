@@ -1,4 +1,4 @@
-// Luật cấm từ ba file cài đặt: phần xét chữ và file, không chạy Claude Code (phần chạy thật: deny-real.test.mjs). Luật của riêng `.claude/settings.json`: plugins.test.mjs.
+// Luật cấm từ ba file cài đặt: phần xét chữ và file, không chạy Claude Code (phần chạy thật: plugins-real.test.mjs). Luật của riêng `.claude/settings.json`: plugins.test.mjs.
 // Bảng đầu vào → đầu ra, số ca trong ngoặc: docs/plans/2026-12-30-luat-cam-cai-dat-rieng.md.
 import { WIN } from '../../scripts/fake-home.mjs';
 import test from 'node:test';
@@ -85,6 +85,25 @@ test('(12, 13, 14, 15) file không đọc được: mỗi nguồn một mã, lu�
   for (const f of Object.keys(all)) put(f, '{'); assert.deepEqual(codes(denyOf(work, user)).sort(), Object.values(all).sort(), 'hỏng cả ba thì nói cả ba');
   // `settings.local.json` của worktree là symlink tới file ở repo chính
   if (!WIN) { const cay = J(work, 'cay'); fs.mkdirSync(J(work, '.git')); fresh(); fs.mkdirSync(J(cay, '.claude'), { recursive: true }); fs.symlinkSync(L(work), L(cay)); assert.deepEqual([denyOf(cay, user).managed, codes(denyOf(cay, user))], [['U', 'L'], []]); }
+});
+
+test('(24) bản riêng: cấu hình là symlink tới đúng file của thư mục gốc thì luật của thư mục gốc vẫn còn, không báo gì, không tính hai lần', t => {
+  for (const kind of ['settings.json', 'settings.local.json', '.claude']) {
+    if (WIN && kind !== '.claude') continue; // symlink tới file cần quyền quản trị; tới thư mục thì có junction
+    const { root, work, user, U } = world(t), rieng = J(root, 'rieng'), all = kind === '.claude'; fs.mkdirSync(all ? rieng : J(rieng, '.claude'), { recursive: true });
+    put(U, D('U')); put(P(work), D('Bash(curl *)', 'Read(/kin.txt)')); put(L(work), D('L')); const want = denyOf(rieng, user, work); assert.deepEqual([want.code, want.managed], [null, ['U', 'Bash(curl *)', 'Read(/kin.txt)', 'L', anchored('Read(/kin.txt)', work)]]);
+    const at = all ? '.claude' : J('.claude', kind); fs.symlinkSync(J(work, at), J(rieng, at), all ? 'junction' : 'file');
+    for (const win of [false, true]) assert.deepEqual(denyOf(rieng, user, work, win).managed.slice(0, 4), want.managed.slice(0, 4), `${kind}, win=${win}`); assert.deepEqual(denyOf(rieng, user, work), want, kind);
+    put(P(work), D(...many(MAX_RULES - 2))); assert.deepEqual([denyOf(rieng, user, work).code, denyOf(rieng, user, work).managed.length], [null, MAX_RULES], `${kind}: vừa đúng trần`);
+    put(P(work), '{'); put(L(work), '{'); assert.deepEqual(codes(denyOf(rieng, user, work)), ['deny-unread', 'deny-unread-local'], `${kind}: file gốc hỏng thì vẫn báo, mỗi file một lời`);
+  }
+});
+
+test('(25) file của dự án là symlink tới file của người dùng mà không đọc được ở vai dự án: luật của người dùng vẫn tính vào trần', t => {
+  const { root, home, work, user, U } = world(t); put(U, D(...many(MAX_RULES))); fs.symlinkSync(user, J(work, '.claude'), 'junction');
+  let r = denyOf(work, user); assert.deepEqual([r.code, r.managed.length], ['deny-unread', MAX_RULES]); put(U, D(...many(MAX_RULES + 1))); r = denyOf(work, user); assert.deepEqual([r.code, r.managed], ['deny-big', []]);
+  // thư mục nhà, mà `~/.claude` nằm ở kho dotfiles ngoài thư mục nhà
+  fs.renameSync(user, J(root, 'dot')); fs.symlinkSync(J(root, 'dot'), user, 'junction'); assert.equal(denyOf(home, user).code, 'deny-big');
 });
 
 test('(18) một luật xấu dài 65.536 ký tự không làm daemon đứng', t => {

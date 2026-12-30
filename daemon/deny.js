@@ -77,13 +77,13 @@ function localDirs(dir, homes, win) {
  */
 export function denyOf(cwd, user = null, from = null, win = WIN) {
   const dirs = cwd === null ? [] : from ? [cwd, from] : [cwd], homes = [os.homedir(), ...(user ? [path.dirname(user)] : [])];
-  /** Luật của cùng một tên file ở nhiều thư mục; một file dưới hai đường dẫn thì đọc một lần. @param {string[]} at @param {string} name */
+  /** Luật của cùng một tên file ở nhiều thư mục; một file dưới hai đường dẫn thì tính một lần, và chỉ coi là hỏng khi đứng từ thư mục nào cũng không đọc được (bản riêng có symlink tới file của thư mục gốc). @param {string[]} at @param {string} name */
   const all = (at, name) => {
-    const files = new Map(); for (const d of at) { const f = path.join(d, '.claude', name), k = spot(f); if (!files.has(k)) files.set(k, read(f, d)); }
+    const files = new Map(); for (const d of at) { const f = path.join(d, '.claude', name), k = spot(f); if (!files.get(k)) files.set(k, read(f, d)); }
     return { files, rules: [...files.values()].flatMap((l) => l ?? []), bad: [...files].flatMap(([k, l]) => l ? [] : [k]) };
   };
   const team = all(dirs, 'settings.json'), own = all(dirs.flatMap((d) => localDirs(d, homes, win)), 'settings.local.json');
-  const file = user && path.join(user, 'settings.json'), list = file ? read(file, null) : [], at = file && spot(file), twice = team.files.has(at); // ở thư mục nhà, `~/.claude/settings.json` là cả của người dùng lẫn của dự án
+  const file = user && path.join(user, 'settings.json'), list = file ? read(file, null) : [], at = file && spot(file), twice = !!team.files.get(at); // ở thư mục nhà, `~/.claude/settings.json` là cả của người dùng lẫn của dự án (đọc được ở cả hai vai)
   // `/x` trong file của người dùng neo ở thư mục cấu hình của tab, không ở thư mục làm việc
   const mine = (list ?? []).map((r) => r.replace(/^(\s*(?:Read|Edit|Write|NotebookEdit|Glob|Grep)\(\s*)\/(?!\/)/, (_, a) => `${a}~/${path.basename(/** @type {string} */ (user))}/`));
   const uniq = (/** @type {string[]} */ l) => [...new Set(l)], fix = (/** @type {string} */ r, at = cwd) => at === null ? r : anchored(r, at), size = (/** @type {string[]} */ l) => l.reduce((n, r) => n + cost(r), 0);
