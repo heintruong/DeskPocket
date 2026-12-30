@@ -172,8 +172,11 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
   /** Các file nằm ngay trong những thư mục `dirs` và ở gốc của commit hay cây `top`: đường dẫn → mã băm, đọc từ những cây đã băm lại. null khi có cây thiếu hay không đúng mã. @param {string} dir @param {string} top @param {Set<string>} dirs @param {number} end @param {Record<string, string>} pin */
   async function entries(dir, top, dirs, end, pin) {
     const out = /** @type {Map<string, string>} */ (new Map()), more = new Set(dirs); // `more`: mỗi thư mục vào một lần, vì cây agent tự dựng lặp được một tên cả nghìn lần ở mỗi tầng
+    // Hỏi trước mọi cây theo tên trong một lệnh: thư mục sâu thì mỗi tầng một lệnh là lâu. Git đi theo cây giả thì ra mã khác, không có trong `got`, và vòng dưới hỏi lại theo đúng mã
+    const got = await genuine(dir, [top, top + '^{tree}', ...[...dirs].filter((d) => !d.includes('\n')).map((d) => top + ':' + d)], end, pin, true);
     for (let todo = [{ at: '', id: top }], first = true; todo.length; first = false) {
-      const got = await genuine(dir, todo.map((t) => t.id), end, pin, true), next = [];
+      const next = [], miss = todo.filter((t) => !got.has(t.id));
+      if (miss.length) for (const [k, v] of await genuine(dir, miss.map((t) => t.id), end, pin, true)) got.set(k, v);
       for (const { at, id } of todo) {
         const o = got.get(id), tree = first && o?.type === 'commit' && /^tree ([0-9a-f]+)\n/.exec(o.body.toString('latin1'))?.[1];
         if (tree) { next.push({ at, id: tree }); continue; }
