@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { runDir, sweep } from '../rundir.js';
+import { spawn, spawnSync } from 'node:child_process';
+import { runDir, startedAt, startedAtNow, sweep } from '../rundir.js';
 
 const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
 process.env.TMPDIR = process.env.TEMP = process.env.TMP = path.join(base, 'tmp'); fs.mkdirSync(process.env.TMPDIR); // runDir chỉ ghi trong đây
@@ -59,4 +59,11 @@ test('xóa thư mục tạm không đi theo junction (Windows) hay symlink tới
   fs.symlinkSync(out, path.join(d, 's'), 'junction');
   sweep(tmp);
   assert.deepEqual([fs.readdirSync(tmp), fs.readFileSync(path.join(out, 'con-1', 'SKILL.md'), 'utf8')], [[], 'x']);
+});
+
+test('startedAt: đúng giờ, hỏi mà daemon không đứng; không biết thì 0', async t => {
+  const from = Date.now(), kid = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)']); t.after(() => kid.kill());
+  let gap = 0, last = performance.now(); const tick = setInterval(() => { const x = performance.now(); gap = Math.max(gap, x - last); last = x; }, 1);
+  const at = await startedAt(kid.pid), took = Date.now() - from; clearInterval(tick); t.diagnostic(`hỏi ${took} ms, daemon đứng lâu nhất ${Math.round(gap)} ms`);
+  assert.ok(Math.abs(at - from) < 3000, `${at} và ${from}`); assert.equal(startedAtNow(kid.pid), at); assert.deepEqual([await startedAt(dead), startedAtNow(dead)], [0, 0]);
 });

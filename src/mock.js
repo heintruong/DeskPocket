@@ -14,6 +14,7 @@
 //   backend.terminal.list(on) / open(on, session, cfg, desk)   Claude Code sessions, and one of them split off into a card
 //   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
 //   backend.reveal(card, path)                 show that file in the machine's file manager
+//   backend.bring(card, stop, desk)            what a card made in its copy of the repo goes into your folder; stop: do not wait for it any more. The result is `card.bring`
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
 // the words: commit/PR/deploy · DEV-… · devlog · plan · mockup · doc · tidy (a long list of steps) · files · pictures and video · plain Q&A.
@@ -243,6 +244,8 @@ function guideDesk(desk, on) {
 }
 
 // as the daemon does: a command of the desk is refused, unless a skill has that name (here: one of `commands`)
+const OLD = { n: 1, at: '/Users/ban/.deskpocket-wt/.cu-deskpocket-3f9a1c/2026-12-30_091502-7be2d0' }; // where what you had not committed is kept once it is replaced
+const AUTO = { files: ['.mcp.json'], more: 0 }; // what a copy of the repo brings and a tool runs commands from
 const mine = text => { if (ownCommand(text, n => backend.commands.some(c => c.name === '/' + n))) throw Object.assign(new Error(SAY['desk-command']), { code: 'desk-command' }); };
 
 export const backend = {
@@ -299,7 +302,16 @@ export const backend = {
     const own = cfg.folder && (cfg.apart || /^bản riêng/i.test(text)); // a copy of the repo: takes a moment, then the card comes
     if (own) await sleep(900);
     const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…', cfg, ...(own && { folder: '~/.deskpocket-wt/ban-rieng-3f9a1c', apart: { from: cfg.folder, branch: 'deskpocket/sua-loi-dang-nhap', dirty: 2 } }) }, on);
-    say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
+    await say(c, { id: crypto.randomUUID(), text, cfg, atts }, desk);
+    if (own && c.status === 'done') desk.update(c, { bring: { left: 3, auto: AUTO } });
+  },
+  // waits for the folder, then brings it; a question with "vướng" in it: the first time a file is in the way
+  async bring(c, stop, desk) {
+    const { going: _g, no, ...had } = c.bring, on = g => c.bring.going === g;
+    if (stop) return desk.update(c, { bring: had });
+    desk.update(c, { bring: { ...had, going: 'wait' } }); await sleep(1600); if (!on('wait')) return;
+    desk.update(c, { bring: { ...had, going: 'now' } }); await sleep(500);
+    desk.update(c, { bring: /vướng/i.test(c.title) && !no ? { ...had, no: { code: 'apart-clash', files: ['src/dang-nhap.js'], more: 0 } } : { left: 0, done: had.left, auto: AUTO, old: OLD } });
   },
   async prompt(card, text, desk, cfg, id, atts) {
     mine(text);

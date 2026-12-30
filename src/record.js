@@ -93,6 +93,7 @@ const TURN = {
 };
 // The id of a card, as the daemon makes them: `d1`, or `<tab>-d1`. It goes into the page as it is. The digits have an end, or counting on from them stops being exact
 export const isId = v => str(v) && /^([a-z0-9-]+-)?d\d{1,15}$/.test(v);
+const FEW = shape({ files: arr(str) }, { more: num });
 const CARD = {
   must: { id: isId, type: str,
     status: str, turns: arr(shape(TURN.must, TURN.may)) },
@@ -100,6 +101,7 @@ const CARD = {
     changes: arr(CHANGE), queue: arr(shape({ id: str, text: str, atts: arr(ATT) })),
     artifacts: arr(shape({ id: str, kind: v => KINDS.includes(v), title: str, versions: v => arr(shape({ content: str }, { at: num }))(v) && v.length > 0 }, { path: str, size: num, at: num })),
     lowered: bool, // its permission mode went back to asking when the app was opened again
+    bring: shape({}, { left: num, done: num, nested: FEW, auto: FEW, old: shape({ n: num, at: str }), no: v => FEW(v) && str(v.code) }), // what of that copy is not back in your folder yet: `Bring` in src/wire.js
     apart: shape({ from: str, branch: str }, { dirty: num }), // it works in a copy of the repo of its own (daemon/apart.js); cfg.folder is where that copy is
     halted: bool, trimmed: bool, // stopped because the app closed, not by you · part of its history was cut away
     origin: shape({ from: one('terminal', 'terminal-open', 'terminal-busy'), turn: str }), // split off from a session in a terminal · one that was open there · and was at work on a text that did not come along
@@ -134,6 +136,7 @@ export function readCard(j) {
   c.turns = c.turns.map(t => ({ body: null, todos: null, error: null, ...only(t, TURN), stream: '', ...(t.state === 'running' && { stream: t.body ?? '', body: null }), ...(t.tasks ? { tasks: new Map(t.tasks) } : {}),
     lists: t.lists.map(l => ({ ...l, sel: new Set(), items: l.items.map(i => ({ ...i, card: i.card ?? null, asked: false })) })) }));
   c.queue ??= [];
+  if (c.bring) delete c.bring.going; // nothing goes on by itself after a restart
   if (c.base) c.base = { ...c.base, tasks: new Map(c.base.tasks) };
   if (c.changed) c.changed = c.turns.find(t => t.id === c.changed);
   return c;

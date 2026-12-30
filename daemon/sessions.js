@@ -528,11 +528,11 @@ export async function probeAccount(query, measure = null) {
  *   base?: {sid: string, lastUuid: string, tasks: import('./translate.js').Tasks}|null, seed: string, title: string, ids: Set<string>, pending: Map<string, Item>, flying: string|null, waiting: Item[], starting: Promise<any>|null,
  *   running: AbortController|null, stopper: AbortController|null, q: any, input: ReturnType<typeof openPrompt>|null,
  *   mode: string, model: string, effort: string, changing: Promise<void>,
- *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean, skipped: boolean, noSkills: boolean, lessSkills: boolean, apart?: {from: string, branch: string, dirty?: number}|null}} Card
+ *   release: (() => void)|null, locking: Promise<void>|null, changes: ReturnType<typeof createChanges>|null, sent: string, docs: Set<string>, made: Map<string, string>, taken: boolean, answering: boolean, ended: boolean, over: Promise<void>|null, box: import('./blobs.js').Box|null, shun: Set<string>, granted: Set<string>, serving: Map<string, string>, refused: Set<string>, noMcp: boolean, skipped: boolean, noSkills: boolean, lessSkills: boolean, apart?: {from: string, branch: string, dirty?: number}|null, bring?: import('../src/wire.js').Bring|null, carrying?: AbortController|null}} Card
  * `box`: chỗ của file đính kèm trên đĩa, null khi card không có thư mục làm việc ·
  * `base`: câu trả lời mà nhánh này nối tiếp, khi card nó rẽ ra không còn trên bàn ·
  * `shun`: session mà card này nối không được, dù `base` hay lượt của card khác còn ghi nó; nhánh con nhận bản sao; chỉ nhớ trong lần chạy daemon này ·
- * `apart`: card chạy ở một bản riêng (daemon/apart.js): `from` là thư mục người dùng chọn, `cwd` là chỗ của bản riêng ·
+ * `apart`: card chạy ở một bản riêng (daemon/apart.js): `from` là thư mục người dùng chọn, `cwd` là chỗ của bản riêng · `bring`: phần chưa đưa về thư mục đó, chỉ ở card giữ bản riêng (`holder`) · `carrying`: đang đưa về, hay đang chờ thư mục để đưa ·
  * `granted`: công cụ MCP, cả một máy chủ (`mcp__<tên>`), hoặc mọi lệnh (`ALL_CMD`), được phép trong cả card; chỉ nhớ trong lần chạy daemon này, không đi theo nhánh · `serving`: tên → `serverId` của máy chủ lượt gần nhất · `refused`: `serverId` đã bị từ chối ở card này · `noMcp`: đã báo có máy chủ MCP không nối được · `skipped`: đã báo có phần không nạp được · `noSkills`, `lessSkills`: đã báo có skill bị bỏ, bị mất khóa ·
  * `from`: lượt mà card này rẽ ra, và dòng danh sách đã thành nó nếu có · `seed`: nội dung việc, mở đầu câu đầu tiên · `ids`: id mọi câu đã nhận ·
  * `pending`: câu gõ thêm Claude chưa đọc, theo thứ tự; `flying`: câu đã đưa cho Claude Code mà chưa thấy đọc ·
@@ -597,11 +597,13 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     }
     if (c.changes) c.recount = 'old'; // mốc so file không được lưu
     const folder = typeof cfg?.folder === 'string', from = c.parent && c.from?.card === c.parent ? c.from : null;
-    return add({ id: c.id, parent: c.parent ?? null, cwd: folder ? cfg.folder : nowhere(), folder, apart: (folder && c.apart) || null, title: c.title ?? '', seed: c.turns.length || !goodItem(c.title, c.summary, c.ref) ? '' : seedOf(c.title, c.summary, c.ref),
+    const e = add({ id: c.id, parent: c.parent ?? null, cwd: folder ? cfg.folder : nowhere(), folder, apart: (folder && c.apart) || null, bring: (folder && c.apart && c.bring) || null, title: c.title ?? '', seed: c.turns.length || !goodItem(c.title, c.summary, c.ref) ? '' : seedOf(c.title, c.summary, c.ref),
       from, base: !from && c.base && goodId(c.base.sid) && goodId(c.base.lastUuid) ? c.base : null, ...(cfg ? { model: cfg.model, effort: cfg.effort, mode: cfg.mode } : {}),
       turns: c.turns.map((/** @type {any} */ t) => ({ id: t.id, text: t.text, sid: uuid(t.sid), lastUuid: uuid(t.lastUuid), files: t.atts.length, atts: t.atts, saved: [], tasks: t.tasks ?? new Map(), ...(t.cut ? { cut: true } : {}), ...(t.lost || [t.sid, t.lastUuid].some((v) => v != null && !uuid(v)) ? { lost: true } : {}) })),
       ids: new Set(c.turns.map((/** @type {any} */ t) => t.id)), docs: new Set((c.artifacts ?? []).flatMap((/** @type {any} */ a) => a.path && !FILES.includes(a.kind) ? [a.path] : [])),
       made: new Map((c.artifacts ?? []).flatMap((/** @type {any} */ a) => a.path && FILES.includes(a.kind) ? [[a.path, `${a.at}:${a.size}`]] : [])) });
+    if (e.apart && !unfit(e.cwd) && holder(e.cwd) === e) recount(e.cwd, true); // bị cắt ngang lúc đang làm, hay file ở đó vừa được sửa tay
+    return e;
   }
   saved?.ready.then(() => saved.wake(wake)); // trước mọi việc khác chờ `ready`
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
@@ -1123,6 +1125,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       await unlock(e);
       if (e.running === ac) { e.running = null; e.q = null; e.input = null; }
       overs.delete(over);
+      if (e.apart && cards.get(e.id) === e) recount(e.cwd);
       saved?.touch(e.id); // lượt bị dừng: mã session và tin cuối có thể tới sau tin "đã dừng"
     });
     overs.add(over);
@@ -1210,6 +1213,47 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   const badTerm = (err) => { console.error(`Không đọc được phiên Claude Code: ${err?.killed ? 'quá lâu' : err?.code ?? err?.name}`); return failCode('term-fail'); };
   /** Bản riêng nằm ở `cwd`, theo các card trên bàn. `dirty` là của lần tạo, card đầu đã nói. @param {string|null} cwd */
   const apartAt = (cwd) => { const a = [...cards.values()].find((e) => e.apart && e.cwd === cwd)?.apart; return a ? { ...a, dirty: 0 } : null; };
+  /** Bản riêng ở `cwd` là của một việc và mọi card của việc đó. Phần chưa đưa về chỉ ghi ở một card: card đứng đầu trên bàn. @param {string} cwd */
+  const holder = (cwd) => [...cards.values()].find((e) => e.apart && e.cwd === cwd);
+  /** @param {string} cwd @param {import('../src/wire.js').Bring} bring */
+  const mark = (cwd, bring) => { const e = holder(cwd); if (e && JSON.stringify(e.bring ?? {}) !== JSON.stringify(bring)) { e.bring = bring; emit({ t: 'update', card: e.id, patch: { bring } }); } };
+  /** @type {Map<string, Promise<void>>} */ const counting = new Map(), counters = new Limiter(2); // mỗi lần đếm là chục lệnh git, mà mở app là đếm mọi bản riêng
+  const few = (/** @type {string[]} */ l) => ({ files: l.slice(0, 5), more: Math.max(0, l.length - 5) });
+  const names = (/** @type {{nested: string[], auto: string[]}} */ r) => ({ ...(r.nested.length && { nested: few(r.nested) }), ...(r.auto.length && { auto: few(r.auto) }) });
+  /** Đếm lại phần chưa đưa về của bản riêng ở `cwd`, sau một lượt ở đó. Lần đếm sau thắng lần trước; đang đưa về thì thôi, việc đó xong thì tự đếm.
+   * @param {string} cwd @param {boolean} [back] không phải vừa xong một lượt (card dựng lại từ bản lưu, hay một lần đưa về không thành): không có gì đổi, hay không đếm được, thì giữ điều đã ghi */
+  function recount(cwd, back = false) {
+    const job = counters.run(() => apart.left(cwd)).then((r) => {
+      const left = r.n;
+      const e = holder(cwd);
+      if (counting.get(cwd) !== job || !e || e.carrying) return;
+      const was = ['apart-half', 'apart-back'].includes(e.bring?.no?.code ?? '') ? undefined : e.bring?.no; // hai mã này theo đĩa: chỗ giữ bản cũ còn đó, hay lần dở đã trả lại mà người dùng chưa bấm lại
+      const no = r.half ? { no: { code: 'apart-half', ...few([r.half]) } } : r.back ? { no: { code: 'apart-back', ...few([]) } } : back && was ? { no: was } : {}, done = e.bring?.done ?? r.done, old = r.old ?? e.bring?.old;
+      if (back && e.bring && !r.half && !r.back && !r.old && e.bring.no === was && (left < 0 || left === e.bring.left)) return;
+      mark(cwd, { left, ...(!left && done && { done, ...(e.bring?.auto && { auto: e.bring.auto }) }), ...(old && { old }), ...names(r), ...no });
+    }).finally(() => { overs.delete(job); if (counting.get(cwd) === job) counting.delete(cwd); });
+    counting.set(cwd, job); overs.add(job);
+  }
+  /**
+   * Đưa phần mới của bản riêng về thư mục của người dùng: một lượt sửa file ở đó như mọi lượt khác, nên phải tới lượt. Chờ thì không giữ chỗ nào; có đủ cả cây repo đích và bản riêng
+   * thì mới bắt đầu. Hỏi tiếp ở bản riêng trong lúc chờ thì đưa về luôn cả phần mới của lượt đó. @param {Card} e card giữ bản riêng
+   */
+  function carry(e) {
+    const ac = e.carrying = new AbortController(), { cwd } = e, { from } = /** @type {NonNullable<Card['apart']>} */ (e.apart), { done: _d, no: _n, going: _g, ...had } = e.bring ?? { left: -1 }, at = apart.pair(cwd, from);
+    let free = () => {};
+    const job = (async () => {
+      if (at) free = await lock.acquireTree([at.repo, from, cwd], ac.signal, () => mark(cwd, { ...had, going: 'wait' }));
+      mark(cwd, { ...had, going: 'now' });
+      return apart.bring(cwd, from, ac.signal);
+    })().catch(() => ({ code: 'apart-off', files: [] })).then((r) => {
+      e.carrying = null;
+      if (!('code' in r)) return mark(cwd, { left: 0, done: r.n, ...(r.old && { old: r.old }), ...names(r) });
+      if (r.code === 'apart-none') return mark(cwd, { left: 0, ...(had.old && { old: had.old }), ...names({ nested: r.files, auto: [] }) });
+      mark(cwd, { ...had, ...(r.code !== 'apart-off' && { no: { code: r.code, ...few(r.files) } }) });
+      if (holder(cwd)) recount(cwd, true); // `left` là của lúc bấm, có khi trước cả một lượt
+    }).finally(() => { free(); overs.delete(job); });
+    overs.add(job);
+  }
   const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
@@ -1220,7 +1264,9 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       putBack(e);
       blobs.unbox(e.box);
       e.running?.abort();
+      e.carrying?.abort();
     }
+    for (const cwd of new Set(list.filter((e) => e.apart).map((e) => e.cwd))) if (holder(cwd) && !holder(cwd)?.bring) recount(cwd); // card giữ bản riêng vừa rời bàn: card khác ở đó giữ tiếp
     for (const e of list) e.release?.(); // hủy hết người chờ trước, để khóa không chuyển sang lượt sắp bị dừng
   }
   /** @param {string} id @returns {Card[]} */
@@ -1318,6 +1364,18 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       const no = bad(cfg && { ...cfg, folder: null });
       if (no) return fail(no);
       saved?.pick(card, cfg);
+      return OK;
+    },
+
+    /** Nút "Đưa về" của card ở bản riêng, và `stop` là "Thôi" khi đang chờ. Kết quả đi theo `bring` của card. @param {{card: string, stop?: any}} m */
+    async bring({ card, stop }) {
+      const e = cards.get(card), own = e?.apart && holder(e.cwd);
+      if (!e || !own) return fail(GONE);
+      if (stop) own.carrying?.abort();
+      if (stop || own.carrying) return OK; // bấm đúp
+      if (stuck(own)) return failCode('apart-gone');
+      if ([...cards.values()].some((c) => c.cwd === e.cwd && (live(c) || c.waiting.length))) return failCode('apart-running');
+      carry(own);
       return OK;
     },
 
@@ -1501,6 +1559,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     disconnectAll() {
       gen++;
       for (const e of cards.values()) {
+        e.carrying?.abort();
         const on = live(e), texts = [...e.pending.values(), ...e.waiting].map((x) => x.text);
         if (!on && !e.waiting.length) continue;
         halt(e);
@@ -1517,7 +1576,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     codeOf,
 
     /** Xong khi mọi lượt đã thoát hẳn (gọi sau `disconnectAll`, lúc tắt daemon). */
-    idle: async () => { await Promise.all(overs); },
+    idle: async () => { while (overs.size) await Promise.all(overs); }, // lượt xong thì còn việc đếm phần chưa đưa về
 
     /** Còn lượt chưa thoát hẳn: chưa đăng xuất hay xóa tài khoản được. */
     busy: () => overs.size > 0,

@@ -267,6 +267,18 @@ try {
   check('/clear ở card bản riêng: ô soạn vẫn ở chỗ đó, không mời tạo bản nữa', await ev(`document.querySelector('#composer').classList.contains('on')&&document.querySelector('#cfold').textContent.includes('sua-loi-dang-nhap')&&!document.querySelector('#capart').offsetParent`), await ev(`document.querySelector('#cfold').textContent`));
   await shot('18-clear-ban-rieng-sang');
   await key('Escape', 'Escape', 27); await sleep(300);
+
+  /* đưa về: chờ rồi thôi, vướng một file, rồi đưa được; vướng chụp cả hai chế độ */
+  await clickOn(`document.querySelector('#tb-new')`); await clickOn(`document.querySelector('#capart')`); await type('sửa chỗ vướng'); await key('Enter', 'Enter', 13);
+  const box = `[...document.querySelectorAll('.card.work')].find(c=>c.innerText.includes('sửa chỗ vướng'))?.querySelector('.bring')`, says = t => `${box}?.innerText.includes('${t}')`, press = a => ev(`${box}.querySelector('[data-act=${a}]').click()`);
+  const card = `[...document.querySelectorAll('.card.work')].find(c=>c.innerText.includes('sửa chỗ vướng'))`;
+  await until(`(()=>{const c=${card};c?.querySelector('[data-act=allow]')?.click();return !!c?.querySelector('.bring')})()`, 'nút Đưa về', 30000); await ev(`${box}.scrollIntoView({block:'center'})`); await sleep(500); await shot('19-dua-ve-sang');
+  await press('bring'); await until(says('Đang chờ tới lượt'), 'đang chờ thư mục'); await shot('20-dang-cho-sang');
+  await press('unbring'); await sleep(2300); check('Thôi chờ thì nút Đưa về trở lại, không gì được đưa', await ev(`${says('Đưa 3 file về')}&&!${says('Đã đưa')}`), await ev(`${box}.innerText`));
+  await press('bring'); await until(says('Chưa đưa về được'), 'vướng', 5000); await sleep(200);
+  check('Vướng: nêu tên file, nói không file nào bị thay, còn nút để thử lại', await ev(`${says('src/dang-nhap.js')}&&${says('Chưa file nào ở đó bị thay')}&&!!${box}.querySelector('[data-act=bring]')`), await ev(`${box}.innerText`));
+  await shot('21-vuong-sang'); await clickOn(`document.querySelector('#theme')`); await sleep(700); await shot('22-vuong-toi');
+  await press('bring'); await until(says('Đã đưa 3 file về'), 'đã đưa về', 5000); check('Đưa xong thì hết nút, và nêu tên file cấu hình tự chạy được', await ev(`!${box}.querySelector('button')&&${says('.mcp.json')}`), await ev(`${box}.innerText`)); check('Có phần chưa commit bị thay thì nói bản cũ giữ ở đâu', await ev(says('Bản cũ giữ ở /Users/ban/.deskpocket-wt/')), await ev(`${box}.innerText`)); await sleep(200); await shot('23-da-dua-ve-toi'); await clickOn(`document.querySelector('#theme')`); await sleep(700); await shot('24-da-dua-ve-sang');
 } catch (e) {
   check('Kịch bản chạy hết', false, e.message);
   try { writeFileSync(join(out, 'loi.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch {}
