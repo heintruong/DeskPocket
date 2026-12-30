@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { it } from 'node:test';
+import zlib from 'node:zlib';
 import { createApart } from '../apart.js';
 import { NoSwap, goodPath, looker, merge, swap } from '../bring.js';
 import { BOX, between, commit, git, put, set, tmp, trap } from './fixtures/repos.mjs';
@@ -704,6 +705,18 @@ it('B59 (V20): daemon chết khi đã đặt đủ file, file cũ còn bị ghi 
     if (at === 'mốc') fs.writeFileSync(path.join(bag, 'xong'), '');
     fs.appendFileSync(path.join(bag, 'old', 'a.txt'), 'ghi lúc daemon tắt\n'); s.apart.mend();
     const l = await s.apart.left(s.own); assert.deepEqual([l.done, l.old?.n], [2, 1], JSON.stringify(l)); assert.equal(read(l.old.at, 'a.txt'), 'log 1\nghi lúc daemon tắt\n'); assert.equal(read(s.repo, 'a.txt'), 'mới\n'); clean(s);
+  }
+});
+
+it('B60 (V20): nội dung ở `HEAD` bị ghi đè sau khi daemon đã băm, ngay trước lúc git dựng lại: phần git lược đi vẫn được thấy', posix, async () => {
+  for (const box of new Set(['', BOX])) for (const [attr, head, mine, code] of [['a.txt ident\n', '$Id$\nx\n', '$Id: ghi chú của tôi $\nx\n', 'apart-lossy'], ['a.txt text\n', 'a\nb\n', 'a\r\nb\r\n']]) {
+    const bin = tmp(), go = path.join(bin, 'go'), real = box || execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" checkout-index "*) [ -f '${go}' ] && . '${go}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const s = await pair({ '.gitattributes': attr, 'a.txt': head }, { opts: box ? { box: path.join(bin, 'git') } : { box, env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } } });
+    put(s.repo, 'a.txt', mine); put(s.own, 'a.txt', 'của agent\n'); const id = git(s.repo, 'rev-parse', 'HEAD:a.txt'), at = path.join(s.repo, '.git/objects', id.slice(0, 2), id.slice(2)), fake = path.join(bin, 'fake');
+    fs.writeFileSync(fake, zlib.deflateSync(Buffer.from(`blob ${Buffer.byteLength(mine)}\0${mine}`))); fs.writeFileSync(go, `rm -f '${at}'; cp '${fake}' '${at}'\n`);
+    const r = await s.bring(); assert.equal(git(s.repo, 'cat-file', '-p', id), mine.trim(), 'git tin bản giả'); assert.equal(r.code, code, JSON.stringify(r));
+    if (code) assert.equal(read(s.repo, 'a.txt'), mine); else assert.equal(read(r.old.at, 'a.txt'), mine); clean(s);
   }
 });
 

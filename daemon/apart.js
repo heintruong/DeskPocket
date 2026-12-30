@@ -144,27 +144,29 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
 
   /**
    * Đọc các object `ids` rồi tự băm lại, chỉ trả thứ đúng với mã của nó. `git` gần như không bao giờ tự xét: cây con, blob nó tin theo tên file object, theo `.idx`, `multi-pack-index`, `alternates`, mà cả bốn nằm ở
-   * chỗ lệnh của agent ghi được. Băm byte nhận về thì object đến từ đâu cũng vậy. @param {string} dir @param {string[]} ids @param {number} end @param {Record<string, string>} pin @param {boolean} [keep] giữ nội dung, cho cây và commit
+   * chỗ lệnh của agent ghi được. Băm byte nhận về thì object đến từ đâu cũng vậy. @param {string} dir @param {string[]} ids @param {number} end @param {Record<string, string>} pin
+   * @param {boolean|string} [keep] true: giữ nội dung, cho cây và commit · tên thư mục: ghi mỗi nội dung ra một file ở đó, tên là mã
    */
   async function genuine(dir, ids, end, pin, keep = false) {
     const good = /** @type {Map<string, {type: string, body: Buffer}>} */ (new Map());
-    let head = '', left = 0, id = '', type = '', h = crypto.createHash('sha1'), body = /** @type {Buffer[]} */ ([]);
+    let head = '', left = 0, id = '', type = '', h = crypto.createHash('sha1'), body = /** @type {Buffer[]} */ ([]), fd = -1;
+    const shut = () => { if (fd >= 0) fs.closeSync(fd); fd = -1; };
     const each = (/** @type {Buffer} */ b) => {
       while (b.length) {
         if (!left) { // `<mã> <loại> <cỡ>`, nội dung, xuống dòng; không có thì chỉ `<mã> missing`
           const n = b.indexOf(10); head += b.toString('latin1', 0, n < 0 ? b.length : n);
           if (n < 0) return;
           const m = /^(\w+) (\w+) (\d+)$/.exec(head); head = ''; b = b.subarray(n + 1);
-          if (m) { [, id, type] = m; left = Number(m[3]) + 1; body = []; h = crypto.createHash(id.length === 40 ? 'sha1' : 'sha256').update(`${type} ${m[3]}\0`); }
+          if (m) { [, id, type] = m; left = Number(m[3]) + 1; body = []; h = crypto.createHash(id.length === 40 ? 'sha1' : 'sha256').update(`${type} ${m[3]}\0`); if (typeof keep === 'string') { shut(); fd = fs.openSync(path.join(keep, id), 'w', 0o600); } }
           continue;
         }
-        const x = b.subarray(0, left - 1); h.update(x); if (keep) body.push(x);
+        const x = b.subarray(0, left - 1); h.update(x); if (keep === true) body.push(x); else if (keep) fs.writeSync(fd, x);
         const n = Math.min(b.length, left); b = b.subarray(n);
         if (!(left -= n) && h.digest('hex') === id) good.set(id, { type, body: Buffer.concat(body) });
       }
     };
-    const r = await git(dir, ['cat-file', '--batch'], end, { pin, input: [...new Set(ids)].map((x) => x + '\n').join(''), ...(!keep && { each }) }); // object hỏng thì git dừng ở đó: phần sau coi như không có
-    if (keep) each(r.raw);
+    const r = await git(dir, ['cat-file', '--batch'], end, { pin, input: [...new Set(ids)].map((x) => x + '\n').join(''), ...(keep !== true && { each }) }).finally(shut); // object hỏng thì git dừng ở đó: phần sau coi như không có
+    if (keep === true) each(r.raw);
     return good;
   }
   /** Các file nằm ngay trong những thư mục `dirs` và ở gốc của commit hay cây `top`: đường dẫn → mã băm, đọc từ những cây đã băm lại. null khi có cây thiếu hay không đúng mã. @param {string} dir @param {string} top @param {Set<string>} dirs @param {number} end @param {Record<string, string>} pin */
@@ -619,12 +621,12 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       const hidden = await git(repo, [...PLAIN, 'check-ignore', '-z', '--stdin'], end, { pin: to.look, input: jobs.filter((j) => j.st).map((j) => j.p + '\0').join('') });
       if (hidden.out) throw new No('apart-ignored', hidden.out.split('\0').filter(Boolean));
       if (hidden.code !== 0 && hidden.code !== 1) throw new No('apart-fail');
-      /** Dựng các file `l` (dòng của `update-index --index-info`) ra `to`, như git đặt chúng vào một thư mục có `.gitattributes` ở `attr`. @param {string[]} l @param {string} to @param {string} attr */
-      const build = async (l, to, attr) => {
+      /** Dựng các file `l` (dòng của `update-index --index-info`) ra `to`, như git đặt chúng vào một thư mục có `.gitattributes` ở `attr`. @param {string[]} l @param {string} to @param {string} attr @param {string} [from] kho nội dung */
+      const build = async (l, to, attr, from = store) => {
         fs.mkdirSync(to, { recursive: true });
         await run(['read-tree', '--empty']);
         await run(['update-index', '-z', '--index-info'], l.join(''));
-        const r = await git(attr, [...PLAIN, 'checkout-index', '-a', '-q', `--prefix=${to}${path.sep}`.replaceAll('\\', '/')], end, { pin: { ...pin, GIT_WORK_TREE: attr }, write: [hold] });
+        const r = await git(attr, [...PLAIN, 'checkout-index', '-a', '-q', `--prefix=${to}${path.sep}`.replaceAll('\\', '/')], end, { pin: { ...pin, GIT_WORK_TREE: attr, GIT_OBJECT_DIRECTORY: from }, write: [hold] });
         if (r.code) { console.error('git checkout-index hỏng khi đưa về:', r.err); throw new No('apart-fail'); }
       };
       // Mọi phép so ở trên là so nội dung SAU bộ lọc `clean` và luật xuống dòng của git, mà git không giữ phần nó lược đi (kết quả chạy trong notebook, kiểu xuống dòng). Dựng ngược lại
@@ -640,7 +642,16 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         return to;
       };
       const now = path.join(hold, 'now'), raw = new Set(), lossy = /** @type {string[]} */ ([]);
-      if (olds.size) await build([...olds].map(([j, o]) => `${o.mode} ${o.oid}\t${j.p}\0`), now, attrs('attr-now', [...olds.keys()].map((j) => j.p)));
+      if (olds.size) {
+        // Dựng từ một kho chỉ có byte đã băm, không nối về repo (`alternates`). Đọc từ repo thì một lệnh của agent (Linux, Windows: không có sandbox) canh đúng lúc này ghi đè object bằng byte đang nằm
+        // trên đĩa, và phép so thấy hai bên giống nhau. `hash-object` in ra mã nó vừa băm, nên so mã đó là đủ
+        const ids = [...new Set([...olds.values()].map((o) => o.oid))], sound = path.join(hold, 'sound'), bytes = path.join(hold, 'bytes');
+        fs.mkdirSync(sound); fs.mkdirSync(bytes);
+        await genuine(repo, ids, end, pin, bytes);
+        const made = await git(repo, [...PLAIN, '-c', 'core.looseCompression=0', 'hash-object', '-w', '--no-filters', '--stdin-paths'], end, { pin: { ...pin, GIT_OBJECT_DIRECTORY: sound }, write: [hold], input: ids.map((x) => path.join(bytes, x).replaceAll('\\', '/') + '\n').join('') });
+        if (made.out.trim() !== ids.join('\n')) { console.error('Nội dung trong kho của repo thiếu hay không đúng mã:', made.err); throw new No('apart-mark'); }
+        await build([...olds].map(([j, o]) => `${o.mode} ${o.oid}\t${j.p}\0`), now, attrs('attr-now', [...olds.keys()].map((j) => j.p)), sound);
+      }
       await gently((function* () {
         for (const j of olds.keys()) {
           const f = path.join(now, j.p), at = path.join(repo, j.at), mine = j.was = yield* sum(at);
