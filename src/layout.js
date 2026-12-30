@@ -10,7 +10,7 @@ export function shift(c,dy){c.y+=dy;place(c);kids(c).forEach(k=>shift(k,dy))}
 export const GAP=76; // vertical space between sibling cards: leaves room for the character sitting on the lower card
 // Push cards (with their subtrees) down so nothing overlaps. Only cards that stand in the same column push each other, and a card you
 // dragged (c.moved) stays where you put it: you tidy the desk once, and work going on does not undo it.
-const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
+export const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
 export function settle(){
  const tops=[...cards.values()].filter(c=>c.type==='work'&&!c.parent).sort((a,b)=>a.y-b.y); // first cards too, when they share a column: a chat grows where it stands
  tops.forEach((b,i)=>tops.slice(0,i).forEach(a=>{
