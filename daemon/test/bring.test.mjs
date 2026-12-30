@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { it } from 'node:test';
@@ -592,6 +593,28 @@ it('B48: thư mục chính sạch thì không cất gì, kể cả khi git đổ
   }
   const s = await pair({ 'a.txt': '1\n' }, { conf: [['core.autocrlf', 'true']] }); assert.equal(read(s.repo, 'a.txt'), '1\n'); // công cụ ghi LF rồi commit: `git status` sạch, git không viết lại file
   put(s.own, 'a.txt', '2\r\n'); assert.equal((await s.bring()).old.n, 1); assert.equal(read(s.repo, 'a.txt'), '2\r\n'); commit(s.repo); put(s.own, 'a.txt', '3\r\n'); assert.equal((await s.bring()).old, undefined);
+});
+
+it('B49 (V16): agent dựng lại `HEAD` trong kho cho có phần chưa commit của người dùng (`refs/replace`, commit-graph giả, ghi đè cây): file đó vẫn không mất', async t => {
+  t.mock.method(console, 'error', () => {});
+  const sh = (s, input, ...a) => execFileSync('git', ['-C', s.own, ...a], { input, encoding: 'utf8' }).trim();
+  const objects = (s, ...p) => path.join(s.repo, '.git/objects', ...p), over = (f, b) => { fs.rmSync(f, { force: true }); fs.writeFileSync(f, b); };
+  const ways = {
+    replace: (s, head, tree) => git(s.own, 'replace', head, git(s.own, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit-tree', tree, '-m', 'x')),
+    'commit-graph': (s, head, tree) => {
+      const was = git(s.own, 'rev-parse', 'HEAD^{tree}'); git(s.own, 'commit-graph', 'write', '--reachable');
+      const f = objects(s, 'info/commit-graph'), b = fs.readFileSync(f), at = b.indexOf(Buffer.from(was, 'hex')); assert.ok(at > 0);
+      Buffer.from(tree, 'hex').copy(b, at); crypto.createHash('sha1').update(b.subarray(0, -20)).digest().copy(b, b.length - 20); over(f, b);
+    },
+    'ghi đè cây': (s, head, tree) => { const was = git(s.own, 'rev-parse', 'HEAD^{tree}'), at = x => objects(s, x.slice(0, 2), x.slice(2)); over(at(was), fs.readFileSync(at(tree))); },
+  };
+  for (const [name, forge] of Object.entries(ways)) for (const [f, was, edit] of [['moi.txt', 'chưa theo dõi\n', () => {}], ['a.txt', lines({ 2: 'U chưa commit' }), s => put(s.own, 'a.txt', lines({ 20: 'C' }))]]) {
+    const s = await pair({ 'a.txt': lines() }); put(s.repo, f, was); edit(s);
+    const oid = sh(s, was, 'hash-object', '--stdin'), head = git(s.own, 'rev-parse', 'HEAD'), rest = git(s.own, 'ls-tree', head).split('\n').filter(l => !l.endsWith('\t' + f)); // không ghi nội dung vào kho: chỉ cây nhắc tới nó
+    forge(s, head, sh(s, [...rest, `100644 blob ${oid}\t${f}`].join('\n') + '\n', 'mktree', '--missing'));
+    const r = await s.bring(), now = has(s.repo, f) && read(s.repo, f);
+    assert.ok(now === was || f === 'a.txt' && now.includes('U chưa commit') && read(r.old.at, f) === was, `${name}, ${f}: ${JSON.stringify([r, now])}`);
+  }
 });
 
 it('B39 (N7): hai tên chỉ khác hoa thường: nói đúng chuyện đó', { skip: !blind && 'ổ đĩa phân biệt hoa thường' }, async () => {

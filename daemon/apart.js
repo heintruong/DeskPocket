@@ -98,9 +98,10 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     if (closed && !undoing) throw new No('apart-fail');
     const e = { ...Object.fromEntries(Object.entries(env).filter(([k]) => !k.toUpperCase().startsWith('GIT_'))), LC_ALL: 'C', // git trả lời bằng ngôn ngữ của máy
       GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none', // repo tải một phần không được tự tải tiếp: `remote.*.uploadpack` là một chương trình
+      GIT_NO_REPLACE_OBJECTS: '1', // `refs/replace` nằm ở chỗ lệnh của agent ghi được: thay `HEAD` bằng một commit giả là phần chưa commit của người dùng thành "đã commit". Commit-graph (tắt ở `all`) cũng vậy
       GIT_LFS_SKIP_SMUDGE: '1', GIT_CEILING_DIRECTORIES: path.dirname(dir), // không leo lên một repo ở trên `dir`: chỉ repo đã xét mới được đọc
       GIT_COMMITTER_NAME: 'DeskPocket', GIT_COMMITTER_EMAIL: 'deskpocket@localhost', ...pin }; // tên trong reflog: `user.name` là chữ do repo viết
-    const all = ['-C', dir, '-c', 'core.hooksPath=' + path.join(runDir(), 'no-hooks'), '-c', 'core.fsmonitor=false', '-c', 'safe.bareRepository=explicit', '-c', 'core.protectNTFS=true', '-c', 'core.protectHFS=true', '-c', 'worktree.useRelativePaths=false', ...LFS_OFF, ...args]; // `no-hooks` không bao giờ được tạo
+    const all = ['-C', dir, '-c', 'core.hooksPath=' + path.join(runDir(), 'no-hooks'), '-c', 'core.fsmonitor=false', '-c', 'core.commitGraph=false', '-c', 'safe.bareRepository=explicit', '-c', 'core.protectNTFS=true', '-c', 'core.protectHFS=true', '-c', 'worktree.useRelativePaths=false', ...LFS_OFF, ...args]; // `no-hooks` không bao giờ được tạo
     return new Promise((ok, no) => {
       const c = spawn(!bare ? box : WIN ? find('git', e) : 'git', [...pre, ...all], { cwd: HERE, env: e, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !WIN });
       c.stdin.on('error', () => {}).end(input); // `git` thoát trước khi đọc hết: mã thoát nói rồi
