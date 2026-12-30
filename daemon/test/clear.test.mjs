@@ -540,9 +540,19 @@ it('D48: daemon chết hay tắt giữa lúc git đang xóa: git cũ còn chạy
       const r = await s.row(x), no = await s.drop({}, x); process.kill(pid, 'SIGCONT'); for (const end = Date.now() + 60_000; lives(pid);) { assert.ok(Date.now() < end); await nap(20); }
       assert.deepEqual([r?.state, r?.no, no.code], ['rest', 'apart-busy', 'apart-busy']); assert.ok(count() < left, 'git cũ đã xóa tiếp'); fs.chmodSync(path.join(s.own, 'giu'), 0o755);
     }
+    while (WIN && (await s.row(x))?.no === 'apart-busy') await nap(200); // `git` thật còn chạy, dù cái vỏ đã chết cùng daemon
     if ((await s.row(x))) assert.equal((await s.drop({}, x)).kept, 'deskpocket/viec');
     gone(s, ['deskpocket/viec']); assert.equal(git(s.repo, 'ls-tree', '-r', '--name-only', 'deskpocket/viec').split('\n').length, Object.keys(files).length); assert.equal(git(s.repo, 'rev-list', '--count', 'main..deskpocket/viec'), '1'); assert.deepEqual(fs.readdirSync(s.root), []);
   });
+});
+
+it('D48, Windows: cái vỏ `git` đã chết cùng daemon, `git` thật còn chạy: vẫn là còn đang xóa', { skip: !WIN && 'chỉ Windows có hai tiến trình git' }, async () => {
+  const s = await torn(), t = JSON.parse(fs.readFileSync(s.moc, 'utf8')), at = Date.now();
+  const c = spawn('git', ['-c', 'alias.cho=!sleep 15; :', 'cho', 'worktree', 'remove', s.own], { stdio: 'ignore', windowsHide: true }), over = new Promise((ok) => c.once('exit', ok)); await nap(3000); c.kill(); await over; assert.ok(!lives(c.pid));
+  fs.writeFileSync(s.moc, JSON.stringify({ ...t, leaving: { ...t.leaving, act: { at, pid: c.pid } } }));
+  assert.equal((await s.row()).no, 'apart-busy'); assert.equal((await s.drop()).code, 'apart-busy');
+  while ((await s.row())?.no === 'apart-busy') { assert.ok(Date.now() - at < 90_000); await nap(500); }
+  assert.equal(JSON.parse(fs.readFileSync(s.moc, 'utf8')).leaving.act, undefined); assert.equal((await s.drop()).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']);
 });
 
 it('D49: lần đầu gỡ mất luật bỏ qua: trang vẫn nêu tên phần sẽ mất, không gì bị bỏ qua lên nhánh', async (t) => {

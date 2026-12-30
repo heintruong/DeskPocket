@@ -378,7 +378,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     disconnectAll() { auto = null; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */
     idle: async () => { await Promise.all([...accts.values()].map(async (a) => { await a.sessions.idle(); await a.saved.flush(); })); await tidying; },
-    /** Bản riêng đang tạo dở thì dừng và gỡ; `idle` chờ nó. Đang xóa một bản riêng thì `idle` cũng chờ, còn `shutdown` chỉ chờ 4 giây: quá thì `git worktree remove` chạy tiếp một mình (Windows: dừng cùng daemon), lần mở sau thấy nó ở sổ và làm nốt. Không giết: dừng giữa chừng chỉ để lại một bản xóa dở. */
+    /** Bản riêng đang tạo dở thì dừng và gỡ; `idle` chờ nó. Đang xóa một bản riêng thì `idle` cũng chờ, còn `shutdown` chỉ chờ 4 giây: quá thì `git worktree remove` chạy tiếp một mình, lần mở sau thấy nó ở sổ và làm nốt. Không giết: dừng giữa chừng chỉ để lại một bản xóa dở. */
     stopCopies() { apart.stop(); },
     stopLogins() { for (const a of accts.values()) stopLogin(a); },
   };
