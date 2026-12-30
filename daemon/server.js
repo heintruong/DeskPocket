@@ -17,6 +17,7 @@ import { createPages } from './pages.js';
 import { createNews } from './notify.js';
 import { sweep } from './rundir.js';
 import { byteRange } from './made.js';
+import { WATCH } from './watch.js';
 
 const args = process.argv.slice(2);
 /** @param {string} msg */
@@ -29,6 +30,13 @@ const PORT = Number(flag('--port') ?? 5180);
 if (!isPort(PORT)) quit('--port phải là số nguyên từ 1 đến 65535.');
 const REMOTE_PORT = Number(flag('--remote-port') ?? (PORT < 65535 ? PORT + 1 : PORT - 1)); // cổng từ xa, chỉ mở khi Kết nối bật
 if (!isPort(REMOTE_PORT) || REMOTE_PORT === PORT) quit('--remote-port phải là số nguyên từ 1 đến 65535 và khác --port.');
+/** Ngưỡng canh lượt (daemon/watch.js), phút → ms; không có cờ thì theo mặc định. @param {string} name @param {number} def */
+const minutes = (name, def) => {
+  const v = flag(name), n = Number(v);
+  if (v !== undefined && !(/^\d+(\.\d+)?$/.test(v) && n <= 1440)) quit(`${name} phải là số phút từ 0 đến 1440; 0 là tắt.`);
+  return v === undefined ? def : n * 60_000;
+};
+const watch = { step: minutes('--watch-step', WATCH.step), check: minutes('--watch-check', WATCH.check) };
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm' };
 const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024, MAX_CONNS = 64; // `MAX_CONNS`: kết nối cùng lúc ở một cửa từ xa, dư cho 5 thiết bị mỗi cái 6 kết nối; người lạ gõ cửa liên tục cũng không ăn hết tài nguyên của daemon
@@ -72,7 +80,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const accounts = createAccounts({
   home: os.homedir(), // các instance Claude Code nằm ở đây (~/.claude, ~/.claude-<tên>); danh sách tab ở ~/.deskpocket
   claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'claude.exe' : 'claude'), // đi kèm SDK
-  query, emit: (/** @type {any} */ m) => { pages.emit(m); news.hear(m); }, spawn,
+  query, emit: (/** @type {any} */ m) => { pages.emit(m); news.hear(m); }, spawn, watch,
 });
 accounts.refresh();
 accounts.keep(); // phiên của card không bị Claude Code ở terminal dọn sau 30 ngày; mỗi giờ một lần, vì daemon có thể chạy nhiều ngày

@@ -85,6 +85,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 - **Bàn trên điện thoại:** ở điện thoại, bàn thành một danh sách; giao việc, trả lời xin quyền và mở trọn từng card. Mặc định tắt, xem [bên dưới](#dùng-trên-điện-thoại).
 - **Xem test trên trình duyệt:** Claude test trong Chrome hoặc Edge của bạn thì tab đó chiếu trực tiếp lên một card; phóng to để bấm và gõ. Mặc định tắt, cần cài [tiện ích](docs/CAI-DAT.md) trong `extension/`.
 - **Đóng trang, việc vẫn chạy:** việc đang làm chạy tiếp cả khi không còn trang nào mở, và máy báo bạn khi có việc cần duyệt, lỗi hoặc xong (bật trong Cài đặt).
+- **Việc treo thì tự gỡ:** một bước đứng im 15 phút sẽ bị ngắt để Claude tìm cách khác; việc chạy dài thì cứ 30 phút Claude được nhắc tự kiểm xem có đang đúng hướng không.
 - **Còn có:** `/compact`, `/clear` và `/rewind` ngay trong card, đính kèm file (ảnh, PDF, chữ; loại khác khi card có thư mục), plan mode, thông báo hệ thống, theme sáng và tối, radio nhạc jazz.
 
 ## Dùng trên điện thoại
@@ -118,7 +119,7 @@ flowchart TB
 
 ```bash
 node scripts/setup.mjs              # một lần, và sau mỗi lần lấy bản mới: kiểm Node, cài thư viện
-node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --remote-port N, --remote-https <địa chỉ>, --pair
+node daemon/server.js               # daemon + giao diện, tùy chọn --port N, --remote-port N, --remote-https <địa chỉ>, --pair, --watch-step <phút>, --watch-check <phút>
 python3 scripts/serve.py            # chỉ giao diện với dữ liệu giả, mở ?mock
 ```
 
@@ -200,6 +201,7 @@ daemon/terminal-read.js tiến trình con đọc phiên bằng hàm của SDK, t
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/pages.js         các trang đang mở bàn, tin nào tới trang nào
 daemon/notify.js        thông báo của hệ điều hành khi không còn trang nào mở
+daemon/watch.js         canh lượt treo và lượt chạy quá dài: đồng hồ và lời nhắc Claude
 daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session

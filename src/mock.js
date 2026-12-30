@@ -79,7 +79,7 @@ const ACTIONS = {
 };
 const COMMIT = { ask: 'Commit thay đổi này?', actions: [{ label: 'Commit' }, { label: 'Mở PR', prompt: 'mở PR' }] };
 
-const pick = (text, cfg) => COMPACT.test(text) ? 'compact' :
+const pick = (text, cfg) => COMPACT.test(text) ? 'compact' : /bị treo|treo mãi|chạy lâu/i.test(text) ? 'hung' :
   /dịch vụ khác/i.test(text) ? 'outside' : /trình duyệt/i.test(text) ? 'browser' : /deploy|ship|lên sóng|staging/i.test(text) ? 'deploy' : /\bpr\b|pull request/i.test(text) ? 'pr' : /commit/i.test(text) ? 'commit'
   : /DEV-\d+/i.test(text) ? 'task'
   : /\bmcp\b/i.test(text) ? 'mcp'
@@ -305,6 +305,7 @@ export const backend = {
     { label: 'Lệnh ra ngoài', text: 'chạy lệnh cần dịch vụ khác trên máy' },
     { label: 'Test trên trình duyệt', text: 'test trang đăng nhập trên trình duyệt' },
     { label: 'Bản riêng', text: 'bản riêng: sửa lỗi đăng nhập trong lúc việc khác đang chạy' },
+    { label: 'Lệnh bị treo', text: 'chạy test, giữa chừng có lệnh bị treo' },
     { label: 'Dừng lúc tắt', text: 'mở lại app khi hai việc còn đang làm dở' },
     { label: 'Bàn có khung', text: 'bàn có khung: hướng dẫn gom việc và tìm card' },
   ],
@@ -402,6 +403,7 @@ async function finish(c, desk, go, body, patch = {}, bubble = 'xong ✨') {
   desk.mood(c, 'done', bubble); desk.celebrate(c);
   sleep(2200).then(() => { if (desk.alive(c) && !running.has(c)) desk.mood(c, 'idle'); });
 }
+const STALLED = 'Việc này treo nhiều lần liên tiếp nên DeskPocket đã dừng. Hỏi tiếp để đổi cách làm, hoặc bấm Thử lại để chạy lại câu này.'; // as `stalled` in src/bridge.js
 const failed = (c, desk, error) => { running.delete(c); desk.unsent(c); queues.set(c, []); desk.update(c, { status: 'error', busy: null, error }); desk.mood(c, null); };
 const read = async (c, desk, go, ...lines) => { for (const l of lines) { await go.step(700); desk.log(c, l); } };
 
@@ -413,6 +415,19 @@ async function compact(c, desk, go, { text }) {
   desk.compact(c, { state, auto: false });
   if (go.more()) return desk.update(c, { body: '', busy: 'đang nghĩ…', ...left });
   running.delete(c); desk.update(c, { status: 'done', busy: null, body: '', ...left }); desk.mood(c, null);
+}
+
+// A step that hangs: "lệnh bị treo" is cut and goes on another way, "treo mãi" ends stalled. "việc chạy lâu": told to check itself
+async function hung(c, desk, go, { text }) {
+  desk.mood(c, 'type');
+  if (/chạy lâu/i.test(text)) { await read(c, desk, go, '› Bash npm test', '› Edit src/export.js'); desk.watch(c, { code: 'watch-check', min: 30 }); return finish(c, desk, go, 'Đang đúng hướng: đã sửa xong phần xuất CSV, bộ test qua hết.'); }
+  for (const tool of /treo mãi/i.test(text) ? ['Bash', 'mcp__jira__search'] : ['Bash']) {
+    await read(c, desk, go, tool === 'Bash' ? '› Bash npm test -- --watch' : '› ' + tool);
+    await go.step(700); desk.watch(c, { code: 'watch-cut', tool, min: 15 });
+  }
+  if (/treo mãi/i.test(text)) { await go.step(700); return failed(c, desk, STALLED); }
+  await read(c, desk, go, '› Bash npm test -- --run');
+  await finish(c, desk, go, 'Lệnh test treo vì đang ở chế độ watch, chờ phím bấm. Mình chạy lại với `--run`: 42 ca, qua hết.');
 }
 
 async function chat(c, desk, go, { text }) {
@@ -707,4 +722,4 @@ async function action(c, desk, go, it, kind) {
     kind === 'deploy' ? 'lên sóng! 🚀' : 'xong ✨');
 }
 
-const SCENES = { chat, compact, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };
+const SCENES = { chat, compact, hung, doc, mockup, media, plan, files, tidy, devlog, task, mcp, browser, outside };

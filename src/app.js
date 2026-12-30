@@ -283,6 +283,7 @@ const desk={
  shot(c,s){if(!alive(c))return;record(c,{...s,t:'shot'});render(c)}, // a picture a tool gave back, in the turn that is running (docs/UI-SPEC.md §5)
  list(c,l){if(alive(c)){record(c,{...l,t:'list'});render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
  compact(c,x){if(alive(c)){record(c,{...x,t:'compact'});render(c)}}, // the context was squeezed, or not (docs/UI-SPEC.md §5)
+ watch(c,x){if(alive(c)){record(c,{...x,t:'watch'});render(c)}}, // DeskPocket stepped in: cut a step that hung, or told Claude to check itself (docs/UI-SPEC.md §5)
  stream(c,text){if(alive(c)&&last(c)){live.text(c);record(c,{t:'stream',text});soon(c)}},
  log(c,line){if(alive(c)&&last(c)){live.tool(c,line);record(c,{t:'log',line});soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),

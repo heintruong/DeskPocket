@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 27; // 27: tin `notify`, và đóng hết trang thì việc chạy tiếp, `auto` giữ nguyên (trang cũ không gửi `notify` nên daemon không báo được gì khi vắng, và còn nói điều ngược lại ở Cài đặt); 26: mã `deny-unread-local`, `deny-unread-user` (trang cũ không biết hai mã này nên card im lặng khi luật cấm không đọc được); 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
+export const VERSION = 28; // 28: tin `watch` và mã `stalled` (trang cũ không biết tin này nên card tự ngắt, tự nhắc mà không nói gì); 27: tin `notify`, và đóng hết trang thì việc chạy tiếp, `auto` giữ nguyên (trang cũ không gửi `notify` nên daemon không báo được gì khi vắng, và còn nói điều ngược lại ở Cài đặt); 26: mã `deny-unread-local`, `deny-unread-user` (trang cũ không biết hai mã này nên card im lặng khi luật cấm không đọc được); 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
 // Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
@@ -78,6 +78,9 @@ export const FROM_DAEMON = {
   // và `at` (lúc sửa, ms); lấy ở `GET /made/<id card>/<path>`, mỗi đoạn của `path` qua encodeURIComponent. Cùng `id` là file đó vừa đổi
   attach: ['card', 'id', 'kind', 'title', 'content', 'path'], list: ['card', 'id', 'title', 'items'],
   compact: ['card', 'state', 'auto'], // ngữ cảnh của lượt đang chạy vừa được nén. `state`: 'done' · 'none' (chưa có gì để nén) · 'failed' (hội thoại còn nguyên); `auto`: Claude Code tự nén, không phải người dùng gõ `/compact`. Đang nén thì `busy` là mã 'compacting'
+  // daemon vừa can thiệp vào lượt đang chạy (daemon/watch.js). `code`: 'watch-cut' (một bước đứng im `min` phút nên đã ngắt, Claude làm tiếp; `tool`: công cụ đó, null khi không công cụ nào đang chạy)
+  // · 'watch-check' (chạy liên tục `min` phút nên đã nhắc Claude tự kiểm, không ngắt)
+  watch: ['card', 'code', 'min'],
   update: ['card', 'patch'], log: ['card', 'line'], stream: ['card', 'text'],
   ask: ['acct', 'ask', 'card', 'kind', 'data'], // `again`: đang mở từ trước lúc trang này vào, lịch sử của card đã có nó
   usage: ['card', 'context'],
@@ -127,7 +130,9 @@ export const BRING_CODES = ['apart-clash', 'apart-ignored', 'apart-other', 'apar
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
 // `deny-big`: dự án và người dùng khai quá nhiều luật cấm để đưa vào Claude Code nên lượt không chạy (nằm ở `error` như `session-gone`). `deny-big-apart`: ở thư mục gốc thì vừa, ở bản riêng thì không, vì mỗi luật phải chặn ở cả hai chỗ.
 // `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
-export const CARD_CODES = ['folder-gone', 'apart-gone', 'apart-running', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
+// `stalled`: treo lần nữa sau khi daemon đã cứu đủ số lần, nên đã dừng (nằm ở `error` như `session-gone`).
+export const WATCH_CODES = ['watch-cut', 'watch-check'];
+export const CARD_CODES = ['folder-gone', 'apart-gone', 'apart-running', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart', 'stalled'];
 // Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
 export const COMPACT = /^\/compact(\s|$)/;
 

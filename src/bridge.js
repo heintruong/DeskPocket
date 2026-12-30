@@ -50,6 +50,7 @@ const CODES = {
   'remote-save': 'Đã đổi, nhưng không ghi được cài đặt nên lần khởi động sau sẽ về như cũ.',
   'deny-big': 'Luật cấm của dự án và của riêng bạn cộng lại quá nhiều (tối đa 200 luật, 8.000 ký tự) nên Claude chưa chạy. Gộp bớt permissions.deny trong settings.json, settings.local.json của dự án hoặc settings.json của bạn rồi thử lại.',
   'deny-big-apart': 'Luật cấm của dự án và của riêng bạn cộng lại nhiều hơn mức một bản riêng chứa được, vì mỗi luật phải chặn ở cả bản riêng lẫn thư mục chính, nên Claude chưa chạy. Gộp bớt permissions.deny trong các file settings, hoặc hỏi lại mà không bật bản riêng.',
+  'stalled': 'Việc này treo nhiều lần liên tiếp nên DeskPocket đã dừng. Hỏi tiếp để đổi cách làm, hoặc bấm Thử lại để chạy lại câu này.',
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
@@ -360,6 +361,7 @@ const ON = {
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
   shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
   compact(m) { const c = byId.get(m.card); if (c) desk.compact(c, { state: m.state, auto: m.auto }); },
+  watch(m) { const c = byId.get(m.card); if (c) desk.watch(c, { code: m.code, tool: m.tool, min: m.min }); },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },

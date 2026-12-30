@@ -13,7 +13,7 @@
 // Table of cases: docs/plans/2026-12-24-lat-3-luu-tru.md. Checked by scripts/record-test.mjs.
 import { last, begin, settle, finish, putList, unqueue, rejoin } from './turns.js';
 import { KINDS, FILES } from './artifact.js';
-import { MAX_THUMB, SHOT_CODES } from './wire.js';
+import { MAX_THUMB, SHOT_CODES, WATCH_CODES } from './wire.js';
 
 /* ===== messages: `t` and its fields are those of src/wire.js (FROM_DAEMON), plus `decide {note, turn}`: your answer to an `ask`, in words,
    and the turn (the object, null for none) that was the last one when it was asked ===== */
@@ -69,6 +69,7 @@ const APPLY = {
     c.status = 'working';
   },
   compact: (c, { state, auto }) => note(last(c), { k: 'compact', state, auto }), // the context was squeezed (or not): src/wire.js
+  watch: (c, { code, tool, min }) => note(last(c), { k: 'watch', code, ...(tool && { tool }), min }), // the daemon stepped in: src/wire.js
 };
 const note = (t, e) => t?.events.push({ ...e, at: t.logs.length });
 export const apply = (c, m) => APPLY[m.t]?.(c, m);
@@ -81,7 +82,7 @@ const ATT = shape({ name: str, kind: str }), DIFF = shape({ k: one('+', '-', ' '
 // What a card shows goes through these, field by field: a file on the disk is not to be trusted, and one odd value would break the drawing of the card
 const PART = shape({ text: str, more: num }), ASKED = { plan: shape({ plan: str }), choice: shape({ question: str, options: arr(shape({ label: str }, { hint: str })) }),
   perm: shape({ command: str }, { tool: str, outside: bool, mcp: shape({ server: str, tool: str, args: arr(shape({ k: str, v: PART })) }), change: shape({ new: PART }, { old: PART, over: bool, all: bool, mode: str, cell: str, outside: str }) }) };
-const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'compact' ? one('done', 'none', 'failed')(v.state) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
+const EVENT = v => shape({ at: num })(v) && (v.k === 'decide' ? str(v.t) : v.k === 'compact' ? one('done', 'none', 'failed')(v.state) : v.k === 'watch' ? shape({ code: one(...WATCH_CODES), min: num }, { tool: str })(v) : v.k === 'ask' && Object.hasOwn(ASKED, v.kind) && ASKED[v.kind](v));
 const CHANGE = shape({ path: str, status: one('modified', 'added', 'deleted', 'renamed') }, { lines: arr(DIFF), from: str, add: num, del: num, via: str, hidden: str, kind: one(...FILES, 'other'), size: num, at: num });
 const LIST = shape({ id: str, items: arr(shape({ title: str }, { detail: str, ref: str, card: str })) }, { title: str });
 // The small copy of a picture. It goes into an <img> as it is

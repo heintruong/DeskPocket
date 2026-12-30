@@ -9,7 +9,7 @@ assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', te
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 27);
+assert.equal(VERSION, 28);
 { // `notify`: đúng ba loại, đúng kiểu; lời từ 1 đến 40 ký tự
   const kinds = { need: true, error: true, done: false }, say = { need: 'a', error: 'b', done: 'x'.repeat(40) }, m = { t: 'notify', req: 1, on: true, kinds, say }, odd = s => JSON.parse(s);
   assert.equal(check(FROM_UI, m), null); assert.equal(check(FROM_UI, { ...m, on: false }), null);
@@ -65,6 +65,8 @@ for (const m of [{ t: 'root', acct: 'claude', id: 'd1', data: {}, cfg: {} }, { t
 assert.equal(check(FROM_DAEMON, { t: 'unsent', card: 'a' }), null);
 assert.equal(check(FROM_DAEMON, { t: 'compact', card: 'a', state: 'done', auto: false }), null);
 assert.match(check(FROM_DAEMON, { t: 'compact', card: 'a', auto: false }), /state/);
+assert.equal(check(FROM_DAEMON, { t: 'watch', card: 'a', code: 'watch-cut', tool: null, min: 15 }), null);
+assert.match(check(FROM_DAEMON, { t: 'watch', card: 'a', min: 15 }), /code/);
 for (const [t, want] of [['/compact', true], ['/compact giữ mã', true], ['/compact\ngiữ mã', true], ['/compacted là gì', false], ['nói về /compact', false], [' /compact', false]]) assert.equal(COMPACT.test(t), want, t);
 assert.match(check(FROM_DAEMON, { t: 'list', card: 'a', id: 'l', title: 'x' }), /items/);
 assert.match(check(FROM_DAEMON, { t: 'mark', card: 'a', text: 'x' }), /lạ/); // bỏ từ bản 8
