@@ -30,12 +30,12 @@ const pad = n => String(n).padStart(2, '0');
 
 /** @typedef {Map<string, {t: string, done: boolean, now?: true}>} Tasks danh sách việc của Claude: task id -> mục; `now`: đang làm */
 
-/** @param {{card: string, emit: (msg: any) => void, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, said?: string[], shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
+/** @param {{card: string, emit: (msg: any) => void, cwd?: string|null, tasks?: Tasks, hide?: (s: string) => string, said?: string[], from?: {sid: string|null, lastUuid: string|null}|null, shoot?: ReturnType<typeof import('./shots.js').createShots>['put']}} o
  * `cwd`: thư mục làm việc, để dòng log hiện đường dẫn tương đối ·
- * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) · `said`: chữ Claude đã nói ở chính lượt này, trong tiến trình trước (daemon/watch.js) · `shoot`: cất một ảnh mà công cụ trả về */
-export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hide = (s) => s, said = [], shoot = () => ({ code: 'shot-bad' }) }) {
-  /** @type {string|null} */ let sessionId = null;
-  /** @type {string|null} */ let lastUuid = null;
+ * `tasks`: danh sách việc của lượt mà lần chạy này nối tiếp; translator giữ bản sao riêng · `hide`: che bí mật trong câu báo lỗi, chạy **trước** khi cắt ngắn (cắt trước thì lọt nửa đầu của bí mật) · `said`: chữ Claude đã nói ở chính lượt này, trong tiến trình trước (daemon/watch.js) · `from`: chính lượt đó, khi lần chạy này làm tiếp nó: điểm nối giữ nguyên tới khi Claude nói tiếp · `shoot`: cất một ảnh mà công cụ trả về */
+export function createTranslator({ card, emit, cwd = null, tasks = new Map(), hide = (s) => s, said = [], from = null, shoot = () => ({ code: 'shot-bad' }) }) {
+  /** @type {string|null} */ let sessionId = from?.sid ?? null;
+  /** @type {string|null} */ let lastUuid = from?.lastUuid ?? null;
   /** @type {any} */ let limits = null;
   let refused = false; // tin từ chối đã tới trong chính lượt này: của lượt trước thì không giải thích được lỗi của lượt này
   /** @type {string|undefined} */ let assistantError;

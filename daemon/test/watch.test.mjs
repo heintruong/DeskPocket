@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createAccounts } from '../accounts.js';
 import { createPages } from '../pages.js';
@@ -134,6 +134,17 @@ test('7, 18 · chờ khóa thư mục không tính; card có thư mục, Plan mo
   assert.deepEqual([w.notes('d1'), w.notes('d2'), w.notes('d3')], [[], [], [['watch-cut', 'Grep', 15]]]); await w.end();
 });
 
+test('18 · card ở bản riêng cũng được canh: cứu trong cùng tiến trình, hay bằng tiến trình mới ở đúng bản riêng đó', async () => {
+  for (const mute of [false, true]) {
+    const w = world(async function* (call, o, k) { if (k === 1) return yield* hangs(1)(call); yield init(); yield replay(await call.read()); yield said(randomUUID(), text('Xong rồi.')); yield ok; }, { mute });
+    const repo = path.join(w.root, 'repo'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe' }); fs.mkdirSync(repo); fs.writeFileSync(path.join(repo, 'a.txt'), 'một');
+    git('init', '-q'); git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+    await w.ask('Sửa lỗi', { cfg: { ...CFG, folder: repo, apart: true } }); await started(w); await w.pass(15.5); await w.status('done'); await w.a.idle();
+    const { cfg, data } = w.out.find(m => m.t === 'root'); assert.ok(data.apart && cfg.folder !== repo, 'ở bản riêng');
+    assert.deepEqual([w.calls.map(c => c.options.cwd), w.notes()], [Array(mute ? 2 : 1).fill(cfg.folder), [['watch-cut', 'Bash', 15]]]); assert.match(w.calls.at(-1).got.at(-1).message.content, /^\[From DeskPocket/);
+  }
+});
+
 test('8 · subagent chạy lâu mà tin của nó chảy đều: không treo, và nó không nhận câu kiểm', async () => {
   const w = world(manual); await w.ask(); await until(() => w.calls[0]?.got.length, 'nhận câu'); w.calls[0].send(said('u1', use('t1', 'Agent')));
   await w.pass(40, () => w.calls[0].send({ ...said(randomUUID(), use(randomUUID())), parent_tool_use_id: 't1' }));
@@ -195,6 +206,34 @@ test('17 · interrupt không có hồi âm: hủy tiến trình rồi nối sess
   for (let k = 1; k <= 3; k++) { await until(() => dead.calls[k - 1]?.got.length, 'tiến trình ' + k); await dead.pass(15.5); } await dead.status('error'); await dead.a.idle();
   assert.deepEqual([dead.last().error, dead.calls.map(c => c.got[0].message.content), dead.of('turn').length, dead.notes().length, dead.shown.length], ['stalled', ['làm đi', 'làm đi', 'làm đi'], 1, 2, 1]);
   assert.equal(new Set(dead.calls.map(c => c.got[0].uuid)).size, 3, 'Claude Code nhận id mới');
+});
+
+/** Tiến trình 1 nói, làm rồi treo; các tiến trình sau: `init` rồi im tới khi test gửi tin. Không tiến trình nào trả lời `interrupt()`. */
+const mutes = (...work) => world(async function* (call, o, k) { yield init(); yield replay(await call.read()); if (k === 1) { yield* work; yield said('00000000-0000-4000-8000-000000000001', text('Để mình chạy.'), use('t1')); } yield* call.feed(); }, { mute: true });
+const rescued = async (w, k) => { await w.pass(15.5); await until(() => w.calls[k - 1]?.got.length, 'tiến trình ' + k); await wait(5); };
+
+test('17 · tiến trình cứu chưa nói gì mà bấm Dừng, hay tắt daemon: điểm nối của lượt còn nguyên, câu sau nối đúng session', async () => {
+  const w = mutes(); await w.ask(); await started(w); await rescued(w, 2); await w.s.stop({ card: 'd1' }); await w.a.idle(); await w.say('tiếp đi'); await until(() => w.calls[2]?.got.length, 'câu sau');
+  assert.deepEqual([w.calls[2].options.resume, w.calls[2].got[0].message.content], [SID, 'tiếp đi']); await w.end();
+  const x = mutes(); await x.ask(); await started(x); await rescued(x, 2); await x.end(); await until(() => x.saved()?.cards[0]?.halted, 'đã lưu');
+  const t = x.saved().cards[0].turns[0]; assert.deepEqual([t.sid, t.lastUuid], [SID, '00000000-0000-4000-8000-000000000001']);
+});
+
+test('17 · tiến trình cứu cũng treo từ đầu: lần cứu sau vẫn nối session, không chạy lại câu gốc; hết lần cứu thì `stalled`, hỏi tiếp vẫn nối được', async () => {
+  const w = mutes(); await w.ask(); await started(w); await rescued(w, 2); await rescued(w, 3);
+  assert.deepEqual(w.calls.map(c => c.options.resume), [undefined, SID, SID]); for (const c of w.calls.slice(1)) assert.match(c.got[0].message.content, /^\[From DeskPocket/);
+  await w.pass(15.5); await w.status('error'); await w.a.idle(); assert.equal(w.last().error, 'stalled'); await w.say('tiếp đi'); await until(() => w.calls[3]?.got.length, 'câu sau');
+  assert.deepEqual([w.calls[3].options.resume, w.calls[3].got[0].message.content], [SID, 'tiếp đi']); await w.end();
+});
+
+test('17 · danh sách việc đi theo sang tiến trình cứu: việc xong ở đó thì lượt sau và bản lưu đều ghi là xong', async () => {
+  const made = { ...back('k1'), tool_use_result: { task: { id: '1' } } }, make = (id, name, input) => ({ type: 'tool_use', id, name, input });
+  const w = mutes(said(randomUUID(), make('k1', 'TaskCreate', { subject: 'Việc A' }), make('k2', 'TaskCreate', { subject: 'Việc B' })), made, { ...back('k2'), tool_use_result: { task: { id: '2' } } });
+  await w.ask(); await started(w); await rescued(w, 2); const todos = () => w.of('update').findLast(m => m.patch.todos)?.patch.todos.map(d => [d.t, d.done]);
+  w.calls[1].send(said(randomUUID(), make('k3', 'TaskUpdate', { taskId: '1', status: 'completed' }))); w.calls[1].send(back('k3')); w.calls[1].send(said(randomUUID(), text('Xong A.'))); w.calls[1].send(ok); w.calls[1].send(null);
+  await w.status('done'); await w.a.idle(); assert.deepEqual(todos(), [['Việc A', true], ['Việc B', false]]);
+  await w.say('tiếp đi'); await until(() => w.calls[2]?.got.length, 'câu sau'); assert.deepEqual(todos(), [['Việc A', true], ['Việc B', false]]); await w.end();
+  await until(() => w.saved()?.cards[0]?.halted, 'đã lưu'); assert.deepEqual(w.saved().cards[0].turns.map(t => JSON.stringify(t.tasks).match(/"done":(true|false)/g)), [['"done":true', '"done":false'], ['"done":true', '"done":false']]);
 });
 
 test('câu của người dùng đang chờ mà phải hủy tiến trình: câu đó chạy ở tiến trình mới, không về nháp; /compact treo thì `stalled` ngay', async () => {

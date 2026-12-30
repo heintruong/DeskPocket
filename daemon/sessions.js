@@ -1009,7 +1009,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     };
     const update = (/** @type {object} */ patch) => send({ t: 'update', card: e.id, patch });
     const busy = (/** @type {string} */ b) => update({ busy: b });
-    const tr = createTranslator({ card: e.id, emit: send, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), said: first.own?.texts, shoot: shots.put });
+    const held = first.own && !first.own.again ? /** @type {Turn} */ (e.turns.at(-1)) : null; // tiến trình cứu: làm tiếp đúng lượt này
+    const tr = createTranslator({ card: e.id, emit: send, cwd: e.folder ? e.cwd : null, tasks, hide: (s) => hide(s), said: first.own?.texts, from: held, shoot: shots.put });
     /** @type {Turn} */ let t;
     const begin = (/** @type {Item} */ x) => {
       e.turns.push(t = { id: x.id, text: x.text, sid: null, lastUuid: null, files: x.atts.length, atts: names(x.atts), saved: x.atts.filter((b) => b.box), tasks: tr.tasks() });
@@ -1018,7 +1019,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (!e.title && !COMPACT.test(x.text)) update({ title: e.title = short(x.text) }); // nhánh mở bằng `/compact`: câu thật đầu tiên đặt tên
       if (tr.todos().some((d) => !d.done)) update({ todos: tr.todos() }); // còn việc dở thì lượt mới mang theo; xong hết thì chờ Claude đụng tới
     };
-    if (first.own && !first.own.again) t = /** @type {Turn} */ (e.turns.at(-1)); else begin(first);
+    if (held) { t = held; t.tasks = tr.tasks(); } else begin(first);
     /**
      * Bước này đứng im quá hạn. Ngắt nó như nút Dừng, rồi Claude làm tiếp trong cùng lượt và cùng session; câu của người dùng đang chờ thì câu đó đi tiếp, không cần câu cứu.
      * Hết lần cứu, hay là lượt `/compact` (không có việc dở nào để làm tiếp), thì dừng và giữ.
