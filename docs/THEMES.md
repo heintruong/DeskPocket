@@ -171,7 +171,7 @@ Danh sách trạng thái là **chung cho cả app** (backend đặt bằng `desk
 Giao diện tự làm cho mọi trạng thái, kể cả trạng thái mới:
 - Dải màu đầu card và chip trạng thái lấy từ token `color` (nền chip pha từ `--<color>`, chữ dùng `--<color>-t`).
 - Ô gõ bị thay bằng chữ `busy` nếu trạng thái có `busy`.
-- Đường nối vào card sáng lên, có chấm chạy, nếu trạng thái có `flow`.
+- Đường nối vào card sáng lên, có chấm chạy, nếu trạng thái có `flow`. Card đang ẩn (khung gập, bàn của tab khác, bản điện thoại) thì không có chấm, để trang được nghỉ.
 - Card được đếm vào nhóm `group` trên dải "Việc của bạn" (`you` · `run` · `done`; bỏ trống thì không đếm). Chấm màu của nhóm lấy `color` của trạng thái **đầu tiên** khai báo nhóm đó. Nhóm `done` chỉ đếm card **mới xong** (xem [UI-SPEC.md](UI-SPEC.md) mục 4).
 
 **Thêm trạng thái mới** (một dòng trong `src/life.js`):

@@ -1,5 +1,5 @@
 // Where cards stand and the lines between them: nothing overlaps, a card you dragged stays, edges follow (docs/UI-SPEC.md §3, rule 1 and §4).
-import { cards, kids, layer, phone } from './state.js';
+import { cards, kids, layer, onShow, phone } from './state.js';
 import { stateOf } from './life.js';
 import { NS } from './ui.js';
 import { names } from './find.js';
@@ -102,9 +102,10 @@ export function drawEdges(){
   const cls=['eg'];if(c.type==='doc')cls.push('doc'); // dashed: a thing to look at, not work
   if(g.dataset.fresh)cls.push('fresh');
   const on=!!stateOf(c.status).flow;if(on)cls.push('active');
-  // the running dot moves only while the edge is active: an animation runs on when nobody can see it, and the page would never rest. No `begin`: every dot keeps
-  // to the clock of the <svg>, so it is where it would have been, whenever it is put in
-  if(on!==g.classList.contains('active'))g.querySelector('.flow').innerHTML=on?`<animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion>`:'';
+  // the running dot moves only while the edge is active and on show: an animation runs on when nobody can see it (a folded frame, another desk), and the page would never
+  // rest. No `begin`: every dot keeps to the clock of the <svg>, so it is where it would have been, whenever it is put in
+  const run=on&&onShow(c);
+  if(run!==!!g.dataset.run){g.dataset.run=run?'1':'';g.querySelector('.flow').innerHTML=run?`<animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion>`:''}
   if(g.classList.contains('fading'))cls.push('fading');
   if(c.tucked)cls.push('tucked');
   g.setAttribute('class',cls.join(' '));
