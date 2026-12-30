@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plain } from '../src/find.js';
-import { NoSwap, above, changed, fold, gently, goodPath, looker, mend, merge, stow, sum, swap, whole } from './bring.js';
+import { NoSwap, above, changed, fold, gently, gist, goodPath, looker, mend, merge, stow, sum, swap, whole } from './bring.js';
 import { gitRoot, worktreeGit } from './mcp.js';
 import { find } from './mcp-run.js';
 import { PRIVATE_NAMES, WIN, oddName, readPlain, realpath } from './paths.js';
@@ -523,7 +523,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       };
       for (const { p, base: b, theirs, here } of seen) {
         const o = ourSide.get(p) ?? null, r = here && merge(b, o, theirs), as = () => r === o || !!r && !!o && r.mode === o.mode && r.oid === o.oid; // `as`: thư mục chính đã đúng như vậy
-        if (!here || r === false) { clash.push(p); continue; }
+        if (!here || r === false || here.st && !o) { clash.push(p); continue; } // vế cuối: có file ở đó mà git không chịu đưa vào index (`.gitmodules` là symlink)
         let mixed = false, safe = false; // `mixed`: hai bên có chỗ sửa giống nhau · `safe`: phần chưa commit của người dùng chắc chắn còn nguyên
         if (r && !r.oid && b && o && theirs) {
           const [mine, base, own] = await Promise.all([o, b, theirs].map((x) => blob(x.oid))), m = mine && base && own && await mix(mine, base, own);
@@ -565,32 +565,33 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       };
       // Mọi phép so ở trên là so nội dung SAU bộ lọc `clean` và luật xuống dòng của git, mà git không giữ phần nó lược đi (kết quả chạy trong notebook, kiểu xuống dòng). Dựng ngược lại
       // từ nội dung đó mà không ra đúng byte đang nằm trên đĩa thì file có phần như vậy (`raw`), dù `git status` nói là sạch. Chỉ khác kiểu xuống dòng thì giữ bản cũ là đủ; khác hơn thì vướng
-      const now = path.join(hold, 'now'), raw = new Set(), lossy = /** @type {string[]} */ ([]), sums = new Map();
-      if (olds.size) await build([...olds].map(([j, o]) => `${o.mode} ${o.oid}\t${j.p}\0`), now, repo);
+      /** Thư mục chỉ có các `.gitattributes` mà `l` cần, để dựng ở đó: bộ lọc nhận tên file (`%f`) thì không thấy file thật của người dùng mà chép phần bị lược trở lại. @param {string} name @param {string[]} l @param {Set<string>} [skip] bản sẽ đổi: git đọc từ index */
+      const attrs = (name, l, skip) => {
+        const to = path.join(hold, name); fs.mkdirSync(to);
+        for (const d of new Set(['', ...l.flatMap(above)])) {
+          const f = path.posix.join(d, '.gitattributes');
+          let text = null; try { text = skip?.has(f) ? null : readPlain(path.join(repo, f)); } catch {} // symlink thì git cũng bỏ qua
+          if (text) { fs.mkdirSync(path.join(to, d), { recursive: true }); fs.writeFileSync(path.join(to, f), text); }
+        }
+        return to;
+      };
+      const now = path.join(hold, 'now'), raw = new Set(), lossy = /** @type {string[]} */ ([]);
+      if (olds.size) await build([...olds].map(([j, o]) => `${o.mode} ${o.oid}\t${j.p}\0`), now, attrs('attr-now', [...olds.keys()].map((j) => j.p)));
       await gently((function* () {
         for (const j of olds.keys()) {
-          const f = path.join(now, j.p), at = path.join(repo, j.at), mine = yield* sum(at); sums.set(j, mine);
+          const f = path.join(now, j.p), at = path.join(repo, j.at), mine = j.was = yield* sum(at);
           if (mine === (yield* sum(f))) continue;
           if (changed(fs.lstatSync(at, { bigint: true, throwIfNoEntry: false }), j.st)) throw new No('apart-write', [j.at]); // chương trình khác vừa sửa nó sau khi git đọc
           raw.add(j);
-          const [x, y] = [at, f].map((f) => { try { return readPlain(f, MAX_MERGE)?.toString('latin1').replace(/\r|(?<=\$Id): [0-9a-f]{40,64} (?=\$)/g, ''); } catch {} }); // mã do chính git điền vào `$Id$` thì không phải của ai
-          if (x === undefined || x !== y) lossy.push(j.p);
+          const x = yield* gist(at);
+          if (!x || x !== (yield* gist(f))) lossy.push(j.p);
         }
       })());
       if (lossy.length) throw new No('apart-lossy', lossy);
-      if (put.length) {
-        // `.gitattributes` phải là bản sau khi đưa về: bản sẽ đổi thì git đọc từ index này, bản khác thì chép ra đây
-        const attr = path.join(hold, 'attr'), will = new Set(jobs.map((j) => j.p)); fs.mkdirSync(attr);
-        for (const d of new Set(['', ...jobs.flatMap((j) => j.put ? above(j.p) : [])])) {
-          const f = path.posix.join(d, '.gitattributes');
-          let text = null; try { text = will.has(f) ? null : readPlain(path.join(repo, f)); } catch {} // symlink thì git cũng bỏ qua
-          if (text) { fs.mkdirSync(path.join(attr, d), { recursive: true }); fs.writeFileSync(path.join(attr, f), text); }
-        }
-        await build(put, stage, attr);
-      }
+      if (put.length) await build(put, stage, attrs('attr', jobs.filter((j) => j.put).map((j) => j.p), new Set(jobs.map((j) => j.p)))); // `.gitattributes` phải là bản sau khi đưa về
       // Lưới cuối: bản cũ có phần chưa commit thì giữ lại, dù luật ở trên nói là không mất gì
       /** @type {import('./bring.js').Job[]} */ const spare = [];
-      await gently((function* () { for (const [j, o] of olds) if ((raw.has(j) || loose(j.p, o.oid)) && !(j.put && (yield* sum(path.join(stage, j.p))) === sums.get(j))) spare.push(j); })());
+      await gently((function* () { for (const [j, o] of olds) if ((raw.has(j) || loose(j.p, o.oid)) && !(j.put && (yield* sum(path.join(stage, j.p))) === j.was)) spare.push(j); })());
       const mine = path.basename(dir);
       if (spare.length && !await room(mine, spare.reduce((n, j) => n + Number(j.st?.size ?? 0), 0))) throw new No('apart-full', [shelf(mine)]);
       const next = await tree(), after = { repo, mark: next, risky: [...risky] };

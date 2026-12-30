@@ -7,7 +7,7 @@ import path from 'node:path';
 import { WIN, oddName, standing } from './paths.js';
 
 /** @typedef {{mode: string, oid: string}|null} Side một file như git thấy; null là không có */
-/** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ */
+/** @typedef {{p: string, at: string, st: fs.BigIntStats|null, put: boolean, keep: boolean, was?: string}} Job `p`: đường dẫn trong repo · `at`: chỗ của nó ở thư mục chính, tên đúng như trên đĩa · `st`: file đang nằm ở đó · `put`: có file mới ở `stage` · `keep`: giữ quyền của file cũ · `was`: mã băm của file cũ lúc so với git */
 /** @typedef {{root: string, own: string, bag: string, jobs: {at: string, old: boolean, sum: string|null, x?: boolean}[], dirs: [string, number][], made: string[], tag?: any, n?: number, keep?: string[], kept?: string}} Note
  * Sổ của một lần tráo, đủ để trả lại sau khi daemon chết giữa chừng. `own`: tên bản riêng · `bag`: file cũ nằm ở `old/` trong đó, đúng đường dẫn cũ · `sum`: mã băm của file mới, `x`: nó chạy được · `dirs`: thư mục có thể mất, cùng quyền · `made`: thư mục chưa có ·
  * `tag`: điều daemon ghi về bản riêng khi xong (daemon/apart.js), `n`: số file bản riêng đã đổi · `keep`: file cũ có phần chưa commit, xong thì dời sang `kept` chứ không xóa */
@@ -92,9 +92,24 @@ export function* sum(f) {
   const st = stat(f), h = crypto.createHash('sha256');
   if (st?.isSymbolicLink()) return h.update('link ' + fs.readlinkSync(f)).digest('hex');
   if (!st?.isFile()) return '';
-  const fd = fs.openSync(f, 'r'), b = Buffer.alloc(1 << 20);
-  try { for (let n; (n = fs.readSync(fd, b)); yield) h.update(b.subarray(0, n)); } finally { fs.closeSync(fd); }
+  yield* pieces(f, (b) => h.update(b));
   return h.digest('hex');
+}
+/** Đọc `f` từng MB. @param {string} f @param {(b: Buffer) => void} each @returns {Generator<void, void>} */
+function* pieces(f, each) { const fd = fs.openSync(f, 'r'), b = Buffer.alloc(1 << 20); try { for (let n; (n = fs.readSync(fd, b)); yield) each(b.subarray(0, n)); } finally { fs.closeSync(fd); } }
+const GIT_OWN = /\r|(?<=\$Id): [0-9a-f]{40,64} (?=\$)/g, TAIL = 80; // `TAIL`: dài hơn một `$Id: … $` bị cắt đôi ở cuối quãng đọc
+/** Như `sum` nhưng bỏ qua những gì chính git đổi khi dựng lại file: kiểu xuống dòng, mã nó điền vào `$Id$`, thứ tự byte của UTF-16 (có BOM). Không phải file thường thì rỗng. @param {string} f @returns {Generator<void, string>} */
+export function* gist(f) {
+  if (!stat(f)?.isFile()) return '';
+  const h = crypto.createHash('sha256');
+  let rest = '', bom = -1;
+  yield* pieces(f, (b) => {
+    if (bom < 0) bom = b.length > 1 ? b.readUInt16BE() : 0;
+    if (bom === 0xfeff) b.subarray(0, b.length & ~1).swap16();
+    const as = bom === 0xfeff || bom === 0xfffe ? 'utf16le' : 'latin1', s = (rest + b.toString(as)).replace(GIT_OWN, '');
+    rest = s.slice(-TAIL); h.update(s.slice(0, -TAIL), 'utf16le');
+  });
+  return h.update(rest, 'utf16le').digest('hex');
 }
 /** Chạy hết `g`, cứ 20 mili giây lại nhường cho việc khác của daemon. @template T @param {Generator<void, T>} g @returns {Promise<T>} */
 export async function gently(g) { for (let since = Date.now(); ;) { const r = g.next(); if (r.done) return r.value; if (Date.now() - since > 20) { await new Promise((ok) => setImmediate(ok)); since = Date.now(); } } }
@@ -193,6 +208,7 @@ export async function swap({ root, own, stage, jobs, bag, log }) {
       fs.renameSync(enter(root, j.at), held);
       const st = stat(held); // xem sau khi dời: không còn khe nào giữa lần xem và lần thay
       if (changed(st, j.st)) throw new Error('File vừa đổi');
+      if (j.was !== undefined) for (const g = sum(held); ; await breathe()) { const r = g.next(); if (!r.done) continue; if (r.value !== j.was) throw new Error('File vừa đổi'); break; } // ghi qua `mmap`, hay ghi cùng cỡ rồi đặt lại giờ sửa: inode, cỡ, giờ đều như cũ
       if (!j.put) for (const d of above(j.at).reverse()) try { fs.rmdirSync(enter(root, d)); } catch { break; } // thư mục rỗng thì git cũng xóa
       await breathe();
     }

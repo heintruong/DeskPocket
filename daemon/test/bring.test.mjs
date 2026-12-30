@@ -629,6 +629,34 @@ it('B50 (V17): thư mục daemon đang đứng bị xóa: đưa về vẫn xong,
   const x = await pair({ a: 'a', b: 'b' }); put(x.own, 'a', 'a2'); put(x.own, 'b', 'b2'); const was = shot(x.repo); cut(x, 0); await lost(() => x.apart.mend()); assert.deepEqual(shot(x.repo), was, 'khép lần dở'); clean(x);
 });
 
+it('B51 (V20): chương trình khác ghi cùng cỡ rồi đặt lại giờ sửa, sau khi daemon đã so: phần đó còn', posix, async t => {
+  t.mock.method(console, 'error', () => {});
+  const s = await pair({ 'a.txt': lines(), b: 'b' }); put(s.own, 'a.txt', lines({ 20: 'C' })); put(s.own, 'b', 'b2');
+  const f = path.join(s.repo, 'a.txt'), real = fs.renameSync; let done = false; fs.utimesSync(f, 1e9, 1e9);
+  const m = t.mock.method(fs, 'renameSync', (x, y) => { if (!done && String(y).includes('.giu-')) { done = true; const d = fs.openSync(f, 'r+'); fs.writeSync(d, 'UU'); fs.closeSync(d); fs.utimesSync(f, 1e9, 1e9); } return real(x, y); });
+  const r = await s.bring(); m.mock.restore();
+  assert.ok(done); assert.ok(has(s.repo, 'a.txt') && read(s.repo, 'a.txt').startsWith('UU'), JSON.stringify(r)); assert.deepEqual([r.code, r.files], ['apart-write', ['a.txt']]); assert.equal(read(s.repo, 'b'), 'b'); clean(s);
+});
+
+it('B52 (V20): `.gitmodules` của người dùng là symlink chưa theo dõi, bản riêng thêm một file cùng tên: vướng, không thay lặng lẽ', posix, async () => {
+  const s = await pair(); fs.symlinkSync('../cua/toi', path.join(s.repo, '.gitmodules')); put(s.own, '.gitmodules', '# agent\n'); await stays(s, 'apart-clash', ['.gitmodules']);
+});
+
+it('B53 (V20): file lớn chỉ khác kiểu xuống dòng, file UTF-16 mà git dựng lại theo thứ tự byte khác: không từ chối oan, bản cũ được cất', async () => {
+  const big = ('x'.repeat(98) + '\n').repeat(180_000), s = await pair({ 'a.txt': big }, { conf: [['core.autocrlf', 'true']] }); assert.equal(git(s.repo, 'status', '--short'), '');
+  rm(s.own, 'a.txt'); let r = await s.bring(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), big);
+  const le = t => Buffer.concat([Buffer.from([255, 254]), Buffer.from(t, 'utf16le')]), u = await pair({ 'a.txt': le(lines()), '.gitattributes': '*.txt text working-tree-encoding=UTF-16\n' }); assert.equal(git(u.repo, 'status', '--short'), '');
+  put(u.own, 'a.txt', le(lines({ 5: 'C' }))); r = await u.bring(); assert.ok(!r.code, JSON.stringify(r)); if (r.old || process.platform === 'darwin') assert.ok(fs.readFileSync(path.join(r.old.at, 'a.txt')).equals(le(lines()))); // `iconv` của hệ khác dựng lại đúng thứ tự byte thì không cần cất
+  const v = await pair({ 'a.txt': big, '.gitattributes': '*.txt filter=strip\n' }, { opts: strip() }); put(v.repo, 'a.txt', big + 'OUT\n'); rm(v.own, 'a.txt'); await stays(v, 'apart-lossy', ['a.txt']); // file lớn mà khác hơn thế thì vẫn từ chối
+});
+
+it('B54 (V20): bộ lọc mức máy đọc lại chính file của người dùng (`%f`) lúc dựng: vẫn nhận ra phần nó lược đi', posix, async () => {
+  const o = strip(); fs.appendFileSync(path.join(o.env.HOME, '.gitconfig'), '\tsmudge = "cat; grep ^OUT %f || true"\n');
+  for (const edit of [s => put(s.own, 'd/a.txt', lines({ 5: 'C' })), s => rm(s.own, 'd/a.txt')]) {
+    const s = await pair({ 'd/a.txt': lines(), 'd/.gitattributes': '*.txt filter=strip\n' }, { opts: o }); put(s.repo, 'd/a.txt', lines() + 'OUT của tôi\n'); edit(s); await stays(s, 'apart-lossy', ['d/a.txt']);
+  }
+});
+
 it('B39 (N7): hai tên chỉ khác hoa thường: nói đúng chuyện đó', { skip: !blind && 'ổ đĩa phân biệt hoa thường' }, async () => {
   for (const [x, y, files] of [['Moi.txt', 'moi.txt', ['Moi.txt', 'moi.txt']], ['Src/a', 'src/b', ['Src', 'src']]]) {
     const s = await pair(), oid = git(s.own, 'hash-object', '-w', 'a.txt'); for (const p of [x, y]) { put(s.own, p, 'a\n'); git(s.own, 'update-index', '--add', '--cacheinfo', `100644,${oid},${p}`); }
