@@ -6,10 +6,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import net from 'node:net';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { query } from '../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs';
 import { createAccounts } from '../accounts.js';
 import { keepSessions } from '../keep.js';
+import { createSaved } from '../saved.js';
 import { api } from './fixtures/fake-api.mjs';
 
 const DAY = 86400_000;
@@ -41,6 +45,28 @@ test('(1–4) đổi giờ đúng phiên của card: file cũ thành 7 ngày tr�
   assert.deepEqual([old, tool, far, result, under].map(days), [7, 7, 7, 7, 7]);
   assert.deepEqual([young, fresh, theirs, their, memory].map(days), [3, 0, 45, 45, 45]);
   assert.equal(fs.readFileSync(old, 'utf8'), 'nội dung projects/p/a.jsonl');
+});
+
+test('(16, 17) chỉ đổi file cũ hơn 8 ngày, về 7 ngày; chạy lại ngay thì không đổi gì', async () => {
+  const w = world(), near = put(w.cfg, 'projects/p/a.jsonl', 7.9), past = put(w.cfg, 'projects/p/b.jsonl', 8.1), was = fs.statSync(near).mtimeMs;
+  await w.keep(['a', 'b']);
+  assert.deepEqual([fs.statSync(near).mtimeMs, days(past)], [was, 7]);
+  const touched = [];
+  await w.keep(['a', 'b'], { touch: async p => touched.push(p) });
+  assert.deepEqual(touched, []);
+});
+
+test('(18) mã phiên lạ trong file bàn hay kho "Đã đóng" bị bỏ: không đổi giờ file nào không phải phiên', async () => {
+  const good = randomUUID(), bad = ['', 'memory', '.', '..', '../../ngoai/x', 'a/b', 'a\\b', 'x'.repeat(1e5), 'ghi-chu.txt'];
+  const card = (n, sid) => ({ id: 'd' + n, type: 'work', status: 'done', turns: [{ id: 't' + n, text: 'q', state: 'done', atts: [], logs: [], events: [], lists: [], sid, lastUuid: randomUUID() }] });
+  const docs = { 'desk-claude': { n: 99, view: { cards: {}, notes: [] }, cards: [good, ...bad].map((sid, i) => card(i + 1, sid)) },
+    'closed-claude': { items: [{ id: 'd50', at: Date.now(), place: {}, cards: [card(50, 'memory')] }] } };
+  const saved = createSaved({ store: { read: async key => ({ doc: structuredClone(docs[key]), note: null }), write: async () => {} }, key: 'desk-claude' });
+  await saved.ready;
+  assert.deepEqual([...saved.sessions()], [good]);
+  const w = world(), mine = put(w.cfg, `projects/p/${good}.jsonl`), not = [put(w.cfg, 'projects/p/memory/MEMORY.md'), put(w.cfg, 'projects/p/ghi-chu.txt'), put(w.cfg, 'projects/p/khac.jsonl')];
+  await w.keep(saved.sessions());
+  assert.deepEqual([mine, ...not].map(days), [7, 45, 45, 45]);
 });
 
 test('(6) không còn file, không có projects/, không có thư mục cấu hình: không làm gì và không ném', async () => {
@@ -103,7 +129,7 @@ test('(12) một file không đổi được giờ thì các file khác vẫn đ
 });
 
 /** Một lần chạy daemon trên thư mục nhà `home`, mỗi lượt trả lời ngay với phiên mới (nối lại thì giữ mã). */
-async function daemon(t, home) {
+async function daemon(t, home, keepOpts = { managed: path.join(home, 'khong-co') }) {
   const out = [], calls = [];
   const fake = ({ prompt, options }) => {
     if (!options.tools.length) return { accountInfo: async () => ({}), supportedModels: async () => [{ value: 'opus', displayName: 'Opus' }] };
@@ -117,7 +143,7 @@ async function daemon(t, home) {
     })();
     return Object.assign(it, { interrupt: async () => {}, getContextUsage: async () => ({ percentage: 1 }) });
   };
-  const a = createAccounts({ home, query: fake, spawn() { throw new Error('không được chạy'); }, claude: '/claude', emit: m => out.push(m), keepOpts: { managed: path.join(home, 'khong-co') } });
+  const a = createAccounts({ home, query: fake, spawn() { throw new Error('không được chạy'); }, claude: '/claude', emit: m => out.push(m), keepOpts });
   t.after(async () => { a.disconnectAll(); await a.idle(); });
   await a.play();
   const done = async (acct, n) => { const end = Date.now() + 3000; while (out.filter(m => m.acct === acct && m.patch?.status === 'done').length < n) { assert.ok(Date.now() < end, 'chờ mãi không xong lượt'); await new Promise(r => setTimeout(r, 2)); } };
@@ -154,6 +180,44 @@ test('(5, 13, 14) giữ mọi phiên bàn và kho "Đã đóng" còn trỏ tới
   age(theirs, 45);
   await next.a.keep();
   assert.equal(days(theirs), 45);
+
+  // (19) mở lại tab thì giữ ngay, không đợi tới giờ
+  assert.equal((await next.a.handle['acct-add']({ inst: 'claude-b' })).id, 'claude-b');
+  await until(() => days(theirs) === 7, 'mở lại tab thì phiên của nó được giữ');
+});
+
+const until = async (f, what, ms = 10_000) => { const end = Date.now() + ms; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 10)); } };
+
+test('(20) giữ phiên hỏng thì chỉ báo ở terminal, daemon không chết', async t => {
+  const home = tmp();
+  put(home, '.claude/projects/p/a.jsonl');
+  const first = await daemon(t, home);
+  await first.ask('claude', 'một'); await first.done('claude', 1);
+  await first.stop();
+  const said = t.mock.method(console, 'error', () => {});
+  const next = await daemon(t, home, { now: () => { throw new Error('hỏng'); } });
+  await next.a.keep(); // không ném
+  assert.match(String(said.mock.calls[0]?.arguments[0]), /claude/);
+});
+
+test('(21) server.js thật giữ phiên lúc khởi động, rồi mỗi giờ một lần', { timeout: 60_000 }, async t => {
+  const root = tmp(), home = path.join(root, 'home'), temp = path.join(root, 'tmp'), sid = randomUUID();
+  for (const d of [home, temp]) fs.mkdirSync(d);
+  fs.mkdirSync(path.join(home, '.deskpocket'), { mode: 0o700 });
+  const card = { id: 'd1', type: 'work', status: 'done', turns: [{ id: 't1', text: 'q', state: 'done', atts: [], logs: [], events: [], lists: [], sid, lastUuid: randomUUID() }] };
+  fs.writeFileSync(path.join(home, '.deskpocket', 'desk-claude.json'), JSON.stringify({ version: 1, n: 1, view: { cards: {}, notes: [] }, cards: [card] }));
+  const file = put(home, `.claude/projects/p/${sid}.jsonl`);
+  const port = await new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const hour = pathToFileURL(fileURLToPath(new URL('./fixtures/by-hand-hour.mjs', import.meta.url))).href;
+  const child = spawn(process.execPath, ['--import', hour, fileURLToPath(new URL('../server.js', import.meta.url)), '--port', String(port)],
+    { env: { ...envOf(home, temp), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  let err = ''; child.stderr.on('data', d => { err += d; });
+  t.after(async () => { if (child.exitCode === null && child.signalCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); await gone; }
+    await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); });
+  await until(() => days(file) === 7, 'giữ lúc khởi động; daemon báo: ' + err, 20_000);
+  age(file, 45);
+  child.send('hour');
+  await until(() => days(file) === 7, 'giữ ở lần hẹn mỗi giờ; daemon báo: ' + err);
 });
 
 test('(15) Claude Code thật đi kèm SDK ghi phiên đúng chỗ daemon tìm để giữ', { timeout: 60_000 }, async t => {
