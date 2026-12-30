@@ -104,11 +104,12 @@ export function drawEdges(){
   }
   const cls=['eg'];if(c.type==='doc')cls.push('doc'); // dashed: a thing to look at, not work
   if(g.dataset.fresh)cls.push('fresh');
-  const on=!!stateOf(c.status).flow;if(on)cls.push('active');
-  // the running dot moves only while the edge is active and on show: an animation runs on when nobody can see it (a folded frame, another desk), and the page would never
+  const {flow}=stateOf(c.status);if(flow)cls.push('active');
+  // the dot runs only while the card is at work and on show: an animation runs on when nobody can see it (a folded frame, another desk), and the page would never
   // rest. No `begin`: every dot keeps to the clock of the <svg>, so it is where it would have been, whenever it is put in
-  const run=on&&onShow(c);
+  const run=flow===true&&onShow(c),rest=flow==='still'?`${x2} ${y2}`:'';
   if(run!==!!g.dataset.run){g.dataset.run=run?'1':'';g.querySelector('.flow').innerHTML=run?`<animateMotion dur="1.5s" repeatCount="indefinite"><mpath href="#${id}"/></animateMotion>`:''}
+  if(rest!==(g.rest??'')){const f=g.querySelector('.flow');g.rest=rest;f.setAttribute('cx',rest?x2:0);f.setAttribute('cy',rest?y2:0)} // at rest on the port of the card; running, the path alone says where it is
   if(g.classList.contains('fading'))cls.push('fading');
   if(c.tucked)cls.push('tucked');
   const look=cls.join(' ');if(g.getAttribute('class')!==look)g.setAttribute('class',look); // as it stands on the page: others change it too (`hilite` in src/app.js)

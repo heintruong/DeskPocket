@@ -169,7 +169,7 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 
 - Mọi hiệu ứng vòng đời card đi qua `life` và **phong cách hiệu ứng** đang chọn (`pop`, `fade`, `pixel`), theo [THEMES.md](THEMES.md) mục 4. Không gắn animation thẳng vào card.
 - **Thời lượng:** phản hồi tức thì 150–200ms (hover, mở danh sách); chuyển cảnh 250–600ms; ăn mừng có thể dài hơn nhưng không chặn thao tác.
-- **Chuyển động liên tục** chỉ cho thứ đang chạy thật: chấm sáng trên đường nối của card đang làm, đĩa và cột sóng radio khi nhạc thật sự chạy (đang tải thì đứng yên), nhân vật đang làm việc. Card nằm yên thì đứng yên.
+- **Chuyển động liên tục** chỉ cho thứ đang chạy thật: chấm sáng trên đường nối của card đang làm, đĩa và cột sóng radio khi nhạc thật sự chạy (đang tải thì đứng yên), nhân vật đang làm việc. Card nằm yên thì đứng yên; card chờ bạn thì đường nối vẫn sáng, chấm nằm yên ở cổng của card.
 - **Giảm chuyển động** (`prefers-reduced-motion`) là bắt buộc. Hiệu ứng thay bằng đổi màu hoặc viền tĩnh, logo màn hình tải đứng yên, nhân vật thôi nhún nhảy (vẫn đổi tư thế). `life.js` đã có lưới an toàn; thành phần mới phải tự tôn trọng nếu có animation riêng.
 - **Âm thanh** chỉ cho khoảnh khắc vòng đời và việc cần bạn (`appear`, `done`, `wait`, `send`, `disappear`, `fuse`). Có lựa chọn tắt. Mặc định là gói `soft`, nhẹ, không làm giật mình.
 
