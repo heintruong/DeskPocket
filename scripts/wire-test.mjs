@@ -2,14 +2,15 @@
 // Checks the browser <-> daemon contract (src/wire.js): node scripts/wire-test.mjs
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, COMPACT, check, cleanPatch, uuid } from '../src/wire.js';
+import { VERSION, FROM_UI, FROM_DAEMON, CARD_FIELDS, COMPACT, SKIP_CODES, check, cleanPatch, uuid } from '../src/wire.js';
 
 assert.equal(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', text: 'hi', cfg: {}, msg: 'm', atts: [] }), null);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /atts/);
 assert.match(check(FROM_UI, { t: 'retry', req: 1, acct: 'claude', card: 'a', cfg: {} }), /atts/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, card: 'a', text: 'hi', cfg: {}, msg: 'm' }), /acct/);
 assert.match(check(FROM_UI, { t: 'prompt', req: 1, acct: 'claude', text: 'hi' }), /card/);
-assert.equal(VERSION, 25);
+assert.equal(VERSION, 26);
+for (const c of SKIP_CODES) assert.ok(readFileSync(new URL('../src/card-view.js', import.meta.url), 'utf8').includes(`\n '${c}':'`), `${c}: card phải có lời, không thì nó im lặng`);
 assert.equal(check(FROM_UI, { t: 'pick', req: 1, acct: 'claude', card: 'a', cfg: {} }), null);
 for (const k of ['acct', 'card', 'cfg']) { const m = { t: 'pick', req: 1, acct: 'claude', card: 'a', cfg: {} }; delete m[k]; assert.match(check(FROM_UI, m), new RegExp(k)); }
 assert.match(check(FROM_UI, { t: 'ask', req: 1, acct: 'claude', text: 'hi', cfg: {} }), /msg/);
