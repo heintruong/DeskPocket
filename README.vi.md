@@ -77,7 +77,7 @@ App mở ở http://localhost:5180. **Chỉ muốn xem thử?** Vào http://loca
 </table>
 
 - **Nhiều việc song song:** hỏi tiếp, rẽ nhánh từ bất kỳ câu trả lời nào, tách danh sách thành từng card, Dừng, Thử lại. Hai việc trong cùng một repo git? Bật **Bản riêng** để việc thứ hai làm ở một git worktree của nó; xong thì bấm một nút là thay đổi về thư mục của bạn, chưa commit. File nào hai bên cùng sửa đúng một chỗ thì không gì bị đụng tới và card nêu tên file đó.
-- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng", tìm lại được bằng chữ trong cuộc trao đổi, xem lại nội dung hoặc mở lại được.
+- **Không mất việc:** bàn được lưu trong `~/.deskpocket` và về lại khi mở app, card cũ hỏi tiếp được. Việc dừng lúc tắt có nút Tiếp tục tất cả. Card đóng được cất vào "Đã đóng", tìm lại được bằng chữ trong cuộc trao đổi, xem lại nội dung hoặc mở lại được. Claude Code tự xóa cuộc trò chuyện sau 30 ngày; DeskPocket giữ lại của các card còn trên bàn và trong "Đã đóng" ([giới hạn](docs/CAI-DAT.md)).
 - **Tiếp một phiên Claude Code:** đưa một phiên bạn đã mở ở terminal hay app Claude lên bàn thành card rồi hỏi tiếp ở đó. Card là bản tách ra, nên phiên gốc vẫn nguyên.
 - **Bàn gọn gàng:** gom các việc liên quan vào một khung có tên, gập khung thành một xấp nhỏ khi chưa cần, xếp theo tên. Một nút xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác. Tìm card bằng vài chữ (`/` hoặc `⌘/Ctrl + F`), không cần gõ dấu.
 - **Theo đúng dự án của bạn:** đọc `CLAUDE.md` và skill, của dự án lẫn của riêng bạn (`~/.claude`), cả skill và lệnh của các plugin bạn đã bật trong Claude Code (không gồm hook, máy chủ MCP và chương trình của plugin); tôn trọng luật cấm `permissions.deny` trong `.claude/settings.json`, `.claude/settings.local.json` của dự án và trong `~/.claude/settings.json` của riêng bạn; dùng các máy chủ MCP đã cài trong Claude Code. Máy chủ khai trong `.mcp.json` của dự án chỉ mở khi bạn đồng ý. Công cụ đã cài thì dùng được luôn; chỉ công cụ có tên nói là xóa mới hỏi, cho phép được theo công cụ hoặc theo máy chủ trong từng card.
@@ -193,6 +193,7 @@ daemon/blobs.js         kho file đính kèm: ảnh, PDF, chữ trong bộ nhớ
 daemon/rundir.js        thư mục tạm của lần chạy, dọn thư mục daemon chết để lại; chỗ làm việc cố định của card "Không thư mục"
 daemon/saved.js         bản lưu của mỗi bàn: dựng card từ tin đã phát, ghi trễ, đọc lại và phát cho trang
 daemon/closed.js        kho "Đã đóng" của mỗi bàn: cất nhánh, danh sách, luật dọn
+daemon/keep.js          giữ phiên của card khỏi bị Claude Code dọn sau 30 ngày
 daemon/terminal.js      phiên Claude Code ở terminal hay app Claude: danh sách, dựng card từ một phiên
 daemon/terminal-read.js tiến trình con đọc phiên bằng hàm của SDK, theo môi trường của tab
 daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/

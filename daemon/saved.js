@@ -320,6 +320,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     turn: (id, turn) => cards.get(id)?.c.turns.find((/** @type {any} */ t) => t.id === turn),
     /** Thư mục của các card trên bàn và trong kho, card tạo sau đứng trước (id card tăng dần, chung cho cả hai). Lấy từ file nên chưa đáng tin. @returns {string[]} */
     folders: () => [...new Set([...[...cards.values()].map(({ c }) => ({ id: c.id, folder: c.apart?.from ?? c.cfg?.folder })), ...shut.list()].sort((a, b) => num(b.id) - num(a.id)).map((x) => x.folder).filter((f) => typeof f === 'string'))],
+    /** Mã phiên mà bàn và kho "Đã đóng" còn trỏ tới, ở lượt nào hay ở `base` của nhánh: thứ daemon/keep.js giữ. @returns {Set<string>} */
+    sessions: () => new Set([...[...cards.values()].flatMap((x) => [x.c, x.e]), ...shut.cards(null)].flatMap((c) => c ? [c.base, ...c.turns] : []).map((t) => t?.sid).filter((s) => typeof s === 'string')),
     /** Số lớn nhất đã dùng làm id card. */
     top: () => n,
     /** Bản chụp để một trang dựng bàn, sau `ready`: `desk`, mỗi card một `restore` (kèm `update` cho thứ đang diễn ra mà file không giữ: `NOW`), rồi `closed`. `codeOf(id)`: mã vì sao card chỉ để xem, hoặc null.

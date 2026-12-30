@@ -79,6 +79,12 @@ Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì 
 - **"Cho phép mọi công cụ của …" gồm cả công cụ ghi và xóa**, ví dụ sửa hay xóa task. Muốn xem từng lần ghi thì đừng bấm nút đó.
 - Công cụ điều khiển trình duyệt có thể dùng trình duyệt thật, với các trang bạn đã đăng nhập. Test trên production thì đọc kỹ từng thẻ.
 - Hội thoại lưu dạng chữ thường ở hai chỗ trong thư mục người dùng của bạn: `.deskpocket`, và `.claude` như khi dùng Claude Code. Nội dung chỉ gửi tới Claude và các công cụ bạn cho phép.
+- **Card để lâu vẫn hỏi tiếp được.** Claude Code tự xóa cuộc trò chuyện cũ hơn 30 ngày. DeskPocket giữ lại cuộc trò chuyện của các card trên bàn và trong "Đã đóng" (lưu ý: "Đã đóng" vẫn tự dọn mục quá 30 ngày hay quá 50 mục khi bạn đóng card mới). Ba trường hợp nó không giữ được:
+  - Hơn khoảng ba tuần không mở DeskPocket mà vẫn dùng Claude Code ở terminal (cùng tài khoản).
+  - Bạn đóng tab của tài khoản đó.
+  - Bạn hay công ty đã đặt `cleanupPeriodDays` trong cài đặt của Claude Code: DeskPocket theo đúng thời hạn đó. Muốn giữ lâu thì đặt số lớn, ví dụ `"cleanupPeriodDays": 3650` trong `.claude/settings.json` ở thư mục người dùng.
+
+  Cuộc trò chuyện đã mất thì card vẫn còn nguyên chữ để đọc. Câu hỏi tiếp báo lỗi một lần; bấm Thử lại thì Claude bắt đầu cuộc mới, chỉ biết tối đa 20 câu bạn đã hỏi và phần đầu (2.000 ký tự) của câu trả lời gần nhất, không còn nhớ file đã đọc hay kết quả công cụ.
 - **Bản riêng** (nút trong ô soạn, cho hai việc trong cùng một repo git) nằm ở thư mục `.deskpocket-wt` trong thư mục người dùng của bạn. Nút **Đưa về** đưa thay đổi của bản riêng vào thư mục của bạn ở dạng chưa commit. File nào của bạn bị nó thay hay xóa mà còn phần chưa commit thì bản cũ được giữ lại trong `.deskpocket-wt`, card ghi rõ mấy file và ở đâu; nếu nhánh của bạn đã có commit mới từ lúc tạo bản riêng thì mọi file bị thay đều được giữ. Chỗ giữ này **không tự dọn**: đủ 200 lần hoặc 1 GB cho một bản riêng thì Đưa về dừng lại cho tới khi bạn dọn bớt. Chưa có nút xóa bản riêng: dùng `git worktree remove`.
 - **Trên Windows, bản riêng không có vùng an toàn** cho các lệnh git của nó. DeskPocket xét cấu hình git của repo trước và từ chối repo có dấu hiệu lạ, nhưng với repo bạn không tin thì đừng bật Bản riêng.
 
