@@ -67,7 +67,7 @@ Claude Code tự nạp cả ba nguồn; mỗi ca là một loạt `Read` ở "B�
 
 Bài test: `daemon/test/deny.test.mjs` (phần thuần), các ca có số ở cuối `daemon/test/plugins-real.test.mjs` (Claude Code thật, API giả). Ca 2, 3, 4, 6, 19, 20, 21 không viết sẵn đáp án: cùng một bộ file, một bên Claude Code tự nạp ba file như ở terminal, một bên card nạp qua daemon, hai bên phải chặn đúng cùng một tập file, ở sáu chỗ đứng. Claude Code đổi cách hiểu thì bài đỏ.
 
-Đã chạy 30/12, cả bộ: macOS (21 bài script, 843 ca daemon) và Windows (21 bài script, 766 ca daemon, 57 ca khác vốn bỏ qua trên Windows). Một luật xấu dài 65.536 ký tự mất nhiều nhất 14 ms trên macOS, 61 ms trên Windows. Lời mới trên card đã xem ở sáng và tối, bản `?mock`.
+Đã chạy 30/12, cả bộ: macOS (21 bài script, 845 ca daemon) và Windows (21 bài script, 768 ca daemon, 57 ca khác vốn bỏ qua trên Windows). Một luật xấu dài 65.536 ký tự mất nhiều nhất 14 ms trên macOS, 61 ms trên Windows; có một lượt Dev PC bận đo ra 102 ms ở mẫu 90.000 luật, nên bài đo hai lần và lấy lần nhanh hơn, ngưỡng 100 ms giữ nguyên. Lời mới trên card đã xem ở sáng và tối, bản `?mock`.
 
 **Bài test cũ phải sửa** vì hành vi đổi theo đề bài, đều theo hướng siết:
 
