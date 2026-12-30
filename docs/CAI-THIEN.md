@@ -61,7 +61,7 @@ Thông điệp chính của sản phẩm là "biết việc nào cần bạn, v�
 
 - **Vì sao:** người dùng Claude Code hay phải tự viết hook để được báo khi việc xong. DeskPocket đã có sẵn thông báo nhưng ít người biết để bật.
 - **Trạng thái:** xong, gộp vào `main` 30/12 ([plan](plans/2026-12-29-goi-y-bat-thong-bao.md)). Lời gợi ý hiện một lần cho mỗi trình duyệt, khi quay lại sau khi lỡ một việc; bật từ lời gợi ý thì cả ba loại cùng bật, công tắc trong Cài đặt giữ như cũ. Đã qua review độc lập và sửa sáu điểm. Thử trên Chrome thật (30/12) lộ một lỗi và đã sửa, gộp vào `main`: Chrome cho phép muộn (ở thanh địa chỉ hoặc sau khi tải lại trang) thì công tắc trong app vẫn tắt và không có thông báo; giờ app nhớ ý muốn bật ngay lúc bấm. Còn chờ chủ dự án bấm thử: bấm vào thông báo để về card, và ca Chặn. Chưa chạy trên Windows.
-- **Liên quan:** ý "dùng bàn từ điện thoại" (chủ dự án nêu 29/12) cũng nhằm việc biết card nào cần mình khi rời máy. Ý đó đã làm: [plan](plans/2026-12-29-dien-thoai.md).
+- **Liên quan:** ý "dùng bàn từ điện thoại" (chủ dự án nêu 29/12) cũng nhằm việc biết card nào cần mình khi rời máy. Plan nháp của ý đó nằm ở nhánh `dien-thoai` (`docs/plans/2026-12-29-dien-thoai.md`), chưa có trên `main` nên chưa có link.
 
 ### N3. Đo độ mượt khi bàn có 50–100 card
 
