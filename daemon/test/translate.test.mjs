@@ -125,6 +125,13 @@ test('gần hết, hay bị từ chối giữa chừng mà vẫn trả lời xon
   }
 });
 
+test('lượt trước bị từ chối mà vẫn xong: lỗi của lượt sau là lỗi khác thì không đổ cho giới hạn; bị từ chối ở chính lượt sau thì có', () => {
+  const no = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected' } }, ok = { type: 'result', subtype: 'success', is_error: false, result: 'ok' }, bad = { type: 'result', subtype: 'success', is_error: true, result: 'API Error: 500' }, max = { type: 'result', subtype: 'error_max_turns', is_error: true, errors: ['Reached maximum number of turns'] };
+  const second = (...msgs) => { const { out, tr } = run([no, ok]); assert.equal(last(out).patch.status, 'done'); tr.next(); for (const m of msgs) tr.feed(m); return last(out).patch.error; };
+  assert.deepEqual([second(bad), second(max)], ['API Error: 500', 'Reached maximum number of turns']); assert.equal(second(no, bad), 'Chạm giới hạn dùng Claude. Thử lại sau.');
+  assert.equal(second({ type: 'assistant', error: 'rate_limit', message: { content: [] }, parent_tool_use_id: null, uuid: 'a' }, bad), 'Chạm giới hạn dùng Claude. Thử lại sau.', 'Claude Code không báo lại giới hạn khi nó không đổi');
+});
+
 test('lastUuid: chỉ chữ hoặc tool mới là đã trả lời; kết quả tool sau đó thì tính', () => {
   const a = (uuid, block, error) => ({ type: 'assistant', uuid, error, parent_tool_use_id: null, message: { content: [block] } });
   const at = (...msgs) => run(msgs).tr.lastUuid();
