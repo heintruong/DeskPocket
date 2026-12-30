@@ -1,9 +1,7 @@
 import '../../scripts/fake-home.mjs';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { it } from 'node:test';
 import zlib from 'node:zlib';
@@ -457,12 +455,17 @@ it('D42: bản riêng còn nằm ở `.xoa-…`: vẫn trong danh sách, xem l�
 });
 
 /** Bản riêng 42 file mà lần xóa đầu hỏng thật giữa chừng: `git worktree remove` gỡ vài file rồi gặp một thư mục không cho xóa. `before`: việc ở bản riêng trước đó · `inside`: bọc quanh lần xóa đó. */
-const jam = (d, on) => WIN ? execFileSync('icacls', [d, ...(on ? ['/deny', os.userInfo().username + ':(OI)(CI)(DE,DC)'] : ['/remove:d', os.userInfo().username])], { stdio: 'ignore' }) : fs.chmodSync(d, on ? 0o555 : 0o755); // không cho xóa gì bên trong
+/** Chạy `f` khi `d` không xóa được: Unix thì thu quyền ghi, Windows thì có tiến trình (chính nó) vào đứng ở đó ngay sau lần thử đổi tên. */
+async function jam(d, own, f) {
+  if (!WIN) { fs.chmodSync(d, 0o555); try { return await f(); } finally { fs.chmodSync(d, 0o755); } }
+  const real = fs.renameSync, was = process.cwd(); fs.renameSync = (a, b) => { real(a, b); if (b === own) process.chdir(d); };
+  try { return await f(); } finally { process.chdir(was); fs.renameSync = real; }
+}
 async function torn(before = () => {}, inside = (f) => f()) {
   for (let k = 0; k < 8; k++) { // thư mục bị khóa có khi đứng đầu: chưa file nào mất
-    const files = { 'a.txt': 'a\n', 'khoa/x.txt': 'x\n' }; for (let i = 0; i < 40; i++) files[`f${i}.txt`] = i + '\n';
+    const files = { 'a.txt': 'a\n', 'f2k/x.txt': 'x\n' }; for (let i = 0; i < 40; i++) files[`f${i}.txt`] = i + '\n';
     const s = await pair(files); put(s.own, 'a.txt', 'v1\n'); before(s); put(s.own, 'a.txt', 'v2\n'); put(s.own, 'moi.txt', 'mới\n');
-    jam(path.join(s.own, 'khoa'), true); let r; try { r = await inside(() => s.drop()); } finally { jam(path.join(s.own, 'khoa'), false); }
+    const { seen } = await s.row(), r = await jam(path.join(s.own, 'f2k'), s.own, () => inside(() => s.drop({ seen })));
     const tip = JSON.parse(fs.readFileSync(s.moc, 'utf8')).leaving?.commit, all = [...Object.keys(files), 'moi.txt'], left = all.filter((f) => has(path.join(s.own, f)));
     if (tip && left.length < all.length) return { ...s, r, tip, all: all.sort(), left, tree: (at) => git(s.repo, 'ls-tree', '-r', '--name-only', at).split('\n').sort() };
   }
@@ -473,8 +476,8 @@ it('D43: lần xóa đầu hỏng thật một phần, bấm lại: đỉnh nhá
   const off = (s) => { git(s.own, 'checkout', '-q', '--detach'); git(s.own, 'add', 'a.txt'); };
   for (const [name, before] of [['không git add', undefined], ['có git add', (s) => git(s.own, 'add', 'a.txt')], ['HEAD rời', off]]) await t.test(name, async () => { const s = await torn(before); assert.equal(s.r.code, 'apart-rest'); assert.equal((await s.row()).state, 'rest'); const r = await again(s); git(s.repo, 'merge', '-q', r.kept); assert.deepEqual(git(s.repo, 'ls-files').split('\n').sort(), s.all, 'gộp vào thư mục chính'); });
   await t.test('daemon chết giữa lúc xóa', async () => {
-    const real = fs.renameSync; let n = 0; // chết trước khi kịp chốt sổ
-    const s = await torn((s) => { n = 0; git(s.own, 'add', 'a.txt'); }, async (f) => { fs.renameSync = (a, b) => { if (path.basename(b).startsWith('.do-') && ++n > 1) throw new Error('chết'); return real(a, b); }; try { return await f(); } finally { fs.renameSync = real; } });
+    let n = 0; // chết trước khi kịp chốt sổ
+    const s = await torn((s) => { n = 0; git(s.own, 'add', 'a.txt'); }, async (f) => { const real = fs.renameSync; fs.renameSync = (a, b) => { if (path.basename(b).startsWith('.do-') && ++n > 1) throw new Error('chết'); return real(a, b); }; try { return await f(); } finally { fs.renameSync = real; } });
     assert.match(fs.readFileSync(path.join(s.root, '.do-' + s.name), 'utf8'), /^dang\0/); const x = s.again(); await x.resume(); assert.match(fs.readFileSync(path.join(s.root, '.do-' + s.name), 'utf8'), /^xong\0/); await again(s, x);
   });
   await t.test('mất sổ', async () => { const s = await torn(); rm(path.join(s.root, '.do-' + s.name)); await again(s); });
@@ -482,7 +485,7 @@ it('D43: lần xóa đầu hỏng thật một phần, bấm lại: đỉnh nhá
 
 it('D44: giữa hai lần xóa có người xóa, sửa, git add thật: ghi nhận đúng, file do lần xóa đầu gỡ vẫn còn', async (t) => {
   for (const [name, before] of [['ở nhánh của nó', (s) => git(s.own, 'add', 'a.txt')], ['HEAD rời', (s) => git(s.own, 'checkout', '-q', '--detach')]]) await t.test(name, async () => {
-    const s = await torn(before), [bo, sua] = s.left.filter((f) => /^f/.test(f)); assert.ok(sua, 'còn ít nhất hai file');
+    const s = await torn(before), [bo, sua] = s.left.filter((f) => /^f\d+\.txt$/.test(f)); assert.ok(sua, 'còn ít nhất hai file');
     rm(path.join(s.own, bo)); put(s.own, 'cat.txt', 'đã add\n'); git(s.own, 'add', 'cat.txt'); put(s.own, 'cat.txt', 'bản sau\n'); put(s.own, sua, 'sửa sau\n');
     const r = await s.drop(); assert.equal(r.did, true, JSON.stringify(r)); assert.deepEqual(s.tree(r.kept), [...s.all.filter((f) => f !== bo), 'cat.txt'].sort());
     assert.equal(s.show(sua, r.kept), 'sửa sau'); assert.equal(s.show('cat.txt', r.kept), 'bản sau'); assert.equal(s.show('cat.txt', r.kept + '^'), 'đã add'); assert.equal(s.show('a.txt', r.kept), 'v2'); assert.deepEqual(s.tree(s.tip), s.all);
