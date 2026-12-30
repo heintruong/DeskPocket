@@ -389,6 +389,9 @@ got('restore', { acct: 'claude', id: 'd9', parent: null, data: { id: 'd9', type:
   assert.match(c9.error, /cuộc trò chuyện mới/); assert.deepEqual([c9.turns[0].error, c9.turns[1].error, backend.blocked(c9)], [c9.error, 'constructor', null]);
   got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'deny-big' } }); assert.match(c9.error, /200 luật/); got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'deny-big-apart' } }); assert.match(c9.error, /không bật bản riêng/);
   got('update', { acct: 'claude', card: 'd9', patch: { status: 'error', error: 'session-gone' } }); assert.match(c9.error, /cuộc trò chuyện mới/);
+  // card lưu thiếu cấu hình: đổi một chip thì gửi kèm các chip còn thiếu, không thì daemon từ chối vì thiếu chế độ; đã đủ rồi thì chỉ gửi phần vừa đổi
+  c9.cfg = { model: 'haiku', mode: 'ask', effort: 'low', folder: null }; sent = []; await backend.pick(c9, { effort: 'low' }); assert.deepEqual(sent.map(m => [m.t, m.card, m.cfg]), [['pick', 'd9', { model: 'haiku', mode: 'ask', effort: 'low' }]]);
+  got('cfg', { card: 'd9', cfg: { ...c9.cfg } }); sent = []; c9.cfg.effort = 'high'; await backend.pick(c9, { effort: 'high' }); assert.deepEqual(sent.map(m => m.cfg), [{ effort: 'high' }]);
   for (const c of [c8, c9]) live.delete(c); }
 // phiên Claude Code: danh sách như daemon gửi; card về trước hay sau câu trả lời đều được đưa vào tầm nhìn đúng một lần; bị từ chối thì có lời
 { const it = { id: 'p1', name: 'n', folder: '/x', at: 1, status: null }, land = id => got('restore', { acct: 'claude', id, parent: null, data: { id, type: 'work', status: 'done' } });

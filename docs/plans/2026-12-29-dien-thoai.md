@@ -1,6 +1,6 @@
 # Dùng bàn từ điện thoại, nhiều máy cùng lúc
 
-**Trạng thái:** chủ dự án duyệt 29/12 ("Duyệt plan chỉ tailscale"), kèm ba chỗ sửa đã đưa vào bản này: domain riêng, HTTPS là tùy chọn có hướng dẫn, bỏ trần giờ. Giai đoạn 0 đến 4 đã xong, đã qua hai lượt review và đã sửa; bốn commit trên nhánh `dien-thoai`, **chưa gộp, chưa push**. Còn lại: chủ dự án thử trên điện thoại thật, và gộp `main` vào nhánh (mục "Hiện trạng" ngay dưới).
+**Trạng thái:** chủ dự án duyệt 29/12 ("Duyệt plan chỉ tailscale"), kèm ba chỗ sửa đã đưa vào bản này: domain riêng, HTTPS là tùy chọn có hướng dẫn, bỏ trần giờ. Giai đoạn 0 đến 4 đã xong, đã qua ba lượt review và đã sửa. Chủ dự án thử lần đầu trên điện thoại Android ngày 30/12 và yêu cầu thêm phần "việc đã đóng: chạm là xem". `main` đã được gộp vào nhánh (`90bf1f2`, `VERSION` 25); chủ dự án yêu cầu gộp nhánh vào `main` sau khi review, **chưa push**. Còn lại: thử tiếp trên điện thoại thật (mục "Hiện trạng" ngay dưới).
 
 ## Hiện trạng (30/12, sau một đêm tự chạy)
 
@@ -12,6 +12,8 @@ Chủ dự án cho phép trước khi ngủ: commit vào nhánh `dien-thoai` khi
 | `36177c5` | Sửa theo review bảo mật (0 nghiêm trọng, 3 vừa, 7 nhỏ; sửa 9, để 1 chờ đo, kèm 1 điểm chờ quyết) |
 | `0ec4c5f` | Sửa theo review giao diện (0 nghiêm trọng, 4 vừa, 9 nhỏ; sửa cả 13) |
 | `c63e376` | Chỉnh nốt sau lượt chạy trên Windows |
+| `0c2204d` | Việc đã đóng: chạm là xem, mở lại phải bấm nút hai lần; tin `peek` |
+| `90bf1f2` | Gộp `main` (`c27ec19`) vào nhánh, `VERSION` 25 |
 
 **Đã kiểm ở commit cuối `c63e376`** (phần "chưa kiểm" nằm ở mục "Chờ chủ dự án"):
 
@@ -27,6 +29,8 @@ Ca chập chờn trên Windows: `daemon/test/sessions.test.mjs`, ca "tạo ảnh
 
 Hai lần chạy đầu trên Windows ở `c63e376` hỏng (ba ca "chờ mãi không thấy") là lúc Dev PC đang chạy test của các phiên khác, CPU 100%; ba ca đó chạy riêng ngay sau đều qua 5/5.
 
+**Sau khi gộp `main` (`90bf1f2`):** macOS qua 22 bài (daemon 797 qua, 0 trượt, 20 bỏ qua), phiên chính và bên review mỗi bên tự chạy một lần; Windows qua 22 bài cả 3 lần (daemon 728 qua, 49 bỏ qua) và `ui-check` qua 93 bước, theo lời session gộp. Review độc lập bản gộp: không lỗi chặn, hai điểm nhỏ đã sửa (đổi chip ở card lưu thiếu cấu hình; plan ghi trạng thái cũ). Chưa thử với Claude thật sau khi gộp.
+
 **Khác với thiết kế bên dưới** (code và `docs/` là bản đúng):
 
 - Mỗi thiết bị ở một cửa mở tối đa **5 trang**, tổng vẫn 8: trình duyệt chỉ có 6 kết nối tới một địa chỉ, trang thứ 6 làm mọi `POST` treo, kể cả nút Dừng.
@@ -34,7 +38,8 @@ Hai lần chạy đầu trên Windows ở `c63e376` hỏng (ba ca "chờ mãi kh
 - File lưu là `remote-<cổng chính>.json`, không phải `remote.json`.
 - Cấu hình của card (model, chế độ, mức suy nghĩ, thư mục) do daemon giữ; trang chỉ gửi chip người dùng đã đổi. Tin mới `cfg`.
 - Cổng chính từ chối yêu cầu mang header của proxy (siết thêm).
-- `VERSION` của nhánh là 19. `main` nay đã ở 24, bản gộp phải lấy số từ 25.
+- `VERSION` của bản gộp là 25 (nhánh từng dùng 19 và 20, `main` từng tới 24).
+- Sau khi gộp `main`: cấu hình card của nhánh và tin `pick` của `main` là một cơ chế. Daemon giữ một bản, `pick` mang phần vừa đổi và phát `cfg` tới mọi trang. Bỏ khỏi giao thức: `split.cfg`, `root.msg`, `root.folder` (nay là `root.cfg.folder`), `status`, `bye`.
 - Trên máy cảm ứng, Enter là xuống dòng và gửi bằng nút (phiên chính quyết; plan không nói tới).
 - Máy tính bảng vẫn là canvas, theo `DESIGN.md`; chỉ cửa sổ hẹp dưới 640px mới vào chế độ điện thoại.
 - Thư viện QR là `uqr` 0.1.3 (MIT), trùng mã băm với gói trên npm.
@@ -42,8 +47,8 @@ Hai lần chạy đầu trên Windows ở `c63e376` hỏng (ba ca "chờ mãi kh
 
 **Chờ chủ dự án:**
 
-1. **Gộp `main` vào nhánh.** `main` đã đi trước 122 commit tính tới sáng 30/12 (phiên ở terminal, `/compact`, bản riêng, đưa về…). Gộp thử trên giấy báo xung đột ở 26 file, gồm `daemon/server.js`, `accounts.js`, `saved.js`, `sessions.js`, `src/app.js`, `bridge.js`, `wire.js`. Sau khi gộp phải rà lại `term-open` và `split.cfg` của `main` theo luật "cấu hình do daemon giữ", và review lại phần giao thức.
-2. **Thử trên điện thoại thật** (giai đoạn 5): quét mã QR, vào bàn qua cổng từ xa với giao diện mới, bàn phím ảo, nút Back, tai thỏ; iOS chưa đo gì.
+1. **Thiết bị đã ghép và hai tính năng mới của `main`** (review bản gộp nêu, chưa chặn gì): `term-list`, `term-open` cho điện thoại xem tên, thư mục và nội dung 50 phiên Claude Code gần nhất, kể cả phiên chưa từng lên bàn; `bring` ("Đưa về") ghi vào thư mục chính bằng một lần chạm. Thiết bị đã ghép vốn chạy được lệnh trên máy nên đây không phải quyền mới. Bên review nghiêng về giữ nguyên phần phiên Claude Code và cho "Đưa về" bấm hai lần trên điện thoại.
+2. **Thử tiếp trên điện thoại thật** (giai đoạn 5). Lần đầu (30/12, Android, bản trước khi gộp): quét mã QR và vào bàn được, mở lại được việc đã đóng. Chưa xem: dòng báo "… đã kết nối" trên máy, bàn phím ảo, nút Back, tai thỏ, tắt mở lại DeskPocket mà không phải ghép lại, và mọi thứ ở bản sau khi gộp; iOS chưa đo gì.
 3. **Trang ở cổng khác cùng địa chỉ Tailscale chiếm được chỗ của bàn** qua `GET /events` trên đường http (không đọc được nội dung). Cách chặn bằng `Referer` cần đo trên iOS trước.
 4. **`--pair` in mã ghép ra stdout**, có thể lọt vào log dịch vụ (mã sống 5 phút, dùng một lần).
 5. **Đường HTTPS** qua `tailscale serve` hay proxy thật mới có test tự động, chưa chạy thật.

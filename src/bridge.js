@@ -383,6 +383,8 @@ const ON = {
 const ids = atts => atts.map(a => a.id);
 /** Chỉ điều bạn đã đổi trên card ở trang này: phần còn lại daemon theo cấu hình của card, không theo thứ trang này đang hiện hay mặc định của nó. */
 const picked = (card, cfg) => { const was = cfgs.get(card); return Object.fromEntries(CFG_KEYS.filter(k => cfg[k] !== was?.[k]).map(k => [k, cfg[k]])); };
+/** Card mà daemon chưa giữ đủ cấu hình (file lưu thiếu `cfg`): chip vừa đổi `p` đi kèm những chip còn thiếu, như card đang hiện, để daemon có đủ mà nhận. */
+const whole = (card, p) => { const was = cfgs.get(card) ?? {}; return { ...Object.fromEntries(CFG_KEYS.filter(k => was[k] == null && card.cfg?.[k] != null).map(k => [k, card.cfg[k]])), ...p }; };
 export const backend = {
   commands: [], samples: [],
   extDir: () => ext, // thư mục của tiện ích trên máy này, null khi chưa nối
@@ -435,7 +437,7 @@ export const backend = {
   /** Chip cấu hình của card vừa đổi `p` (một phần của cấu hình): daemon giữ lại, các trang khác theo. `keepalive`: bấm chip rồi tải lại trang ngay thì tin vẫn đi.
    * Mất câu trả lời thì daemon có thể đã lưu rồi: gửi lại một lần (lưu hai lần cũng như một). Vẫn mất thì chip về mức cũ, và lúc nối lại daemon dựng bàn theo bản lưu. */
   pick(card, p) {
-    const go = () => to(card, { t: 'pick', cfg: { ...p } }, { keepalive: true }), sent = settled(go).catch(e => { if (e.lost) return go(); throw e; });
+    const go = () => to(card, { t: 'pick', cfg: whole(card, p) }, { keepalive: true }), sent = settled(go).catch(e => { if (e.lost) return go(); throw e; });
     const done = () => { if (picks === sent) picks = null; };
     (picks = sent).then(done, done);
     return sent;
