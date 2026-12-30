@@ -328,9 +328,9 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     'own-drop': (/** @type {any} */ { own, seen }) => inTurn(async () => {
       let give = () => {};
       const r = await apart.drop(own, { seen, ready: (d) => vacant(d, (f) => { give = f; }) }).finally(() => give());
-      if (!('code' in r) || r.code === 'apart-rest') { const d = apart.dirOf(own); for (const a of accts.values()) a.sessions.lock(d); publish(); }
+      if (!('code' in r) || !['apart-gone', 'apart-aside'].includes(r.code)) { const d = apart.dirOf(own); for (const a of accts.values()) a.sessions.lock(d); if (!('code' in r) || r.code === 'apart-rest') publish(); } // cả khi bị từ chối: trang dựng bàn đúng lúc đang xét thì chưa biết card đã xóa dở từ trước
       emit({ t: 'owns' }); // cả khi bị từ chối: danh sách mà trang đang hiện có thể đã cũ
-      return 'code' in r ? { ok: false, message: r.code, code: r.code, files: few(r.files) } : { ok: true, ...(r.kept && { id: r.kept }) };
+      return 'code' in r ? { ok: false, message: r.code, code: r.code, files: few(r.files) } : { ok: true, ...(r.kept && { id: r.kept }), ...(r.also && { also: r.also }) };
     }),
     /** Xóa chỗ giữ bản cũ của `own`. `times`, `size`: như trang đã hiện. */
     'own-clear': (/** @type {any} */ { own, times, size }) => inTurn(async () => {

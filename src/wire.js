@@ -41,10 +41,10 @@ export const FROM_UI = {
   'term-list': ['acct'], 'term-open': ['acct', 'session', 'cfg'], // phiên Claude Code ở terminal: hỏi danh sách · tách phiên `session` thành một card (một `restore`, rồi `ok` có `id` của card)
   reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
   // Bản riêng của cả máy, không theo tab. `own`: tên bản riêng, như ở danh sách.
-  // `own-list`: `ok.list` là [{own, repo: thư mục gốc hoặc null, branch hoặc null, at: lúc tạo (ms), state: 'ok'|'rest' (đã xóa dở)|'lost' (repo gốc không còn ở đó)|'gone' (chỉ còn chỗ giữ bản cũ), left: số file chưa đưa về, -1 là không đếm được,
-  // hidden: {files, more} file bị git bỏ qua nên xóa là mất, seen: mã của danh sách đó, nested: {files, more} repo git nằm bên trong, old: null hoặc {times, size, at} bản cũ đang giữ, no: mã vì sao không xét được,
+  // `own-list`: `ok.list` là [{own, repo: thư mục gốc hoặc null, branch hoặc null, at: lúc tạo (ms), state: 'ok'|'rest' (đã xóa dở)|'lost' (repo gốc không còn ở đó)|'gone' (chỉ còn chỗ giữ bản cũ)|'aside' (Windows: một chương trình đang giữ nên nó nằm tạm ở `.xoa-<own>`), left: số file chưa đưa về, -1 là không đếm được,
+  // hidden: {files, more} file bị git bỏ qua nên xóa là mất, repos: {files, more} repo git độc lập nằm trong những chỗ bị bỏ qua đó, mất cùng lịch sử của nó, cut: chưa xem hết bên trong, seen: mã của hai danh sách đó, nested: {files, more} repo git nằm bên trong, old: null hoặc {times, size, at} bản cũ đang giữ, no: mã vì sao không xét được,
   // desk: [{acct, id, title}] card trên bàn đang dùng, closed: số mục "Đã đóng" đang dùng, away: có card ở tab đang đóng, hay không biết chắc}]
-  // `own-drop`: xóa; `seen` như trang đã hiện, `ok.id` là nhánh còn lại (không có: nhánh đã gộp nên xóa luôn) · `own-clear`: xóa chỗ giữ bản cũ; `times`, `size` như trang đã hiện · `own-reveal`: mở trong trình quản lý file, `old` true là chỗ giữ bản cũ
+  // `own-drop`: xóa; `seen` như trang đã hiện, `ok.id` là nhánh còn lại (không có: nhánh đã gộp nên xóa luôn), `ok.also` (tùy chọn) là nhánh mới giữ những commit không còn ở nhánh nào của nó · `own-clear`: xóa chỗ giữ bản cũ; `times`, `size` như trang đã hiện · `own-reveal`: mở trong trình quản lý file, `old` true là chỗ giữ bản cũ
   'own-list': [], 'own-drop': ['own', 'seen'], 'own-clear': ['own', 'times', 'size'], 'own-reveal': ['own', 'old'],
   'closed-texts': ['acct'], // chữ để tìm trong kho "Đã đóng", trang hỏi khi mở chỗ tìm; trả lời ở `ok.list`: [{id, texts: [string]}]
 };
@@ -114,7 +114,7 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 // Từ chối `peek`: `closed-gone` như trên · `closed-huge`: cắt lịch sử cũ rồi mà vẫn quá lớn để gửi một lần; mở lại thì vẫn được.
 // Từ chối `close`, card ở lại bàn: `closed-shut`: kho không ghi được trong lần chạy này · `closed-big`: nhánh lớn hơn file kho · `closed-stuck`: có card không gói được.
 // `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
-// `apart-gone`: như `folder-gone`, của card ở bản riêng. `apart-rest`: bản riêng đang được xóa, hay đã xóa dở.
+// `apart-gone`: như `folder-gone`, của card ở bản riêng. `apart-rest`: bản riêng đã xóa dở · `apart-leaving`: đang được xét để xóa, có thể rồi bị từ chối, nên chỉ câu gửi đúng lúc đó mới nhận mã này.
 // Bản riêng (git worktree, daemon/apart.js): `ask` có `cfg.apart: true` thì card chạy ở một bản sao của repo. `root.cfg.folder` khi đó là chỗ của bản sao, và có `data.apart`:
 // {from: thư mục người dùng chọn, branch, dirty: số file chưa commit ở đó, không có trong bản sao}; `child` của nó cũng mang `data.apart`. Không tạo được thì từ chối câu:
 // tin hỏi sai (`apart` không phải true, hay không có thư mục) · máy không có git đủ mới · không phải repo git · repo chưa có commit · thư mục con chưa từng commit · đường dẫn quá dài (Windows) · repo tự khai chương trình cho git chạy hay nạp thêm file cấu hình · ở ổ mạng, hay trỏ tới đó (Windows) · lỗi khác.
@@ -128,15 +128,15 @@ export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-em
 // Từ chối thẳng tin `bring` thì là mã ở CARD_CODES: `apart-running`: Claude còn làm ở bản riêng đó · `apart-gone`.
 export const BRING_CODES = ['apart-clash', 'apart-ignored', 'apart-other', 'apart-mark', 'apart-write', 'apart-half', 'apart-wait', 'apart-back', 'apart-twin', 'apart-full', 'apart-lossy'];
 
-// Từ chối `own-drop`, `own-clear`, ngoài mã ở APART_CODES, BRING_CODES, `apart-gone`, `apart-running`: có thêm file sẽ mất, hay có thêm bản cũ, so với lúc trang hiện · có repo git nằm bên trong · đang gộp, rebase dở · chương trình khác đang mở (Windows) · người dùng đã khóa nó bằng `git worktree lock`.
+// Từ chối `own-drop`, `own-clear`, ngoài mã ở APART_CODES, BRING_CODES, `apart-gone`, `apart-running`: có thêm file sẽ mất, hay có thêm bản cũ, so với lúc trang hiện · có repo git nằm bên trong · đang gộp, rebase dở · chương trình khác đang mở (Windows) · người dùng đã khóa nó bằng `git worktree lock` · Windows: đang nằm tạm ở `.xoa-…`, xem `aside`. Ngoài `apart-rest` và `apart-aside`, từ chối là bản riêng vẫn như trước lúc bấm.
 // `err.files`: {files: vài tên đầu, more}.
-export const OWN_CODES = ['apart-more', 'apart-nested', 'apart-mid', 'apart-held', 'apart-locked'];
+export const OWN_CODES = ['apart-more', 'apart-nested', 'apart-mid', 'apart-held', 'apart-locked', 'apart-aside'];
 
 // Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.
 // `deny-big`: dự án khai quá nhiều luật cấm để đưa vào Claude Code nên lượt không chạy (nằm ở `error` như `session-gone`). `deny-big-apart`: ở thư mục gốc thì vừa, ở bản riêng thì không, vì mỗi luật phải chặn ở cả hai chỗ.
 // `desk-command`: `/clear`, `/rewind` hay tên khác của chúng (`ownCommand` trong src/turns.js): bàn lo, không gửi tới Claude Code.
-export const CARD_CODES = ['folder-gone', 'apart-gone', 'apart-rest', 'apart-running', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
+export const CARD_CODES = ['folder-gone', 'apart-gone', 'apart-rest', 'apart-leaving', 'apart-running', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge', 'term-gone', 'term-empty', 'term-fail', 'compact-none', 'compact-files', 'desk-command', 'deny-big', 'deny-big-apart'];
 // Câu là lệnh nén ngữ cảnh của Claude Code, có thể kèm lời dặn.
 export const COMPACT = /^\/compact(\s|$)/;
 

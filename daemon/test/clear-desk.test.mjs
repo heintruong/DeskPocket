@@ -96,8 +96,28 @@ it('đua: câu mới tới lúc đang xóa, và hai trang cùng bấm', async ()
   const w = world(); w.work['sửa'] = (cwd) => put(cwd, 'a.txt', 'mới'); let ran = 0; w.work['chen'] = () => { ran++; };
   const c = await w.own('sửa'); await w.done(c.id); const { seen } = await w.row(c.name), drop = () => w.a.handle['own-drop']({ own: c.name, seen });
   const two = Promise.all([drop(), drop()]); await new Promise((ok) => setTimeout(ok, 60));
-  const p = await w.a.of('claude').prompt({ card: c.id, text: 'chen', cfg: w.cfg, msg: randomUUID() }); assert.ok(['apart-rest', 'apart-gone'].includes(p.code), JSON.stringify(p));
+  const p = await w.a.of('claude').prompt({ card: c.id, text: 'chen', cfg: w.cfg, msg: randomUUID() }); assert.ok(['apart-leaving', 'apart-gone'].includes(p.code), JSON.stringify(p));
   assert.deepEqual((await two).map((r) => r.code ?? r.id), ['deskpocket/sua', 'apart-gone']); assert.equal(ran, 0); assert.equal(git(w.repo, 'show', 'deskpocket/sua:a.txt'), 'mới');
+});
+
+it('D40: card mở lại, trang tải lại đúng lúc đang xét rồi bị từ chối: card không kẹt', async () => {
+  const w = world(); w.work['sửa'] = (cwd) => put(cwd, 'a.txt', 'mới'); const c = await w.own('sửa'); await w.done(c.id); git(c.dir, 'init', '-q', 'trong'); put(c.dir, 'trong/x.txt');
+  await w.a.of('claude').close({ card: c.id }); await w.a.idle(); const { seen } = await w.row(c.name), from = w.out.length;
+  const d = w.a.handle['own-drop']({ own: c.name, seen }); await new Promise((ok) => setTimeout(ok, 30));
+  assert.deepEqual(await w.a.of('claude').reopen({ item: c.id }), { ok: true }); await w.a.play(); const msg = () => ({ card: c.id, text: 'nữa', cfg: { ...w.cfg, folder: c.dir }, msg: randomUUID() });
+  assert.equal((await w.a.of('claude').prompt(msg())).code, 'apart-leaving'); assert.equal((await d).code, 'apart-nested');
+  const got = w.out.slice(from).filter((m) => m.t === 'restore' || m.t === 'locked'); assert.equal(got.length, 2); assert.ok(got.every((m) => m.t === 'restore' && !m.code), JSON.stringify(got.map((m) => [m.t, m.code])));
+  assert.deepEqual(await w.a.of('claude').prompt(msg()), { ok: true }); await w.a.idle();
+});
+
+it('D39, D40, D41: hỏng sau khi thư mục đã mất thì card vẫn thành chỉ để xem; đã xóa dở từ trước thì trang vẫn được báo; `own` là mảng', async () => {
+  const w = world(); w.work['sửa'] = (cwd) => put(cwd, 'a.txt', 'mới'); const c = await w.own('sửa'); await w.done(c.id);
+  for (const t of ['own-drop', 'own-clear', 'own-reveal']) assert.equal((await w.a.handle[t]({ own: [c.name], seen: '', times: 1, size: 1, old: false })).code, 'apart-gone', t);
+  const locks = (from) => w.out.slice(from).filter((m) => m.t === 'locked').map((m) => m.code), t = JSON.parse(fs.readFileSync(c.moc, 'utf8')), adm = git(c.dir, 'rev-parse', '--absolute-git-dir').replaceAll('/', path.sep);
+  fs.writeFileSync(c.moc, JSON.stringify({ ...t, leaving: { git: adm, commit: t.start, ref: 'refs/heads/deskpocket/sua' } })); let from = w.out.length;
+  assert.equal((await w.a.handle['own-drop']({ own: c.name, seen: '' })).ok, true); assert.deepEqual(locks(from), ['apart-gone']);
+  const e = await w.own('sửa'); await w.done(e.id); git(e.dir, 'init', '-q', 'trong'); put(e.dir, 'trong/x.txt'); const u = JSON.parse(fs.readFileSync(e.moc, 'utf8')); fs.writeFileSync(e.moc, JSON.stringify({ ...u, leaving: { git: git(e.dir, 'rev-parse', '--absolute-git-dir'), commit: u.start, ref: 'refs/heads/deskpocket/sua' } }));
+  from = w.out.length; assert.equal((await w.drop(e.name)).code, 'apart-nested'); assert.deepEqual(locks(from), ['apart-rest']);
 });
 
 it('K1: xóa bản cũ thì dòng "bản cũ ở …" trên card mất ở mọi trang, mở lại app cũng không hiện lại', async () => {

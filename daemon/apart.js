@@ -725,7 +725,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     leaving: tidy.leaving, spare: tidy.spare, dirOf: (/** @type {string} */ own) => path.join(root, own),
     /** Mọi bản riêng, cho Cài đặt → Bản riêng. */
     list: () => tidy.list(),
-    /** Xóa một bản riêng → nhánh còn lại (`kept`), hay mã vì sao không. @param {any} own @param {Parameters<typeof tidy.drop>[1]} o @returns {Promise<{kept: string|null, did: boolean}|{code: string, files: string[]}>} */
+    /** Xóa một bản riêng → nhánh còn lại (`kept`), hay mã vì sao không. @param {any} own @param {Parameters<typeof tidy.drop>[1]} o @returns {Promise<{kept: string|null, also?: string, did: boolean}|{code: string, files: string[]}>} */
     async drop(own, o) { try { return await tidy.drop(own, o); } catch (err) { return failed(err, 'Không xóa được bản riêng:'); } },
     /** Xóa chỗ giữ bản cũ → chỗ vừa xóa, hay mã vì sao không. @param {any} own @param {{times: any, size: any}} was @returns {Promise<{at: string}|{code: string, files: string[]}>} */
     async clear(own, was) { try { return { at: await tidy.clear(own, was) }; } catch (err) { return failed(err, 'Không xóa được bản cũ:'); } },

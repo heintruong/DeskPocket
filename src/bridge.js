@@ -10,8 +10,9 @@ const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
 const CODES = {
   'folder-gone': 'Thư mục làm việc của card này không còn, nên card chỉ để xem. Đưa thư mục về chỗ cũ rồi tải lại trang để hỏi tiếp.',
-  'apart-gone': 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Nhánh git của nó vẫn còn trong repo, cùng những gì đã commit ở đó.',
+  'apart-gone': 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Phần đã commit trên nhánh của nó vẫn ở trong repo: ở nhánh đó, hoặc ở nhánh đã gộp nó.',
   'apart-rest': 'Bản riêng của card này đã xóa dở, nên card chỉ để xem. Phần đã làm nằm ở nhánh git của nó. Vào Cài đặt → Bản riêng để xóa nốt.',
+  'apart-leaving': 'Bản riêng của card này đang được xóa nên câu này chưa chạy. Nếu sau đó nó vẫn còn thì hỏi lại được.',
   'apart-running': 'Claude còn đang làm ở bản riêng này. Đợi xong rồi đưa về.',
   'apart-bad': 'Bản riêng cần một thư mục làm việc. Chọn thư mục rồi hỏi lại.',
   'apart-no-git': 'Máy này chưa có git, hoặc git cũ hơn bản 2.26. Cài git mới rồi thử lại, hoặc tắt Bản riêng.',
@@ -483,7 +484,7 @@ export const backend = {
   owns: {
     on(fn) { onOwns = fn; }, // fn() khi danh sách có thể đã đổi: hỏi lại `list`
     list: async () => (await post({ t: 'own-list' })).list ?? [], // [OwnRow] của src/wire.js
-    drop: (own, seen) => post({ t: 'own-drop', own, seen }).then(m => m.id ?? null), // → nhánh còn lại, null khi nhánh đã gộp nên xóa luôn
+    drop: (own, seen) => post({ t: 'own-drop', own, seen }).then(m => ({ kept: m.id ?? null, also: m.also ?? null })), // `kept`: nhánh còn lại, null khi nhánh đã gộp nên xóa luôn · `also`: nhánh mới giữ các commit không còn ở nhánh nào
     clear: (own, { times, size }) => post({ t: 'own-clear', own, times, size }),
     reveal: (own, old) => post({ t: 'own-reveal', own, old }),
   },

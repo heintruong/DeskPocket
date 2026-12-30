@@ -616,7 +616,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   const recorded = (/** @type {string} */ id, /** @type {string} */ turn) => saved?.turn(id, turn);
   const ours = (/** @type {string} */ cwd) => ownFolder(cwd, own);
   /** Vì sao card này không chạy được: thư mục làm việc không còn là thư mục thật, chứa cả chỗ tạm của DeskPocket, hoặc nằm trong chỗ cất dữ liệu của nó. @param {Card} e */
-  const stuck = (e) => { const no = e.folder ? unfit(e.cwd) : null; return no === 'folder-gone' && e.apart ? 'apart-gone' : no ?? (e.folder && apart.leaving?.(e.cwd) ? 'apart-rest' : null); }; // bản riêng đang được xóa, hay đã xóa dở
+  const stuck = (e) => { const no = e.folder ? unfit(e.cwd) : null; return no === 'folder-gone' && e.apart ? 'apart-gone' : no ?? (e.folder ? { now: 'apart-leaving', rest: 'apart-rest' }[apart.leaving?.(e.cwd) ?? ''] ?? null : null); };
   const unfit = (/** @type {string} */ cwd) => unfitFolder(cwd, runDir(), own);
   const children = (/** @type {string} */ id) => [...cards.values()].filter((c) => c.parent === id);
   /** Còn chạy thật, không phải đã xong, đã dừng hay bị hủy mà tiến trình chưa thoát. @param {Card} e */
@@ -1284,7 +1284,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   }
   /** Các card trên bàn làm việc trong `dir`, kể cả ở thư mục con. @param {string} dir */
   const inDir = (dir) => [...cards.values()].filter((e) => e.folder && below(e.cwd, dir));
-  const codeOf = (/** @type {string} */ id) => { const e = cards.get(id); return e ? stuck(e) : null; };
+  const codeOf = (/** @type {string} */ id) => { const e = cards.get(id), no = e ? stuck(e) : null; return no === 'apart-leaving' ? null : no; }; // đang xét để xóa thì chưa biết: xóa được, hay còn dở, thì `lock` nói sau
 
   /** Dừng lượt, trả deny cho quyết định, nhả khóa, xóa khỏi bảng. @param {Card[]} list */
   function drop(list) {
@@ -1401,7 +1401,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       if (stop) own.carrying?.abort();
       if (stop || own.carrying) return OK; // bấm đúp
       const no = stuck(own);
-      if (no) return failCode(no === 'apart-rest' ? no : 'apart-gone');
+      if (no) return failCode(no === 'apart-rest' || no === 'apart-leaving' ? no : 'apart-gone');
       if ([...cards.values()].some((c) => c.cwd === e.cwd && (live(c) || c.waiting.length))) return failCode('apart-running');
       carry(own);
       return OK;
@@ -1636,8 +1636,8 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       await within(Promise.all([...[...places].filter(([, cwd]) => below(cwd, dir)).map(([over]) => over), ...[...counting].filter(([cwd]) => below(cwd, dir)).map(([, job]) => job)]), settleMs);
       return idle() && ![...places.values()].some((cwd) => below(cwd, dir));
     },
-    /** Bản riêng ở `dir` vừa bị xóa: card ở đó từ nay chỉ để xem, ở mọi trang. @param {string} dir */
-    lock(dir) { for (const e of inDir(dir)) emit({ t: 'locked', card: e.id, code: stuck(e) }); },
+    /** Một lần xóa bản riêng ở `dir` vừa kết thúc: card nào không còn chạy được thì từ nay chỉ để xem, ở mọi trang. @param {string} dir */
+    lock(dir) { for (const e of inDir(dir)) { const code = stuck(e); if (code) emit({ t: 'locked', card: e.id, code }); } },
     /** Chỗ giữ bản cũ `at` vừa bị xóa: card thôi chỉ tới nó. @param {string} at */
     unshelve(at) { for (const e of cards.values()) if (e.bring?.old && below(e.bring.old.at, at)) { const { old: _, ...rest } = e.bring; e.bring = rest; emit({ t: 'update', card: e.id, patch: { bring: rest } }); } },
 

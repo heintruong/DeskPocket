@@ -8,10 +8,11 @@ import { baseName } from './path.js';
 const HOLD = 900; // ms giữ nút, như khi đóng card (`askClose` của src/app.js)
 /** Vài tên đầu: "a, b và 3 thứ khác". */
 export const names = ({ files, more }) => files.join(', ') + (more ? ` và ${more} thứ khác` : '');
+const ASIDE = 'Một chương trình đang giữ bản riêng này nên nó còn nằm tạm ở một thư mục tên .xoa-…, không mất gì. Đóng chương trình đó rồi mở lại trang này: nó tự về chỗ cũ.';
 const SAFE = 'Bản riêng vẫn còn nguyên.';
 // vì sao chưa xóa được một bản riêng: OWN_CODES và vài mã khác của src/wire.js
 const NO = {
-  'apart-more': () => 'Vừa có thêm file bị git bỏ qua ở đó. Đọc lại phần sẽ mất rồi giữ nút lần nữa.',
+  'apart-more': () => 'Vừa có thêm thứ bị git bỏ qua ở đó. Đọc lại phần sẽ mất rồi giữ nút lần nữa.',
   'apart-running': () => 'Còn việc đang làm ở bản riêng này. Đợi xong, hoặc bấm Dừng ở card đó, rồi xóa.',
   'apart-gone': () => 'Bản riêng này không còn ở đó nữa.',
   'apart-nested': f => `Trong bản riêng có repo git khác (${names(f)}), mà DeskPocket không cất giúp phần ở đó được. Lo xong phần đó rồi xóa. ${SAFE}`,
@@ -19,6 +20,7 @@ const NO = {
   'apart-locked': () => `Bản riêng này đang được khóa bằng git worktree lock. Mở khóa bằng git worktree unlock rồi xóa. ${SAFE}`,
   'apart-other': () => `Bản riêng này không còn nối đúng với repo mà nó tách ra, nên không chắc phần đã làm được cất vào đâu. ${SAFE}`,
   'apart-held': () => `Có chương trình đang mở bản riêng này, như terminal hay trình soạn thảo. Đóng nó rồi thử lại. ${SAFE}`,
+  'apart-aside': () => ASIDE,
   'apart-rest': () => 'Chưa xóa hết: còn file không xóa được. Phần đã làm đã nằm đủ ở nhánh của nó. Đóng chương trình đang mở các file đó rồi xóa lại.',
   'apart-lossy': f => `Commit không giữ được đúng nội dung của ${names(f)}, vì cấu hình git lược hoặc bỏ sót một phần. Chép ra chỗ khác, dời nó khỏi bản riêng, rồi xóa lại. ${SAFE}`,
   'apart-half': () => 'Một lần Đưa về của repo này bị ngắt giữa chừng và chưa khép lại. Bấm Đưa về ở card đó, hoặc làm theo lời trên card, rồi xóa.',
@@ -40,14 +42,15 @@ export function facts(r, now) {
   const n = r.desk.length, use = [n && `${n} card đang dùng`, r.closed && `${r.closed} việc trong Đã đóng`, r.away && 'có thể có card ở tab đang đóng'].filter(Boolean);
   return [r.state === 'ok' && (r.left < 0 ? 'chưa đếm được phần đã đổi' : r.left ? `${r.left} file chưa đưa về` : 'không còn gì chưa đưa về'), `tạo ${ago(r.at, now, 'vừa xong')}`, ...(use.length ? use : r.away ? [] : ['không card nào dùng'])].filter(Boolean);
 }
-/** Điều người dùng phải biết trước khi giữ nút xóa bản riêng: [phần còn lại, phần sẽ mất hoặc null, thêm…]. */
+/** Điều người dùng phải biết trước khi giữ nút xóa bản riêng: phần còn lại, phần sẽ mất, repo git sẽ mất cùng lịch sử (hoặc null), thêm…. */
 export function warning(r) {
-  const own = r.branch?.startsWith('deskpocket/'), hid = r.hidden.files.length;
-  return { keep: own ? ['Phần đã làm còn ở nhánh ', r.branch, ', kể cả file chưa commit.'] : ['Phần đã làm được cất ở một nhánh mới tên ', 'deskpocket/giu-…', ', kể cả file chưa commit.'],
+  const own = r.branch?.startsWith('deskpocket/'), hid = r.hidden.files.length, git = r.repos.files.length;
+  return { keep: own ? ['Phần đã làm còn ở nhánh ', r.branch, ', kể cả file chưa commit. Nhánh đó đã gộp vào nhánh đang mở ở thư mục chính thì được xóa luôn.'] : ['Phần đã làm được cất ở một nhánh mới tên ', 'deskpocket/giu-…', ', kể cả file chưa commit.'],
     lose: hid ? ['File bị git bỏ qua thì ', 'mất hẳn', `: ${names(r.hidden)}.`] : null,
-    more: [r.desk.length && `${r.desk.length} card đang dùng sẽ chỉ còn để xem.`, r.closed && 'Việc trong Đã đóng mở lại thì cũng chỉ để xem.', r.old && 'Bản cũ của file trong thư mục của bạn vẫn được giữ.'].filter(Boolean) };
+    git: git ? [`Trong đó có repo git riêng: ${names(r.repos)}. Xóa là mất `, 'cả lịch sử commit', ' của nó.'] : null,
+    more: [r.cut && 'Chỗ bị bỏ qua có nhiều thư mục quá nên chưa xem hết: có thể còn repo git khác bên trong.', r.desk.length && `${r.desk.length} card đang dùng sẽ chỉ còn để xem.`, r.closed && 'Việc trong Đã đóng mở lại thì cũng chỉ để xem.', r.old && 'Bản cũ của file trong thư mục của bạn vẫn được giữ.'].filter(Boolean) };
 }
-export const DROPPED = kept => kept ? `Đã xóa bản riêng. Phần đã làm ở nhánh ${kept}` : 'Đã xóa bản riêng, và cả nhánh của nó vì nhánh đã gộp xong';
+export const DROPPED = ({ kept, also }) => `Đã xóa bản riêng. ${kept ? `Phần đã làm ở nhánh ${kept}` : 'Nhánh của nó đã gộp vào nhánh đang mở ở thư mục chính nên cũng được xóa'}${also ? `. Commit không còn ở nhánh nào thì giữ ở ${also}` : ''}`;
 
 export function createOwnsPage({ owns, toast, far = () => false }) {
   const el = document.createElement('div'); el.className = 'owns';
@@ -97,7 +100,7 @@ export function createOwnsPage({ owns, toast, far = () => false }) {
   const denied = (r, old) => is(no, r, old) ? html`<p class="hint warn" role="alert">${no.text}</p>` : nothing;
   const say = ([a, b, c]) => html`${a}<b>${b}</b>${c}`;
   function row(r, now) {
-    const name = r.repo ? baseName(r.repo) : r.own.replace(/-[0-9a-f]{6}$/, ''), gone = r.state === 'gone', stay = r.state === 'lost' || !!r.no, w = warning(r);
+    const name = r.repo ? baseName(r.repo) : r.own.replace(/-[0-9a-f]{6}$/, ''), gone = r.state === 'gone', stay = ['lost', 'aside'].includes(r.state) || !!r.no, w = warning(r);
     return html`<li data-own=${r.own}>
       <div class="ownh"><div><b title=${r.repo ?? r.own}>${name}</b>${r.branch || gone ? html`<code>${r.branch ?? r.own}</code>` : nothing}
         <small>${gone ? 'Bản riêng đã xóa, còn giữ bản cũ của file' : facts(r, now).join(' · ')}</small></div>
@@ -105,8 +108,9 @@ export function createOwnsPage({ owns, toast, far = () => false }) {
       ${r.desk.length ? html`<p class="hint">Card: ${r.desk.slice(0, 3).map(c => `“${c.title || 'chưa có tên'}”`).join(', ')}${r.desk.length > 3 ? '…' : ''}</p>` : nothing}
       ${r.state === 'rest' ? html`<p class="hint warn">Lần xóa trước chưa xong. Phần đã làm đã nằm ở nhánh; xóa lại để dọn nốt.</p>`
         : r.state === 'lost' ? html`<p class="hint warn">Repo gốc không còn ở chỗ cũ, nên DeskPocket không cất phần đã làm vào nhánh được và không tự xóa. Xem rồi xóa tay thư mục này.</p>`
+        : r.state === 'aside' ? html`<p class="hint warn">${ASIDE}</p>`
         : r.no ? html`<p class="hint warn">DeskPocket không xét được bản riêng này nên không xóa giúp được. Mở thư mục để xem, hoặc dùng <code>git worktree remove</code>.</p>` : nothing}
-      ${is(ask, r, false) ? question(r, false, html`${say(w.keep)} ${w.lose ? html`<span class="lose">${say(w.lose)}</span> ` : nothing}${w.more.join(' ')}`) : denied(r, false)}
+      ${is(ask, r, false) ? question(r, false, html`${say(w.keep)} ${w.lose ? html`<span class="lose">${say(w.lose)}${w.git ? html` ${say(w.git)}` : nothing}</span> ` : nothing}${w.more.join(' ')}`) : denied(r, false)}
       ${r.old ? html`<div class="ownh old"><div><small>Đang giữ bản cũ từ ${r.old.times} lần đưa về · ${sizeText(r.old.size)}</small></div><div class="btns">${show(r, true)}${kill(r, true, 'Xóa bản cũ')}</div></div>
         ${is(ask, r, true) ? question(r, true, html`Đây là bản cũ của các file <b>trong thư mục của bạn</b>, giữ lại trước mỗi lần đưa về. Có bản không nằm ở đâu khác. <span class="lose">Xóa là <b>mất hẳn</b>.</span>`) : denied(r, true)}` : nothing}</li>`;
   }

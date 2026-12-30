@@ -86,11 +86,11 @@ it('5, D14: còn việc đang làm ở đó thì từ chối; hai lần bấm c�
   const { seen } = await s.row();
   let blocked = null;
   const [a, b] = await Promise.all([s.apart.drop(s.name, { seen, ready: async (dir) => { blocked = s.apart.leaving(path.join(dir, 'trong')); return true; } }), s.apart.drop(s.name, { ready, seen })]);
-  assert.equal(blocked, true, 'chặn việc mới trước khi hỏi');
+  assert.equal(blocked, 'now', 'chặn việc mới trước khi hỏi');
   assert.deepEqual([a.code, b.code].filter(Boolean).length, 1); assert.ok(['apart-running', 'apart-gone'].includes(a.code ?? b.code));
   gone(s, ['deskpocket/viec']);
   assert.equal((await s.apart.drop(s.name, { ready, seen })).code, 'apart-gone');
-  assert.equal(s.apart.leaving(s.own), false);
+  assert.equal(s.apart.leaving(s.own), null);
 });
 
 it('9, D17, K6: thư mục lạ, tên lạ, symlink: không liệt kê, không đụng', async () => {
@@ -220,14 +220,16 @@ it('D12: graft hay object giả làm nhánh trông như đã gộp', async () =>
   const r = await b.drop(); assert.equal(r.kept, 'deskpocket/viec', JSON.stringify(r)); assert.equal(b.show('a.txt'), 'việc');
 });
 
-// D21–D30: từ lượt review độc lập 30/12
+// D21–D42: từ hai lượt review độc lập 30/12
 const admin = (s) => git(s.own, 'rev-parse', '--absolute-git-dir'), ME = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'];
-it('D21: symlink đặt sẵn ở chỗ git ghi của bản riêng: không ghi ra ngoài repo', posix, async () => {
-  const s = await pair(), out = path.join(s.box, 'ngoai.txt'), at = admin(s), real = fs.copyFileSync, to = []; fs.writeFileSync(out, 'của người dùng');
-  fs.symlinkSync(out, path.join(at, 'index.dp-' + process.pid)); put(s.own, 'a.txt', 'b\n');
-  fs.copyFileSync = (a, b, how) => { if (path.dirname(b) === at) { to.push(b); assert.ok(how & fs.constants.COPYFILE_EXCL, 'EXCL'); } return real(a, b, how); };
-  try { assert.equal((await s.drop()).kept, 'deskpocket/viec'); } finally { fs.copyFileSync = real; }
-  assert.equal(to.length, 1); assert.ok(!to[0].includes(String(process.pid) + '-') && !to[0].endsWith('-' + process.pid)); assert.equal(fs.readFileSync(out, 'utf8'), 'của người dùng'); assert.equal(s.show('a.txt'), 'b');
+it('D21, D37: symlink đặt sẵn, hay cả `.git/worktrees/<x>` bị tráo thành symlink: daemon không ghi gì ở đó', posix, async () => {
+  const s = await pair(), out = path.join(s.box, 'ngoai'), at = admin(s), index = fs.readFileSync(path.join(at, 'index')), real = {}, bad = []; put(out, 'index', 'của người dùng'); put(s.own, 'a.txt', 'b\n');
+  for (const f of ['index.dp-' + process.pid, 'index.lock']) fs.symlinkSync(path.join(out, 'index'), path.join(at, f));
+  for (const f of ['copyFileSync', 'writeFileSync', 'renameSync']) { real[f] = fs[f]; fs[f] = (...a) => { const to = String(a[f === 'writeFileSync' ? 0 : 1]); if (path.dirname(to) === at) bad.push([f, to]); return real[f](...a); }; }
+  fs.chmodSync(s.own, 0o555); try { assert.equal((await s.drop()).code, 'apart-fail'); } finally { fs.chmodSync(s.own, 0o755); }
+  assert.deepEqual(fs.readFileSync(path.join(at, 'index')), index);
+  try { assert.equal((await s.drop()).kept, 'deskpocket/viec'); } finally { Object.assign(fs, real); }
+  assert.deepEqual(bad, []); assert.equal(fs.readFileSync(path.join(out, 'index'), 'utf8'), 'của người dùng'); assert.equal(s.show('a.txt'), 'b');
 });
 
 it('D22: phần cất tạm của một lần gộp, ref riêng của worktree, commit rồi reset: không mất lặng lẽ', async (t) => {
@@ -341,7 +343,7 @@ it('D16: daemon chết ở từng bước, mở lại thì làm nốt', async (t
   };
   await t.test('trước khi xóa file nào', async () => {
     const s = await start(); await at(s); const x = s.again(); await x.resume();
-    assert.ok(has(path.join(s.own, 'moi.txt'))); assert.equal((await s.row(x)).state, 'rest'); assert.equal(x.leaving(s.own), true, 'card ở đó chỉ để xem');
+    assert.ok(has(path.join(s.own, 'moi.txt'))); assert.equal((await s.row(x)).state, 'rest'); assert.equal(x.leaving(s.own), 'rest', 'card ở đó chỉ để xem');
     const tip = git(s.repo, 'rev-parse', 'deskpocket/viec');
     assert.equal((await s.drop({}, x)).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']); assert.equal(git(s.repo, 'rev-parse', 'deskpocket/viec'), tip, 'không commit thêm');
   });
@@ -379,12 +381,77 @@ it('D20: Windows, có chương trình đang đứng trong đó: từ chối trư
   assert.equal((await s.drop()).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']);
 });
 
-it('git từ chối xóa vì vừa có file mới: không mất gì, sổ như cũ', posix, async () => {
-  const s = await pair(); put(s.own, 'a.txt', 'b\n');
-  fs.chmodSync(s.own, 0o555); // không xóa được gì ở tầng ngoài
-  try { const r = await s.drop(); assert.ok(['apart-rest', 'apart-fail'].includes(r.code), JSON.stringify(r)); } finally { fs.chmodSync(s.own, 0o755); }
-  assert.ok(has(s.own));
-  const r = await s.drop(); assert.equal(r.kept, 'deskpocket/viec', JSON.stringify(r)); gone(s, ['deskpocket/viec']); assert.equal(s.show('a.txt'), 'b');
+it('D38: git không xóa được gì: nhánh, HEAD, index như trước lúc bấm; bấm lại thì xóa được, không thừa nhánh', posix, async (t) => {
+  for (const [name, before, kept] of [['ở nhánh của nó', () => {}, 'deskpocket/viec'], ['HEAD rời, có commit bỏ lại', (s) => { git(s.own, 'checkout', '-q', '--detach'); put(s.own, 'bo.txt'); commit(s.own); git(s.own, 'reset', '-q', '--hard', 'HEAD^'); }, null]]) await t.test(name, async () => {
+    const s = await pair(); before(s); put(s.own, 'a.txt', 'b\n'); put(s.own, 'them.txt'); git(s.own, 'add', 'them.txt');
+    const look = () => [refs(s.repo), git(s.repo, 'for-each-ref', '--format=%(objectname)', 'refs/heads'), git(s.own, 'rev-parse', 'HEAD'), git(s.own, 'status', '--porcelain')], was = look();
+    fs.chmodSync(s.own, 0o555); // không xóa được gì ở tầng ngoài
+    try { assert.equal((await s.drop()).code, 'apart-fail'); } finally { fs.chmodSync(s.own, 0o755); }
+    assert.deepEqual(look(), was); assert.equal((await s.row()).state, 'ok'); assert.equal(s.apart.leaving(s.own), null);
+    const r = await s.drop(), giu = 'deskpocket/giu-' + s.name; assert.deepEqual(r, kept ? { kept, did: true } : { kept: giu, also: giu + '-2', did: true });
+    gone(s, kept ? [kept] : [giu, giu + '-2', 'deskpocket/viec']); assert.equal(s.show('a.txt', r.kept), 'b');
+  });
+});
+
+it('D39: thư mục đã mất mà dọn chỗ ghi nhận hỏng: là đã xóa, lần mở sau dọn nốt', posix, async () => {
+  const s = await pair(), real = fs.renameSync; put(s.own, 'a.txt', 'b\n');
+  fs.renameSync = (a, b) => { if (path.basename(b) === 'bo') throw Object.assign(new Error('EIO'), { code: 'EIO' }); return real(a, b); };
+  try { assert.deepEqual(await s.drop(), { kept: 'deskpocket/viec', did: true }); } finally { fs.renameSync = real; }
+  assert.ok(!has(s.own)); assert.ok(has(s.moc)); assert.equal(s.show('a.txt'), 'b'); assert.deepEqual(await s.apart.list(), []);
+  await s.again().resume(); gone(s, ['deskpocket/viec']);
+});
+
+it('D32, D33, D34: thư mục chính không đứng ở một nhánh khác, hay đang làm dở: nhánh ở lại', async (t) => {
+  const work = async () => { const s = await pair(); put(s.own, 'a.txt', 'việc\n'); return { ...s, c: commit(s.own) }; };
+  const stay = async (s) => { assert.deepEqual(await s.drop(), { kept: 'deskpocket/viec', did: true }); assert.ok(!has(s.own)); assert.equal(git(s.repo, 'rev-parse', 'deskpocket/viec'), s.c); };
+  const fails = (s, ...a) => assert.throws(() => git(s.repo, ...ME, ...a));
+  await t.test('HEAD rời đúng ở đó', async () => { const s = await work(); git(s.repo, 'checkout', '-q', '--detach', 'deskpocket/viec'); await stay(s); git(s.repo, 'switch', '-q', 'main'); assert.equal(git(s.repo, 'fsck', '--no-reflogs', '--unreachable'), ''); });
+  await t.test('rebase vướng rồi hủy', async () => { const s = await work(); put(s.repo, 'a.txt', 'của tôi\n'); commit(s.repo); fails(s, 'rebase', 'deskpocket/viec'); await stay(s); git(s.repo, 'rebase', '--abort'); assert.equal(git(s.repo, 'rev-parse', 'deskpocket/viec'), s.c); });
+  await t.test('đã gộp, mà đang cherry-pick dở', async () => { const s = await work(); git(s.repo, 'switch', '-qc', 'x'); put(s.repo, 'a.txt', 'x\n'); commit(s.repo); git(s.repo, 'switch', '-q', 'main'); git(s.repo, 'merge', '-q', 'deskpocket/viec'); fails(s, 'cherry-pick', 'x'); await stay(s); });
+  await t.test('đã gộp, mà đang bisect', async () => { const s = await work(); git(s.repo, 'merge', '-q', 'deskpocket/viec'); git(s.repo, 'bisect', 'start', '--no-checkout'); await stay(s); });
+  await t.test('nhánh đang đứng chỉ là ref trỏ tới nó', async () => { const s = await work(); git(s.repo, 'symbolic-ref', 'refs/heads/bi-danh', 'refs/heads/deskpocket/viec'); fs.writeFileSync(path.join(s.repo, '.git', 'HEAD'), 'ref: refs/heads/bi-danh\n'); await stay(s); });
+});
+
+it('D35: commit chỉ còn trong nhật ký của bản riêng thì có một nhánh giữ', async (t) => {
+  const inside = (s, ref, c) => git(s.repo, 'merge-base', '--is-ancestor', c, ref) === '', only = async (s, lost, kept = null) => {
+    const r = await s.drop(), also = 'deskpocket/giu-' + s.name; assert.deepEqual(r, { kept, also, did: true }, JSON.stringify(r));
+    for (const c of lost) assert.ok(inside(s, also, c)); gone(s, [also, ...(kept ? [kept] : [])].filter(Boolean));
+  };
+  await t.test('commit lúc HEAD rời', async () => { const s = await pair(); git(s.own, 'checkout', '-q', '--detach'); put(s.own, 'q.txt'); const c = commit(s.own); git(s.own, 'switch', '-q', 'deskpocket/viec'); await only(s, [c]); assert.equal(git(s.repo, 'rev-parse', 'deskpocket/giu-' + s.name), c); });
+  await t.test('nhiều đỉnh: --amend rồi reset', async () => {
+    const s = await pair(); put(s.own, 'a.txt', '1\n'); const a = commit(s.own); put(s.own, 'a.txt', '2\n'); git(s.own, ...ME, 'commit', '-qa', '--amend', '-m', 'y'); const b = git(s.own, 'rev-parse', 'HEAD'); git(s.own, 'reset', '-q', '--hard', 'HEAD^');
+    put(s.own, 'a.txt', '3\n'); commit(s.own); await only(s, [a, b], 'deskpocket/viec'); assert.equal(s.show('a.txt'), '3');
+  });
+  await t.test('đã ở một nhánh khác', async () => { const s = await pair(); git(s.own, 'checkout', '-q', '--detach'); put(s.own, 'q.txt'); commit(s.own); git(s.own, 'branch', 'khac'); git(s.own, 'switch', '-q', 'deskpocket/viec'); assert.deepEqual(await s.drop(), { kept: null, did: true }); gone(s, ['khac']); });
+  await t.test('nhật ký nhắc tới commit không còn trong kho', async () => { const s = await pair(); fs.appendFileSync(path.join(admin(s), 'logs', 'HEAD'), `${git(s.own, 'rev-parse', 'HEAD')} ${'ab'.repeat(20)} a <a@b.c> 1 +0000\tx\n`); assert.deepEqual(await s.drop(), { kept: null, did: true }); });
+  await t.test('kho reftable', async (t) => {
+    const s = set({ files: [] }); try { rm(path.join(s.repo, '.git')); git(s.repo, 'init', '-q', '-b', 'main', '--ref-format=reftable'); } catch { return t.skip('git cũ'); }
+    put(s.repo, 'a.txt'); commit(s.repo); const own = (await s.apart.create(s.repo, 'việc')).cwd, name = path.basename(own); git(own, 'checkout', '-q', '--detach'); put(own, 'q.txt'); const c = commit(own); git(own, 'switch', '-q', 'deskpocket/viec');
+    assert.equal((await s.apart.drop(name, { ready, seen: (await s.apart.list())[0].seen })).also, 'deskpocket/giu-' + name); assert.equal(git(s.repo, 'rev-parse', 'deskpocket/giu-' + name), c);
+  });
+});
+
+it('D36: repo git độc lập trong thư mục bị bỏ qua: nêu tên trước khi xóa, có thêm thì hỏi lại', async () => {
+  const s = await pair({ 'a.txt': 'a\n', '.gitignore': 'vendor/\n' }); put(s.own, 'vendor/x/y.txt'); git(s.own, 'init', '-q', 'vendor/sau/lib'); git(s.own, 'init', '-q', '--bare', 'vendor/tran.git'); fs.symlinkSync(s.repo, path.join(s.own, 'vendor', 'noi'), 'junction');
+  const r = await s.row(); assert.deepEqual([r.nested, r.hidden.files, r.repos, r.cut], [[], ['vendor/'], { files: ['vendor/sau/lib/', 'vendor/tran.git/'], more: 0 }, false]);
+  git(s.own, 'init', '-q', 'vendor/moi'); await stays(s, 'apart-more', undefined, { seen: r.seen });
+  assert.equal((await s.drop()).did, true); assert.ok(!has(s.own)); assert.ok(has(path.join(s.repo, 'a.txt')), 'không đi theo liên kết');
+});
+
+it('D41: tên không phải chuỗi thì không lọt qua lệnh nào', async () => {
+  const s = await pair(); keep(s, 'cũ'); const { old, seen } = await s.row();
+  assert.equal((await s.apart.drop([s.name], { ready, seen })).code, 'apart-gone'); assert.equal((await s.apart.clear([s.name], old)).code, 'apart-gone'); assert.equal(s.apart.place([s.name], true), null); assert.equal(s.apart.place([s.name], false), null);
+  assert.ok(has(s.own)); assert.ok(has(s.cu));
+});
+
+it('D42: bản riêng còn nằm ở `.xoa-…`: vẫn trong danh sách, xem lại thì về chỗ cũ', async () => {
+  const s = await pair(), real = fs.renameSync, aside = path.join(s.root, '.xoa-' + s.name); put(s.own, 'a.txt', 'b\n');
+  fs.renameSync = (a, b) => { if (b === s.own) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return real(a, b); };
+  try {
+    if (WIN) { const r = await s.drop(); assert.deepEqual([r.code, r.files], ['apart-aside', [aside]]); } else real(s.own, aside);
+    const r = await s.row(); assert.equal(r.state, 'aside'); assert.equal(r.repo, s.repo); assert.equal(s.apart.place(s.name, false), aside); assert.equal((await s.apart.drop(s.name, { ready, seen: '' })).code, 'apart-aside');
+  } finally { fs.renameSync = real; }
+  assert.equal((await s.row()).state, 'ok'); assert.ok(!has(aside)); assert.equal(fs.readFileSync(path.join(s.own, 'a.txt'), 'utf8'), 'b\n'); assert.equal((await s.drop()).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']);
 });
 
 it('K1, K5, K10: xóa chỗ giữ bản cũ đúng thứ đã thấy', async () => {

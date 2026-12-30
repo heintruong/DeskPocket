@@ -280,8 +280,8 @@ const mine = text => { if (ownCommand(text, n => backend.commands.some(c => c.na
 
 // Cài đặt → Bản riêng: the copy the cards of this desk work in (`MINE`, once asked for), one with work and an ignored file, one whose repo moved, one already deleted that still has old versions
 const DAY = 86400000, WT = '/Users/ban/.deskpocket-wt/', inOwn = new Set(); let tellOwns = () => {};
-const ownRow = (name, repo, branch, more) => ({ own: name, repo, at: Date.now() - DAY, state: 'ok', branch, left: 0, nested: [], hidden: { files: [], more: 0 }, seen: '', desk: [], closed: 0, away: false, old: null, ...more });
-let copies = [ownRow('sua-bao-cao-51c0de', '/Users/ban/du-an/bao-cao', 'deskpocket/sua-bao-cao', { at: Date.now() - 3 * DAY, left: 4, closed: 1, hidden: { files: ['.env', 'node_modules/', 'dist/'], more: 2 }, old: { times: 3, size: 2411724, at: WT + '.cu-sua-bao-cao-51c0de' } }),
+const ownRow = (name, repo, branch, more) => ({ own: name, repo, at: Date.now() - DAY, state: 'ok', branch, left: 0, nested: [], hidden: { files: [], more: 0 }, repos: { files: [], more: 0 }, cut: false, seen: '', desk: [], closed: 0, away: false, old: null, ...more });
+let copies = [ownRow('sua-bao-cao-51c0de', '/Users/ban/du-an/bao-cao', 'deskpocket/sua-bao-cao', { at: Date.now() - 3 * DAY, left: 4, closed: 1, hidden: { files: ['.env', 'node_modules/', 'vendor/'], more: 2 }, repos: { files: ['vendor/lib/'], more: 0 }, old: { times: 3, size: 2411724, at: WT + '.cu-sua-bao-cao-51c0de' } }),
   ownRow('thu-giao-dien-0a1b2c', '/Users/ban/du-an/trang-chu', 'deskpocket/thu-giao-dien', { at: Date.now() - 9 * DAY, state: 'lost', left: -1 }),
   ownRow('don-anh-77aa01', '/Users/ban/du-an/trang-chu', null, { state: 'gone', left: -1, old: { times: 1, size: 48213, at: WT + '.cu-don-anh-77aa01' } })];
 const MINE = 'ban-rieng-3f9a1c', users = r => r.own === MINE ? [...inOwn].filter(c => table?.alive(c)) : [];
@@ -291,8 +291,8 @@ const owns = {
   async drop(name) {
     const r = copies.find(x => x.own === name), no = code => { throw Object.assign(new Error(code), { code }); }; if (!r || r.state === 'gone') no('apart-gone');
     await sleep(900); if (users(r).some(c => running.has(c))) no('apart-running');
-    for (const c of users(r)) table.lock(c, 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Nhánh git của nó vẫn còn trong repo, cùng những gì đã commit ở đó.');
-    copies = copies.flatMap(x => x !== r ? [x] : x.old ? [{ ...x, state: 'gone', branch: null }] : []); tellOwns(); return r.left ? r.branch : null;
+    for (const c of users(r)) table.lock(c, 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Phần đã commit trên nhánh của nó vẫn ở trong repo: ở nhánh đó, hoặc ở nhánh đã gộp nó.');
+    copies = copies.flatMap(x => x !== r ? [x] : x.old ? [{ ...x, state: 'gone', branch: null }] : []); tellOwns(); return { kept: r.left ? r.branch : null, also: null };
   },
   async clear(name) { await sleep(500); copies = copies.flatMap(x => x.own !== name ? [x] : x.state === 'gone' ? [] : [{ ...x, old: null }]); tellOwns(); },
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
