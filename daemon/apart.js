@@ -218,11 +218,12 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
   }
   /**
    * Điều daemon tự nhớ về bản riêng ở `dir`. `repo`: nó là của repo nào · `mark`: mốc, phần của bản riêng đã đưa về tới đâu ·
+   * `start`: commit của thư mục chính lúc tạo bản riêng, không bao giờ dời; bản riêng cũ không có. Chỉ thứ trong commit này là chắc chắn không do lệnh của bản riêng commit ·
    * `risky`: file mà nội dung ở mốc là của người dùng, chưa commit, chứ không phải daemon đặt vào thư mục chính (Claude chép nó sang bản riêng chẳng hạn): thay hay xóa nó theo bản riêng là
    * mất phần của họ. Không có danh sách thì là mọi file ở mốc mà nội dung không nằm trong commit · `back`: lần đưa về gần nhất dở và đã trả lại, `done`: đã đưa xong bấy nhiêu file, khi daemon chết trước lúc nói được với card.
    * `old`: chỗ giữ bản cũ của lần `done` đó. Để ngoài repo vì ref `refs/deskpocket/<tên>` nằm ở chỗ lệnh của agent ghi được: dời nó đi là đổi được phần nào bị coi là mới. Ref đó chỉ còn để git không dọn nội dung của mốc.
-   * @typedef {{repo?: string, mark: string, risky?: string[], back?: boolean, done?: number, old?: Old}} Tag
-   * @typedef {{n: number, at: string}} Old `n` file ở thư mục chính có phần chưa commit đã bị thay hay xóa, bản cũ nằm ở thư mục `at`
+   * @typedef {{repo?: string, mark: string, start?: string, risky?: string[], back?: boolean, done?: number, old?: Old}} Tag
+   * @typedef {{n: number, at: string}} Old `n` file ở thư mục chính đã bị thay hay xóa mà bản cũ được giữ, ở thư mục `at`
    */
   const tag = (/** @type {string} */ dir) => path.join(root, '.moc-' + path.basename(dir)), jot = (/** @type {string} */ p, /** @type {any} */ data) => fs.writeFileSync(p, JSON.stringify(data), { mode: 0o600, flush: true });
   const rewrite = (/** @type {string} */ p, /** @type {any} */ data) => { jot(p + '.tmp', data); fs.renameSync(p + '.tmp', p); }; // chết giữa chừng thì bản cũ còn nguyên
@@ -231,7 +232,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
   const noted = (dir) => {
     const s = readPlain(tag(dir), MAX_INDEX);
     if (!s) return null;
-    try { const t = JSON.parse(s.toString('utf8')); if (/^[0-9a-f]{40,64}$/.test(t.mark) && ['string', 'undefined'].includes(typeof t.repo) && (t.risky === undefined || Array.isArray(t.risky))) return t; } catch {}
+    try { const t = JSON.parse(s.toString('utf8')); if (/^[0-9a-f]{40,64}$/.test(t.mark) && ['string', 'undefined'].includes(typeof t.repo) && (t.start === undefined || /^[0-9a-f]{40,64}$/.test(t.start)) && (t.risky === undefined || Array.isArray(t.risky))) return t; } catch {}
     throw new No('apart-mark');
   };
   const drop = (/** @type {string} */ dir) => { try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {} };
@@ -391,7 +392,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       }
       if (!await isNew(mark)) throw new No('apart-fail');
       refs.push(mark);
-      note(dir, { repo, mark: head, risky: [] });
+      note(dir, { repo, mark: head, start: head, risky: [] });
       if (closed) throw new No('apart-fail'); // daemon tắt đúng lúc ghi mốc: lệnh đó không bị dừng
       let cwd;
       try { cwd = realpath(path.join(dir, path.relative(repo, from))); } catch { throw new No('apart-sub'); } // thư mục con chưa từng commit
@@ -571,7 +572,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         for (const l of (await run(['ls-files', '-z', '--stage'])).out.split('\0')) { const [, mode, oid, p] = /^(\d+) (\w+) \d\t(.*)$/s.exec(l) ?? []; if (want.has(p)) ourSide.set(p, { mode, oid }); }
       }
       // File chưa commit của người dùng thì không lấy lại được từ git: xem `Tag.risky`. Hỏi commit đang đứng chứ không hỏi index, vì thêm vào index thì nội dung chưa nằm ở lịch sử nào
-      let known = noted(dir)?.risky;
+      const { risky: old, start } = noted(dir) ?? {}; let known = old;
       if (!known) { // không biết ai đặt: coi là của người dùng. Ngoài những file đang xét thì tin git: lần sau đụng tới chúng, `loose` vẫn cất bản cũ
         const listed = async (/** @type {string} */ at) => { const r = await git(repo, [...PLAIN, 'ls-tree', '-r', '-z', '--full-tree', at], end, { pin: to?.look }); return r.code ? null : new Map(r.out.split('\0').filter(Boolean).map((l) => [l.slice(l.indexOf('\t') + 1), l.split(/[ \t]/, 3)[2]])); };
         const all = await listed(base), now = await listed('HEAD'); if (!all) throw new No('apart-mark');
@@ -646,7 +647,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       };
       const now = path.join(hold, 'now'), raw = new Set(), lossy = /** @type {string[]} */ ([]);
       if (olds.size) {
-        // Dựng từ một kho chỉ có byte đã băm, không nối về repo (`alternates`). Đọc từ repo thì một lệnh của agent (Linux, Windows: không có sandbox) canh đúng lúc này ghi đè object bằng byte đang nằm
+        // Dựng từ một kho chỉ có byte đã băm, không nối về repo (`alternates`). Đọc từ repo thì một lệnh của agent canh đúng lúc này ghi đè object bằng byte đang nằm
         // trên đĩa, và phép so thấy hai bên giống nhau. `hash-object` in ra mã nó vừa băm, nên so mã đó là đủ
         const ids = [...new Set([...olds.values()].map((o) => o.oid))], sound = path.join(hold, 'sound'), bytes = path.join(hold, 'bytes');
         fs.mkdirSync(sound); fs.mkdirSync(bytes);
@@ -667,12 +668,13 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       })());
       if (lossy.length) throw new No('apart-lossy', lossy);
       if (put.length) await build(put, stage, attrs('attr', jobs.filter((j) => j.put).map((j) => j.p), new Set(jobs.map((j) => j.p)))); // `.gitattributes` phải là bản sau khi đưa về
-      // Lưới cuối: bản cũ có phần chưa commit thì giữ lại, dù luật ở trên nói là không mất gì
+      // Lưới cuối: bản cũ có phần chưa commit thì giữ lại, dù luật ở trên nói là không mất gì. Thư mục chính không còn ở commit lúc tạo bản riêng thì giữ hết: daemon không biết ai đã commit, mà lệnh
+      // của agent commit được phần của người dùng lên nhánh này rồi gỡ đi sau khi đưa về. So với `HEAD` của lần đưa về trước thì không được: lần đó commit ấy có thể đã nằm sẵn ở đó. `head` là đúng lần đọc mà `loose` dựa vào
       /** @type {import('./bring.js').Job[]} */ const spare = [];
-      await gently((function* () { for (const [j, o] of olds) if ((raw.has(j) || loose(j.p, o.oid)) && !(j.put && (yield* sum(path.join(stage, j.p))) === j.was)) spare.push(j); })());
+      await gently((function* () { for (const [j, o] of olds) if ((head !== start || raw.has(j) || loose(j.p, o.oid)) && !(j.put && (yield* sum(path.join(stage, j.p))) === j.was)) spare.push(j); })());
       const mine = path.basename(dir);
       if (spare.length && !await room(mine, spare.reduce((n, j) => n + Number(j.st?.size ?? 0), 0))) throw new No('apart-full', [shelf(mine)]);
-      const next = await tree(), after = { repo, mark: next, risky: [...risky] };
+      const next = await tree(), after = { repo, mark: next, start, risky: [...risky] };
       if (closed || signal?.aborted) throw new No('apart-off');
       let done = () => {}, /** @type {{old?: Old}} */ told = {};
       if (jobs.length) {

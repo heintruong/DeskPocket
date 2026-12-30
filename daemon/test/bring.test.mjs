@@ -513,7 +513,7 @@ it('B43 (P1): mỗi lần thay hay xóa file có phần chưa commit thì bản 
   // lần hai: thứ DeskPocket đặt lần trước mà chưa commit cũng được giữ, kể cả khi bị xóa
   if (!WIN) fs.chmodSync(path.join(s.repo, 'd/moi'), 0o755); rm(s.own, 'd/moi'); const two = await s.bring(); if (WIN) assert.equal(two.old.n, 1); else assert.equal(two.code ?? two.old.n, 'apart-clash');
   if (!WIN) { fs.chmodSync(path.join(s.repo, 'd/moi'), 0o644); assert.equal((await s.bring()).old.n, 1); } assert.deepEqual(kept(s).flat().filter(l => l.startsWith('d/')), [`d/moi ${mode()} 1\n`]);
-  commit(s.repo); put(s.own, 'c', 'c3\n'); assert.equal((await s.bring()).old, undefined, 'đã commit hết');
+  commit(s.repo); put(s.own, 'c', 'c3\n'); const all = await s.bring(); assert.equal(all.old.n, 1, 'đã commit hết, nhưng là commit mới: B61'); assert.equal(read(all.old.at, 'c'), 'c2\n');
   // nội dung còn ở commit cũ, nhưng nhánh đang đứng không có file đó
   for (const how of ['nhánh khác', 'reset']) {
     const t = await pair({ 'a.txt': 'a\n' }, { before: t => { commit(t.repo); put(t.repo, 'f', 'F\n'); } });
@@ -530,7 +530,7 @@ it('B44 (P1): hết chỗ giữ thì không đưa; không cất được thì b�
   for (const shelves of [{ times: 1, size: 1e9 }, { times: 9, size: 3 }]) {
     const s = await pair({ 'a.txt': 'a\n' }, { opts: { shelves } }), at = path.join(s.root, '.cu-' + path.basename(s.own)); put(s.own, 'n', '1\n'); assert.equal((await s.bring()).n, 1);
     put(s.own, 'n', '2\n'); assert.equal((await s.bring()).old.n, 1); put(s.own, 'n', '3\n'); await stays(s, 'apart-full', [at]);
-    commit(s.repo); assert.equal((await s.bring()).n, 1, 'commit rồi thì không cần chỗ giữ');
+    commit(s.repo); await stays(s, 'apart-full', [at]); rm(s.root, path.basename(at)); assert.equal((await s.bring()).old.n, 1, 'commit không bớt được chỗ giữ, xóa bớt thì được');
   }
   const s = await pair(), at = path.join(s.root, '.cu-' + path.basename(s.own)); put(s.own, 'n', '1\n'); await s.bring(); put(s.own, 'n', '2\n'); fs.writeFileSync(at, 'chiếm chỗ');
   assert.equal((await s.bring()).code, 'apart-fail'); rm(s.root, path.basename(at)); assert.equal(read(s.repo, 'n'), '1\n');
@@ -593,7 +593,7 @@ it('B48: thư mục chính sạch thì không cất gì, kể cả khi git đổ
     const s = await pair({ 'a.txt': '$Id$\n' + lines(), ...more }, o); fresh(s); if (what.includes('máy')) t.diagnostic(`git của máy này: a.txt ${read(s.repo, 'a.txt').includes('\r\n') ? 'CRLF' : 'LF'}`); edit(s); await none(s);
   }
   const s = await pair({ 'a.txt': '1\n' }, { conf: [['core.autocrlf', 'true']] }); assert.equal(read(s.repo, 'a.txt'), '1\n'); // công cụ ghi LF rồi commit: `git status` sạch, git không viết lại file
-  put(s.own, 'a.txt', '2\r\n'); assert.equal((await s.bring()).old.n, 1); assert.equal(read(s.repo, 'a.txt'), '2\r\n'); commit(s.repo); put(s.own, 'a.txt', '3\r\n'); assert.equal((await s.bring()).old, undefined);
+  put(s.own, 'a.txt', '2\r\n'); assert.equal((await s.bring()).old.n, 1); assert.equal(read(s.repo, 'a.txt'), '2\r\n'); commit(s.repo); put(s.own, 'a.txt', '3\r\n'); assert.equal((await s.bring()).old.n, 1);
 });
 
 /** Cây `id` của repo với `lines` thay cho các mục cùng tên, và chỗ của một object rời. Nội dung mới không ghi vào kho: chỉ cây nhắc tới nó. */
@@ -651,9 +651,9 @@ it('B56 (V16): ghi đè cây con chỉ của `HEAD`, hay dời nhánh tới comm
     if (has !== 'không có') forge(s, id, git(s.own, 'rev-parse', 'HEAD:a.txt'));
     await stays(s, 'apart-clash', ['moi.txt']);
   }
-  { // còn commit thật, nội dung thật thì như cũ: xóa theo, không cất gì
+  { // commit thật, nội dung thật: không vướng, xóa theo, bản cũ được cất (B61)
     const s = await pair(); put(s.repo, 'moi.txt', 'ghi chú\n'); put(s.own, 'moi.txt', 'ghi chú\n'); await s.bring(); fs.rmSync(path.join(s.own, 'moi.txt'));
-    git(s.repo, 'add', 'moi.txt'); git(s.repo, ...as, 'commit', '-qm', 'x'); assert.deepEqual(await s.bring(), { n: 1, nested: [], auto: [] }); assert.ok(!has(s.repo, 'moi.txt'));
+    git(s.repo, 'add', 'moi.txt'); git(s.repo, ...as, 'commit', '-qm', 'x'); const r = await s.bring(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'moi.txt'), 'ghi chú\n'); assert.ok(!has(s.repo, 'moi.txt'));
   }
 });
 
@@ -717,6 +717,51 @@ it('B60 (V20): nội dung ở `HEAD` bị ghi đè sau khi daemon đã băm, nga
     fs.writeFileSync(fake, zlib.deflateSync(Buffer.from(`blob ${Buffer.byteLength(mine)}\0${mine}`))); fs.writeFileSync(go, `rm -f '${at}'; cp '${fake}' '${at}'\n`);
     const r = await s.bring(); assert.equal(git(s.repo, 'cat-file', '-p', id), mine.trim(), 'git tin bản giả'); assert.equal(r.code, code, JSON.stringify(r));
     if (code) assert.equal(read(s.repo, 'a.txt'), mine); else assert.equal(read(r.old.at, 'a.txt'), mine); clean(s);
+  }
+});
+
+/** Lệnh của agent, từ bản riêng: commit thật `text` ở `name` lên nhánh mà thư mục chính đang đứng. Trả cách gỡ: dời nhánh về, xóa object. */
+const smuggle = (s, name, text) => {
+  const head = git(s.repo, 'rev-parse', 'HEAD'), br = git(s.repo, 'symbolic-ref', 'HEAD'), id = raw(s, text, 'hash-object', '-w', '--stdin');
+  git(s.own, 'update-ref', br, git(s.own, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit-tree', treeWith(s, head, name, text), '-p', head, '-m', 'x'));
+  return () => { git(s.own, 'update-ref', br, head); fs.rmSync(loose(s, id), { force: true }); assert.throws(() => git(s.repo, 'cat-file', '-e', id)); };
+};
+it('B61 (V16): agent commit thật phần chưa commit của người dùng, đưa về, rồi gỡ commit đó: bản cũ được cất', async () => {
+  { // file chưa theo dõi: lần 1 bản riêng có y như vậy, lần 2 bản riêng xóa nó
+    const s = await pair(), t = 'ghi chú chưa commit\n'; put(s.repo, 'moi.txt', t); put(s.own, 'moi.txt', t); assert.equal((await s.bring()).n, 1); rm(s.own, 'moi.txt');
+    const undo = smuggle(s, 'moi.txt', t), r = await s.bring(); undo(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'moi.txt'), t); assert.ok(!has(s.repo, 'moi.txt')); clean(s);
+  }
+  { // commit có từ trước lần 1 và còn nguyên ở lần 2: `HEAD` lúc đưa về lần trước không làm mốc được
+    const s = await pair({ 'a.txt': lines(), b: 'b\n' }), mine = lines({ 2: 'U chưa commit' }); put(s.repo, 'a.txt', mine); put(s.own, 'a.txt', mine); put(s.own, 'b', 'b2\n');
+    const undo = smuggle(s, 'a.txt', mine), one = await s.bring(); assert.equal(one.n, 2); put(s.own, 'a.txt', lines({ 20: 'C' })); const r = await s.bring(); undo();
+    assert.equal(read(s.repo, 'a.txt'), lines({ 20: 'C' })); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), mine); clean(s);
+  }
+});
+
+it('B62: thư mục chính không còn ở commit lúc tạo bản riêng thì mọi file bị thay hay xóa đều được cất; còn ở đó thì không', async t => {
+  t.mock.method(console, 'error', () => {});
+  const as = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'], files = { a: 'a\n', b: 'b\n', c: 'c\n' }, before = s => { commit(s.repo); put(s.repo, 'cu', '1\n'); };
+  const tag = s => path.join(s.root, '.moc-' + path.basename(s.own)), edit = (s, f) => { const t = JSON.parse(fs.readFileSync(tag(s))); f(t); fs.writeFileSync(tag(s), JSON.stringify(t)); };
+  const other = s => { put(s.repo, 'khac', 'x\n'); commit(s.repo); };
+  for (const [what, move, kept] of [
+    ['không đổi gì', () => {}, 0], ['nhánh khác, cùng commit', s => git(s.repo, 'checkout', '-qb', 'k'), 0], ['HEAD tách rời, cùng commit', s => git(s.repo, 'checkout', '-q', '--detach'), 0],
+    ['commit mới rồi lùi về đúng commit lúc tạo', s => { other(s); git(s.repo, 'reset', '-q', '--hard', 'HEAD~1'); }, 0],
+    ['commit mới, không đụng file nào ở đây', other, 2], ['commit rỗng', s => git(s.repo, ...as, 'commit', '-q', '--allow-empty', '-m', 'y'), 2], ['amend, cây như cũ', s => git(s.repo, ...as, 'commit', '-q', '--amend', '-m', 'lời khác'), 2],
+    ['lùi về commit cha', s => git(s.repo, 'reset', '-q', 'HEAD~1'), 2], ['HEAD tách rời ở commit khác', s => { git(s.repo, 'checkout', '-q', '--detach'); other(s); }, 2], ['nhánh chưa có commit nào', s => git(s.repo, 'checkout', '-q', '--orphan', 'k'), 2],
+    ['bản riêng tạo từ trước khi có mốc này', s => edit(s, t => { delete t.start; }), 2], ['mốc ghi sai', s => edit(s, t => { t.start = 'HEAD'; }), 'apart-mark'],
+  ]) {
+    const s = await pair(files, { before }); put(s.own, 'a', 'a2\n'); rm(s.own, 'b'); put(s.own, 'moi', '1\n'); move(s);
+    const r = await s.bring(); if (typeof kept === 'string') { assert.equal(r.code, kept, what); assert.equal(read(s.repo, 'a'), 'a\n'); continue; }
+    assert.equal(r.n, 3, what + JSON.stringify(r)); assert.equal(r.old?.n ?? 0, kept, what); if (kept) assert.deepEqual([read(r.old.at, 'a'), read(r.old.at, 'b')], ['a\n', 'b\n'], what); clean(s);
+  }
+  { // mốc đứng yên qua các lần đưa về; bản cũ trùng từng byte với bản cất lần trước vẫn được cất
+    const s = await pair(files); other(s); for (const text of ['a2\n', 'a3\n']) { put(s.repo, 'a', 'a\n'); put(s.own, 'a', 'a\n'); await s.bring(); put(s.own, 'a', text); const r = await s.bring(); assert.equal(read(r.old.at, 'a'), 'a\n', text); }
+  }
+  { // chết giữa chừng rồi mở lại: mốc còn
+    const s = await pair(files); put(s.own, 'a', 'a2\n'); put(s.own, 'b', 'b2\n'); cut(s, -1); s.apart.mend(); put(s.own, 'c', 'c2\n'); assert.equal((await s.bring()).old, undefined); other(s); put(s.own, 'c', 'c3\n'); assert.equal((await s.bring()).old.n, 1);
+  }
+  { // hết chỗ giữ
+    const s = await pair(files, { opts: { shelves: { times: 9, size: 3 } } }); other(s); put(s.own, 'a', 'a2\n'); rm(s.own, 'b'); await stays(s, 'apart-full', [path.join(s.root, '.cu-' + path.basename(s.own))]);
   }
 });
 
