@@ -73,6 +73,8 @@ const accounts = createAccounts({
   query, emit: pages.emit, spawn,
 });
 accounts.refresh();
+accounts.keep(); // phiên của card không bị Claude Code ở terminal dọn sau 30 ngày; mỗi giờ một lần, vì daemon có thể chạy nhiều ngày
+setInterval(accounts.keep, 3600_000).unref();
 const remote = createRemote({
   store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit, link: (on) => accounts.link(on, !pages.size()),
   listen: (url, host) => new Promise((ok, no) => {

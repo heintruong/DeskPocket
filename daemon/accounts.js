@@ -1,7 +1,7 @@
 // @ts-check
 // Tài khoản: mỗi tab của giao diện là một instance Claude Code, và id của tab là tên instance. `claude` là đăng nhập mặc định của máy
 // (~/.claude); `claude-<tên>` có thư mục cấu hình ~/.claude-<tên> (CLAUDE_CONFIG_DIR), dùng chung được với terminal. DeskPocket chỉ
-// tạo thư mục cho instance mới: không đăng xuất, không xóa, không ghi gì vào instance có sẵn. Mỗi tab một `createSessions`, dùng chung
+// tạo thư mục cho instance mới: không đăng xuất, không xóa, không ghi gì vào instance có sẵn, trừ giờ sửa của các phiên bàn còn cần (daemon/keep.js). Mỗi tab một `createSessions`, dùng chung
 // khóa thư mục và giới hạn lượt chạy: đó là giới hạn của máy. Plan: docs/plans/2026-12-23-instance-claude.md.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,6 +18,7 @@ import { fixedEmpty, runDir } from './rundir.js';
 import { createPlugins } from './plugins.js';
 import { readServers, createTrust } from './mcp.js';
 import { createTerminal } from './terminal.js';
+import { keepSessions } from './keep.js';
 import { askUsage, fromUsage, measured, rated } from './limits.js';
 
 export { FALLBACK, goodId };
@@ -65,9 +66,9 @@ const firstName = (id) => id === 'claude' ? 'Cá nhân' : (id[7].toUpperCase() +
 /**
  * @param {{dir?: string, home?: string, query: Function, emit: (msg: any) => void, spawn: Function, claude: string, loginMs?: number, gapMs?: number, [k: string]: any}} o
  * `home`: thư mục nhà, nơi có các instance (test truyền thư mục giả) · `dir`: nơi cất danh sách tab, mặc định `<home>/.deskpocket` ·
- * `claude`: file chạy Claude Code đi kèm SDK · `gapMs`: giữa hai lần hỏi mức dùng sau lượt của một tài khoản · `blobOpts`, `saveOpts`, `termOpts`, `plugOpts`: cho `createBlobs`, `createSaved`, `createTerminal`, `createPlugins` (test) · phần còn lại chuyển cho `createSessions` (test)
+ * `claude`: file chạy Claude Code đi kèm SDK · `gapMs`: giữa hai lần hỏi mức dùng sau lượt của một tài khoản · `blobOpts`, `saveOpts`, `termOpts`, `plugOpts`, `keepOpts`: cho `createBlobs`, `createSaved`, `createTerminal`, `createPlugins`, `keepSessions` (test) · phần còn lại chuyển cho `createSessions` (test)
  */
-export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, gapMs = 60000, blobOpts, saveOpts, termOpts, plugOpts, ...rest }) {
+export function createAccounts({ home = os.homedir(), dir = path.join(home, '.deskpocket'), query, emit, spawn, claude, loginMs = 600000, gapMs = 60000, blobOpts, saveOpts, termOpts, plugOpts, keepOpts, ...rest }) {
   const file = path.join(dir, 'accounts.json');
   const lock = new FolderLock(), limiter = new Limiter(3), apart = createApart({ home }), blobs = createBlobs(blobOpts), shots = createShots(), desks = createStore(dir), trust = createTrust(desks); // trần của kho file tính chung mọi tab · `desks`: bản lưu các bàn, cạnh accounts.json
   apart.mend(); // trước mọi card
@@ -149,6 +150,9 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     publish(); // bản lưu đọc xong thì mới biết các thư mục gần đây
   });
 
+  /** Phiên mà bàn của `a` còn cần thì không để Claude Code dọn (daemon/keep.js). Không bao giờ ném: hỏng thì daemon vẫn chạy. @param {Acct} a */
+  const keep = (a) => a.saved.ready.then(() => keepSessions(path.join(home, '.' + a.id), a.saved.sessions(), keepOpts)).catch((e) => console.error(`Không giữ được phiên của tab ${a.id}:`, e));
+
   /** @param {Acct} a @param {Acct['limits']} l */
   function heard(a, l) {
     if (l === a.limits || accts.get(a.id) !== a) return;
@@ -218,6 +222,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
       publish();
       play(a);
       probe(a);
+      keep(a); // tab từng đóng mở lại: bàn cũ còn trên đĩa
       return { ok: true, id };
     },
     /**
@@ -301,6 +306,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     refresh: (maxAgeMs = 0) => Promise.all([...accts.values()].filter((a) => a.auth === false || Date.now() - a.at >= maxAgeMs).map(probe)),
     /** Trang `to` vừa vào: bản chụp mọi bàn, chỉ cho nó. @param {string} [to] */
     play: (to) => Promise.all([...accts.values()].map((a) => play(a, to))),
+    /** `keep` cho mọi tab đang mở. */
+    keep: () => Promise.all([...accts.values()].map(keep)),
     /** Công tắc tự cho phép, null khi chưa trang nào nói. */
     auto: () => auto,
     /** @param {boolean} on @param {boolean} [alone] không còn trang nào: tắt Kết nối mà trang cuối cùng vừa rời trong lúc đó, thì việc đang chạy cũng phải dừng như khi nó rời sau */
