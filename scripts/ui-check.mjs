@@ -305,8 +305,53 @@ try {
   check('Back khi đang hỏi cất: chỉ bỏ câu hỏi, card còn mở', await ev(`!document.querySelector('.confirm')&&!!document.querySelector('#mprev')?.offsetParent`));
   await back(); check('Back nữa thì về danh sách', await inside(`document.querySelector('#home .hq')`) && await ev(clean));
 
+  /* việc đã đóng: chạm là xem, mở lại phải bấm hai lần */
+  const peek = `document.querySelector('dialog.peek[open]')`, again = `${peek}?.querySelector('[data-do=reopen]')`, shut = `document.querySelector('#home .hr.shut .hgo')`, told = `document.querySelector('#toast')`;
+  const stow = async () => { // giữ nút để cất, như người dùng
+    await until(`!!document.querySelector('.confirm .hold')`, 'hộp hỏi cất'); await sleep(500); const [x, y] = await center(`document.querySelector('.confirm .hold')`);
+    await mouse('mouseMoved', x, y, 0, 0); await mouse('mousePressed', x, y, 0, 1); await sleep(1300); await mouse('mouseReleased', x, y, 0, 0); await until(`${told}.innerText.includes('Đã cất')`, 'cất xong');
+  };
+  await clickOn(`${row(job)}.querySelector('.hgo')`); await until(`!!document.querySelector('#mprev')?.offsetParent`, 'mở card để cất'); await sleep(500);
+  await clickOn(`document.querySelector('#modal [data-act=close]')`); await stow(); await sleep(900);
+  if (!await ev(`!!${shut}`)) await clickOn(`[...document.querySelectorAll('#home .hs')].at(-1)`);
+  await until(`!!${shut}`, 'đoạn Đã đóng'); await ev(`${shut}.scrollIntoView({block:'center'})`); await sleep(300);
+  check('Đã đóng: dòng không còn chip Mở lại', await ev(`!${shut}.innerText.includes('Mở lại')`), await ev(`${shut}.innerText.replace(/\\s+/g,' ')`)); await both('24-dt-da-dong');
+  const desk = `JSON.stringify([document.querySelectorAll('.card').length,document.querySelectorAll('#home .hr').length,document.querySelectorAll('#home .hr.shut').length])`, had = await ev(desk);
+  await clickOn(shut); await until(`!!${peek}?.querySelector('.turn')`, 'nội dung việc đã đóng'); await sleep(500);
+  check('Đã đóng, điện thoại: chạm là xem, kín màn hình, đủ câu hỏi và câu trả lời, không gì đổi', await ev(`(()=>{const r=${peek}.getBoundingClientRect();return r.left===0&&r.top===0&&r.width===innerWidth&&r.height===innerHeight&&${peek}.innerText.includes(${JSON.stringify(job)})&&!!${peek}.querySelector('.md')?.innerText.trim()&&${desk}===${JSON.stringify(had)}})()`), had);
+  check('Đã đóng: chỉ để đọc, không có ô hỏi hay nút nào ngoài quay lại và Mở lại', await ev(`!${peek}.querySelector('textarea,input,[data-act]:not([data-act=bottom])')&&[...${peek}.querySelectorAll('button')].filter(b=>b.offsetParent).length===2`), await ev(`[...${peek}.querySelectorAll('button')].filter(b=>b.offsetParent).map(b=>b.getAttribute('aria-label')).join(' | ')`));
+  check('Đã đóng, điện thoại: nút Mở lại nằm trọn trong màn hình', await inside(again)); await both('25-dt-xem');
+  await back(); check('Back đóng màn xem, việc vẫn ở Đã đóng', await ev(`!${peek}&&${desk}===${JSON.stringify(had)}&&${clean}`));
+  await clickOn(shut); await until(`!!${again}`, 'màn xem lần hai'); const wide = await ev(`${again}.offsetWidth`); await clickOn(again); await sleep(100);
+  check('Mở lại: lần bấm đầu chỉ đổi chữ, nút không nở ra', await ev(`${again}.textContent==='Bấm lần nữa'&&${again}.offsetWidth===${wide}&&${desk}===${JSON.stringify(had)}`)); await sleep(400); await shot('26-dt-bam-lan-nua-toi');
+  await clickOn(again); await sleep(900);
+  check('Mở lại: lần hai thì việc về danh sách', await ev(`!${peek}&&!!${row(job)}&&!${row(job)}.classList.contains('shut')&&${clean}`));
+
   await open(1400, 900, false, `!document.body.classList.contains('phone')&&!!document.querySelector('#customize')?.offsetParent`, 'bàn cỡ máy tính');
   if (await ev(`!!document.querySelector('#esamp')?.offsetParent`)) await sleep(1500); // màn hình chào còn đang hiện ra
+
+  /* việc đã đóng trên máy: một nhánh hai card, xem từ ô tìm, mở lại từ menu */
+  await clickOn(`[...document.querySelectorAll('#esamp [data-s]')].find(b=>b.textContent.includes('Jira'))`);
+  await until(`!!document.querySelector('.menu .mi')||!!${split}`, 'menu thư mục hoặc card'); if (await ev(`!!document.querySelector('.menu .mi')`)) await clickOn(`document.querySelector('.menu .mi')`);
+  await until(`!!${split}`, 'nút Tách ra', 40000); await clickOn(split); await until(`document.querySelectorAll('.card.work').length===2`, 'card con'); await sleep(1500);
+  const work = `document.querySelectorAll('.card.work').length`, button = `document.querySelector('#tb-closed')`;
+  await clickOn(`document.querySelector('.card.work [data-act=close]')`); await stow(); await until(`${work}===0&&!${button}.hidden`, 'cất cả nhánh'); await sleep(500);
+  await key('f', 'KeyF', 70, CTRL); await until(`!!${find}.querySelector('.fr')`, 'dòng đã đóng trong ô tìm'); await both('27-tim-da-dong');
+  await key('Enter', 'Enter', 13); await until(`!!${peek}?.querySelector('.turn')`, 'xem từ ô tìm'); await sleep(500);
+  check('Đã đóng, trên máy: chọn ở ô tìm là xem, đủ hai card, không card nào về bàn', await ev(`${peek}.querySelectorAll('section').length===2&&${work}===0&&!${button}.hidden&&!${peek}.querySelector('textarea,input,[data-act]:not([data-act=bottom])')&&![...${peek}.querySelectorAll('.fold-note')].some(n=>n.offsetParent)&&[...${peek}.querySelectorAll('.fold span')].every(e=>e.scrollWidth<=e.clientWidth)`), await ev(`[...${peek}.querySelectorAll('.pht,.pkh')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' | ')`));
+  await both('28-xem'); await key('Escape', 'Escape', 27); await sleep(300); check('Esc đóng màn xem', await ev(`!${peek}&&${work}===0`));
+  await clickOn(button); const re = `document.querySelector('.menu.shut [data-do=reopen]')`; await until(`!!${re}`, 'menu Đã đóng'); await sleep(300);
+  { const [x, y] = await center(re); for (const n of [1, 2]) for (const t of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type: t, x, y, button: 'left', buttons: t === 'mousePressed' ? 1 : 0, clickCount: n }); } await sleep(400);
+  check('Menu Đã đóng: bấm đúp Mở lại chỉ là một lần', await ev(`${re}?.textContent==='Bấm lần nữa'&&${work}===0`)); await both('29-menu-da-dong');
+  await until(`${re}?.textContent==='Mở lại'`, 'nút trở lại như cũ sau 4 giây'); await clickOn(re); await sleep(400); await clickOn(re); await until(`${work}===2`, 'nhánh về bàn');
+  check('Menu Đã đóng: bấm hai lần thì nhánh về bàn', await ev(`${button}.hidden`)); await sleep(1200);
+  await clickOn(`document.querySelector('.card.work [data-act=close]')`); await stow(); await until(`${work}===0`, 'cất lần hai'); await clickOn(`${told}.querySelector('button')`); await until(`${work}===2`, 'Hoàn tác');
+  check('Hoàn tác sau khi cất vẫn một lần bấm', true); await sleep(1200);
+  await clickOn(`document.querySelector('.card.work [data-act=close]')`); await stow(); await until(`${work}===0`, 'cất lần ba'); await sleep(500);
+  await key('f', 'KeyF', 70, CTRL); await until(`!!${find}.querySelector('.fr')`, 'ô tìm'); await key('Enter', 'Enter', 13); await until(`!!${peek}?.querySelector('.turn')`, 'xem lần nữa');
+  await ev(`import('/src/mock.js').then(m=>m.backend.closed.forget(document.querySelector('#tabs .on').dataset.desk,null))`); await sleep(400);
+  check('Đang xem mà nơi khác xóa mục: màn xem đóng, có một dòng báo', await ev(`!${peek}&&${told}.classList.contains('on')`), await ev(`${told}.innerText`));
+
   await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=link]')`);
   await until(`!!document.querySelector('#s-link:not(:disabled)')`, 'mục Kết nối');
   check('Kết nối: mặc định tắt, mạng riêng chọn sẵn, mạng thường không chọn được', await ev(`!document.querySelector('#s-link').checked&&!!document.querySelector('.nets input:checked')&&!document.querySelector('.net.off input')`), await ev(`document.querySelector('.nets').innerText.replace(/\\s+/g,' ')`));

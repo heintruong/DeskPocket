@@ -356,6 +356,36 @@ Khớp với plan: cổng từ xa trên đường http phải dựa vào `Host`,
 - **Domain công khai là mở cổng ra internet.** Plan chỉ ghi rủi ro vào hướng dẫn, không thêm lớp bảo vệ nào ngoài khóa thiết bị và mã ghép.
 - Ghép qua http rồi mới bật HTTPS thì thiết bị phải quét lại một lần.
 
+## Thêm 30/12: việc đã đóng, chạm là xem; mở lại phải bấm nút và xác nhận
+
+Lời chủ dự án, sau khi thử trên điện thoại: "Khi tôi nhấn vào từng card đã bị đóng thì nó lại tự mở lại luôn. Tôi không thích như vậy. Tôi chỉ muốn nó được mở lại khi tôi click vào cái nút mở lại và nó confirm với tôi. Còn khi tôi click vào cái card thì nó phải hiện chi tiết của cái card đó cho tôi coi." Và: "điện thoại hay máy tính phải xài được giống như nhau".
+
+Hiện nay: dòng đã đóng ở mục lục điện thoại (`src/phone.js`) và ở ô Tìm card trên máy (`findRows` của `src/app.js`) đều gọi thẳng `reopen`. Trang chỉ có tên, số card, thư mục và lúc cất của mỗi mục (`closed.list`), không có nội dung.
+
+Yêu cầu:
+
+1. **Chạm vào một dòng đã đóng là xem**, ở điện thoại và ở ô Tìm card trên máy: tên, thư mục, cất lúc nào, và nội dung hỏi đáp của card gốc cùng các card nối sau. Chỉ đọc: bàn, kho, session của Claude không đổi, trang khác không thấy gì.
+2. **Mở lại chỉ bằng nút "Mở lại", có xác nhận.** Nút nằm trong màn xem. Xác nhận theo kiểu sẵn có của app (`DESIGN.md`: bấm hai lần tại chỗ, nút đổi thành "Bấm lần nữa", không hộp thoại). Chip "Mở lại" trên dòng bỏ đi, vì cả dòng nay làm việc khác.
+3. Nút "Mở lại" trong menu **Đã đóng (N)** trên máy cũng bấm hai lần (phiên chính quyết, để hai nơi giống nhau). **Hoàn tác** ngay sau khi cất vẫn một lần bấm.
+4. Mục đang xem mà bị trang khác mở lại hay xóa hẳn: màn xem đóng lại kèm một dòng báo.
+
+Daemon thêm một tin để đọc một mục (tên do người làm chọn, ở đây gọi là `peek`), trả lời ngay trong `POST /msg`, không phát cho trang nào:
+
+| Đầu vào | Đầu ra mong đợi |
+|---|---|
+| `peek {acct, item}`, mục có trong kho | `ok`, kèm các card của nhánh như `restore.data`, gốc trước, cha trước con. Kho, bàn, file trên đĩa không đổi; không tin nào được phát; không tiến trình Claude nào được gọi |
+| Cùng mục, hỏi hai lần liền | Hai câu trả lời giống nhau |
+| `item` không có trong kho, hay vừa bị mở lại, xóa hẳn | Từ chối `closed-gone` |
+| `item` không phải chuỗi, hay là id của tab khác | Từ chối như `reopen` đang làm với đầu vào đó |
+| `acct` lạ | Từ chối như mọi tin gửi tới tab không có |
+| Kho không đọc được trong lần chạy này | Từ chối, không ném lỗi, daemon không chết |
+| Mục đang về bàn (đã `reopen`, file bàn chưa ghi xong) | `closed-gone` |
+| Nhánh rất lớn | Câu trả lời có trần cỡ; quá trần thì cắt theo luật `trim` sẵn có hoặc từ chối kèm mã, không treo trang |
+| Ảnh và file đính kèm của lượt | Hiện được như ở card thường nếu không phải thêm đường mới; không thì ghi rõ là chưa hiện |
+| Gửi từ cổng từ xa, thiết bị đã ghép | Như ở cổng chính |
+| Gửi từ trang chưa ghép, hay sai `dp-page` | Bị chặn như mọi tin khác, trước khi tới kho |
+| Trang cũ (bản trước) nối vào daemon mới, và ngược lại | Theo luật `VERSION` sẵn có: trang cũ phải tải lại |
+
 ## Phiên chính tự quyết, nói ra để chủ dự án sửa nếu muốn
 
 - Phân biệt phía máy và phía từ xa bằng cổng riêng, không bằng `Host`: cổng chính giữ nguyên từng dòng.

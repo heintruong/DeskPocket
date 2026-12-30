@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 19; // 17: nhiều trang cùng lúc, mọi `POST` mang header `dp-page` · 18: bố cục gửi từng phần, việc làm ở một trang tới mọi trang, Kết nối; bản `main` cũng từng dùng 18 cho một giao thức khác · 19: `pages-full` có `max`, `port-denied`
+export const VERSION = 20; // 17: nhiều trang cùng lúc, mọi `POST` mang header `dp-page` · 18: bố cục gửi từng phần, việc làm ở một trang tới mọi trang, Kết nối; bản `main` cũng từng dùng 18 cho một giao thức khác · 19: `pages-full` có `max`, `port-denied` · 20: `peek`
 
 // Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
 // Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
@@ -35,6 +35,7 @@ export const FROM_UI = {
   // Kết nối từ thiết bị khác, chỉ nhận ở cổng chính. `remote-nets`: `ok.list` là [{addr, name, kind: 'private'|'lan'}] · `remote-set`: có thêm `addr`, `https`, mỗi cái có thể null, bật thì phải có ít nhất một
   // · `remote-pair`: `ok` có thêm `url` để đưa cho thiết bị và `until` (ms) lúc nó hết hạn · `remote-drop`: gỡ thiết bị `device`, nó mất kết nối ngay
   'remote-nets': [], 'remote-set': ['on'], 'remote-pair': [], 'remote-drop': ['device'],
+  peek: ['acct', 'item'], // xem một mục của kho "Đã đóng" mà không mở lại: `ok` có thêm `cards`, mỗi card như `restore.data`, gốc trước; không gì đổi, không phát tin nào
   reopen: ['acct', 'item'], forget: ['acct', 'item'], // kho "Đã đóng": mở lại, xóa hẳn một mục (`item`: id card gốc của nhánh); `forget` với `item` null là dọn hết
 };
 
@@ -95,9 +96,10 @@ export const SAVED_CODES = ['corrupt', 'newer', 'unread', 'closed-corrupt', 'clo
 
 // Card không chạy tiếp như cũ được: thư mục làm việc không còn (từ chối câu, hoặc `restore.code`) · Claude Code đã dọn session cũ (nằm ở `error` của card và của lượt).
 // Từ chối `reopen`: `closed-gone`: mục không còn trong kho · `closed-busy`: tiến trình cũ của nhánh chưa thoát · `closed-stay`: dựng lại hỏng, mục còn trong kho.
+// Từ chối `peek`: `closed-gone` như trên · `closed-huge`: cắt lịch sử cũ rồi mà vẫn quá lớn để gửi một lần; mở lại thì vẫn được.
 // Từ chối `close`, card ở lại bàn: `closed-shut`: kho không ghi được trong lần chạy này · `closed-big`: nhánh lớn hơn file kho · `closed-stuck`: có card không gói được.
 // `folder-own`: thư mục nằm trong chỗ cất dữ liệu của DeskPocket (từ chối câu, hoặc `restore.code`).
-export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck'];
+export const CARD_CODES = ['folder-gone', 'folder-own', 'session-gone', 'closed-gone', 'closed-busy', 'closed-stay', 'closed-shut', 'closed-big', 'closed-stuck', 'closed-huge'];
 
 const MAGIC = [['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]], ['image/jpeg', [0xff, 0xd8, 0xff]], ['image/gif', [0x47, 0x49, 0x46, 0x38]], ['application/pdf', [0x25, 0x50, 0x44, 0x46, 0x2d]]];
 // Loại file theo nội dung, không theo tên hay Content-Type: {kind: 'image'|'pdf'|'text'|'other', mime}; file trống thì null. `bytes`: cả file.

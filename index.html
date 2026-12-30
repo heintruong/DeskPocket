@@ -387,7 +387,7 @@ a.btn{display:flex;align-items:center;justify-content:center;color:var(--text);t
 .devs li{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0;font-size:12.5px}.devs li+li{border-top:1px solid var(--hair)}
 .devs i{flex:none;width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--muted)}.devs i.up{background:var(--mint);box-shadow:none}
 .devs div{flex:1;min-width:0;display:flex;flex-direction:column}.devs b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.devs small{font-size:11.5px;color:var(--sub)}
-.devs .btn{min-width:104px}.btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}
+.devs .btn{min-width:104px}.btn.sure{background:color-mix(in srgb,var(--rose) 45%,var(--card));color:var(--rose-t);border-color:var(--rose-t)}.btn.sure[data-do=reopen]{background:var(--accent-soft);color:var(--text);border-color:var(--accent)} /* nothing is lost by it */
 @media (max-width:640px){.pairbox{flex-direction:column;align-items:stretch}.qr{align-self:center;width:min(240px,100%);height:auto}}
 /* the account page (src/desks.js settingsHtml) */
 .pn-sec{margin:18px 0 4px;font-size:10.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
@@ -456,6 +456,14 @@ body.no-chars #modal{padding:0}
 .diff .d{background:color-mix(in srgb,var(--rose) 22%,transparent)}
 .pf{padding:12px 18px;border-top:1px solid var(--hair);max-height:56vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
 .pf>*{margin:0!important;flex:none}
+/* a closed piece of work, to read only (src/closed-view.js): the panel of an expanded card, all its turns in one scroll */
+.peek{margin:auto;padding:0;border:0;max-width:none;color:var(--text);transform:none;overflow:hidden}
+.peek .pb{outline:none;user-select:text}.peek .pb:focus-visible{box-shadow:inset 0 0 0 2px var(--accent-soft)}
+.peek .tw{margin:0;border:0}.peek .thread{max-height:none;overflow:visible;padding:0}.peek .log{max-height:none}
+.peek section+section{border-top:1px solid var(--hair);padding-top:14px}
+.pkh{display:flex;align-items:center;gap:6px;margin-bottom:10px;font-size:13px}.pkh b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pkh svg{width:12px;height:12px;flex:none;color:var(--muted)}
+.peek .ph .fold{flex:0 1 auto;max-width:260px}.peek .phx small{flex:none;font-size:11.5px;color:var(--muted)}.pks{margin:0;font-size:13px;color:var(--muted)}
+.peek .pf{flex-direction:row;align-items:center;justify-content:space-between}.peek .pf>span{flex:1;min-width:0;font-size:12px;color:var(--muted)}
 /* Claude controls (src/controls.js) */
 #cfgbar{display:flex;gap:4px;margin-right:6px;flex:none;white-space:nowrap} /* many account tabs: the tab row scrolls, these never wrap */
 .cfgc{height:28px;display:flex;align-items:center;gap:4px;padding:0 9px;border-radius:8px;border:1px solid var(--hair);background:var(--card);font-size:12px;font-weight:500;color:var(--text)}
@@ -477,7 +485,7 @@ body.no-chars #modal{padding:0}
 .menu .mnew span{color:var(--muted)}
 .menu .mnew input{flex:1;min-width:0;border:0;padding:0;background:none;color:var(--text);font:inherit;outline:none}
 .menu .mtip{padding:0 8px 5px;font-size:11px;color:var(--muted);max-width:230px}
-.menu.shut{width:min(400px,calc(100vw - 16px));padding-bottom:0}
+.menu.shut{width:min(430px,calc(100vw - 16px));padding-bottom:0}
 .menu.shut ul{list-style:none;margin:0;padding:0}
 .menu.shut li{display:flex;align-items:center;gap:6px;padding:6px 8px;border-radius:8px}
 .menu.shut li:hover,.menu.shut li:focus-within{background:var(--code)}
@@ -486,7 +494,7 @@ body.no-chars #modal{padding:0}
 .menu.shut li span{font-size:12.5px}
 .menu.shut li small{font-size:11px;color:var(--muted)}
 .menu.shut .btn{flex:none;white-space:nowrap}
-.menu.shut .btn[data-do=forget],.menu.shut .btn[data-do=all]{min-width:104px}
+.menu.shut .btn[data-do],.peek .btn[data-do]{min-width:104px} /* "Bấm lần nữa" fits: the button does not grow under the finger */
 .menu.shut .btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .menu.shut .mfoot{position:sticky;bottom:0;display:flex;justify-content:flex-end;margin-top:4px;padding:8px;background:var(--card);border-top:1px solid var(--hair)}
 .menu.sugg .mi{flex-direction:row;align-items:baseline;gap:8px}
@@ -497,8 +505,8 @@ body.no-chars #modal{padding:0}
 .fpick{width:min(560px,92vw);height:min(520px,82vh)}
 .fpick,#panel{max-width:none;max-height:none;margin:auto;padding:0;border:0;border-radius:18px;background:var(--card);color:var(--text);box-shadow:var(--shadow-hi);overflow:hidden}
 .fpick[open]{display:flex;flex-direction:column}
-.fpick[open],#panel[open]{animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
-.fpick::backdrop,#panel::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px)}
+.fpick[open],#panel[open],.peek[open]{animation:hop .2s cubic-bezier(.34,1.56,.64,1)}
+.fpick::backdrop,#panel::backdrop,.peek::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent);backdrop-filter:blur(6px)}
 .fh{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 10px 18px;font-size:15px}
 .fpick input{margin:0 16px;height:38px;flex:none;border:1px solid var(--line);border-radius:10px;background:var(--code);padding:0 12px;font-size:13.5px;outline:none}
 .fpick input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
@@ -520,7 +528,7 @@ body.no-chars #modal{padding:0}
 .ff .khint{flex:1;min-width:0;overflow:hidden;padding:3px 0}.ff .btn{color:var(--text);flex:none}.ff .btn.pri{color:var(--on-accent)}
 .ff .btn span{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 @media (max-width:560px){.ff .khint{visibility:hidden}}
-@media (prefers-reduced-motion:reduce){.fpick[open],#panel[open]{animation:none}}
+@media (prefers-reduced-motion:reduce){.fpick[open],#panel[open],.peek[open]{animation:none}}
 .fchip{display:inline-flex;align-items:center;gap:4px}.fchip svg,.fold svg{width:12px;height:12px;flex:none}
 .fchip.need{border-color:var(--accent);color:var(--peri-t);background:var(--accent-soft)}
 .head .fold{margin:0;min-width:0}.ph .fold{margin:0;flex:none;max-width:min(200px,35%)}.fold span{overflow:hidden;text-overflow:ellipsis}
@@ -849,7 +857,6 @@ body.no-chars .hr:not(.shut) .hc{display:none}
 .hm .fold{flex:0 2 auto;min-width:48px;max-width:45%;margin:0 0 0 auto;color:var(--sub)}
 .ht .sn{font-size:12.5px;line-height:1.45;color:var(--sub);overflow-wrap:anywhere}
 .hl mark{background:var(--accent-soft);color:var(--peri-t);border-radius:3px}
-.hgo>.chip{flex:none;background:var(--accent-soft);color:var(--peri-t)}
 .hr>.ag-perm{margin:0 12px 10px}.hr>.btns{margin:0 12px 12px}.hr>[data-id]>.decide{margin:0 12px 12px}
 .hn{padding:10px 4px;font-size:12.5px;color:var(--sub)}.hn.big{padding:18vh 30px 0;text-align:center;font-size:14px}
 /* what you press with a finger */
@@ -909,6 +916,8 @@ body.phone .pn-body{padding-bottom:calc(18px + var(--sab))}
 body.phone #panel :is(.btn,.pn-tab,.seg button,.set>select){min-height:44px}body.phone .set>.switch{position:relative;margin:11px 0}body.phone .set>.switch::after{content:"";position:absolute;inset:-11px -4px}
 body.phone .pn-tab{padding:0 14px}body.phone .set{flex-wrap:wrap}body.phone .set>input:not([type=checkbox],[type=range]){width:100%;height:44px}body.phone .guide>summary{padding:11px 0}body.phone .acol{position:relative;width:36px;height:36px}body.phone .acol::after{content:"";position:absolute;inset:-6px} /* 44px to the finger; its border does not count */
 body.phone #panel .tick{height:44px;font-size:14px}
+body.phone .peek{margin:var(--vt,0) 0 0;height:var(--vh,100dvh)}body.phone .peek .ph .ico{width:44px;height:44px}body.phone .peek .btn{min-width:124px;min-height:44px;padding:0 16px;font-size:14px}
+body.phone .peek :is(.md,.stream){font-size:15px}body.phone .peek .ubub{font-size:14.5px}
 body.phone .fpick{width:100vw;height:var(--vh,100dvh);margin:var(--vt,0) 0 0;border-radius:0}body.phone .fpick .fr{height:44px}body.phone .fpick .ff{padding-bottom:calc(12px + var(--sab))}body.phone .fpick .btn{min-height:44px}
 @media (prefers-reduced-motion:reduce){.hs .tri{transition:none}}
 </style>

@@ -22,6 +22,7 @@ import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } fr
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
 import { createHome } from './phone.js';
+import { viewClosed } from './closed-view.js';
 import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js';
 import { attsTpl, seeImage, shotName } from './att-view.js';
 import { mountWidgets } from './widgets.js';
@@ -366,6 +367,13 @@ function openDecision(c,kind,data,cancel,told,again){
 const HOLD=900; // ms of holding
 let undo=()=>{};
 const reopen=(on,id)=>{if(!conn.connected)return toast('Đang mất kết nối nên chưa mở lại được. Việc này vẫn nằm trong Đã đóng.');undo();backend.closed.reopen(on,id).catch(e=>toast(e.message))};
+// a closed piece of work, to read only: it stays where it is until "Mở lại" in there is pressed twice
+let viewing=null; // {on, id, dlg}
+function lookAt(on,x){
+ const gone=e=>{if(e.code==='closed-gone'&&viewing?.dlg===dlg){dlg.close();toast(e.message)}throw e};
+ const dlg=viewClosed(x,{load:()=>backend.closed.peek(on,x.id).catch(gone),reopen:()=>reopen(on,x.id),shot:ACT.shot,back:phone.on});
+ viewing={on,id:x.id,dlg};dlg.addEventListener('close',()=>{if(viewing?.dlg===dlg)viewing=null});
+}
 function askClose(c){
  if(c.confirm)return;
  const work=branchOf(c).filter(x=>x.type==='work'),n=work.length-1; // what is pinned next to a card goes with it, it is not work
@@ -774,7 +782,8 @@ function drawClosed(){
  b.innerHTML=`${I.box}Đã đóng (${l.length})`;b.hidden=!l.length;shutMenu(l);if(b.hidden&&inside)$('#tb-note').focus(); // its button is gone
 }
 $('#tb-closed').onclick=e=>{const on=cur,no=e=>toast(e.message);shutMenu=closedMenu(e.currentTarget,shut.get(on)??[],{reopen:id=>reopen(on,id),forget:id=>{if(!offline())backend.closed.forget(on,id).catch(no)}})};
-backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);if(on===cur)drawClosed()});
+backend.closed?.on((on,list,note)=>{heardClosed(on,list,shut.get(on)??[],note!=='closed-unread');shut.set(on,list);if(on===cur)drawClosed();
+ if(viewing?.dlg.open&&viewing.on===on&&!list.some(x=>x.id===viewing.id)){viewing.dlg.close();toast('Việc này không còn trong Đã đóng: nơi khác vừa mở lại hoặc xóa nó.')}});
 // zoom cluster (bottom left): − · the level, a click on it goes back to 100% · + · fit the desk on show. Zooms about the middle of the screen
 function zoomTo(k){k=Math.min(1.6,Math.max(.35,k));const mx=board.clientWidth/2,my=board.clientHeight/2,w=toWorld(mx,my);cam.k=k;cam.x=mx-w.x*k;cam.y=my-w.y*k;applyCam(true)}
 $('#zout').innerHTML=I.minus;$('#zout').onclick=()=>zoomTo(cam.k/1.2);$('#zin').innerHTML=I.plus;$('#zin').onclick=()=>zoomTo(cam.k*1.2);$('#zoomlbl').onclick=()=>zoomTo(1);
@@ -841,7 +850,7 @@ function drawTabs(counts){
 function syncDesk(){setModels(acct()?.models);drawEmpty();drawCtx();drawTop();drawAccount();syncComposer();drawNotice();drawAgenda();drawClosed();syncTidy()}
 function showDesk(id){ // the composer stays as it is, with what you typed
  if(id===cur||!accts?.some(a=>a.id===id))return;
- closeModal();closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);board.classList.remove('panning'); // a pan in progress must not move the other desk
+ closeModal();viewing?.dlg.close();closeMenu();finder.close();agOpen=null;select([]);drag=null;aim(null);board.classList.remove('panning'); // a pan in progress must not move the other desk
  showLayer(id);
  // model, mode, effort and folder are per desk: `settings.claude` is always the ones of the desk on show
  set({desks:{...settings.desks,[settings.desk]:settings.claude},desk:id,claude:{...DEFAULTS.claude,...settings.desks[id]}});
@@ -873,7 +882,7 @@ function findRows(filter){
    go:()=>{if(alive(c))goTo(c)}});
  }
  if(backend.closed&&(filter==='all'||filter==='closed'))for(const x of shut.get(on)??[])
-  rows.push({id:x.id,at:x.at,name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:[x.folder&&folderName(x.folder)],go:()=>reopen(on,x.id)});
+  rows.push({id:x.id,at:x.at,name:x.name||'Việc mới',closed:true,folder:folderName(x.folder),texts:[x.folder&&folderName(x.folder)],go:()=>lookAt(on,x)});
  return rows;
 }
 const finder=createSearch({button:$('#findbtn'),rows:findRows,closed:!!backend.closed});

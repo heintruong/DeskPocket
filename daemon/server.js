@@ -155,11 +155,11 @@ function msg(req, res, door, who) {
     m.by = page; // từ header, không tin trường cùng tên trong thân
     const link = m.t.startsWith('remote-'); // cầm được một thiết bị đã ghép thì không mở thêm được cửa hay ghép thêm được thiết bị
     if (link && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
-    /** Tin về tài khoản và công tắc `auto` tới `accounts`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], url?: string, until?: number}>>|undefined} */
+    /** Tin về tài khoản và công tắc `auto` tới `accounts`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number}>>|undefined} */
     const fns = link ? remote.handle : m.t.startsWith('acct-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct);
     if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
     fns[m.t](m).then(
-      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.url ? { url: r.url, until: r.until } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}) }),
+      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.cards ? { cards: r.cards } : {}), ...(r.url ? { url: r.url, until: r.until } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}) }),
       (e) => { console.error(e); json(res, 500, { t: 'err', req: m.req, message: 'Daemon gặp lỗi.' }); },
     );
   });

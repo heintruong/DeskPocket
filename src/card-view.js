@@ -24,10 +24,10 @@ const who=a=>`<span class="av"${/^[a-z-]+$/.test(a.color??'')?` style="--c:var(-
 /* ===== a card's chat: one block per turn, the same on the card and in the expanded panel ===== */
 const canRetry=c=>c.retry??!!last(c); // the backend can say so itself (c.retry)
 // the last turn broke or was stopped: what happened, on the state's color, and the button that goes on from there. Stopped is calm:
-// plain text, only the ground has the state's color
-export const errBox=c=>{
+// plain text, only the ground has the state's color. ro: to read only (src/closed-view.js), here and below: the same words, no button
+export const errBox=(c,ro)=>{
  const s=stateOf(c.status),[text,go]=c.status==='error'?[c.error||'Có lỗi xảy ra',canRetry(c)&&['retry','Thử lại']]:c.status==='stopped'?[s.label,resumable(c)&&['resume','Tiếp tục']]:[];
- return text?`<div class="errbox" style="--c:var(--${s.color});--ct:var(--${c.status==='error'?s.color+'-t':'text'})"><span>${esc(text)}</span>${go?`<button class="btn" data-act="${go[0]}">${go[1]}</button>`:''}</div>`:'';
+ return text?`<div class="errbox" style="--c:var(--${s.color});--ct:var(--${c.status==='error'?s.color+'-t':'text'})"><span>${esc(text)}</span>${go&&!ro?`<button class="btn" data-act="${go[0]}">${go[1]}</button>`:''}</div>`:'';
 };
 // the mode is on the button below; what was chosen before does not carry over by itself
 const LOWERED='Vừa mở lại nên card này về chế độ Hỏi từng lần. Muốn nới quyền thì chọn lại ở nút model bên dưới.';
@@ -76,16 +76,16 @@ function endNote(c,t){ // how a turn that is over ended, when it did not just en
 }
 // A list Claude made (desk.list): one row per piece of work, each can become its own card. Its text is Claude's, so reveal() it.
 export const rowsOpen=l=>l.items.map((i,n)=>n).filter(n=>!l.items[n].asked&&!cards.get(l.items[n].card)); // rows that are not a card yet
-function listTpl(t,l){
- const kid=i=>cards.get(i.card),open=rowsOpen,btn=i=>kid(i)?html`<button class="wgo" data-act="lgo" title="Tới card này">${unsafeHTML(stChip(kid(i).status))}</button>`:html`<button class="btn" data-act="lsplit" ?disabled=${i.asked}>Tách ra</button>`;
- return html`<div class="wl" data-turn=${t.id} data-l=${l.id}><div class="wlh" title=${l.title}><small>${l.items.length} việc</small><span class="sp"></span>${open(l).length>1?html`<button class="btn" data-act="lall">${open(l).every(n=>l.sel.has(n))?'Bỏ chọn':'Chọn hết'}</button>`:nothing}${l.sel.size>1?html`<button class="btn pri" data-act="lsplitsel">Tách ${l.sel.size} dòng đã chọn</button>`:nothing}</div>
-  ${l.items.map((i,n)=>html`<div class="wr" data-i=${n}><button class="wsel" role="checkbox" data-act="lpick" aria-checked=${l.sel.has(n)} aria-label="Chọn dòng này" ?disabled=${i.asked||!!kid(i)}><i></i></button><div class="wt">${i.ref?html`<span class="chip id">${unsafeHTML(reveal(i.ref))}</span>`:nothing}${unsafeHTML(reveal(i.title))}${i.detail?html`<small>${unsafeHTML(reveal(i.detail))}</small>`:nothing}</div>${btn(i)}</div>`)}</div>`;
+function listTpl(t,l,ro){
+ const kid=i=>cards.get(i.card),open=rowsOpen,btn=i=>ro?nothing:kid(i)?html`<button class="wgo" data-act="lgo" title="Tới card này">${unsafeHTML(stChip(kid(i).status))}</button>`:html`<button class="btn" data-act="lsplit" ?disabled=${i.asked}>Tách ra</button>`;
+ return html`<div class="wl" data-turn=${t.id} data-l=${l.id}><div class="wlh" title=${l.title}><small>${l.items.length} việc</small><span class="sp"></span>${!ro&&open(l).length>1?html`<button class="btn" data-act="lall">${open(l).every(n=>l.sel.has(n))?'Bỏ chọn':'Chọn hết'}</button>`:nothing}${l.sel.size>1?html`<button class="btn pri" data-act="lsplitsel">Tách ${l.sel.size} dòng đã chọn</button>`:nothing}</div>
+  ${l.items.map((i,n)=>html`<div class="wr" data-i=${n}>${ro?nothing:html`<button class="wsel" role="checkbox" data-act="lpick" aria-checked=${l.sel.has(n)} aria-label="Chọn dòng này" ?disabled=${i.asked||!!kid(i)}><i></i></button>`}<div class="wt">${i.ref?html`<span class="chip id">${unsafeHTML(reveal(i.ref))}</span>`:nothing}${unsafeHTML(reveal(i.title))}${i.detail?html`<small>${unsafeHTML(reveal(i.detail))}</small>`:nothing}</div>${btn(i)}</div>`)}</div>`;
 }
-const turnTpl=(c,t,all)=>{const a=answer(t);
- return html`<div class="turn" data-turn=${t.id}><div class="ubub">${attsTpl(t.atts)}${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${shotsTpl(t.shots)}${t.lists.map(l=>listTpl(t,l))}${unsafeHTML(endNote(c,t))}${t.state==='running'?nothing
+const turnTpl=(c,t,all,ro)=>{const a=answer(t);
+ return html`<div class="turn" data-turn=${t.id}><div class="ubub">${attsTpl(t.atts)}${t.text}</div>${unsafeHTML(ops(t,all))}<div class="md">${a.done.map(x=>unsafeHTML(x.h))}</div>${a.tail?html`<div class="stream">${a.tail.split(/(?<=\s)/)}</div>`:nothing}${shotsTpl(t.shots)}${t.lists.map(l=>listTpl(t,l,ro))}${unsafeHTML(endNote(c,t))}${ro||t.state==='running'?nothing
   :html`<div class="tfoot"><button class="fork" data-act="fork" data-turn=${t.id} title="Mở card mới, Claude nhớ tới hết lượt này">${unsafeHTML(I.branch)}Rẽ nhánh từ đây</button></div>`}</div>`};
 // ponytail: turns are keyed by their place in the list, which never changes (they are only added, or the last one starts over)
-export const threadTpl=(c,all)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex="0" role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>turnTpl(c,t,all))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
+export const threadTpl=(c,all,ro)=>c.turns.length||c.queue.length?html`<div class="tw"><div class="thread" tabindex=${ro?nothing:0} role="log" aria-label="Hội thoại">${c.trimmed?html`<div class="sum">Một phần lịch sử cũ không còn hiện.</div>`:nothing}${c.turns.map(t=>turnTpl(c,t,all,ro))}${c.queue.map(q=>html`<div class="turn queued"><div class="ubub">${attsTpl(q.atts)}${q.text||'Bắt đầu'}</div><small>${stateOf(c.status).busy?'Đang chờ Claude đọc':'Đang gửi…'}</small></div>`)}</div><button class="btn tobottom" data-act="bottom" hidden>${unsafeHTML(I.down)}Xuống cuối</button></div>`:nothing;
 // at the bottom, new text scrolls along; once you scroll up, it stays where you read (th.free) and "Xuống cuối" shows
 const atEnd=th=>th.scrollHeight-th.scrollTop-th.clientHeight<24;
 export function stick(root,force){const th=root.querySelector('.thread');if(!th)return;if(force)th.free=false;if(!th.free)th.scrollTop=th.scrollHeight;th.nextElementSibling.hidden=!th.free}
@@ -100,10 +100,10 @@ export function todos(t,brief){
 // A card split off from another one, not started yet. Its text came from Claude and will be sent as your words, so all of it is here to
 // read before you press Bắt đầu: nothing is cut, and a box that scrolls says so (the same note as on a permission request).
 export const isTask=c=>c.status==='todo'&&!c.turns.length&&!c.meta&&!!c.title;
-const taskBox=c=>`<div class="perm">${c.summary?`<div class="cmd ask"><span>${reveal(c.summary)}</span></div>${FOLD}`:''}${c.queue.length?'':'<div class="btns"><button class="btn pri" data-act="start">Bắt đầu</button></div>'}</div>`;
+const taskBox=(c,ro)=>`<div class="perm">${c.summary?`<div class="cmd ask"><span>${reveal(c.summary)}</span></div>${FOLD}`:''}${ro||c.queue.length?'':'<div class="btns"><button class="btn pri" data-act="start">Bắt đầu</button></div>'}</div>`;
 export const titleOf=c=>`<div class="title${isTask(c)?' all':''}" title="${esc(c.turns[0]?.text??nameOf(c))}">${isTask(c)?reveal(c.title):esc(nameOf(c))}</div>`;
 // what a card says before its first turn: the work itself
-export const brief=c=>c.turns.length?'':(isTask(c)?taskBox(c):c.summary?`<div class="sum brief">${esc(c.summary)}</div>`:'')+(c.assignee||c.file?`<div class="meta">${c.assignee?who(c.assignee):''}<span class="sp"></span>${c.file?`<code>${esc(c.file)}</code>`:''}</div>`:'');
+export const brief=(c,ro)=>c.turns.length?'':(isTask(c)?taskBox(c,ro):c.summary?`<div class="sum brief">${esc(c.summary)}</div>`:'')+(c.assignee||c.file?`<div class="meta">${c.assignee?who(c.assignee):''}<span class="sp"></span>${c.file?`<code>${esc(c.file)}</code>`:''}</div>`:'');
 export const planBtns=`<button class="btn pri" data-act="approve" data-mode="edits">Duyệt · tự nhận sửa file</button><button class="btn" data-act="approve" data-mode="ask">Duyệt · hỏi từng lần</button>`;
 // A permission request, the same on the card, in the strip and in the history: a verb that fits the tool, then exactly what it will do.
 // d = {tool, command, change?} (docs/UI-SPEC.md §5); reveal() spells out characters that would not show.

@@ -185,7 +185,7 @@ Icon là SVG nét mảnh tự vẽ trong bảng `I` của `src/ui.js`, cỡ 12�
 ## 10. Tương tác và trợ năng
 
 - **Bàn phím:** `N` hỏi Claude, `G` tới việc cần bạn, `/` hoặc `⌘/Ctrl + F` tìm card, `⌘/Ctrl + G` gom card đang chọn thành khung, `Enter` hoặc `Space` ở một xấp card để mở nó, `Esc` đóng lớp nổi (từng lớp một), `↑ ↓ Enter Tab` trong menu và trình xem diff. Danh sách đầy đủ ở [UI-SPEC.md](UI-SPEC.md) mục 4.
-- **Hành động khó hoàn tác** phải hỏi lại: đóng card thì nhân vật hỏi, giữ nút để cất hoặc bỏ; xóa hẳn khỏi Đã đóng thì bấm hai lần tại chỗ, không hộp thoại. Việc hoàn tác được thì thông báo nhanh kèm nút **Hoàn tác**. Bấm đúp không được kích hoạt hai hành động liên tiếp.
+- **Hành động khó hoàn tác** phải hỏi lại: đóng card thì nhân vật hỏi, giữ nút để cất hoặc bỏ; mở lại hay xóa hẳn một việc đã đóng thì bấm hai lần tại chỗ, không hộp thoại (`twice` trong `src/controls.js`; nút chờ lần hai màu nhấn, riêng việc xóa thì màu hồng). Việc hoàn tác được thì thông báo nhanh kèm nút **Hoàn tác**. Bấm đúp không được kích hoạt hai hành động liên tiếp.
 - **Rê chuột lên card** làm sáng cả nhánh, làm mờ phần còn lại, để thấy quan hệ.
 - **Không dựng lại phần đang được thao tác** (ô đang gõ, chữ đang bôi đen, nút đang bấm). Cập nhật đúng chỗ đổi.
 - **Tương phản:** chữ `-t` trên nền pastel đạt khoảng 4.5:1. Chữ `muted` chỉ cho thông tin phụ.

@@ -155,6 +155,10 @@ const shut = new Map(), boxOf = on => shut.get(on) ?? shut.set(on, []).get(on); 
 const tellShut = on => hear(on, boxOf(on).map(({ cards, ...x }) => x));
 const closed = {
   on(fn) { hear = fn; },
+  async peek(on, item) {
+    const x = boxOf(on).find(x => x.id === item); if (!x) throw Object.assign(new Error('Việc này không còn trong Đã đóng.'), { code: 'closed-gone' });
+    return structuredClone(x.cards.map(c => c.data));
+  },
   async reopen(on, item) {
     const l = boxOf(on), i = l.findIndex(x => x.id === item); if (i < 0) throw new Error('Việc này không còn trong Đã đóng.');
     const made = new Map(); for (const { data, parent, at } of l.splice(i, 1)[0].cards) made.set(data.id, table.restore(data, { on, parent: made.get(parent), at }));

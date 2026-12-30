@@ -45,8 +45,7 @@ export function createHome({ rows, frames, tail, sprite, shifted, resume, known 
     render(html`<button class="hgo" @click=${() => r.go()}><span class="hc">${c ? box.spr.cv : unsafeHTML(I.box)}</span>
       <span class="ht"><span class="tt">${lit(r.name, q)}</span>
         <span class="hm">${c ? html`<i title=${stateOf(c.status).label}></i><span class="sub">${r.sub}</span>` : html`<span class="sub">Đã cất ${ago(r.at, Date.now(), 'vừa xong')}</span>`}${r.folder ? html`<span class="fold"><span>${lit(r.folder, q)}</span></span>` : nothing}</span>
-        ${r.snippet && r.snippet !== r.folder && r.snippet !== r.frame ? html`<span class="sn">${lit(r.snippet, q)}</span>` : nothing}</span>
-      ${r.closed ? html`<span class="chip">Mở lại</span>` : nothing}</button>${ask ? unsafeHTML(ask) : nothing}`, box);
+        ${r.snippet && r.snippet !== r.folder && r.snippet !== r.frame ? html`<span class="sn">${lit(r.snippet, q)}</span>` : nothing}</span></button>${ask ? unsafeHTML(ask) : nothing}`, box);
     if (ask) watchPerm(box);
   }
 

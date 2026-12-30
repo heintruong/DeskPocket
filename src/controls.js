@@ -104,33 +104,39 @@ export function tidyMenu(anchor, by, onGo) {
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });
 }
 
-// What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Deleting takes two presses; a double click is not two (AGAIN).
+// What you closed on this desk (docs/UI-SPEC.md §4): [{id, name, count, folder, at}]. Reopening and deleting take two presses (twice).
 // ↑ ↓ Home End move between rows, Tab between buttons and out. → update(list): the list changed; does nothing once the menu is gone
 const WHEN = new Intl.RelativeTimeFormat('vi', { numeric: 'auto' });
 export const ago = (at, now = Date.now(), fresh = 'vừa cất') => { const m = Math.floor((now - at) / 60000); return m < 1 ? fresh : m < 60 ? WHEN.format(-m, 'minute') : m < 1440 ? WHEN.format(-Math.floor(m / 60), 'hour') : WHEN.format(-Math.floor(m / 1440), 'day').toLowerCase(); };
 const AGAIN = 300; // ms the confirm words must have been there before a press counts as the second one
+// A button that wants two presses, with no dialog (docs/UI-SPEC.md §4): the first one only changes its words, for 4 seconds; a double click is not two.
+// The button carries data-t, data-l: its words, and what a screen reader says. → press(b, click event): was it the second one? · calm(): back to how it was
+export function twice() {
+  let armed = null, timer = 0, since = 0; // since: when the button began to say "Bấm lần nữa"
+  const say = (b, on) => { b.classList.toggle('sure', on); b.textContent = on ? 'Bấm lần nữa' : b.dataset.t; b.setAttribute('aria-label', on ? `Bấm lần nữa để ${b.dataset.l[0].toLowerCase()}${b.dataset.l.slice(1)}` : b.dataset.l); };
+  const calm = () => { clearTimeout(timer); if (armed) say(armed, false); armed = null; };
+  return { calm, get armed() { return armed; }, press(b, e) {
+    if (armed === b) { if (performance.now() - since < AGAIN) return false; calm(); return true; }
+    if (e.detail > 1) return false; // the rest of a double click, perhaps on a row that just moved up
+    calm(); armed = b; since = performance.now(); say(b, true); timer = setTimeout(calm, 4000); return false;
+  } };
+}
 export function closedMenu(anchor, list, { reopen, forget }) {
   if (opener === anchor) { closeMenu(); return () => {}; }
   closeMenu();
   const m = document.createElement('div'); m.className = 'menu ui shut'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', 'Đã đóng');
-  let armed = null, timer = 0, since = 0; // since: when the button began to say "Bấm lần nữa"
-  const say = (b, on) => { b.classList.toggle('sure', on); b.textContent = on ? 'Bấm lần nữa' : b.dataset.t; b.setAttribute('aria-label', on ? `Bấm lần nữa để ${b.dataset.l[0].toLowerCase()}${b.dataset.l.slice(1)}` : b.dataset.l); };
-  const calm = () => { clearTimeout(timer); if (armed) say(armed, false); armed = null; };
-  const btn = (act, t, l) => `<button class="btn" data-do="${act}" data-t="${t}" data-l="${esc(l)}" aria-label="${esc(l)}">${t}</button>`;
+  const two = twice(), btn = (act, t, l) => `<button class="btn" data-do="${act}" data-t="${t}" data-l="${esc(l)}" aria-label="${esc(l)}">${t}</button>`;
   const rows = () => [...m.querySelectorAll('li')];
   const draw = l => {
-    armed = null; clearTimeout(timer);
+    two.calm();
     m.innerHTML = '<div class="mh" aria-hidden="true">Đã đóng</div><ul>' + l.map(x => { const n = x.name || 'Việc mới';
       return `<li data-id="${esc(x.id)}"><div><span title="${esc(n)}">${esc(n)}</span><small title="${esc(x.folder ?? '')}">${x.count > 1 ? `${x.count} card · ` : ''}${esc(folderName(x.folder))} · ${ago(x.at)}</small></div>${btn('reopen', 'Mở lại', `Mở lại: ${n}`)}${btn('forget', 'Xóa hẳn', `Xóa hẳn: ${n}`)}</li>`; }).join('')
       + `</ul><div class="mfoot">${btn('all', 'Dọn hết', `Dọn hết ${l.length} mục, không mở lại được`)}</div>`;
   };
   m.onclick = e => {
-    const b = e.target.closest('[data-do]'); if (!b) return;
+    const b = e.target.closest('[data-do]'); if (!b || !two.press(b, e)) return;
     const id = b.closest('li')?.dataset.id;
-    if (armed === b) { if (performance.now() - since < AGAIN) return; calm(); return forget(id ?? null); }
-    if (e.detail > 1) return; // the rest of a double click, perhaps on a row that just moved up
-    if (b.dataset.do === 'reopen') { closeMenu(); return reopen(id); }
-    calm(); armed = b; since = performance.now(); say(b, true); timer = setTimeout(calm, 4000);
+    if (b.dataset.do === 'reopen') { closeMenu(); reopen(id); } else forget(id ?? null);
   };
   m.onkeydown = e => {
     if (e.repeat && ['Enter', ' '].includes(e.key)) e.preventDefault(); // a held key is one press
@@ -139,7 +145,7 @@ export function closedMenu(anchor, list, { reopen, forget }) {
     if (to !== undefined) { e.preventDefault(); l[to].querySelector(`[data-do="${act === 'forget' ? act : 'reopen'}"]`).focus(); }
     e.stopPropagation(); // the desk's own shortcuts wait
   };
-  m.addEventListener('focusout', e => { if (e.target === armed) calm(); if (e.relatedTarget && !m.contains(e.relatedTarget) && open === m) closeMenu(); });
+  m.addEventListener('focusout', e => { if (e.target === two.armed) two.calm(); if (e.relatedTarget && !m.contains(e.relatedTarget) && open === m) closeMenu(); });
   draw(list); show(m, anchor); open = m; opener = anchor; anchor.setAttribute('aria-expanded', 'true');
   m.querySelector('button').focus();
   setTimeout(() => { document.addEventListener('pointerdown', outside, true); document.addEventListener('keydown', onKey, true); });

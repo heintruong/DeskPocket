@@ -38,7 +38,7 @@ export function createSearch({ button, rows, closed }) {
       <div class="fl" id="findlist" role="listbox" aria-label="Kết quả">
         ${list.map((r, i) => html`<button class=${'fr' + (i === sel ? ' on' : '')} id=${'find' + i} role="option" aria-selected=${i === sel} tabindex="-1" @click=${() => pick(i)}>
           <i class=${r.status ? '' : r.closed ? 'shut' : 'note'} data-status=${r.status ?? nothing} title=${r.status ? stateOf(r.status).label : r.closed ? 'Đã đóng' : 'Ghi chú'}></i>
-          <span class="tt">${lit(r.name, q)}</span>${r.folder ? html`<span class="fold"><span>${lit(r.folder, q)}</span></span>` : nothing}${r.frame ? html`<span class="chip frm" title=${'Trong khung ' + r.frame}>${lit(r.frame, q)}</span>` : nothing}${r.closed ? html`<span class="chip">Mở lại</span>` : nothing}
+          <span class="tt">${lit(r.name, q)}</span>${r.folder ? html`<span class="fold"><span>${lit(r.folder, q)}</span></span>` : nothing}${r.frame ? html`<span class="chip frm" title=${'Trong khung ' + r.frame}>${lit(r.frame, q)}</span>` : nothing}${r.closed ? html`<span class="chip">Đã đóng</span>` : nothing}
           ${r.snippet && ![r.folder, r.frame].includes(r.snippet) ? html`<span class="sn">${lit(r.snippet, q)}</span>` : nothing}</button>`)}
         ${more ? html`<p>Còn ${more} kết quả, gõ thêm để thu hẹp.</p>` : nothing}
         ${list.length ? nothing : html`<p>Không thấy card nào khớp.</p>`}

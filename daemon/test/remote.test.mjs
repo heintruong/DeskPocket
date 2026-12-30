@@ -339,6 +339,18 @@ test('daemon thật: chưa ghép thì chỉ có trang ghép; ghép; gỡ thì SS
   fs.writeFileSync(path.join(d.home, '.deskpocket', 'remote.json'), was); assert.equal((await desk.say({ t: 'remote-set', on: true, addr: null, https: TS })).t, 'ok'); assert.deepEqual([desk.last().devices, fs.readFileSync(file, 'utf8')], [[], was], '`remote.json` của bản cũ cũng bỏ qua');
 });
 
+test('daemon thật: xem việc đã đóng ở điện thoại như ở máy, chỉ trang hỏi nhận được; chưa ghép, sai Origin, sai mã trang hay tab lạ thì bị chặn như mọi tin', { timeout: 60000 }, async () => {
+  const home = newHome(), box = path.join(home, '.deskpocket', 'closed-claude.json'); fs.mkdirSync(path.dirname(box));
+  fs.writeFileSync(box, JSON.stringify({ version: 1, items: [{ id: 'd1', at: Date.now(), place: {}, cards: [{ id: 'd1', type: 'work', status: 'done', title: 'Việc cũ', turns: [] }] }] }));
+  const d = await daemon(home), pc = await d.enter('main'); await pc.say({ t: 'remote-set', on: true, addr: TAIL, https: null });
+  const far = await d.enter('direct', (await d.pair(pc, 'direct')).dpd), m = { t: 'peek', acct: 'claude', item: 'd1' }; await until(() => far.msgs().some(x => x.t === 'closed'), 'kho');
+  const n = [pc, far].map(p => p.msgs().length), a = await pc.say(m); assert.deepEqual([a.t, a.cards.map(c => c.title)], ['ok', ['Việc cũ']]); assert.deepEqual(await far.say(m), a);
+  assert.deepEqual(await far.say({ ...m, item: 'd9' }), { t: 'err', req: 1, message: 'closed-gone', code: 'closed-gone' });
+  assert.deepEqual(await far.say({ ...m, acct: 'claude-la' }), await far.say({ t: 'reopen', acct: 'claude-la', item: 'd1' })); assert.equal((await far.say({ ...m, acct: 'claude-la' })).t, 'err');
+  for (const [h, code] of [[{ cookie: 'dp=sai' }, 401], [{ cookie: far.cookie.split('; ').at(-1) }, 401], [{ origin: d.origin('main') }, 403], [{ 'dp-page': 'sai' }, 409], [{ 'dp-page': pc.page }, 409]]) { const r = await far.post(m, h); assert.deepEqual([r.code, r.text.includes('Việc cũ')], [code, false], JSON.stringify(h)); }
+  assert.deepEqual([pc, far].map(p => p.msgs().length), n, 'không tin nào phát ra');
+});
+
 test('daemon thật: khóa thiết bị chỉ dùng được từ địa chỉ đã ghép; mã trang chỉ dùng được ở cửa và thiết bị của nó', { timeout: 60000 }, async () => {
   const d = await daemon(), pc = await d.enter('main'); await pc.say({ t: 'remote-set', on: true, addr: TAIL, https: TS });
   const a = await d.enter('direct', (await d.pair(pc, 'direct', 'A')).dpd), b = await d.enter('direct', (await d.pair(pc, 'direct', 'B')).dpd), c = await d.enter('https', (await d.pair(pc, 'https', 'C')).dpd);

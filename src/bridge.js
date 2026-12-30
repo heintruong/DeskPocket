@@ -14,6 +14,7 @@ const CODES = {
   'closed-gone': 'Việc này không còn trong Đã đóng.',
   'closed-busy': 'Việc này còn đang dừng nên chưa mở lại được. Nó vẫn nằm trong Đã đóng, hãy thử lại sau vài giây.',
   'closed-stay': 'Không mở lại được việc này. Nó vẫn nằm trong Đã đóng.',
+  'closed-huge': 'Việc này dài quá nên chưa xem trước được. Mở lại thì đọc được đủ.',
   'closed-shut': 'Không ghi được file Đã đóng nên chưa cất card này. Card vẫn ở trên bàn.',
   'closed-big': 'Nhánh này quá lớn nên không cất một lần được. Hãy đóng từng card con trước.',
   'closed-stuck': 'Không lưu được một card của nhánh này nên chưa cất. Card vẫn ở trên bàn.',
@@ -32,6 +33,11 @@ const CODES = {
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
+const worded = d => { // cả một card
+  if (d?.error) d.error = said(d.error);
+  if (Array.isArray(d?.turns)) for (const t of d.turns) if (t?.error) t.error = said(t.error);
+  return d;
+};
 const LOOK = 1000; // ms giữa hai lần xem bố cục có đổi không
 const reload = { label: 'Tải lại trang', run: () => location.reload() };
 
@@ -265,9 +271,7 @@ const ON = {
     desk.clear(on, view); tell();
   },
   restore(m) {
-    const d = m.data, why = m.code ? CODES[m.code] ?? CODES['folder-gone'] : undefined;
-    if (d?.error) d.error = said(d.error);
-    if (Array.isArray(d?.turns)) for (const t of d.turns) if (t?.error) t.error = said(t.error);
+    const d = worded(m.data), why = m.code ? CODES[m.code] ?? CODES['folder-gone'] : undefined;
     const put = m.at && readPart({ cards: { x: m.at } })?.cards.x, at = put || views.get(m.acct)?.cards[m.id];
     const c = d?.id === m.id && desk.restore(d, { on: m.acct, parent: byId.get(m.parent), at, locked: why });
     if (!c) return console.warn(`[bridge] không dựng lại được card ${m.id}`);
@@ -419,6 +423,7 @@ export const backend = {
   /** Kho "Đã đóng" của mỗi bàn. Lệnh bị từ chối thì Promise bị từ chối kèm lý do. */
   closed: {
     on(fn) { onClosed = fn; for (const [on, list] of shut) fn(on, list, boxNotes.get(on) ?? null); }, // fn(bàn, [{id, name, count, folder, at}], mã của SAVED_CODES hoặc null) mỗi khi đổi, mới nhất trước
+    peek: async (on, item) => ((await post({ t: 'peek', acct: on, item })).cards ?? []).map(worded), // để xem thôi: các card của nhánh, gốc trước
     reopen(on, item) { coming.set(item, on); return post({ t: 'reopen', acct: on, item }).catch(e => { coming.delete(item); throw e; }); },
     forget: (on, item) => post({ t: 'forget', acct: on, item }), // `item` null: dọn hết
   },

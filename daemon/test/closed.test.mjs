@@ -43,7 +43,7 @@ function home(script) {
     const w = { a, s, out, card: id => out.findLast(m => m.t === 'restore' && m.id === id), patch: id => Object.assign({}, ...out.filter(m => m.t === 'update' && m.card === id).map(m => m.patch)),
       ask: (text, cfg) => s.ask({ text, cfg: { ...CFG, ...cfg }, msg: randomUUID() }), prompt: (card, text, cfg) => s.prompt({ card, text, cfg: { ...CFG, ...cfg }, msg: randomUUID() }),
       status: (id, st) => until(() => w.patch(id).status === st, `${id} ${st}, đang là ${w.patch(id).status}`),
-      closed: () => out.findLast(m => m.t === 'closed').list, look: cards => s.view({ view: { cards, notes: [] } }), close: card => s.close({ card }), reopen: item => s.reopen({ item }), forget: item => s.forget({ item }),
+      closed: () => out.findLast(m => m.t === 'closed').list, look: cards => s.view({ view: { cards, notes: [] } }), close: card => s.close({ card }), reopen: item => s.reopen({ item }), peek: item => s.peek({ item }), forget: item => s.forget({ item }),
       async shut() { a.disconnectAll(); await a.idle(); } };
     return w;
   };
@@ -106,6 +106,33 @@ test('Xóa hẳn, Dọn hết; mục lạ: `closed-gone`, không đổi gì; hai
   await w.forget('d2'); assert.deepEqual(w.closed().map(x => x.id), ['d3', 'd1']); await w.a.idle(); assert.deepEqual(h.kept().items.map(x => x.id), ['d3', 'd1']);
   assert.deepEqual((await Promise.all([w.reopen('d1'), w.reopen('d1')])).map(r => r.ok), [true, false]);
   await w.forget(null); assert.deepEqual(w.closed(), []); await w.a.idle(); assert.deepEqual([h.kept().items, h.doc().cards.map(c => c.id)], [[], ['d1']]); await w.shut();
+});
+
+test('xem một mục đã đóng: cả nhánh như lúc mở lại, gốc trước; hỏi hai lần như nhau; bàn, kho, file, Claude không bị đụng tới, không tin nào phát ra', async () => {
+  const h = home(), w = await h.open(); await tree(w); await w.look({ d1: { x: 5, y: 6, draft: 'gõ dở' } }); await w.close('d1'); await w.a.idle();
+  const disk = () => [h.file, h.box].map(f => [fs.readFileSync(f, 'utf8'), fs.statSync(f).mtimeMs]), was = disk(), calls = h.calls.length, list = w.closed(); w.out.length = 0;
+  const a = await w.peek('d1'); assert.deepEqual([a.ok, a.cards.map(c => [c.id, c.parent])], [true, [['d1', undefined], ['d2', 'd1'], ['d3', 'd1']]]);
+  assert.deepEqual(a.cards[0].turns.map(t => [t.text, t.body]), [['một', 'ok'], ['hai', 'ok']]); assert.ok(!/"(sid|lastUuid|from|base|draft)"/.test(JSON.stringify(a)));
+  a.cards[0].turns.length = 0; const b = await w.peek('d1'); assert.deepEqual([b.cards[0].turns.length, await w.peek('d1')], [2, b], 'sửa bản đã nhận không đụng tới kho');
+  await w.a.idle(); await new Promise(r => setTimeout(r, 80)); assert.deepEqual([w.out, h.calls.length, disk()], [[], calls, was]);
+  await w.reopen('d1'); assert.deepEqual(w.out.filter(m => m.t === 'restore').map(m => ({ ...m.data, lowered: undefined })), b.cards.map(c => ({ ...c, lowered: undefined })), 'mở lại sau khi xem vẫn đủ');
+  assert.deepEqual([list.map(x => x.id), w.closed()], [['d1'], []]); await w.shut();
+});
+
+test('xem mục không có: `closed-gone` như `reopen`, kể cả mục vừa mở lại (file bàn chưa ghi xong), vừa xóa hẳn, của tab khác; kho không đọc được thì từ chối, daemon còn sống', async t => {
+  quiet(t); const h = home(); let w = await h.open(); for (const x of ['a', 'b', 'c']) await w.ask(x); for (const id of ['d1', 'd2', 'd3']) { await w.status(id, 'done'); await w.close(id); }
+  for (const item of ['d9', 'claude-b-d1', '', '__proto__', 1, {}, [], 'd1 ', null, undefined]) assert.deepEqual(await w.peek(item), { ok: false, message: 'closed-gone', code: 'closed-gone' }, String(item));
+  await w.forget('d2'); assert.equal((await w.peek('d2')).code, 'closed-gone'); await w.a.idle();
+  await w.reopen('d1'); assert.equal((await w.peek('d1')).code, 'closed-gone'); assert.ok(h.kept().items.some(x => x.id === 'd1'), 'mục còn trong file kho: đúng là chưa ghi xong'); assert.equal((await w.peek('d3')).ok, true); await w.shut();
+  fs.rmSync(h.box); fs.mkdirSync(h.box); w = await h.open(); assert.equal((await w.peek('d3')).code, 'closed-gone'); await w.ask('còn sống'); await until(() => h.calls.length === 4, 'lượt'); await w.shut();
+});
+
+test('xem nhánh rất lớn: cắt lịch sử cũ theo `trim`, câu hỏi và lượt cuối còn; cắt rồi mà vẫn quá lớn thì `closed-huge`, mục vẫn mở lại được', async () => {
+  const turn = (id, n) => ({ id, text: 'hỏi ' + id, atts: [], logs: [], events: [], lists: [], state: 'done', body: 'x'.repeat(n) }), card = (id, turns, parent) => ({ id, type: 'work', status: 'done', turns, ...(parent && { parent }) });
+  const at = 1, items = [{ id: 'd1', at, place: {}, cards: [card('d1', [turn('a', 9000), turn('b', 9000), turn('c', 100)]), card('d2', [turn('e', 50)], 'd1')] }, { id: 'd3', at, place: {}, cards: [card('d3', [turn('f', 50000)])] }];
+  const d = disk({ 'closed-claude': { version: 1, items } }), s = d.open({ peekMax: 4000 }); await s.ready;
+  const l = s.peek('d1'); assert.deepEqual(l.map(c => [c.id, c.trimmed, c.turns.map(x => [x.text, x.body?.length ?? null])]), [['d1', true, [['hỏi a', null], ['hỏi b', null], ['hỏi c', 100]]], ['d2', undefined, [['hỏi e', 50]]]]);
+  assert.equal(s.peek('d3'), 'closed-huge'); assert.equal(s.reopen('d3', make, none).length, 1); assert.equal(s.reopen('d1', make, none)[0].data.turns[0].body.length, 9000, 'xem không cắt bản trong kho');
 });
 
 test('file kho hỏng, của bản mới hơn: để sang bên, kho trống, bàn còn nguyên, có mã; không đọc được thì không ghi đè', async t => {

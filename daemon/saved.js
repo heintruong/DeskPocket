@@ -14,6 +14,7 @@ const MAX_N = 1e14; // số đếm lớn hơn là file bị sửa tay: theo nó 
 export const MAX_NOTE = 4000; // ký tự của một lời ghi quyết định
 const TRIES = 3; // số lần tự ghi lại sau lỗi, tới khi có một lần ghi được; thay đổi mới thì luôn thử
 const MAX_CARD_DOC = 2 * 1024 * 1024; // mỗi card trong file; quá thì cắt lịch sử cũ (`trim`)
+const MAX_PEEK = 4 * 1024 * 1024; // cả nhánh trong một lần xem; quá thì mỗi card được một phần đều nhau, và cắt rồi mà còn quá gấp đôi thì thôi
 
 /** @typedef {import('./sessions.js').Card} Card */
 /** @param {any[]} atts */
@@ -25,7 +26,7 @@ const num = (id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
  * @param {{store: {read: (key: string) => Promise<any>, write: (key: string, doc: object) => Promise<void>}, key: string, delay?: number, most?: number, max?: number, now?: () => number, maxClosed?: number, mostClosed?: number}} o
  * Ghi sau khi yên `delay` ms, chậm nhất `most` ms kể từ thay đổi đầu; lượt xong, đóng card, mất kết nối thì ghi ngay
  */
-export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_CARD_DOC, now, maxClosed, mostClosed }) {
+export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_CARD_DOC, peekMax = MAX_PEEK, now, maxClosed, mostClosed }) {
   /** @type {Map<string, {c: any, e: Card|null, out: any, bad?: boolean, ask?: {id: string, turn: string|undefined}}>} `c`: bản ghi · `e`: card đang sống ở daemon, null khi vừa đọc từ file · `ask`: quyết định đang mở và lượt lúc hỏi · `out`: dạng để ghi, null khi đã cũ · `bad`: đã báo là không gói được */
   const cards = new Map();
   let n = 0; // số lớn nhất từng dùng làm id, kể cả của card đã đóng
@@ -217,6 +218,14 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     },
     /** Id mọi card trong mục `item`, null khi không có mục đó. @param {any} item @returns {string[]|null} */
     inside: (item) => shut.get(item)?.cards.map((/** @type {any} */ c) => c.id) ?? null,
+    /** Nhánh `item` để xem: mỗi card như `restore.data`, gốc trước, cha trước con; null khi không có mục đó, 'closed-huge' khi quá lớn. Dựng từ bản chép: kho và bàn không đổi. @param {any} item @returns {any[]|'closed-huge'|null} */
+    peek(item) {
+      const x = shut.get(item);
+      if (!x) return null;
+      let out = readCards(x.cards).map((c) => { revive(c); return forPage(pack(c)); });
+      if (sizeOf(out) > peekMax) out = out.map((c) => trim(c, peekMax / out.length));
+      return sizeOf(out) > 2 * peekMax ? 'closed-huge' : out;
+    },
     /**
      * Nhánh `item` rời kho, về bàn đúng chỗ cũ → các tin `restore`, null khi không có mục đó. Cha còn trên bàn thì nối lại, không thì gốc nhánh
      * thành card đầu. Card dựng lại đúng như card đọc từ file (`wake`). Hỏng giữa chừng thì ném, mục còn nguyên trong kho. @param {any} item @param {(c: any) => Card} make @param {(id: string) => string|null} codeOf

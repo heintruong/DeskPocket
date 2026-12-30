@@ -1358,6 +1358,13 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
       return { ok: true, ...(id && { id }) };
     },
 
+    /** Xem một nhánh trong kho "Đã đóng" mà không mở lại: chỉ trả lời trang đã hỏi, không gì đổi. @param {{item: any}} m */
+    async peek({ item }) {
+      await saved?.ready;
+      const cards = saved?.peek(item) ?? 'closed-gone';
+      return typeof cards === 'string' ? failCode(cards) : { ok: true, cards };
+    },
+
     /** Mở lại một nhánh trong kho "Đã đóng": về bàn như card đọc từ file, không gì tự chạy. Lượt cuối của nó chưa thoát hẳn thì chờ. @param {{item: any}} m */
     async reopen({ item, by }) {
       await saved?.ready;
