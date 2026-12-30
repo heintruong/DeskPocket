@@ -88,7 +88,7 @@ function enter(root, rel) {
   return path.basename(abs);
 }
 /** Mã băm của một file thường hay symlink; thứ khác thì rỗng. Dừng sau mỗi MB để người gọi nhường được. @param {string} f @returns {Generator<void, string>} */
-function* sum(f) {
+export function* sum(f) {
   const st = stat(f), h = crypto.createHash('sha256');
   if (st?.isSymbolicLink()) return h.update('link ' + fs.readlinkSync(f)).digest('hex');
   if (!st?.isFile()) return '';
@@ -96,6 +96,10 @@ function* sum(f) {
   try { for (let n; (n = fs.readSync(fd, b)); yield) h.update(b.subarray(0, n)); } finally { fs.closeSync(fd); }
   return h.digest('hex');
 }
+/** Chạy hết `g`, cứ 20 mili giây lại nhường cho việc khác của daemon. @template T @param {Generator<void, T>} g @returns {Promise<T>} */
+export async function gently(g) { for (let since = Date.now(); ;) { const r = g.next(); if (r.done) return r.value; if (Date.now() - since > 20) { await new Promise((ok) => setImmediate(ok)); since = Date.now(); } } }
+/** File ở đó không còn là file đã xem lúc có `was`. @param {fs.BigIntStats|undefined} st @param {fs.BigIntStats|null} was */
+export const changed = (st, was) => !st || !was || st.ino !== was.ino || st.size !== was.size || st.mtimeNs !== was.mtimeNs;
 const heldAt = (/** @type {{bag: string}} */ n, /** @type {string} */ at) => path.join(n.bag, 'old', at);
 
 /** File chạy được, theo chủ của nó. Windows không có quyền này, symlink thì không tính. */
@@ -188,7 +192,7 @@ export async function swap({ root, own, stage, jobs, bag, log }) {
       fs.mkdirSync(path.dirname(held), { recursive: true });
       fs.renameSync(enter(root, j.at), held);
       const st = stat(held); // xem sau khi dời: không còn khe nào giữa lần xem và lần thay
-      if (!st || ['ino', 'size', 'mtimeNs'].some((k) => /** @type {any} */ (st)[k] !== /** @type {any} */ (j.st)[k])) throw new Error('File vừa đổi');
+      if (changed(st, j.st)) throw new Error('File vừa đổi');
       if (!j.put) for (const d of above(j.at).reverse()) try { fs.rmdirSync(enter(root, d)); } catch { break; } // thư mục rỗng thì git cũng xóa
       await breathe();
     }

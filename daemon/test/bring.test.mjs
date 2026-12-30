@@ -35,7 +35,7 @@ async function stays(s, code, files, from = s.repo) {
   assert.deepEqual([shot(s.repo), git(s.repo, 'ls-files', '-s'), s.mark()], was, 'thư mục chính như cũ');
   clean(s);
 }
-/** Không sót gì, trừ chỗ giữ bản cũ của file chưa commit (`.cu-…`): B41 tới B44 xét nó. */
+/** Không sót gì, trừ chỗ giữ bản cũ của file chưa commit (`.cu-…`): ca nào có cất thì tự xét bằng `kept`. */
 const clean = s => assert.deepEqual(fs.readdirSync(s.root).filter(n => !n.startsWith('.cu-')).sort(), ['.moc-' + path.basename(s.own), path.basename(s.own)], 'không sót gì ở ~/.deskpocket-wt');
 const blind = fs.existsSync(path.join(path.dirname(put(tmp(), 'a')), 'A')); // ổ đĩa chứa repo tạm không phân biệt hoa thường
 const N = 40, lines = (over = {}) => Array.from({ length: N }, (_, i) => (over[i] ?? 'dòng ' + i) + '\n').join('');
@@ -106,7 +106,7 @@ it('B6, B7, B8, B10: đã commit một nửa; đưa hai lần, có gc ở giữa
   git(s.repo, 'reflog', 'expire', '--expire=now', '--all'); git(s.repo, 'gc', '-q', '--prune=now');
   assert.equal(await s.left(), 0);
   put(s.repo, 'a', 'người dùng sửa tiếp\n'); put(s.own, 'c', 'c2\n'); // `a` không có gì mới ở bản riêng nên không vướng
-  assert.deepEqual({ ...await s.bring(), old: 0 }, { old: 0, n: 1, nested: [], auto: [] });
+  const r = await s.bring(); assert.deepEqual({ ...r, old: r.old.n }, { old: 1, n: 1, nested: [], auto: [] }); assert.deepEqual(kept(s), [[`c ${mode()} c\n`]], 'chỉ `c`, thứ duy nhất bị thay lần này');
   assert.deepEqual(['a', 'b', 'c'].map(f => read(s.repo, f)), ['người dùng sửa tiếp\n', '2\n', 'c2\n']);
 });
 
@@ -139,7 +139,7 @@ it('B11: repo git lồng trong bản riêng: không đưa, nêu tên, chương t
   assert.deepEqual(await s.bring(), { n: 1, nested: ['ngoài/kho/'], auto: [] });
   git(s.own, 'update-index', '--add', '--cacheinfo', `160000,${git(nest, 'rev-parse', 'HEAD')},ngoài/kho`); // nay là submodule trong index
   put(s.own, 'a.txt', 'c\n');
-  assert.deepEqual({ ...await s.bring(), old: 0 }, { old: 0, n: 1, nested: ['ngoài/kho/'], auto: [] });
+  const r = await s.bring(); assert.deepEqual({ ...r, old: r.old.n }, { old: 1, n: 1, nested: ['ngoài/kho/'], auto: [] }); assert.deepEqual(kept(s), [[`a.txt ${mode()} b\n`]]);
   assert.ok(!has(s.repo, 'ngoài')); assert.ok(!x.ran());
 });
 
@@ -270,7 +270,6 @@ it('B19: bộ lọc mức máy: macOS từ chối và không đổi gì, máy kh
 });
 
 it('B20: autocrlf: thư mục chính vẫn CRLF, sửa hai chỗ vẫn gộp; safecrlf không làm hỏng', async () => {
-  const crlf = s => s.replaceAll('\n', '\r\n');
   const s = await pair({ 'a.txt': crlf(lines()), 'b.txt': 'b\r\n' }, { conf: [['core.autocrlf', 'true']] });
   git(s.repo, 'config', 'core.safecrlf', 'true');
   assert.equal(read(s.own, 'a.txt'), crlf(lines()));
@@ -556,6 +555,43 @@ it('B46 (P2, P3): chết khi đã đủ mà có file thành thư mục, hay đ�
   if (WIN) return;
   const s = await pair({ a: 'a' }); fs.chmodSync(path.join(s.own, 'a'), 0o755); assert.ok(killed(`const [home, own, repo] = a, real = fs.renameSync; fs.renameSync = (x, y) => { if (String(y).includes('.giu-')) die(); return real(x, y); }; await createApart({ home${BOX ? '' : ", box: ''"} }).bring(own, repo);`, 0, [s.home, s.own, s.repo]).cut);
   s.apart.mend(); const l = await s.apart.left(s.own); assert.deepEqual([l.n, l.back, l.done], [1, true, undefined]); assert.equal((await s.bring()).n, 1); assert.ok(fs.statSync(path.join(s.repo, 'a')).mode & 0o100);
+});
+
+const crlf = s => s.replaceAll('\n', '\r\n');
+/** Bộ lọc mức máy, kiểu nbstripout: bỏ mọi dòng OUT lúc commit. Sandbox của macOS chặn bộ lọc nên ở đó chạy như trên Linux. */
+const strip = () => { const home = tmp(); put(home, '.gitconfig', '[filter "strip"]\n\tclean = sed /^OUT/d\n\tsmudge = cat\n'); return { box: '', env: { ...process.env, HOME: home, USERPROFILE: home, GIT_CONFIG_GLOBAL: path.join(home, '.gitconfig') } }; };
+it('B47: phần mà git không thấy (kiểu xuống dòng, chữ bị bộ lọc lược): không mất lặng lẽ, bản cũ được cất hay lần đưa bị từ chối', async () => {
+  const OUT = lines() + 'OUT chạy 3 giờ\n', open = (attr, o) => pair({ 'a.txt': lines(), '.gitattributes': attr }, o), saved = async (s, was) => { const r = await s.bring(); assert.equal(r.old?.n, 1, JSON.stringify(r)); assert.equal(read(r.old.at, 'a.txt'), was); };
+  for (const o of [{}, { conf: [['core.autocrlf', 'true']] }]) { // chỉ kiểu xuống dòng khác: cất, không vướng. Commit không đổi được gì ở đây nên vướng là kẹt mãi
+    const cr = WIN || !!o.conf, s = await open('* text=auto\n', o), was = cr ? lines() : crlf(lines()); // git trên Windows tự đặt CRLF cho `text=auto`
+     put(s.repo, 'a.txt', was); put(s.own, 'a.txt', lines({ 5: 'C' })); await saved(s, was);
+    assert.equal(read(s.repo, 'a.txt'), (cr ? crlf : String)(lines({ 5: 'C' })));
+    const d = await open('* text=auto\n', o); put(d.repo, 'a.txt', was); rm(d.own, 'a.txt'); await saved(d, was); assert.ok(!has(d.repo, 'a.txt'));
+  }
+  if (!WIN) { const s = await open('* text=auto\n'), was = lines({ 2: 'X\r' }); put(s.repo, 'a.txt', was); fs.chmodSync(path.join(s.own, 'a.txt'), 0o755); await saved(s, was); } // chỉ đổi quyền chạy
+  for (const [attr, was, o, head] of [['* ident\n', '$Id: ghi chú của tôi $\n' + lines(), {}, '$Id$\n' + lines()], ['*.txt filter=strip\n', OUT, { opts: strip() }, lines()]]) {
+    for (const edit of [s => put(s.own, 'a.txt', head.replace('dòng 5', 'C')), s => rm(s.own, 'a.txt')]) {
+      const s = await pair({ 'a.txt': head, '.gitattributes': attr }, o); put(s.repo, 'a.txt', was); edit(s); await stays(s, 'apart-lossy', ['a.txt']); assert.deepEqual(kept(s), []);
+      put(s.repo, 'a.txt', was.replace('dòng 30', 'U')); await stays(s, has(s.own, 'a.txt') ? 'apart-lossy' : 'apart-clash', ['a.txt']); // cả khi file còn có phần mà git thấy
+      put(s.repo, 'a.txt', head); const r = await s.bring(); assert.equal(r.n, 1, 'trả về bản đã commit thì được'); assert.equal(r.old?.n, attr.includes('ident') ? 1 : undefined);
+    }
+  }
+});
+
+it('B47: file vừa được chương trình khác sửa sau khi git đọc: nói là vừa sửa, không đổ cho bộ lọc', posix, async () => {
+  const bin = tmp(), s = await pair({ 'a.txt': lines() }, { opts: between(bin, `"$REAL" "$@"; c=$?; case "$*" in *checkout-index*) [ -f '${bin}/file' ] && echo thêm >> "$(cat '${bin}/file')";; esac; exit $c`) });
+  put(s.own, 'a.txt', lines({ 5: 'C' })); put(bin, 'file', path.join(s.repo, 'a.txt')); const r = await s.bring(); assert.deepEqual([r.code, r.files], ['apart-write', ['a.txt']]); assert.equal(read(s.repo, 'a.txt'), lines() + 'thêm\n'); clean(s);
+});
+
+it('B48: thư mục chính sạch thì không cất gì, kể cả khi git đổi kiểu xuống dòng hay điền mã `$Id$`; file LF đã commit ở repo autocrlf thì không kẹt', async t => {
+  const none = async s => { const r = await s.bring(); assert.equal(r.n, 1, JSON.stringify(r)); assert.equal(r.old, undefined); assert.deepEqual(kept(s), []); };
+  const fresh = s => { rm(s.repo, 'a.txt'); git(s.repo, 'checkout', '-q', '--', 'a.txt'); };
+  const kinds = { 'autocrlf của repo': [{}, { conf: [['core.autocrlf', 'true']] }], 'autocrlf của máy': [{}, { before: s => git(s.repo, 'config', '--unset', 'core.autocrlf') }], eol: [{ '.gitattributes': '* text eol=crlf\n' }], ident: [{ '.gitattributes': '* ident\n' }], 'không gì': [{}] };
+  for (const [what, [more, o]] of Object.entries(kinds)) for (const edit of [s => put(s.own, 'a.txt', '$Id$\n' + lines({ 5: 'C' })), s => rm(s.own, 'a.txt')]) {
+    const s = await pair({ 'a.txt': '$Id$\n' + lines(), ...more }, o); fresh(s); if (what.includes('máy')) t.diagnostic(`git của máy này: a.txt ${read(s.repo, 'a.txt').includes('\r\n') ? 'CRLF' : 'LF'}`); edit(s); await none(s);
+  }
+  const s = await pair({ 'a.txt': '1\n' }, { conf: [['core.autocrlf', 'true']] }); assert.equal(read(s.repo, 'a.txt'), '1\n'); // công cụ ghi LF rồi commit: `git status` sạch, git không viết lại file
+  put(s.own, 'a.txt', '2\r\n'); assert.equal((await s.bring()).old.n, 1); assert.equal(read(s.repo, 'a.txt'), '2\r\n'); commit(s.repo); put(s.own, 'a.txt', '3\r\n'); assert.equal((await s.bring()).old, undefined);
 });
 
 it('B39 (N7): hai tên chỉ khác hoa thường: nói đúng chuyện đó', { skip: !blind && 'ổ đĩa phân biệt hoa thường' }, async () => {

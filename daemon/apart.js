@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { plain } from '../src/find.js';
-import { NoSwap, above, fold, goodPath, looker, mend, merge, stow, swap, whole } from './bring.js';
+import { NoSwap, above, changed, fold, gently, goodPath, looker, mend, merge, stow, sum, swap, whole } from './bring.js';
 import { gitRoot, worktreeGit } from './mcp.js';
 import { find } from './mcp-run.js';
 import { PRIVATE_NAMES, WIN, oddName, readPlain, realpath } from './paths.js';
@@ -514,7 +514,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       if (!known) { const all = await listed(base, pin); if (!all) throw new No('apart-mark'); known = [...all].filter(([p, oid]) => loose(p, oid)).map(([p]) => p); } // không biết ai đặt: coi là của người dùng
       const risky = new Set(known);
       const blob = async (/** @type {string} */ oid) => Number((await run(['cat-file', '-s', oid])).out) > MAX_MERGE ? null : (await run(['cat-file', 'blob', oid])).raw;
-      /** @type {string[]} */ const clash = [], /** @type {import('./bring.js').Job[]} */ jobs = [], /** @type {string[]} */ put = [], /** @type {import('./bring.js').Job[]} */ spare = [];
+      /** @type {string[]} */ const clash = [], /** @type {import('./bring.js').Job[]} */ jobs = [], /** @type {string[]} */ put = [], /** @type {Map<import('./bring.js').Job, NonNullable<import('./bring.js').Side>>} */ olds = new Map();
       /** Gộp ba bên nội dung; null khi vướng hay là file nhị phân. @param {Buffer} ours @param {Buffer} base @param {Buffer} other @returns {Promise<Buffer|null>} */
       const mix = async (...all) => {
         const at = all.map((x, i) => { const f = path.join(hold, 'gop-' + i); fs.writeFileSync(f, x); return f; }), m = await git(repo, [...PLAIN, 'merge-file', '-q', '-p', ...at], end, { pin, write: [hold] });
@@ -542,7 +542,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         if (as()) continue;
         const job = { p, at: here.at, st: here.st, put: !!r, keep: !!r && !!o && r.mode === o.mode };
         jobs.push(job);
-        if (o && loose(p, o.oid) && r?.oid !== o.oid) spare.push(job); // lưới cuối: bản cũ có phần chưa commit thì giữ lại, dù luật ở trên nói là không mất gì
+        if (here.st && o) olds.set(job, o);
         if (r) put.push(`${r.mode} ${r.oid}\t${p}\0`);
       }
       if (clash.length) throw new No('apart-clash', clash);
@@ -554,6 +554,29 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       const hidden = await git(repo, [...PLAIN, 'check-ignore', '-z', '--stdin'], end, { pin: to.look, input: jobs.filter((j) => j.st).map((j) => j.p + '\0').join('') });
       if (hidden.out) throw new No('apart-ignored', hidden.out.split('\0').filter(Boolean));
       if (hidden.code !== 0 && hidden.code !== 1) throw new No('apart-fail');
+      /** Dựng các file `l` (dòng của `update-index --index-info`) ra `to`, như git đặt chúng vào một thư mục có `.gitattributes` ở `attr`. @param {string[]} l @param {string} to @param {string} attr */
+      const build = async (l, to, attr) => {
+        fs.mkdirSync(to, { recursive: true });
+        await run(['read-tree', '--empty']);
+        await run(['update-index', '-z', '--index-info'], l.join(''));
+        const r = await git(attr, [...PLAIN, 'checkout-index', '-a', '-q', `--prefix=${to}${path.sep}`.replaceAll('\\', '/')], end, { pin: { ...pin, GIT_WORK_TREE: attr }, write: [hold] });
+        if (r.code) { console.error('git checkout-index hỏng khi đưa về:', r.err); throw new No('apart-fail'); }
+      };
+      // Mọi phép so ở trên là so nội dung SAU bộ lọc `clean` và luật xuống dòng của git, mà git không giữ phần nó lược đi (kết quả chạy trong notebook, kiểu xuống dòng). Dựng ngược lại
+      // từ nội dung đó mà không ra đúng byte đang nằm trên đĩa thì file có phần như vậy (`raw`), dù `git status` nói là sạch. Chỉ khác kiểu xuống dòng thì giữ bản cũ là đủ; khác hơn thì vướng
+      const now = path.join(hold, 'now'), raw = new Set(), lossy = /** @type {string[]} */ ([]), sums = new Map();
+      if (olds.size) await build([...olds].map(([j, o]) => `${o.mode} ${o.oid}\t${j.p}\0`), now, repo);
+      await gently((function* () {
+        for (const j of olds.keys()) {
+          const f = path.join(now, j.p), at = path.join(repo, j.at), mine = yield* sum(at); sums.set(j, mine);
+          if (mine === (yield* sum(f))) continue;
+          if (changed(fs.lstatSync(at, { bigint: true, throwIfNoEntry: false }), j.st)) throw new No('apart-write', [j.at]); // chương trình khác vừa sửa nó sau khi git đọc
+          raw.add(j);
+          const [x, y] = [at, f].map((f) => { try { return readPlain(f, MAX_MERGE)?.toString('latin1').replace(/\r|(?<=\$Id): [0-9a-f]{40,64} (?=\$)/g, ''); } catch {} }); // mã do chính git điền vào `$Id$` thì không phải của ai
+          if (x === undefined || x !== y) lossy.push(j.p);
+        }
+      })());
+      if (lossy.length) throw new No('apart-lossy', lossy);
       if (put.length) {
         // `.gitattributes` phải là bản sau khi đưa về: bản sẽ đổi thì git đọc từ index này, bản khác thì chép ra đây
         const attr = path.join(hold, 'attr'), will = new Set(jobs.map((j) => j.p)); fs.mkdirSync(attr);
@@ -562,16 +585,16 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
           let text = null; try { text = will.has(f) ? null : readPlain(path.join(repo, f)); } catch {} // symlink thì git cũng bỏ qua
           if (text) { fs.mkdirSync(path.join(attr, d), { recursive: true }); fs.writeFileSync(path.join(attr, f), text); }
         }
-        await run(['read-tree', '--empty']);
-        await run(['update-index', '-z', '--index-info'], put.join(''));
-        const r = await git(attr, [...PLAIN, 'checkout-index', '-a', '-q', `--prefix=${stage}${path.sep}`.replaceAll('\\', '/')], end, { pin: { ...pin, GIT_WORK_TREE: attr }, write: [hold] });
-        if (r.code) { console.error('git checkout-index hỏng khi đưa về:', r.err); throw new No('apart-fail'); }
+        await build(put, stage, attr);
       }
+      // Lưới cuối: bản cũ có phần chưa commit thì giữ lại, dù luật ở trên nói là không mất gì
+      /** @type {import('./bring.js').Job[]} */ const spare = [];
+      await gently((function* () { for (const [j, o] of olds) if ((raw.has(j) || loose(j.p, o.oid)) && !(j.put && (yield* sum(path.join(stage, j.p))) === sums.get(j))) spare.push(j); })());
       const mine = path.basename(dir);
       if (spare.length && !await room(mine, spare.reduce((n, j) => n + Number(j.st?.size ?? 0), 0))) throw new No('apart-full', [shelf(mine)]);
       const next = await tree(), after = { repo, mark: next, risky: [...risky] };
       if (closed || signal?.aborted) throw new No('apart-off');
-      let done = () => {}, /** @type {{old?: Old}} */ olds = {};
+      let done = () => {}, /** @type {{old?: Old}} */ told = {};
       if (jobs.length) {
         // Không dùng `hold`: lần mở sau dọn nó, mà file cũ của người dùng thì không được mất. Dời bằng đổi tên nên `bag` phải cùng ổ với repo
         const name = `.giu-${process.pid}-${crypto.randomBytes(6).toString('hex')}-${mine}`, book = path.join(ownRoot(), name), bag = path.join(fs.statSync(root).dev === fs.statSync(repo).dev ? root : repo, name);
@@ -584,11 +607,11 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
           fs.writeFileSync(path.join(book, 'xong'), ''); // từ đây là đã xong: chết thì lần sau ghi nốt mốc và dọn nốt
           done = () => { swapping.delete(name); };
           if (sheet) try {
-            olds = oldOf(sheet);
-            let since = Date.now(); for (const _ of stow(sheet)) if (Date.now() - since > 20) { await new Promise((r) => setImmediate(r)); since = Date.now(); }
+            told = oldOf(sheet);
+            await gently(stow(sheet));
             await fs.promises.rm(path.join(bag, 'old'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {}); // nhiều file thì lâu, đừng để daemon đứng
             done = () => { clear(book, bag); swapping.delete(name); };
-          } catch (e) { console.error('Đã đưa về nhưng chưa cất được bản cũ, còn ở', bag, e); olds = { old: { n: spare.length, at: path.join(bag, 'old') } }; } // sổ còn đó: lần sau cất nốt
+          } catch (e) { console.error('Đã đưa về nhưng chưa cất được bản cũ, còn ở', bag, e); told = { old: { n: spare.length, at: path.join(bag, 'old') } }; } // sổ còn đó: lần sau cất nốt
         } catch (/** @type {any} */ e) {
           swapping.delete(name);
           if (!(e instanceof NoSwap)) throw e;
@@ -604,7 +627,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         note(dir, after);
       } catch (e) { console.error('Đã đưa về nhưng chưa dời được mốc:', e); if (closed) done = () => {}; } // `closed`: để sổ lại cho lần mở sau ghi nốt. File đã về đủ: lần sau thấy hai bên giống nhau, không áp lại
       finally { done(); }
-      return { n: files.length, nested, auto, ...olds };
+      return { n: files.length, nested, auto, ...told };
     } finally { drop(own.hold); if (to) drop(to.hold); }
   }
   const failed = (/** @type {unknown} */ err, /** @type {string} */ what) => { if (!(err instanceof No)) console.error(what, err); return err instanceof No ? { code: err.code, files: err.files } : { code: 'apart-fail', files: [] }; };
