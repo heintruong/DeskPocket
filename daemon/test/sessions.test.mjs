@@ -1588,6 +1588,7 @@ test('tạo .md, .html trong thư mục thành tài liệu; sửa tiếp là b�
 test('tạo ảnh, PDF, video, âm thanh thành sản phẩm trên bàn: chỉ file mới, tối đa 12, đổi tiếp thì cùng `id`; tên riêng tư, loại khác thì không', async () => {
   const dir = tmp(), put = (f, b) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), b); };
   put('có sẵn.png', png(1, 1));
+  fs.utimesSync(path.join(dir, 'có sẵn.png'), 0, 0); // Windows: ghi đè cùng cỡ ngay sau khi tạo có thể không đổi giờ sửa (`stat` ở changes.js)
   const step = f => async function* (call, o, sid) { yield init(sid); await hookOf(o)({ tool_name: WIN ? 'PowerShell' : 'Bash', tool_input: { command: 'python ve.py' } }, 't', sig()); f(); yield said(randomUUID(), text('ok')); yield ok; };
   const c = chat({
     một: step(() => { put('có sẵn.png', png(2, 2)); put('ảnh/biểu đồ 1.png', png(3, 3)); put('ve.svg', '<svg xmlns="x"/>'); put('bao.pdf', '%PDF-1.4\n%%EOF toàn chữ'); put('token.png', png(3, 3)); put('x.zip', 'PK\x03\x04' + '\0'.repeat(20)); put('gia.png', '<!doctype html><p>không phải ảnh</p>'); }),
