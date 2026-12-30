@@ -326,6 +326,9 @@ test('kết quả lỗi của công cụ luôn đứng sau ✕, bỏ phần đ�
       const { out } = run(msgs); assert.deepEqual([last(out).patch.status, compacts(out)], ['error', []]);
     }
     assert.deepEqual(compacts(run([limit, ...good, over()]).out), [['done', false]]);
+    // bị từ chối từ lượt trước, Claude Code không báo lại: giới hạn còn đó nên nén hỏng vì nó; đã hết hạn, hay đã được phép lại, thì thôi
+    const after = info => { const { out, tr } = run([{ ...limit, rate_limit_info: info }, says('A', 'x'), result()]); tr.next(); for (const m of [...bad, over()]) tr.feed(m); return [last(out).patch.status, compacts(out)]; };
+    assert.deepEqual([after({ status: 'rejected' }), after({ status: 'rejected', resetsAt: Date.now() / 1000 + 600 }), after({ status: 'rejected', resetsAt: Date.now() / 1000 - 600 }), after({ status: 'allowed' })], [['error', []], ['error', []], ['done', [['failed', false]]], ['done', [['failed', false]]]]);
   });
 
   test('Claude Code tự nén giữa lượt: báo ngay, câu trả lời và điểm nối của lượt không đổi', () => {
