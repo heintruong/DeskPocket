@@ -120,7 +120,8 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
       const t = setTimeout(stop, Math.max(0, end - Date.now()));
       if (!undoing && args[0] !== 'update-ref') live.add(stop); // `update-ref` xong trong vài mili giây, giết giữa chừng thì sót ref hay `.lock`
       c.once('exit', () => setTimeout(letGo, 1000)); // bộ lọc của người dùng để lại tiến trình nền thì nó còn giữ ống; `git` đã xong thì đừng chờ nó
-      [c.stdout, c.stderr].forEach((s, i) => s.on('data', (b) => { if (each && !i) each(b); else if ((size += b.length) > MAX_OUT) stop(); else got[i].push(b); }));
+      const take = (/** @type {Buffer} */ b) => { try { if (!late) each?.(b); } catch (e) { console.error('Không nhận được phần git in ra:', e); stop(); } }; // `each` ghi file: đĩa đầy mà ném ra khỏi callback này thì cả daemon thoát
+      [c.stdout, c.stderr].forEach((s, i) => s.on('data', (b) => { if (each && !i) take(b); else if ((size += b.length) > MAX_OUT) stop(); else got[i].push(b); }));
       c.once('error', (x) => { clearTimeout(t); live.delete(stop); if (!bare) console.error('Không chạy được sandbox-exec:', x); no(new No(bare && /** @type {any} */ (x).code === 'ENOENT' ? 'apart-no-git' : 'apart-fail')); });
       c.once('close', (code) => {
         clearTimeout(t); live.delete(stop);
@@ -651,9 +652,10 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
         // trên đĩa, và phép so thấy hai bên giống nhau. `hash-object` in ra mã nó vừa băm, nên so mã đó là đủ
         const ids = [...new Set([...olds.values()].map((o) => o.oid))], sound = path.join(hold, 'sound'), bytes = path.join(hold, 'bytes');
         fs.mkdirSync(sound); fs.mkdirSync(bytes);
-        await genuine(repo, ids, end, pin, bytes);
+        const good = await genuine(repo, ids, end, pin, bytes);
+        if (!ids.every((x) => good.has(x))) { console.error('Nội dung trong kho của repo thiếu hay không đúng mã'); throw new No('apart-mark'); }
         const made = await git(repo, [...PLAIN, '-c', 'core.looseCompression=0', 'hash-object', '-w', '--no-filters', '--stdin-paths'], end, { pin: { ...pin, GIT_OBJECT_DIRECTORY: sound }, write: [hold], input: ids.map((x) => path.join(bytes, x).replaceAll('\\', '/') + '\n').join('') });
-        if (made.out.trim() !== ids.join('\n')) { console.error('Nội dung trong kho của repo thiếu hay không đúng mã:', made.err); throw new No('apart-mark'); }
+        if (made.out.trim() !== ids.join('\n')) { console.error('Không dựng được kho tạm:', made.err); throw new No('apart-fail'); } // đĩa đầy chẳng hạn
         await build([...olds].map(([j, o]) => `${o.mode} ${o.oid}\t${j.p}\0`), now, attrs('attr-now', [...olds.keys()].map((j) => j.p)), sound);
       }
       await gently((function* () {

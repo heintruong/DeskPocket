@@ -720,6 +720,21 @@ it('B60 (V20): nội dung ở `HEAD` bị ghi đè sau khi daemon đã băm, nga
   }
 });
 
+it('B63: đĩa đầy, hay chỗ tạm bị xóa, đúng lúc daemon ghi nội dung đọc từ git ra file: từ chối, thư mục chính như cũ, daemon không thoát', async t => {
+  t.mock.method(console, 'error', () => {});
+  const open = fs.openSync, write = fs.writeSync, at = p => String(p).includes(path.sep + 'bytes' + path.sep), oops = code => { throw Object.assign(new Error(code), { code }); };
+  for (const how of ['ghi', 'mở']) {
+    const s = await pair({ 'a.txt': lines(), b: 'b\n' }), mine = new Set(); put(s.own, 'a.txt', lines({ 5: 'C' })); rm(s.own, 'b'); let hit = 0;
+    const o = t.mock.method(fs, 'openSync', (p, ...x) => { if (how === 'mở' && at(p)) { hit++; oops('ENOENT'); } const fd = open(p, ...x); if (at(p)) mine.add(fd); return fd; });
+    const w = t.mock.method(fs, 'writeSync', (fd, ...x) => { if (mine.has(fd)) { hit++; oops('ENOSPC'); } return write(fd, ...x); });
+    try { await stays(s, 'apart-fail', []); } finally { o.mock.restore(); w.mock.restore(); }
+    assert.equal(hit, 1, how); assert.equal((await s.bring()).n, 2, 'hết sự cố thì đưa được');
+  }
+  // file ghi thiếu mà không báo lỗi: `hash-object` ra mã khác. Không phải repo mất gì, nên không nói là mất mốc
+  const s = await pair({ 'a.txt': lines() }); put(s.own, 'a.txt', 'b\n'); const m = t.mock.method(fs, 'openSync', (p, ...x) => { const fd = open(p, ...x); return at(p) ? (fs.closeSync(fd), open(p + '.khac', ...x)) : fd; });
+  try { await stays(s, 'apart-fail', []); } finally { m.mock.restore(); }
+});
+
 /** Lệnh của agent, từ bản riêng: commit thật `text` ở `name` lên nhánh mà thư mục chính đang đứng. Trả cách gỡ: dời nhánh về, xóa object. */
 const smuggle = (s, name, text) => {
   const head = git(s.repo, 'rev-parse', 'HEAD'), br = git(s.repo, 'symbolic-ref', 'HEAD'), id = raw(s, text, 'hash-object', '-w', '--stdin');
