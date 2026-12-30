@@ -37,8 +37,8 @@ function world(script) {
     const it = (async function* () { const { message } = await next(); yield* script(options, message.content, gate, next); })();
     return Object.assign(it, { interrupt: async () => { stopped++; options.abortController.abort(); }, getContextUsage: async () => ({ percentage: 7 }) });
   };
-  const pages = createPages();
-  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, emit: pages.emit });
+  const pages = createPages(), out = []; // `out`: mọi tin daemon phát, cả khi không có trang nào nghe
+  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: '/claude', stopMs: 20, emit: m => { out.push(m.t); pages.emit(m); } });
   const s = a.of('claude');
   /** Như `events` của daemon/server.js. */
   const enter = async (who = 'local') => {
@@ -47,7 +47,7 @@ function world(script) {
       card: (c = 'd1') => got.findLast(m => m.t === 'restore' && m.id === c)?.data, status: (c = 'd1') => got.findLast(m => m.t === 'update' && m.card === c && m.patch.status)?.patch.status };
     await a.play(id); return p;
   };
-  return { a, s, pages, enter, go: () => go(), stopped: () => stopped, ask: (p, text = 'việc') => s.ask({ text, cfg: CFG, msg: randomUUID(), by: p.id }) };
+  return { a, s, pages, out, enter, go: () => go(), stopped: () => stopped, ask: (p, text = 'việc') => s.ask({ text, cfg: CFG, msg: randomUUID(), by: p.id }) };
 }
 /** Một lượt: viết "một ", chờ, viết "hai", xong. */
 const slow = async function* (o, text, gate) { yield init(); yield chars('một '); await gate(); yield chars('hai'); yield said('u1', { type: 'text', text: 'một hai' }); yield result('một hai'); };
@@ -100,7 +100,7 @@ test('A5 · câu Claude chưa đọc lúc trang cuối cùng rời: ở lại h�
   await w.s.prompt({ card: 'd1', text: 'câu thêm', cfg: CFG, msg: randomUUID() }); a.leave(); await new Promise(r => setTimeout(r, 30));
   const b = await w.enter(); assert.deepEqual([b.card().queue.map(q => q.text), b.last('desk').held, b.last('desk').view.cards.d1?.draft], [['câu thêm'], undefined, undefined]); b.leave();
   w.go(); await w.a.idle(); const c = await w.enter();
-  assert.deepEqual([c.card().status, c.card().queue, c.card().turns.map(t => [t.text, t.body]), a.all('unsent').length + b.all('unsent').length], ['done', [], [['việc', 'một'], ['câu thêm', 'hai']], 0]);
+  assert.deepEqual([c.card().status, c.card().queue, c.card().turns.map(t => [t.text, t.body]), w.out.includes('unsent')], ['done', [], [['việc', 'một'], ['câu thêm', 'hai']], false]);
 });
 
 test('A6 · việc đang chờ lúc trang cuối cùng rời (chờ tiến trình cũ thoát, kiểm thư mục): chạy tiếp', async () => {
@@ -119,6 +119,11 @@ test('A7 · `auto` đang bật, trang cuối cùng rời: lệnh nguy hiểm t�
   const b = await w.enter(); assert.deepEqual([b.auto, b.card().status, b.card().turns[0].body, b.card().turns[0].events.length], [{ cmd: true, mcp: false }, 'done', 'allow', 0]);
   // tắt ở trang này thì lúc vắng cũng là tắt
   await w.a.handle.auto({ cmd: false, mcp: false }); await w.ask(b); await until(() => b.all('stream', m => m.card === 'd2').length, 'chữ'); b.leave(); w.go(); await new Promise(r => setTimeout(r, 30)); assert.equal((await w.enter()).card('d2').status, 'wait'); w.a.disconnectAll(); await w.a.idle();
+});
+
+test('`auto` đang bật, trang vào khi trang khác còn mở: thấy nó đang bật; trang đã bật rời đi thì vẫn bật', async () => {
+  const w = world(perm), a = await w.enter(); await w.a.handle.auto({ cmd: true, mcp: false }); const b = await w.enter(); assert.deepEqual(b.auto, { cmd: true, mcp: false });
+  a.leave(); assert.deepEqual(w.a.auto(), { cmd: true, mcp: false }); await w.ask(b); await until(() => b.status() === 'done', 'xong'); assert.equal(b.all('ask').length, 0, 'đang bật: không hỏi');
 });
 
 test('A8 · chưa trang nào nói `auto`: tắt, và trang vào sau cũng biết là chưa ai nói', async () => {
