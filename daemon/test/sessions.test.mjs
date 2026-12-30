@@ -2282,7 +2282,9 @@ test('đưa về (C15, P1): bản cũ của file chưa commit: card nói chỗ g
   const { old, ...rest } = w.brings(id).at(-1); assert.deepEqual([rest, old.n, fs.readdirSync(old.at)], [{ left: 0, done: 1 }, 1, ['moi']]);
   await w.s.prompt({ card: id, text: 'nữa', cfg: { ...w.cfg, folder } }); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 1, old });
   const tag = path.join(w.root, '.moc-' + path.basename(folder)); fs.writeFileSync(tag, JSON.stringify({ ...JSON.parse(fs.readFileSync(tag, 'utf8')), done: 1, old: { n: 2, at: '/x' } })); // như sau một lần chết lúc đang cất
-  assert.deepEqual((await w.apart.left(folder)).old, { n: 2, at: '/x' }); execFileSync('git', ['-C', w.repo, 'add', '-A']); execFileSync('git', ['-C', w.repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x']); await w.bring(id); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 0, done: 1 });
+  assert.deepEqual((await w.apart.left(folder)).old, { n: 2, at: '/x' }); execFileSync('git', ['-C', w.repo, 'add', '-A']); execFileSync('git', ['-C', w.repo, '-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x']); await w.bring(id); await w.s.idle();
+  const next = w.brings(id).at(-1); assert.deepEqual([next.left, next.done, next.old.n, fs.readdirSync(next.old.at)], [0, 1, 1, ['moi']], 'commit mới: bản cũ vẫn được cất (B62)'); assert.notEqual(next.old.at, old.at);
+  w.put(folder, 'khac', '1'); await w.bring(id); await w.s.idle(); assert.deepEqual(w.brings(id).at(-1), { left: 0, done: 1 }, 'lần này không thay file nào');
 });
 
 test('đưa về (C11): thôi chờ, hay vướng, thì số file là của lúc này', async () => {
