@@ -48,8 +48,8 @@ const CODES = {
   'remote-full': `Đã đủ ${MAX_DEVICES} thiết bị. Gỡ bớt một thiết bị rồi thêm lại.`,
   'remote-off': 'Kết nối chưa bật, hoặc mạng đã chọn đang không có trên máy.',
   'remote-save': 'Đã đổi, nhưng không ghi được cài đặt nên lần khởi động sau sẽ về như cũ.',
-  'deny-big': 'Dự án này khai quá nhiều luật cấm trong .claude/settings.json (tối đa 200 luật, 8.000 ký tự) nên Claude chưa chạy. Gộp bớt luật rồi thử lại.',
-  'deny-big-apart': 'Dự án này khai nhiều luật cấm hơn mức một bản riêng chứa được, vì mỗi luật phải chặn ở cả bản riêng lẫn thư mục chính, nên Claude chưa chạy. Gộp bớt luật trong .claude/settings.json, hoặc hỏi lại mà không bật bản riêng.',
+  'deny-big': 'Luật cấm của dự án và của riêng bạn cộng lại quá nhiều (tối đa 200 luật, 8.000 ký tự) nên Claude chưa chạy. Gộp bớt permissions.deny trong settings.json, settings.local.json của dự án hoặc settings.json của bạn rồi thử lại.',
+  'deny-big-apart': 'Luật cấm của dự án và của riêng bạn cộng lại nhiều hơn mức một bản riêng chứa được, vì mỗi luật phải chặn ở cả bản riêng lẫn thư mục chính, nên Claude chưa chạy. Gộp bớt permissions.deny trong các file settings, hoặc hỏi lại mà không bật bản riêng.',
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có

@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 
 // just enough page for src/state.js to load, and an edge (<g>) that remembers what was drawn on it
+let writes = 0; // attributes written on the edges so far
 const node = () => {
-  const at = {}, n = { at, dataset: {}, setAttribute(k, v) { at[k] = v; }, removeAttribute(k) { delete at[k]; } };
+  const at = {}, n = { at, dataset: {}, getAttribute: k => at[k] ?? null, setAttribute(k, v) { at[k] = v; writes++; }, removeAttribute(k) { delete at[k]; } };
   const has = () => new Set((at.class ?? '').split(' ').filter(Boolean)), put = s => { at.class = [...s].join(' '); };
   n.classList = { contains: c => has().has(c), add(c) { put(has().add(c)); }, remove(c) { const s = has(); s.delete(c); put(s); } };
   return n;
@@ -18,6 +19,7 @@ globalThis.document = { documentElement: el(), createElement: el, createElementN
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.location = { search: '?mock' };
 const { cards, layer, phone, showLayer } = await import('../src/state.js');
+const { STATES } = await import('../src/life.js');
 const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy, madeOf } = await import('../src/layout.js');
 
 const put = (id, x, y, h, more = {}) => {
@@ -69,14 +71,30 @@ desk(() => { // cổng ra ở mép PHẢI cha (bề ngang), đường vòng né 
   assert.equal(edgeEls.get('e-k'), g, 'vẽ lại thì dùng đường cũ');
   assert.equal(g.path.at.d, orth(300, 436, 500, 36, 0, 120), 'card dời thì đường theo');
 });
+desk(() => { // chỉ ghi đường nối thật sự đổi: card đang nhận chữ gọi hàm này mỗi khung hình
+  const p = put('p', 0, 0, 90), a = put('a', 400, 0, 90, { parent: 'p' }), b = put('b', 400, 300, 90, { parent: 'p' }), n = f => { f?.(); const was = writes; drawEdges(); return writes - was; };
+  const ga = () => edgeEls.get('e-a'); n(); assert.equal(n(), 0, 'không có gì đổi: không ghi gì');
+  assert.equal(n(() => { a.x = 500; }), 5, 'một card dời: đường và hai cổng của riêng nó'); assert.ok(ga().path.at.d.endsWith('H500'));
+  assert.equal(n(() => { b.status = 'working'; }), 1, 'đổi trạng thái: chỉ dáng của đường đó');
+  assert.equal(n(() => { p.el.offsetWidth = 320; }), 10, 'card cha rộng ra: mọi đường từ nó');
+  assert.equal(n(() => { b.el.offsetHeight = 200; }), 0, 'card con cao lên mà đường không đi vòng: vẫn thế'); b.x = 100; n(); b.y = -300; n(); const d = edgeEls.get('e-b').path.at.d;
+  assert.equal(n(() => { b.el.offsetHeight = 260; }), 5); assert.notEqual(edgeEls.get('e-b').path.at.d, d, 'đường vòng dưới card con: card cao lên thì đường theo');
+  const was = ga().at.class; ga().classList.add('dim'); n(); assert.equal(ga().at.class, was, 'lớp do nơi khác thêm vào vẫn được đặt lại như trước');
+});
 desk(() => { // chấm chạy chỉ có trong lúc đường nối hoạt động: để nó chạy ẩn thì trang vẽ mãi, bàn không bao giờ nghỉ
   put('p', 0, 0, 90); const k = put('k', 400, 0, 90, { parent: 'p' }), runs = s => { k.status = s; drawEdges(); return (edgeEls.get('e-k').dot.innerHTML ?? '').includes('animateMotion'); };
-  assert.deepEqual(['todo', 'working', 'wait', 'done', 'working', 'error'].map(runs), [false, true, true, false, true, false]);
+  assert.deepEqual(['todo', 'working', 'wait', 'done', 'working', 'error'].map(runs), [false, true, false, false, true, false]);
   const dot = () => (edgeEls.get('e-k').dot.innerHTML ?? '').includes('animateMotion'), seen = () => { drawEdges(); return [dot(), edgeEls.get('e-k').classList.contains('active')]; };
-  runs('wait'); k.tucked = 'g'; assert.deepEqual(seen(), [false, true], 'khung gập: không ai thấy chấm; đường nối vẫn giữ dáng đang chạy'); k.status = 'working'; assert.deepEqual(seen(), [false, true]); k.tucked = ''; assert.deepEqual(seen(), [true, true], 'mở khung: chấm có lại');
+  runs('working'); k.tucked = 'g'; assert.deepEqual(seen(), [false, true], 'khung gập: không ai thấy chấm; đường nối vẫn giữ dáng đang chạy'); k.tucked = ''; assert.deepEqual(seen(), [true, true], 'mở khung: chấm có lại');
   showLayer('ban-khac'); assert.deepEqual(seen(), [false, true], 'đang xem bàn khác'); showLayer('claude'); assert.deepEqual(seen(), [true, true], 'về lại bàn đó');
   phone.on = true; assert.deepEqual(seen(), [false, true], 'bản điện thoại che cả bàn'); phone.on = false; assert.deepEqual(seen(), [true, true]);
   runs('working'); const { dot: flow } = edgeEls.get('e-k'); flow.innerHTML = 'giữ nguyên'; drawEdges(); assert.equal(flow.innerHTML, 'giữ nguyên', 'vẽ lại lúc đang chạy thì không gắn lại');
+});
+desk(() => { // chờ bạn: đường nối sáng như lúc chạy, chấm nằm yên ở cổng của card con; chạy lại thì chấm trả chỗ, vì đường đi của nó cộng thêm vào cx, cy
+  put('p', 0, 0, 90); const k = put('k', 400, 0, 90, { parent: 'p' }), at = s => { k.status = s ?? k.status; drawEdges(); const g = edgeEls.get('e-k'); return [g.classList.contains('active'), (g.dot.innerHTML ?? '').includes('animateMotion'), g.dot.at.cx ?? 0, g.dot.at.cy ?? 0]; };
+  assert.deepEqual(at('wait'), [true, false, 400, 36], 'sinh ra đã chờ'); k.x = 500; k.y = 60; assert.deepEqual(at(), [true, false, 500, 96], 'card dời thì chấm theo');
+  assert.deepEqual(at('working'), [true, true, 0, 0]); assert.deepEqual(at('wait'), [true, false, 500, 96]); assert.deepEqual(at('done'), [false, false, 0, 0], 'xong: tắt, chấm ẩn');
+  assert.deepEqual(Object.values(STATES).filter(s => s.flow).map(s => [s.id, s.flow]), [['working', true], ['wait', 'still']], 'chỉ card đang làm mới có chấm chạy');
 });
 desk(() => { // card đã đóng thì đường mất ngay, trừ đường đang tan hoặc đang cháy: việc đóng nhánh tự gỡ chúng
   put('p', 0, 0, 90); for (const id of ['xong', 'fading', 'burning']) put(id, 400, 0, 90, { parent: 'p' });

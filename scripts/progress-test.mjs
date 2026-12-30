@@ -3,11 +3,12 @@
 //   node scripts/progress-test.mjs
 import assert from 'node:assert/strict';
 const el = () => ({ style: {}, dataset: {}, classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {}, append() {}, addEventListener() {}, querySelector: el, querySelectorAll: () => [] });
+const seen = []; // every ResizeObserver the page made
 Object.assign(globalThis, { // just enough of a page for the modules to load; nothing is drawn
   document: { ...el(), createTreeWalker: () => ({}), createComment: el, createElement: el, createElementNS: el, documentElement: el(), body: el() },
-  location: { search: '?mock' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), ResizeObserver: class { observe() {} },
+  location: { search: '?mock' }, addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), ResizeObserver: class { constructor(f) { seen.push(this); this.f = f; this.on = []; } observe(e) { this.on.push(e); } unobserve(e) { this.on = this.on.filter(x => x !== e); } },
 });
-const { todos, bringBox } = await import('../src/card-view.js'), { progOut } = await import('../src/beside.js'), { cards } = await import('../src/state.js'), { settings } = await import('../src/look.js');
+const { todos, bringBox, stick } = await import('../src/card-view.js'), { progOut } = await import('../src/beside.js'), { cards } = await import('../src/state.js'), { settings } = await import('../src/look.js');
 
 const L = [{ t: 'Một', done: true }, { t: 'Hai <b>"x"', done: false, now: true }, { t: 'Ba', done: false }], turn = (state, l = L) => ({ state, todos: l });
 const rows = h => h.split('class="td').length - 1;
@@ -46,4 +47,16 @@ assert.match(said[0], /a&lt;i&gt;\.js, b\.js và 4 file khác cũng đã đổi 
 assert.match(box({ left: 3, going: 'wait' }, { status: 'working' }), /data-act="unbring"/); // Claude goes on in the copy while this waits
 assert.match(words(box({ left: 2, auto: few('.mcp.json') })), /Trong đó có file cấu hình.*: \.mcp\.json\./); assert.match(words(box({ left: 0, done: 2, auto: few('.mcp.json') })), /Vừa đưa về file cấu hình.*: \.mcp\.json\./);
 assert.match(words(box({ left: 0, done: 2, old: { n: 1, at: '/nha/<i>/.cu-x' } })), /Đã thay hoặc xóa 1 file ở du-&lt;b&gt; mà bản cũ cần giữ lại\. Bản cũ giữ ở \/nha\/&lt;i&gt;\/\.cu-x,/); assert.match(words(box({ left: 3, old: { n: 1, at: '/x' } })), /Bản cũ giữ ở \/x/); // it stays while Claude goes on
+
+// a chat stays at its end (stick in src/card-view.js). The first time nothing is measured: a size asked for once per card made a big desk take seconds
+{
+  let asked = 0; const th = { scrollTop: 0, get scrollHeight() { asked++; return 900; }, nextElementSibling: { hidden: false } }, root = { querySelector: () => th };
+  const frame = () => { for (const o of seen) if (o.on.includes(th)) o.f([{ target: th }]); };
+  stick(root); stick(root, true); assert.deepEqual([asked, th.scrollTop, th.nextElementSibling.hidden], [0, 0, true], 'vừa dựng: chưa hỏi kích thước, dù vẽ hai lần');
+  frame(); assert.deepEqual([asked, th.scrollTop], [1, 900], 'cuộn một lần, trước khi khung hình được vẽ');
+  th.scrollTop = 0; frame(); assert.equal(th.scrollTop, 0, 'xong thì thôi theo dõi');
+  stick(root); assert.equal(th.scrollTop, 900, 'từ đó về sau cuộn ngay');
+  th.free = true; th.scrollTop = 100; stick(root); assert.deepEqual([th.scrollTop, th.nextElementSibling.hidden], [100, false], 'bạn đã cuộn lên: ở yên, nút "Xuống cuối" hiện');
+  stick(root, true); assert.deepEqual([th.scrollTop, th.free, th.nextElementSibling.hidden], [900, false, true], 'xuống cuối');
+}
 console.log('progress-test: ok');

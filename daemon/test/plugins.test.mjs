@@ -126,10 +126,10 @@ test('luật cấm của dự án: chỉ lấy `permissions.deny`', t => {
   assert.equal(D(Array.from({ length: MAX_RULES }, (_, i) => 'R' + i)).length, MAX_RULES); assert.equal(D(Array.from({ length: MAX_RULES + 1 }, (_, i) => 'R' + i)), 'deny-big');
   assert.equal(D(['x'.repeat(MAX_CHARS)]).length, 1); assert.equal(D(['x'.repeat(MAX_CHARS + 1)]), 'deny-big'); assert.equal(D(['"'.repeat(MAX_CHARS / 4)]).length, 1); assert.equal(D(['"'.repeat(MAX_CHARS / 4) + 'x']), 'deny-big', 'dấu nháy tốn 4 ký tự trên dòng lệnh'); assert.equal(D(Array.from({ length: 199 }, (_, i) => `Read(/${i}${'a'.repeat(30)}/**)`)), 'deny-big', 'tính theo bản đã viết lại, dài hơn');
   fs.rmSync(f); fs.mkdirSync(f); assert.equal(denyOf(w).code, 'deny-unread', 'không phải file thường');
-  // thư mục làm việc là thư mục nhà: file đó là cấu hình của người dùng
-  const home = tmp(t); put(J(home, '.claude/settings.json'), '{"permissions":{"deny":["A"]}}'); assert.deepEqual(['.claude', '.claude-work', null].map(u => denyOf(home, u && J(home, u)).managed), [[], [], ['A']], 'kể cả ở tab khác');
-  const way = J(tmp(t), 'loi'); fs.symlinkSync(home, way, 'junction'); assert.deepEqual(denyOf(way, J(home, '.claude-work')).managed, [], 'tới thư mục nhà qua symlink');
-  const lạ = tmp(t); fs.symlinkSync(J(home, '.claude'), J(lạ, '.claude'), 'junction'); for (const u of [null, J(home, '.claude')]) assert.deepEqual(denyOf(lạ, u), { managed: [], settings: [], code: 'deny-unread' }, 'symlink ra ngoài thư mục làm việc: không đọc');
+  // thư mục làm việc là thư mục nhà: file đó cũng là của dự án, ở tab nào cũng vậy, như Claude Code ở terminal (trước đợt đọc luật của người dùng thì không đọc). Còn lại: deny.test.mjs
+  const home = tmp(t); put(J(home, '.claude/settings.json'), '{"permissions":{"deny":["A"]}}'); assert.deepEqual(['.claude', '.claude-work', null].map(u => denyOf(home, u && J(home, u)).managed), [['A'], ['A'], ['A']], 'kể cả ở tab khác');
+  const way = J(tmp(t), 'loi'); fs.symlinkSync(home, way, 'junction'); assert.deepEqual(denyOf(way, J(home, '.claude-work')).managed, ['A'], 'tới thư mục nhà qua symlink');
+  const lạ = tmp(t); fs.symlinkSync(J(home, '.claude'), J(lạ, '.claude'), 'junction'); for (const [u, l] of [[null, []], [J(home, '.claude-work'), []], [J(home, '.claude'), ['A']]]) assert.deepEqual(denyOf(lạ, u), { managed: l, settings: l, code: 'deny-unread' }, 'symlink ra ngoài thư mục làm việc: không đọc; luật `A` ở tab `claude` là từ file của người dùng');
 });
 
 test('luật cấm ở bản riêng: lấy của cả thư mục gốc, vì file chưa commit không theo sang; luật neo thì chặn ở cả hai chỗ', t => {
