@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 
 // just enough page for src/state.js to load, and an edge (<g>) that remembers what was drawn on it
+let writes = 0; // attributes written on the edges so far
 const node = () => {
-  const at = {}, n = { at, dataset: {}, setAttribute(k, v) { at[k] = v; }, removeAttribute(k) { delete at[k]; } };
+  const at = {}, n = { at, dataset: {}, getAttribute: k => at[k] ?? null, setAttribute(k, v) { at[k] = v; writes++; }, removeAttribute(k) { delete at[k]; } };
   const has = () => new Set((at.class ?? '').split(' ').filter(Boolean)), put = s => { at.class = [...s].join(' '); };
   n.classList = { contains: c => has().has(c), add(c) { put(has().add(c)); }, remove(c) { const s = has(); s.delete(c); put(s); } };
   return n;
@@ -68,6 +69,16 @@ desk(() => { // cổng ra ở mép PHẢI cha (bề ngang), đường vòng né 
   cards.get('k').x = 500; drawEdges();
   assert.equal(edgeEls.get('e-k'), g, 'vẽ lại thì dùng đường cũ');
   assert.equal(g.path.at.d, orth(300, 436, 500, 36, 0, 120), 'card dời thì đường theo');
+});
+desk(() => { // chỉ ghi đường nối thật sự đổi: card đang nhận chữ gọi hàm này mỗi khung hình
+  const p = put('p', 0, 0, 90), a = put('a', 400, 0, 90, { parent: 'p' }), b = put('b', 400, 300, 90, { parent: 'p' }), n = f => { f?.(); const was = writes; drawEdges(); return writes - was; };
+  const ga = () => edgeEls.get('e-a'); n(); assert.equal(n(), 0, 'không có gì đổi: không ghi gì');
+  assert.equal(n(() => { a.x = 500; }), 5, 'một card dời: đường và hai cổng của riêng nó'); assert.ok(ga().path.at.d.endsWith('H500'));
+  assert.equal(n(() => { b.status = 'working'; }), 1, 'đổi trạng thái: chỉ dáng của đường đó');
+  assert.equal(n(() => { p.el.offsetWidth = 320; }), 10, 'card cha rộng ra: mọi đường từ nó');
+  assert.equal(n(() => { b.el.offsetHeight = 200; }), 0, 'card con cao lên mà đường không đi vòng: vẫn thế'); b.x = 100; n(); b.y = -300; n(); const d = edgeEls.get('e-b').path.at.d;
+  assert.equal(n(() => { b.el.offsetHeight = 260; }), 5); assert.notEqual(edgeEls.get('e-b').path.at.d, d, 'đường vòng dưới card con: card cao lên thì đường theo');
+  const was = ga().at.class; ga().classList.add('dim'); n(); assert.equal(ga().at.class, was, 'lớp do nơi khác thêm vào vẫn được đặt lại như trước');
 });
 desk(() => { // chấm chạy chỉ có trong lúc đường nối hoạt động: để nó chạy ẩn thì trang vẽ mãi, bàn không bao giờ nghỉ
   put('p', 0, 0, 90); const k = put('k', 400, 0, 90, { parent: 'p' }), runs = s => { k.status = s; drawEdges(); return (edgeEls.get('e-k').dot.innerHTML ?? '').includes('animateMotion'); };
