@@ -84,7 +84,7 @@ export function initPanel(h) {
   // the desk's shortcuts stay out, also when what had the focus is gone and keys land on the page. Esc closes here, not natively: the name being typed is saved first
   window.addEventListener('keydown', e => {
     if (!open()) return;
-    e.stopPropagation();
+    if (!((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('[data-hold]'))) e.stopPropagation(); // the button held to delete (src/owns.js) listens for these two itself, and stops them there
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); togglePanel(false); }
   }, true);
   el.addEventListener('close', () => { if (!open() && el.contains(document.getElementById('toast'))) closed(); }); // the browser closed it by itself

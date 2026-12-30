@@ -113,11 +113,13 @@ it('D40: card mở lại, trang tải lại đúng lúc đang xét rồi bị t�
 it('D39, D40, D41: hỏng sau khi thư mục đã mất thì card vẫn thành chỉ để xem; đã xóa dở từ trước thì trang vẫn được báo; `own` là mảng', async () => {
   const w = world(); w.work['sửa'] = (cwd) => put(cwd, 'a.txt', 'mới'); const c = await w.own('sửa'); await w.done(c.id);
   for (const t of ['own-drop', 'own-clear', 'own-reveal']) assert.equal((await w.a.handle[t]({ own: [c.name], seen: '', times: 1, size: 1, old: false })).code, 'apart-gone', t);
-  const locks = (from) => w.out.slice(from).filter((m) => m.t === 'locked').map((m) => m.code), t = JSON.parse(fs.readFileSync(c.moc, 'utf8')), adm = git(c.dir, 'rev-parse', '--absolute-git-dir').replaceAll('/', path.sep);
-  fs.writeFileSync(c.moc, JSON.stringify({ ...t, leaving: { git: adm, commit: t.start, ref: 'refs/heads/deskpocket/sua' } })); let from = w.out.length;
+  const locks = (from) => w.out.slice(from).filter((m) => m.t === 'locked').map((m) => m.code), t = JSON.parse(fs.readFileSync(c.moc, 'utf8')), adm = git(c.dir, 'rev-parse', '--absolute-git-dir').replaceAll('/', path.sep), tip = commit(c.dir);
+  fs.writeFileSync(c.moc, JSON.stringify({ ...t, leaving: { git: adm, commit: tip, ref: 'refs/heads/deskpocket/sua' } })); let from = w.out.length;
   assert.equal((await w.a.handle['own-drop']({ own: c.name, seen: '' })).ok, true); assert.deepEqual(locks(from), ['apart-gone']);
-  const e = await w.own('sửa'); await w.done(e.id); git(e.dir, 'init', '-q', 'trong'); put(e.dir, 'trong/x.txt'); const u = JSON.parse(fs.readFileSync(e.moc, 'utf8')); fs.writeFileSync(e.moc, JSON.stringify({ ...u, leaving: { git: git(e.dir, 'rev-parse', '--absolute-git-dir'), commit: u.start, ref: 'refs/heads/deskpocket/sua' } }));
-  from = w.out.length; assert.equal((await w.drop(e.name)).code, 'apart-nested'); assert.deepEqual(locks(from), ['apart-rest']);
+  const e = await w.own('sửa'); await w.done(e.id); await w.a.of('claude').split({ card: e.id, turn: w.out.findLast((m) => m.t === 'turn' && m.card === e.id).id, items: [] }); const kid = w.out.findLast((m) => m.t === 'child').id;
+  git(e.dir, 'init', '-q', 'trong'); put(e.dir, 'trong/x.txt'); put(e.dir, 'trong/.git/y'); const u = JSON.parse(fs.readFileSync(e.moc, 'utf8')); fs.writeFileSync(e.moc, JSON.stringify({ ...u, leaving: { git: git(e.dir, 'rev-parse', '--absolute-git-dir'), commit: u.start, ref: 'refs/heads/deskpocket/sua' } }));
+  from = w.out.length; const no = await w.drop(e.name); assert.equal(no.code, 'apart-new'); assert.ok(no.files.files.includes('trong/'), JSON.stringify(no)); assert.deepEqual(locks(from), ['apart-rest', 'apart-rest']); // card con cũng vậy
+  for (const card of [e.id, kid]) assert.equal((await w.a.of('claude').prompt({ card, text: 'nữa', cfg: { ...w.cfg, folder: e.dir }, msg: randomUUID() })).code, 'apart-rest');
 });
 
 it('K1: xóa bản cũ thì dòng "bản cũ ở …" trên card mất ở mọi trang, mở lại app cũng không hiện lại', async () => {

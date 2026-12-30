@@ -90,10 +90,10 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
 
   /**
    * Một lệnh git ở `dir`. Không qua shell. Tiến trình đứng ở thư mục của daemon: đứng trong repo thì Windows chạy một `git.exe` đặt sẵn ở đó.
-   * @param {string} dir @param {string[]} args @param {number} [end] hạn chót @param {{undoing?: boolean, input?: string|Buffer, pin?: Record<string, string>, write?: string[], bare?: boolean, each?: (b: Buffer) => void}} [o] `undoing`: lệnh gỡ, chạy cả khi daemon đang tắt · `input`: cho đầu vào của lệnh · `pin`: kho đã xét · `write`: những chỗ lệnh này được ghi · `bare`: không đụng repo, chạy ngoài sandbox · `each`: nhận phần in ra từng khúc, không giữ lại và không trần
+   * @param {string} dir @param {string[]} args @param {number} [end] hạn chót @param {{undoing?: boolean, input?: string|Buffer, pin?: Record<string, string>, write?: string[], bare?: boolean, each?: (b: Buffer) => void, born?: (pid: number) => void}} [o] `undoing`: lệnh gỡ, chạy cả khi daemon đang tắt · `input`: cho đầu vào của lệnh · `pin`: kho đã xét · `write`: những chỗ lệnh này được ghi · `bare`: không đụng repo, chạy ngoài sandbox · `each`: nhận phần in ra từng khúc, không giữ lại và không trần · `born`: gọi ngay khi vừa chạy, với PID của nó
    * @returns {Promise<{code: number|null, out: string, raw: Buffer, err: string}>} `raw`: `out` chưa giải mã
    */
-  async function git(dir, args, end = Date.now() + ms, { undoing = false, input, pin = {}, write = [], bare = !box, each } = {}) {
+  async function git(dir, args, end = Date.now() + ms, { undoing = false, input, pin = {}, write = [], bare = !box, each, born } = {}) {
     const pre = bare ? [] : boxed(await realGit(end), realpath(home), write);
     if (!bare && !await tight(bin)) throw new No('apart-fail');
     if (closed && !undoing) throw new No('apart-fail');
@@ -105,6 +105,7 @@ export function createApart({ home = os.homedir(), env = process.env, ms = 120_0
     const all = ['-C', dir, '-c', 'core.hooksPath=' + path.join(runDir(), 'no-hooks'), '-c', 'core.fsmonitor=false', '-c', 'core.commitGraph=false', '-c', 'safe.bareRepository=explicit', '-c', 'core.protectNTFS=true', '-c', 'core.protectHFS=true', '-c', 'worktree.useRelativePaths=false', ...LFS_OFF, ...args]; // `no-hooks` không bao giờ được tạo
     return new Promise((ok, no) => {
       const c = spawn(!bare ? box : WIN ? find('git', e) : 'git', [...pre, ...all], { cwd: HERE, env: e, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: !WIN });
+      if (c.pid) born?.(c.pid);
       c.stdin.on('error', () => {}).end(input); // `git` thoát trước khi đọc hết: mã thoát nói rồi
       let size = 0, late = false;
       /** @type {Buffer[][]} */ const got = [[], []];

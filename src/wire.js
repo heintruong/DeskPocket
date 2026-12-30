@@ -128,9 +128,9 @@ export const APART_CODES = ['apart-bad', 'apart-no-git', 'apart-repo', 'apart-em
 // Từ chối thẳng tin `bring` thì là mã ở CARD_CODES: `apart-running`: Claude còn làm ở bản riêng đó · `apart-gone`.
 export const BRING_CODES = ['apart-clash', 'apart-ignored', 'apart-other', 'apart-mark', 'apart-write', 'apart-half', 'apart-wait', 'apart-back', 'apart-twin', 'apart-full', 'apart-lossy'];
 
-// Từ chối `own-drop`, `own-clear`, ngoài mã ở APART_CODES, BRING_CODES, `apart-gone`, `apart-running`: có thêm file sẽ mất, hay có thêm bản cũ, so với lúc trang hiện · có repo git nằm bên trong · đang gộp, rebase dở · chương trình khác đang mở (Windows) · người dùng đã khóa nó bằng `git worktree lock` · Windows: đang nằm tạm ở `.xoa-…`, xem `aside` · commit bị bỏ lại ở đó thiếu một phần lịch sử nên không giữ được, thử lại cũng vậy. Ngoài `apart-rest` và `apart-aside`, từ chối là bản riêng vẫn như trước lúc bấm.
+// Từ chối `own-drop`, `own-clear`, ngoài mã ở APART_CODES, BRING_CODES, `apart-gone`, `apart-running`: có thêm file sẽ mất, hay có thêm bản cũ, so với lúc trang hiện · có repo git nằm bên trong · đang gộp, rebase dở · chương trình khác đang mở (Windows) · người dùng đã khóa nó bằng `git worktree lock` · Windows: đang nằm tạm ở `.xoa-…`, xem `aside` · commit bị bỏ lại ở đó thiếu một phần lịch sử nên không giữ được, thử lại cũng vậy · bản đã xóa dở có thứ mới, hay đã đổi từ lúc đó, mà không nhánh nào có · `git` của lần xóa trước còn đang chạy. Hai mã sau chỉ có ở bản đã xóa dở. Ngoài chúng, `apart-rest` và `apart-aside`, từ chối là bản riêng vẫn như trước lúc bấm.
 // `err.files`: {files: vài tên đầu, more}.
-export const OWN_CODES = ['apart-more', 'apart-nested', 'apart-mid', 'apart-held', 'apart-locked', 'apart-aside', 'apart-torn'];
+export const OWN_CODES = ['apart-more', 'apart-nested', 'apart-mid', 'apart-held', 'apart-locked', 'apart-aside', 'apart-torn', 'apart-new', 'apart-busy'];
 
 // Từ chối `term-open`, `term-list`: `term-gone`: không còn phiên đó · `term-empty`: chưa có câu nào xong để hiện · `term-fail`: không đọc được.
 // `compact-none`: `/compact` ở chỗ chưa có cuộc trò chuyện nào để nén · `compact-files`: `/compact` kèm file.

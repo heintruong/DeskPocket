@@ -287,7 +287,8 @@ try {
   await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=own]')`); await until(`!!${btn('Xóa bản cũ')}`, 'danh sách bản riêng');
   await clickOn(btn('Xóa')); await sleep(300); await shot('25-xoa-ban-rieng-sang'); await holdOn(300); await sleep(700);
   check('Bản riêng: thả nút sớm thì chưa xóa', await ev(`!!${btn('Xóa')}&&!!${owns}.querySelector('[data-hold]')`));
-  await clickOn(btn('Xóa bản cũ')); await holdOn(1400); await until(`!${btn('Xóa bản cũ')}&&!!${btn('Xóa')}`, 'bản cũ đã xóa', 5000);
+  const enterKey = async type => send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await clickOn(btn('Xóa bản cũ')); await sleep(300); await enterKey('rawKeyDown'); await sleep(1400); await enterKey('keyUp'); /* giữ bằng bàn phím cũng được */ await until(`!${btn('Xóa bản cũ')}&&!!${btn('Xóa')}`, 'bản cũ đã xóa', 5000);
   await clickOn(btn('Xóa')); await holdOn(1400); await until(`/Còn việc đang làm/.test(${mineRow}?.innerText)`, 'từ chối vì còn card đang chạy', 5000); check('Bản riêng: còn card đang chạy thì từ chối, nói ngay tại dòng đó', true);
   await until(`(()=>{document.querySelectorAll('#world .card.work [data-act=allow]').forEach(b=>b.click());return ![...document.querySelectorAll('#world .card.work')].some(c=>c.innerText.includes('đăng nhập')&&['working','wait'].includes(c.dataset.status))})()`, 'card kia làm xong', 30000);
   await clickOn(btn('Xóa')); await holdOn(1400); await until(`!${mineRow}`, 'bản riêng đã xóa', 5000); check('Bản riêng: giữ đủ lâu thì xóa, và nói phần đã làm ở đâu', await ev(`/Đã xóa bản riêng/.test(document.querySelector('#toast').innerText)`), await ev(`document.querySelector('#toast').innerText`));
