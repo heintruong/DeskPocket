@@ -762,6 +762,19 @@ gh release create v0.1.0 /tmp/DeskPocket.zip --target main --title "DeskPocket 0
 
 Thẻ phải là `v` cộng đúng số bản, file phải tên `DeskPocket.zip`: sai một trong hai thì máy người dùng không cập nhật.
 
+**Ghi chú phát hành ("Có gì mới") không được sót việc đã làm** (chủ dự án yêu cầu 30/12). Soạn từ ba nguồn, theo thứ tự này, không chỉ từ trí nhớ hay từ một danh sách:
+
+1. Mọi commit kể từ thẻ trước.
+2. Các plan trong `docs/plans/` được thêm hay sửa trong khoảng đó.
+3. `docs/CAI-THIEN.md`, để đối chiếu. Danh sách này không có đủ mọi việc: phần dùng bàn từ điện thoại (30/12) chỉ có plan, không có mục nào ở đó.
+
+```bash
+git log --oneline "$(git describe --tags --abbrev=0)"..main
+git diff --name-only "$(git describe --tags --abbrev=0)"..main -- docs/plans
+```
+
+Mỗi thay đổi người dùng thấy được có một dòng. Thay đổi về mặc định, quyền hay bảo mật thì nói rõ hệ quả cho người dùng, như các bản trước. Viết tiếng Anh trước, kèm một đoạn tiếng Việt (`AGENTS.md` mục 4).
+
 ### Khi làm bản cài desktop: phải cân nhắc
 
 Chưa quyết dùng công nghệ đóng gói nào. Lúc viết plan cho bản desktop thì xét từng điểm:
