@@ -1,6 +1,52 @@
 # Dùng bàn từ điện thoại, nhiều máy cùng lúc
 
-**Trạng thái:** chủ dự án duyệt 29/12 ("Duyệt plan chỉ tailscale"), kèm ba chỗ sửa đã đưa vào bản này: domain riêng, HTTPS là tùy chọn có hướng dẫn, bỏ trần giờ. Giai đoạn 1 và 2 đã code xong, chưa commit; giai đoạn 0 mới đo được đường http trên Android (kết quả ở cuối file). Nằm ở worktree và nhánh `dien-thoai`.
+**Trạng thái:** chủ dự án duyệt 29/12 ("Duyệt plan chỉ tailscale"), kèm ba chỗ sửa đã đưa vào bản này: domain riêng, HTTPS là tùy chọn có hướng dẫn, bỏ trần giờ. Giai đoạn 0 đến 4 đã xong, đã qua hai lượt review và đã sửa; bốn commit trên nhánh `dien-thoai`, **chưa gộp, chưa push**. Còn lại: chủ dự án thử trên điện thoại thật, và gộp `main` vào nhánh (mục "Hiện trạng" ngay dưới).
+
+## Hiện trạng (30/12, sau một đêm tự chạy)
+
+Chủ dự án cho phép trước khi ngủ: commit vào nhánh `dien-thoai` khi test qua, không gộp `main`, không push; thử trên thư mục nhà thật được, miễn không đụng phiên khác.
+
+| Commit | Nội dung |
+|---|---|
+| `1570bb0` | Giai đoạn 1 đến 4 |
+| `36177c5` | Sửa theo review bảo mật (0 nghiêm trọng, 3 vừa, 7 nhỏ; sửa 9, để 1 chờ đo, kèm 1 điểm chờ quyết) |
+| `0ec4c5f` | Sửa theo review giao diện (0 nghiêm trọng, 4 vừa, 9 nhỏ; sửa cả 13) |
+| `c63e376` | Chỉnh nốt sau lượt chạy trên Windows |
+
+**Đã kiểm ở commit cuối `c63e376`** (phần "chưa kiểm" nằm ở mục "Chờ chủ dự án"):
+
+| Kiểm gì | Kết quả |
+|---|---|
+| macOS, `node scripts/test.mjs` | Qua 21 bài; `check.mjs` đạt |
+| macOS, `scripts/ui-check.mjs`, ở `0ec4c5f` | Qua 48 bước (lúc đó kịch bản có 48), console không lỗi; đã xem ảnh sáng và tối. Chưa chạy lại trên macOS ở `c63e376` |
+| Windows (Dev PC, Node 24), `node scripts/test.mjs` lúc máy rảnh | 5 lần chạy: 4 lần qua 21 bài (daemon 410 qua, 0 trượt, 6 bỏ qua), 1 lần trượt một ca chập chờn có sẵn của `main` (dòng dưới) |
+| Windows, `scripts/ui-check.mjs` (Edge không giao diện) | Qua 50 bước, 35 ảnh đã xem |
+| Claude thật (Haiku), ở `0ec4c5f`, lái thẳng giao thức | 3 lượt đều qua; bản `main` đọc được file do nhánh ghi; `~/.deskpocket` trả lại khớp từng byte |
+
+Ca chập chờn trên Windows: `daemon/test/sessions.test.mjs`, ca "tạo ảnh, PDF, video…", thiếu `có sẵn.png` trong danh sách file đổi. `daemon/changes.js` nhận ra file đổi bằng mốc sửa cộng với cỡ file; ca test ghi đè ngay một file bằng nội dung khác **cùng cỡ**. Đo trên Dev PC: ghi đè như vậy thì mốc sửa không đổi ở 1814/2000 lần (macOS: 0/2000). Nhánh này không sửa `changes.js`, `made.js` hay ca test đó, và `main` vẫn giữ nguyên cả hai, nên `main` cũng có ca này. Chạy riêng ca đó 40 lần thì qua cả 40: chỉ trượt khi chạy cả bộ, nên nguyên nhân trên là suy ra từ số đo, chưa tái hiện được theo ý muốn. Chưa sửa: việc của `main`, làm ở nhánh riêng.
+
+Hai lần chạy đầu trên Windows ở `c63e376` hỏng (ba ca "chờ mãi không thấy") là lúc Dev PC đang chạy test của các phiên khác, CPU 100%; ba ca đó chạy riêng ngay sau đều qua 5/5.
+
+**Khác với thiết kế bên dưới** (code và `docs/` là bản đúng):
+
+- Mỗi thiết bị ở một cửa mở tối đa **5 trang**, tổng vẫn 8: trình duyệt chỉ có 6 kết nối tới một địa chỉ, trang thứ 6 làm mọi `POST` treo, kể cả nút Dừng.
+- Khóa thiết bị ở cửa http **gắn với địa chỉ máy đã ghép**; khóa ghép qua HTTPS chỉ dùng ở cửa HTTPS.
+- File lưu là `remote-<cổng chính>.json`, không phải `remote.json`.
+- Cấu hình của card (model, chế độ, mức suy nghĩ, thư mục) do daemon giữ; trang chỉ gửi chip người dùng đã đổi. Tin mới `cfg`.
+- Cổng chính từ chối yêu cầu mang header của proxy (siết thêm).
+- `VERSION` của nhánh là 19. `main` nay đã ở 24, bản gộp phải lấy số từ 25.
+- Trên máy cảm ứng, Enter là xuống dòng và gửi bằng nút (phiên chính quyết; plan không nói tới).
+- Máy tính bảng vẫn là canvas, theo `DESIGN.md`; chỉ cửa sổ hẹp dưới 640px mới vào chế độ điện thoại.
+- Thư viện QR là `uqr` 0.1.3 (MIT), trùng mã băm với gói trên npm.
+- Địa chỉ của thiết bị được gửi cho trang ở cổng chính để hiện trong danh sách; trang từ xa không nhận.
+
+**Chờ chủ dự án:**
+
+1. **Gộp `main` vào nhánh.** `main` đã đi trước 122 commit tính tới sáng 30/12 (phiên ở terminal, `/compact`, bản riêng, đưa về…). Gộp thử trên giấy báo xung đột ở 26 file, gồm `daemon/server.js`, `accounts.js`, `saved.js`, `sessions.js`, `src/app.js`, `bridge.js`, `wire.js`. Sau khi gộp phải rà lại `term-open` và `split.cfg` của `main` theo luật "cấu hình do daemon giữ", và review lại phần giao thức.
+2. **Thử trên điện thoại thật** (giai đoạn 5): quét mã QR, vào bàn qua cổng từ xa với giao diện mới, bàn phím ảo, nút Back, tai thỏ; iOS chưa đo gì.
+3. **Trang ở cổng khác cùng địa chỉ Tailscale chiếm được chỗ của bàn** qua `GET /events` trên đường http (không đọc được nội dung). Cách chặn bằng `Referer` cần đo trên iOS trước.
+4. **`--pair` in mã ghép ra stdout**, có thể lọt vào log dịch vụ (mã sống 5 phút, dùng một lần).
+5. **Đường HTTPS** qua `tailscale serve` hay proxy thật mới có test tự động, chưa chạy thật.
 
 ## Lời chủ dự án (29/12)
 
@@ -318,5 +364,5 @@ Khớp với plan: cổng từ xa trên đường http phải dựa vào `Host`,
 - Tối đa 8 trang cùng nối, 5 thiết bị ghép; mã ghép sống 5 phút.
 - Chỉ nghe trên một mạng mỗi lúc. Tailscale dùng được cả khi ở gần lẫn ở xa.
 - Điện thoại không tạo, sửa khung và không gập khung trên bàn.
-- Ngưỡng chế độ điện thoại 640px; máy tính bảng và cửa sổ hẹp trên máy cũng vào chế độ này.
+- Ngưỡng chế độ điện thoại 640px; cửa sổ hẹp trên máy cũng vào chế độ này. Máy tính bảng thì không (xem "Hiện trạng").
 - Bản này chưa được một agent đọc soát lại sau hai lần viết lại; lượt soát đầu và lượt khảo sát nhiều trang đã đưa vào phần Điều tra.
