@@ -139,7 +139,7 @@ test('card "Không thư mục": plugin vẫn nạp, không đọc luật cấm n
 
 test('skill của plugin: công cụ nó tự cấm thì cấm thật, model và mức suy nghĩ của card thì giữ', { timeout: 60_000 }, async t => {
   const w = world(t), src = J(w.root, 'pk'), to = J(w.root, 'dich'), f = J(w.work, 'a'), seen = [], ask = j => { seen.push([j.model, j.output_config?.effort]); return ['Write', { file_path: f, content: 'x' }]; };
-  put(J(src, 'commands/han.md'), '---\ndisallowed-tools:\n  # chỉ đọc\n  - Write\nmodel: opus\neffort: max\n---\nTHAN'); put(J(src, 'commands/khong.md'), '---\ndescription: x\n---\nTHAN'); await copyPlugin(src, to, 'pk');
+  put(J(src, 'commands/han.md'), '---\ndescription: Xem --- chỉ đọc\ndisallowed-tools:\n  # chỉ đọc\n  - Write\nmodel: opus\neffort: max\n---\nTHAN'); put(J(src, 'commands/khong.md'), '---\ndescription: x\n---\nTHAN'); await copyPlugin(src, to, 'pk');
   const go = c => run(w, { prompt: '/pk:' + c, plugins: [to], calls: [ask], mode: 'bypass' }), a = await go('han'); assert.equal(a.out[0].ok, false, 'Write bị chính skill cấm'); assert.ok(!fs.existsSync(f)); const b = await go('khong'); assert.deepEqual([b.out[0].ok, fs.existsSync(f)], [true, true], 'đối chứng');
   assert.match(seen[0][0], /haiku/); assert.deepEqual(seen[0], seen[1]);
 });

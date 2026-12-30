@@ -126,3 +126,16 @@ test('`Read` rồi `Edit`, `Write` đè file phụ của skill qua đường d�
     assert.ok(r.reqs.at(-1).includes(JSON.stringify(`This file is really ${w.S('a/goc.md')}.`).slice(1, -1)), id + ': lời nhắc chỗ thật tới được Claude');
   }
 });
+
+test('mô tả có `---`: skill ẩn với Claude vẫn ẩn, công cụ skill tự cấm vẫn bị cấm, ở skill dự án và skill riêng', { timeout: 120_000 }, async t => {
+  for (const [s, change] of Object.entries(STATES)) {
+    const w = world(t), f = J(w.work, 'a'); for (const [to, n] of [[w.S, 'd'], [w.U, 'r']]) {
+      put(to(n + 'an/SKILL.md'), `---\ndescription: Mota${n}an --- cẩn thận\ndisable-model-invocation: true\n---\nTHAN`); put(to(n + 'hien/SKILL.md'), `---\ndescription: Mota${n}hien --- xem\n---\nTHAN`);
+      put(to(n + 'cam/SKILL.md'), '---\ndescription: Xem --- chỉ đọc\ndisallowed-tools: Write\n---\nTHAN');
+    }
+    for (const n of ['d', 'r']) {
+      const r = await run(w, { prompt: `/${n}cam`, mode: 'bypass', change, calls: [['Write', { file_path: f, content: 'x' }]] }); assert.ok(!r.out[0].ok && !fs.existsSync(f), s + n);
+      assert.ok(r.reqs[0].includes(`Mota${n}hien --- xem`), s + n + ': đối chứng, mô tả còn nguyên chữ'); assert.ok(!r.reqs[0].includes(n + 'an:') && !r.reqs[0].includes(`Mota${n}an`), s + n);
+    }
+  }
+});

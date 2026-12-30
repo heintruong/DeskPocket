@@ -41,6 +41,9 @@ function sure(s) {
   }
   return /^[&*!|>%@`{}[\],?]/.test(s) || /:(\s|$)/.test(s.replace(/(^|\s)#.*$/, '')) ? null : plain(s);
 }
+/** Giá trị viết ra phần đầu mới. Claude Code coi `---` ở bất cứ đâu, kể cả trong nháy, là hết phần đầu: mọi khóa đứng sau sẽ mất, có khi là khóa tác giả tự giới hạn.
+ * @param {string|(string|null)[]} v */
+const quote = (v) => JSON.stringify(v).replace(/-(?=--)/g, '\\u002d');
 /** Danh sách `[a, "b"]` viết trên một dòng → các mục, `null` khi không chắc. Mỗi khoảng trắng chỉ một chỗ trong regex nhận được: hai chỗ cùng nhận thì một dòng toàn khoảng
  * trắng trong skill của repo lạ làm daemon đứng hàng giờ. @param {string} s */
 function flow(s) {
@@ -93,14 +96,14 @@ export function cleanHead(text, more = [], miss = () => {}) {
     const first = raw.trim(), rest = tail.map((l) => l.trim()).filter(Boolean), isBlock = /^[|>][-+\d]*[ \t]*(#.*)?$/.test(first);
     if (TEXTS.includes(k)) {
       const all = (isBlock ? rest : [first, ...rest]).join(' ').trim(), v = isBlock ? all : plain(all);
-      if (v) out.push(`${k}: ${JSON.stringify(v)}`);
+      if (v) out.push(`${k}: ${quote(v)}`);
       continue;
     }
     const lines = rest.filter((l) => l[0] !== '#'), none = !first || first[0] === '#', read = k === PATHS ? plain : sure, // `paths: *.py` không phải YAML đúng nhưng Claude Code vẫn đọc ra
       parts = none ? lines : [first, ...lines], all = parts.join(' ');
     /** @type {string|(string|null)[]|null} */ const v = isBlock ? block(first, tail) : none && lines[0]?.[0] === '-' ? lines.map((l) => (/^-\s/.test(l) ? read(l.slice(1).trim()) : null)) : all[0] === '[' ? flow(all) : parts.slice(0, -1).some((l) => /(^|\s)#/.test(l)) ? null : read(all);
     if (!FLAGS.includes(k)) {
-      if (v === null || (Array.isArray(v) && v.includes(null))) { if (k === NO_TOOLS) return null; miss(k); } else if (v.length) out.push(`${k}: ${JSON.stringify(v)}`);
+      if (v === null || (Array.isArray(v) && v.includes(null))) { if (k === NO_TOOLS) return null; miss(k); } else if (v.length) out.push(`${k}: ${quote(v)}`);
     } else {
       const yes = typeof v === 'string' && /^(true|yes|on)$/i.test(v), no = typeof v === 'string' && /^(false|no|off)$/i.test(v);
       if (yes || no) out.push(`${k}: ${yes}`); else if (v !== '') { if (k === NO_MODEL) return null; miss(k); }

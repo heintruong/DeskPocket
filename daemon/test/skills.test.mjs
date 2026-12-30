@@ -32,6 +32,12 @@ test('khóa giữ thêm cho skill dự án và skill riêng: giá trị như cũ
   assert.deepEqual(c('paths: [*a, b]\nbackground: có\nuser-invocable: 1\narguments: *a\nname: a'), [['name: "a"'], ['paths', 'background', 'user-invocable', 'arguments']]);
   for (const s of ['{allowed-tools: Write}', '? allowed-tools\n: Write', 'x: 1\n<<: *a']) assert.ok(c(s)[1].includes('*'), s);
   const miss = []; cleanHead('\n---\nallowed-tools: Write\n---\nx', OWN, k => miss.push(k)); assert.deepEqual(miss, ['*']);
+  // Claude Code coi `---` ở bất cứ đâu trong phần đầu là hết phần đầu: khóa đứng sau sẽ mất
+  for (const v of ['Deploy --- use carefully', '"a --- b"', "'---'", '-----', '>\n  a\n  ---- b']) for (const more of [OWN, []]) {
+    const s = `description: ${v}\narguments: [a---b, "---"]\ndisallowed-tools: Write\ndisable-model-invocation: true\nuser-invocable: true`, o = cleanHead(`---\n${s}\n---\nx --- y`, more), lines = /^---\n([^]*?)---([^]*)$/.exec(o);
+    assert.equal(lines[2], '\nx --- y', v); const got = Object.fromEntries(lines[1].trim().split('\n').map(l => [l.slice(0, l.indexOf(':')), JSON.parse(l.slice(l.indexOf(':') + 1))]));
+    assert.deepEqual([Object.keys(got).length, got.arguments, got['disallowed-tools'], got['disable-model-invocation'], got['user-invocable']], [5, ['a---b', '---'], 'Write', true, true], v); assert.match(got.description, /---/, v); assert.equal(cleanHead(o, more), o, v);
+  }
   const w = world(t); put(J(w.root, 'pk/skills/a/SKILL.md'), `---\n${all}\n---\nx`); await copyPlugin(J(w.root, 'pk'), J(w.root, 'ra'), 'pk'); assert.equal(read(J(w.root, 'ra/skills/a/SKILL.md')), '---\nuser-invocable: true\n---\nx');
 });
 
