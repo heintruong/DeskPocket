@@ -16,7 +16,8 @@ export const MOMENTS = {
 };
 
 // label: chip text · color: a status token (needs `<color>` and `<color>-t`, see THEMES.md §2)
-// busy: text replacing the prompt box while in this state · flow: the edge into the card glows and carries a dot
+// busy: text replacing the prompt box while in this state · flow: the edge into the card glows and a dot runs along it;
+//   'still': it glows just the same, but the dot has arrived and rests at the card. Nothing moves, so a desk that only waits for you costs nothing
 // group: which pile of the "Việc của bạn" strip counts the card — 'you' (needs you) · 'run' (running) · 'done' (just done) · none
 export const GROUPS = ['you', 'run', 'done'];
 export const STATES = {};
@@ -24,7 +25,7 @@ export function defineState(id, { label, color, busy = null, flow = false, group
 
 defineState('todo',    { label: 'Todo',      color: 'peach' });
 defineState('working', { label: 'Đang làm',  color: 'peri',   busy: 'Claude đang làm…', flow: true, group: 'run' });
-defineState('wait',    { label: 'Chờ bạn',   color: 'butter', busy: 'Đang chờ bạn…', flow: true, group: 'you' });
+defineState('wait',    { label: 'Chờ bạn',   color: 'butter', busy: 'Đang chờ bạn…', flow: 'still', group: 'you' });
 defineState('done',    { label: 'Xong',      color: 'mint',   group: 'done' });
 defineState('stopped', { label: 'Đã dừng',  color: 'peach',  group: 'done' }); // you pressed Stop half way: the desk sets it, a backend just says 'done' without a body
 defineState('error',   { label: 'Lỗi',       color: 'rose',   group: 'you' });

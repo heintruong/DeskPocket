@@ -56,7 +56,7 @@ Danh sách trạng thái là **chung cho cả app** và chỉ khai báo ở `src
 |---|---|---|
 | `todo` | Chưa làm. Card tách từ danh sách bắt đầu ở đây | Dải màu `--peach`; mô tả việc, nút **Bắt đầu** và ô gõ mở |
 | `working` | Claude đang làm | Dải `--peri`, chấm sáng chạy trên đường nối vào card; phong cách có sẵn thêm viền sáng nhịp thở |
-| `wait` | Đang chờ người dùng (vùng quyết định đang mở) | Dải `--butter`, đường nối sáng; dòng bận là "Đang chờ bạn…" |
+| `wait` | Đang chờ người dùng (vùng quyết định đang mở) | Dải `--butter`, đường nối sáng như lúc chạy nhưng chấm nằm yên ở cổng của card; dòng bận là "Đang chờ bạn…" |
 | `done` | Xong | Dải `--mint` |
 | `stopped` | Lượt cuối bị bạn bấm Dừng. Backend không gửi trạng thái này: nó gửi `done` không kèm `body`, bàn tự đổi | Dải `--peach` (việc còn dở, như Todo), nhãn "Đã dừng"; ô "Đã dừng" và nút **Tiếp tục**; ô gõ vẫn mở |
 | `error` | Lỗi | Dải `--rose`; hiện `error` (chuỗi) và nút **Thử lại**; ô gõ vẫn mở |
