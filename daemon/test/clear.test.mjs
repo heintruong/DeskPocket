@@ -222,7 +222,7 @@ it('D12: graft hay object giả làm nhánh trông như đã gộp', async () =>
   const r = await b.drop(); assert.equal(r.kept, 'deskpocket/viec', JSON.stringify(r)); assert.equal(b.show('a.txt'), 'việc');
 });
 
-// D21–D59: từ sáu lượt review độc lập 30/12
+// D21–D60: từ sáu lượt review độc lập 30/12
 const admin = (s) => git(s.own, 'rev-parse', '--absolute-git-dir'), ME = ['-c', 'user.name=a', '-c', 'user.email=a@b.c'];
 it('D21, D37: symlink đặt sẵn, hay cả `.git/worktrees/<x>` bị tráo thành symlink: daemon không ghi gì ở đó', posix, async () => {
   const s = await pair(), out = path.join(s.box, 'ngoai'), at = admin(s), index = fs.readFileSync(path.join(at, 'index')), real = {}, bad = []; put(out, 'index', 'của người dùng'); put(s.own, 'a.txt', 'b\n');
@@ -632,6 +632,16 @@ it('D59: junction ở chỗ bị bỏ qua (Windows: git ghi tên nó như thư m
   const s = await torn((s) => { to = path.join(s.home, 'dich'); put(to, 'quy.txt', 'quý'); put(s.repo, '.git/info/exclude', 'nm\n'); link(s); });
   if (!has(path.join(s.own, 'nm'))) link(s); // Windows gỡ liên kết trước khi git xóa: dựng lại như khi daemon chết trước lúc đó
   assert.deepEqual((await s.row()).hidden.files, [WIN ? 'nm/' : 'nm']); assert.equal((await s.drop()).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']); assert.equal(fs.readFileSync(path.join(to, 'quy.txt'), 'utf8'), 'quý');
+});
+
+it('D60: git cũ xong đúng giữa một lần mở trang hay một lần bấm: lượt đó vẫn là còn đang xóa, lượt sau mới nối lại và xóa', { skip: WIN && 'Windows không hỏi theo PID; ca D48 trên Windows xét chung' }, async () => {
+  const s = await torn(), t = JSON.parse(fs.readFileSync(s.moc, 'utf8')), c = spawn('sleep', ['60'], { stdio: 'ignore' }), real = process.kill, act = () => JSON.parse(fs.readFileSync(s.moc, 'utf8')).leaving.act;
+  const once = async (f) => { let n = 0; process.kill = (pid, sig) => { if (pid === c.pid && !sig && ++n > 1) throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' }); return real.call(process, pid, sig); }; try { return await f(); } finally { process.kill = real; } }; // câu hỏi đầu: còn sống; từ câu thứ hai: đã xong
+  try {
+    fs.writeFileSync(s.moc, JSON.stringify({ ...t, leaving: { ...t.leaving, act: { at: Date.now(), pid: c.pid } } }));
+    assert.equal((await once(() => s.row())).no, 'apart-busy'); assert.equal((await once(() => s.apart.drop(s.name, { ready, seen: '' }))).code, 'apart-busy'); assert.ok(act());
+  } finally { c.kill(); await new Promise((ok) => c.exitCode === null && !c.signalCode ? c.once('exit', ok) : ok()); }
+  assert.equal((await s.row()).no, undefined); assert.equal(act(), undefined); assert.equal((await s.drop()).kept, 'deskpocket/viec'); gone(s, ['deskpocket/viec']);
 });
 
 it('D54: phần ghi nhận của lần xóa dở hỏng hay mất: từ chối, không commit, không dời nhánh', async (t) => {

@@ -387,13 +387,15 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     return kept;
   }
 
-  /** Làm nốt những lần xóa mà daemon, hay `git` của nó, đã dừng giữa chừng. Bản riêng còn file thì chỉ nối lại với repo: gỡ tiếp hay không là do người dùng bấm. `git` còn đang xóa thì chưa đụng gì. */
+  /** Làm nốt những lần xóa mà daemon, hay `git` của nó, đã dừng giữa chừng. Bản riêng còn file thì chỉ nối lại với repo: gỡ tiếp hay không là do người dùng bấm. `git` còn đang xóa thì chưa đụng gì. → những bản đó: nó có thể xong ngay sau câu hỏi này, nhưng bản riêng thì chưa được nối lại, nên lượt này vẫn là còn đang xóa. @returns {Promise<Set<string>>} */
   async function settle() {
+    const doing = new Set();
     for (const n of names()) {
       const own = /^\.moc-(.+)$/.exec(n)?.[1] ?? '', dir = path.join(root, own), t = OWN.test(own) ? tagged(dir) : null, l = leavingOf(t), end = Date.now() + ms;
       if (!l || going.has(own)) continue;
       try {
-        if (await busy(own, l) || going.has(own)) continue;
+        if (await busy(own, l)) { doing.add(own); continue; }
+        if (going.has(own)) continue;
         if (exists(dir)) {
           if (!sameFolder(dir)) continue;
           rmdir(dir);
@@ -403,6 +405,7 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
         try { const ref = await held(/** @type {string} */ (t?.repo), own, kho, l, end, [], (r) => note(dir, { .../** @type {any} */ (t), leaving: { ...l, ref: r, was: undefined } })); await finish(dir, { ...l, ref }, kho, t?.repo); } finally { drop(kho.hold); }
       } catch (e) { console.error('Chưa làm nốt được lần xóa bản riêng', own, e); }
     }
+    return doing;
   }
 
   /** @param {string} own @param {{seen?: string, auto?: boolean, ready: (dir: string) => Promise<boolean>}} o */
@@ -465,11 +468,11 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     async drop(own, o) {
       if (!isOwn(own)) throw new No('apart-gone');
       if (going.has(own)) throw new No('apart-running');
-      back(); await settle();
+      back(); const doing = await settle();
       if (going.has(own)) throw new No('apart-running'); // trang khác vừa vào trước
       const aside = path.join(root, '.xoa-' + own); if (!exists(path.join(root, own)) && exists(aside)) throw new No('apart-aside', [aside]);
       going.add(own);
-      try { if (await busy(own, leavingOf(tagged(path.join(root, own))))) throw new No('apart-busy'); return await run(own, o); } finally { going.delete(own); }
+      try { if (doing.has(own) || await busy(own, leavingOf(tagged(path.join(root, own))))) throw new No('apart-busy'); return await run(own, o); } finally { going.delete(own); }
     },
     /** Xóa chỗ giữ bản cũ của `own`, khi nó đúng là thứ người dùng đã thấy. @param {any} own @param {{times: any, size: any}} was @returns {Promise<string>} chỗ vừa xóa */
     async clear(own, { times, size }) {
@@ -492,12 +495,12 @@ export function createClear({ root, ms, PLAIN, MAX_INDEX, No, off, git, vet, whe
     /** Mọi bản riêng, và mọi chỗ giữ bản cũ còn lại sau khi bản riêng đã mất. Chỉ đọc. @returns {Promise<Row[]>} */
     async list() {
       await learn();
-      back(); await settle();
+      back(); const doing = await settle();
       const all = names(), owns = [...new Set(all.map((n) => n.replace(/^\.(cu|xoa)-/, '')).filter((n) => OWN.test(n)))], out = [];
       for (const own of owns) {
         const dir = path.join(root, own), old = await weigh(own).catch(() => null), t = tagged(dir), l = leavingOf(t), has = sameFolder(dir);
         /** @type {Row} */ const row = { own, repo: t?.repo ?? null, at: 0, state: 'gone', branch: null, left: -1, nested: [], hidden: { files: [], more: 0 }, repos: { files: [], more: 0 }, cut: false, seen: '', old };
-        if (has && l && await busy(own, l)) { out.push({ ...row, state: 'rest', at: fs.statSync(dir, { throwIfNoEntry: false })?.birthtimeMs ?? 0, branch: l.ref.slice('refs/heads/'.length), no: 'apart-busy' }); continue; }
+        if (has && l && (doing.has(own) || await busy(own, l))) { out.push({ ...row, state: 'rest', at: fs.statSync(dir, { throwIfNoEntry: false })?.birthtimeMs ?? 0, branch: l.ref.slice('refs/heads/'.length), no: 'apart-busy' }); continue; }
         if (has && lost(dir)) { out.push({ ...row, state: 'rest', at: fs.statSync(dir).birthtimeMs, no: 'apart-book' }); continue; }
         if (has && ours(dir)) {
           let kho = null, not = false; const end = Date.now() + ms;
