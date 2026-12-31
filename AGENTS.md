@@ -20,7 +20,7 @@ node scripts/start.mjs        # cài nếu cần, chạy, mở trình duyệt; b
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N)
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
 node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test "daemon/test/*.test.mjs"
-node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao diện qua các kịch bản chính trên bản mock (tìm card, khung, sắp xếp lại bàn, kho "Đã đóng", phiên Claude Code, bản riêng và "Đưa về"), chụp ảnh sáng và tối. Dùng để xem giao diện trên Windows qua ssh; ảnh vẫn phải có người xem
+node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao diện qua các kịch bản chính trên bản mock (tìm card, khung, sắp xếp lại bàn, kho "Đã đóng", phiên Claude Code, bản riêng và "Đưa về", bấm nút lúc card đang nhận chữ), chụp ảnh sáng và tối. Dùng để xem giao diện trên Windows qua ssh; ảnh vẫn phải có người xem
 node scripts/perf-check.mjs   # tùy chọn: đo độ mượt của bàn 50, 100, 200 card trên bản mock, 15 phút trở lên (`--quick` để thử nhanh). Kết quả lần đầu: docs/plans/2026-12-30-do-do-muot.md
 ```
 
@@ -33,7 +33,10 @@ node scripts/perf-check.mjs   # tùy chọn: đo độ mượt của bàn 50, 10
 - **Không có test tự động cho giao diện.** Một thay đổi chỉ được coi là xong khi:
   1. `node scripts/test.mjs` qua hết;
   2. đã mở app trên trình duyệt và **chạy thử đúng luồng bị ảnh hưởng**, xem console không có lỗi;
-  3. thay đổi đụng daemon, đường dẫn, file hay tiến trình con: chạy test trên cả Windows và macOS;
+  3. thay đổi đụng daemon, đường dẫn, file hay tiến trình con: phải qua test trên cả Windows và macOS **trước khi gộp** (chốt 31/12, vì cả bộ trên máy Windows thử mất hơn mười phút và mỗi lúc chỉ một phiên dùng được máy đó):
+     - lúc sửa và trong các lượt review: chỉ cần cả bộ trên macOS. Thay đổi đụng thứ khác nhau giữa hai hệ điều hành (đường dẫn, tiến trình con, symlink, quyền file) thì chạy thêm **riêng bài test liên quan** trên Windows, không chạy cả bộ;
+     - cả bộ trên Windows: **một lần cho mỗi nhánh**, sau khi review xong và nhánh đã gộp `main` mới nhất vào, ngay trước khi gộp. Không chạy lại sau từng lượt sửa;
+     - trước mỗi bản phát hành: cả bộ và `node scripts/ui-check.mjs` trên Windows, ở `main`;
   4. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
 - Khi báo kết quả, nói rõ đã kiểm tra những gì và **chưa** kiểm tra được những gì (âm thanh, thiết bị khác…).
 

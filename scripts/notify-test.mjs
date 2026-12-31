@@ -2,7 +2,8 @@
 // Checks notifications and the page title (src/notify.js) with a fake Notification: node scripts/notify-test.mjs
 import assert from 'node:assert/strict';
 const { locks } = navigator; Object.defineProperty(globalThis, 'navigator', { value: {}, writable: true }); // không có Web Locks: báo ngay. Hai tab thì ở cuối bài
-import { shouldNotify, lostNews, tabTitle, canTip, topNews, addMissed, away, permission, askPermission, show, drop, clear } from '../src/notify.js';
+import { shouldNotify, lostNews, tabTitle, canTip, topNews, addMissed, away, permission, askPermission, show, drop, clear, wish } from '../src/notify.js';
+import { FROM_UI, check } from '../src/wire.js';
 
 const ALL = { need: true, error: true, done: true }, HERE = { away: false, on: true, kinds: ALL }, GONE = { away: true, on: true, kinds: ALL };
 const run = (states, o) => states.slice(1).map((s, i) => shouldNotify(states[i], s, o));
@@ -147,5 +148,10 @@ show('need', 'd1', 'lần nữa'); await wait(20); assert.deepEqual(titles(), [[
 at(true); other.look(); other.look(); await wait(20); at(false); show('need', 'd3', 'x'); await wait(20); assert.deepEqual(titles(), [], 'đang nhìn tab kia');
 other.look(); await wait(20); show('need', 'd3', 'x'); await wait(20); assert.deepEqual(titles(), [['Cần bạn duyệt', 'x']], 'rời cả hai tab rồi');
 await wait(3100); other.show('need', 'd1', 'lần sau'); await wait(20); assert.deepEqual(titles(), [['Cần bạn duyệt', 'lần sau']], 'chuyện của lần sau: tab nào cũng báo được');
+
+// tin `notify` cho daemon: đúng ba loại, đều là boolean, dù cài đặt thừa hay thiếu khóa; daemon từ chối mọi dạng khác
+{ const kinds = { need: true, error: true, done: false }, sent = set => { const w = wish(set); assert.equal(check(FROM_UI, { t: 'notify', req: 1, ...w }), null, JSON.stringify(set)); return [w.on, w.kinds]; };
+  Notification.permission = 'granted'; assert.deepEqual(sent({ on: true, ...kinds }), [true, kinds]); assert.deepEqual(sent({ on: true, ...kinds, sound: true, tip: 1 }), [true, kinds], 'khóa lạ');
+  assert.deepEqual(sent({ need: 1, error: true }), [false, kinds], 'thiếu khóa'); Notification.permission = 'denied'; assert.deepEqual(sent({ on: true, ...kinds }), [false, kinds]); }
 
 console.log('OK: thông báo');

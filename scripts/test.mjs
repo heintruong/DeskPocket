@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const runs = ['check.mjs', ...readdirSync(new URL('.', import.meta.url)).filter(f => f.endsWith('-test.mjs')).sort()].map(f => [`scripts/${f}`]);
 runs.push(['--test', 'daemon/test/*.test.mjs']); // mẫu tên, không phải thư mục: Node trên Windows hiểu thư mục là một module
 
-const limitOf = (/** @type {string[]} */ args) => args[0] === '--test' ? 600 : 240; // seconds a run may take. The daemon's take half a minute on a Mac and over five on a 4-core Windows PC: git runs for real in many of them
+const limitOf = (/** @type {string[]} */ args) => args[0] === '--test' ? 1200 : 240; // seconds a run may take. The daemon's take two minutes on a Mac and close to eleven (645 s, 31/12) on a 4-core Windows PC: git runs for real in many of them
 const failed = [];
 for (const args of runs) {
   const name = `node ${args.join(' ')}`;

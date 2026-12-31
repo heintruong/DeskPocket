@@ -34,8 +34,8 @@ export const short = s => {
 };
 
 /* ---- the browser's side ---- */
-/** What the daemon may tell you once no page is open: `on` as the switch shows it, the kinds, and the words. set: settings.notify */
-export const wish = ({ on, ...kinds }) => ({ on: on && permission() === 'granted', kinds, say: { need: SAY.need, error: SAY.error, done: SAY.done } });
+/** What the daemon may tell you once no page is open: `on` as the switch shows it, the kinds, and the words. The daemon refuses any other key, so none is passed on. set: settings.notify */
+export const wish = ({ on, need, error, done }) => ({ on: !!on && permission() === 'granted', kinds: { need: !!need, error: !!error, done: !!done }, say: { need: SAY.need, error: SAY.error, done: SAY.done } });
 export const away = () => document.hidden || !document.hasFocus();
 /** 'granted' · 'denied' · 'default' (not asked yet) · 'none' (this browser has no notifications). */
 export const permission = () => globalThis.Notification?.permission ?? 'none';
