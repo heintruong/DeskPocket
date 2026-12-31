@@ -36,6 +36,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | N2 | Gợi ý bật thông báo ngay lần đầu | Nhỏ | Xong 30/12; còn chờ chủ dự án bấm thử trên Chrome |
 | N3 | Đo độ mượt khi bàn có 50–100 card | Nhỏ | Đo xong, sửa lỗi bàn không nghỉ, đo lại trên Dev PC (30/12). Chủ dự án chốt 30/12: làm hai việc tối ưu không đổi hình ảnh, lưới nền làm thử rồi xem ảnh. Hai việc tối ưu đã gộp 30/12 (`fa41bb1`); lưới nền còn là bản thử trên nhánh `claude/ban-muot-n3-v21-a0b8e6`, chờ chủ dự án xem ảnh. V23 chờ số đo trên máy Windows có màn hình |
 | N4 | Dọn bàn một nút | Nhỏ | Xong 29/12 |
+| N5 | Mini map của bàn | Nhỏ (ước lượng) | Chưa làm; chủ dự án thêm 31/12, chưa bàn chi tiết |
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Thử xong 30/12 trên macOS: không, nếu người dùng còn chạy Claude Code ở terminal. Chủ dự án chọn 30/12: daemon giữ phiên của card và ghi tài liệu; xong, gộp 30/12 (`5adc8b8`, [plan](plans/2026-12-30-giu-phien-30-ngay.md)) |
 | T3 | Việc chạy tiếp khi không mở trang nào, xong thì máy báo | Vừa | Chủ dự án giao 30/12; xong 31/12 ([plan](plans/2026-12-31-chay-khi-vang.md)), qua review độc lập. Chưa thử với Claude thật; toast trên Windows và `notify-send` trên Linux chưa ai nhìn thấy |
@@ -48,11 +49,12 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
 | L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
 | L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
+| L9 | Làm việc bằng giọng nói | Lớn | Tạm dừng 29/12 ở bước brainstorm, chưa có plan; [ghi chép và số đo](plans/2026-12-29-giong-noi.md) |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
 
 ## Nhỏ: rẻ, và làm dày đúng thông điệp chính
 
-Thông điệp chính của sản phẩm là "biết việc nào cần bạn, và mỗi việc một chỗ". Bốn mục này làm cho điều đó đúng hơn mà không đụng điểm nào đang chờ quyết.
+Thông điệp chính của sản phẩm là "biết việc nào cần bạn, và mỗi việc một chỗ". Các mục này làm cho điều đó đúng hơn mà không đụng điểm nào đang chờ quyết.
 
 ### N1. Tìm việc cũ trên bàn và trong kho "Đã đóng"
 
@@ -84,6 +86,15 @@ Thông điệp chính của sản phẩm là "biết việc nào cần bạn, v�
   - Khung: gom card, gập thành một xấp, "Xếp theo tên" trong khung ([plan](plans/2026-12-29-tim-kiem-va-khung.md)).
   - Nút "Sắp xếp lại bàn": xếp cả bàn thành lưới theo tên hoặc thời gian tạo, có Hoàn tác ([plan](plans/2026-12-29-sap-xep-ban.md)).
 - **Đã cân nhắc và để lại** (theo plan sắp xếp bàn): luôn tự sắp xếp; sắp theo trạng thái hay thư mục.
+
+### N5. Mini map của bàn
+
+- **Trạng thái:** chưa làm, chưa có plan. Chủ dự án thêm vào danh sách 31/12 ("thêm chức năng mini map"), chưa nói gì thêm về hình dạng hay cách dùng. Mọi dòng dưới đây là gợi ý của phiên ghi mục này, chưa ai duyệt.
+- **Vì sao (gợi ý):** bàn là canvas vô hạn, nên khi nhiều card thì dễ lạc; cùng lý do bừa bộn và khó tìm đồ ở N1, N3, N4. Một bản đồ thu nhỏ cho thấy mình đang ở đâu và card nào đang cần mình mà không phải thu nhỏ cả bàn.
+- **Đã có sẵn, gần với việc này** ([UI-SPEC.md](UI-SPEC.md) mục 4 và 5): nút "Vừa màn hình", ô "Tìm card", nút "Sắp xếp lại bàn", và `desk.focus` để trượt camera tới một card. Trong `src/` và `docs/` chưa có gì tên mini map (đã tìm 31/12).
+- **Cần bàn khi brainstorm:** mini map luôn hiện hay bật tắt được, và nằm ở góc nào (góc trái dưới đã có cụm thu phóng); bấm hoặc kéo trên mini map để dời bàn; card hiện theo màu trạng thái hay chỉ là ô xám; khung gập và ghi chú hiện ra sao; có hiện ở chế độ điện thoại không.
+- **Ràng buộc đã biết:** màu trạng thái phải đi qua `life` và phong cách đang chọn, không gắn thẳng vào CSS ([AGENTS.md](../AGENTS.md) mục 3). Mini map không được làm bàn vẽ lại liên tục khi không có gì đổi: N3 đã phải sửa đúng lỗi đó. Thay đổi hình ảnh phải xem ở cả chế độ sáng và tối.
+- **Cỡ:** xếp vào Nhỏ là ước lượng; nếu mini map phải theo kịp bàn 200 card lúc đang kéo thì có thể là cỡ Vừa.
 
 ## Thử: chưa cần code
 
@@ -217,6 +228,16 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
   - Tránh báo trùng: chỉ đẩy cho thiết bị không có trang nào đang mở.
   - Lợi thêm: có service worker thì Chrome trên Android báo được cả lúc trang đang mở (`registration.showNotification`).
   - Kiểm thử: phần mã hóa có test tự động; phần còn lại cần chủ dự án thử trên điện thoại thật qua đường HTTPS.
+
+### L9. Làm việc bằng giọng nói
+
+- **Vì sao:** chủ dự án nêu 28/12: nói chuyện với cái bàn để nó làm việc với các card, ví dụ máy tính trên bàn còn người dùng ngồi ở sofa. Đọc chính tả vào từng card thì công cụ nào cũng có; ra lệnh cho cả bàn bằng giọng thì chưa.
+- **Trạng thái:** tạm dừng 29/12 ở bước brainstorm, chủ dự án làm phần điện thoại trước. Chưa có plan, chưa có code trong app; mới có một trang thử bỏ đi nằm ngoài git. Mọi thứ đã bàn, đã chốt và đã đo: [ghi chép](plans/2026-12-29-giong-noi.md).
+- **Đã chốt:** bỏ gọi bằng giọng ("Pocket ơi"), kích hoạt bằng phím tắt hoặc nút trên bàn như dictation của Claude (29/12); AI hỏi lại khi lệnh không rõ hoặc nguy hiểm; card đánh số để gọi; không hỏi lặp lại quyền vô ích; Chrome và Edge là đủ; giai đoạn đầu dùng mô hình chạy trên máy.
+- **Số đo chính (65 câu giọng thật của chủ dự án, Mac M5):** mô hình tiếng Việt 74 MB viết đúng gần hết tiếng Việt trong vài chục mili giây nhưng sai mọi từ tiếng Anh; Whisper turbo 1 GB đúng phần lớn từ tiếng Anh, kém hơn ở tiếng Việt, khoảng 1 giây mỗi câu; tiếng gọi ngắn không mô hình nào bắt nổi.
+- **Hướng khi làm tiếp (suy ra, chưa đo):** gốc của lỗi là cách đọc từ tiếng Anh kiểu Việt (chủ dự án nhận xét 31/12), nên thử trước một mô hình tiếng Việt cộng AI quản bàn đối chiếu cách đọc với tên card. Phép thử đầu tiên mất khoảng nửa giờ, ghi ở mục 7 của file ghi chép.
+- **Phải hỏi trước khi viết plan:** đường âm thanh từ trình duyệt tới daemon (ranh giới hiện chỉ cho JSON, [AGENTS.md](../AGENTS.md) mục 3); thêm thư viện `sherpa-onnx-node` vào daemon; giấy phép mô hình; AI quản bàn dùng tài khoản nào.
+- **Dữ liệu không ở trong repo:** 65 câu ghi giọng và mã trang thử chỉ có trên máy Mac của chủ dự án (`spike/giong-noi/`). Giọng người thật không đưa vào repo công khai; đổi máy thì phải tự chép.
 
 ## Chưa nên tốn công
 
