@@ -1,13 +1,13 @@
 # Ghi chú phát hành cho bản kế tiếp (bản nháp)
 
-**Trạng thái:** bản nháp, soạn 30/12 theo [ARCHITECTURE.md](../ARCHITECTURE.md) mục 11. Chưa phát hành: số bản và ngày phát hành do chủ dự án chốt. Bản trước là `v0.2.2` (28/12).
+**Trạng thái:** đã dùng cho bản `v0.3.0`, phát hành 31/12 (chủ dự án chốt số bản 31/12). Soạn 30/12 theo [ARCHITECTURE.md](../ARCHITECTURE.md) mục 11, bổ sung 31/12. Bản trước là `v0.2.2` (28/12).
 
-**Soạn từ:** 166 commit từ `v0.2.2` tới `main` (`527abd0`), 13 plan được thêm trong khoảng đó, và [CAI-THIEN.md](../CAI-THIEN.md).
+**Soạn từ:** 219 commit từ `v0.2.2` tới commit "Bản 0.3.0", 17 plan được thêm hay sửa trong khoảng đó, và [CAI-THIEN.md](../CAI-THIEN.md). Bản nháp đầu soạn ở `527abd0` (166 commit); phần sau đó được đối chiếu lại 31/12 theo từng commit không phải commit gộp.
 
 **Phải rà lại trước khi dùng:**
 
 - Mục "điện thoại" và "xem mọi file" lấy từ README và plan của hai phần đó; người soạn không làm hai phần này.
-- Có commit mới sau `527abd0` thì chạy lại hai lệnh ở mục 11 và bổ sung.
+- Đã chạy lại hai lệnh ở mục 11 ngày 31/12 và bổ sung: luật cấm ở cài đặt riêng, giữ phiên 30 ngày, nút đứng yên khi card dài ra, xóa bản riêng, chạy tiếp khi vắng, canh lượt treo.
 - Bản tiếng Việt ở cuối là bản rút gọn, như các bản trước.
 
 ## Bản tiếng Anh (dán vào `--notes`)
@@ -22,7 +22,8 @@
 - **Find and tidy.** Find any card by typing a few words (`/` or `⌘/Ctrl + F`), accents optional. Gather cards into a named frame, fold it, sort it. One button puts the whole desk in a grid, with undo.
 - **Old cards can still be asked.** Claude Code deletes conversations after 30 days, including the ones behind your cards. DeskPocket now keeps the conversations of the cards on the desk and in "Đã đóng", unless you or your company set `cleanupPeriodDays` yourself, or DeskPocket has not run for about three weeks while you kept using Claude Code. If your company sets the retention period through server-managed settings, MDM or the Windows registry, DeskPocket cannot see it and keeps card conversations longer than that.
 - **Work keeps running with no page open.** Close every page and the running cards carry on. The computer shows a notification when a card finishes or needs you (on macOS it carries the Script Editor icon for now).
-- **A stuck step is interrupted.** A step that stands still for 15 minutes, or 60 minutes while a tool is running, is interrupted and Claude is told to find another way. The card shows a "DeskPocket can thiệp" line.
+- **A stuck step is interrupted.** A step that stands still for 15 minutes, or 60 minutes while a tool is running, is interrupted and Claude is told to find another way. A run that goes on for 30 minutes gets a reminder to check itself, without being interrupted. The card shows a "DeskPocket can thiệp" line each time; a step interrupted twice that is still stuck becomes an error with "Thử lại".
+- **Buttons stay where they are while a card grows.** A button you are about to press no longer slides away when new text makes a card taller.
 - **Closed cards.** Read a closed card without reopening it, and search the "Đã đóng" list by what was said in the cards.
 - **`/compact`, `/clear` and `/rewind` inside a card.** `/compact` really compacts the session; `/clear` opens a fresh card with the same folder, model and mode; `/rewind` opens a branch from just before the turn you pick. The old card and the files on disk stay as they are.
 - **Plugins.** Skills and commands of the plugins you enabled in Claude Code are loaded (not their hooks, MCP servers or programs).
@@ -64,7 +65,7 @@ Tiếng Việt: dùng bàn từ điện thoại (mặc định tắt, chỉ qua 
 |---|---|---|
 | Commit từ `v0.2.2` | Mọi nhóm thay đổi người dùng thấy được, theo các lần gộp: xem mọi file, tìm kiếm và khung, sắp xếp lại bàn, kho "Đã đóng", thông báo, mức dùng, phiên Claude Code, ba lệnh trong card, plugin và luật cấm, lọc skill, bản riêng và "Đưa về", lưu chip, điện thoại, bàn không nghỉ | Sửa test, tài liệu, script đo và `ui-check`; các bản sửa sau review mà người dùng không thấy khác (mất dữ liệu ở "Đưa về" chưa từng tới tay người dùng vì tính năng chưa phát hành) |
 | Plan | 12 plan tính năng đều có dòng tương ứng | `2026-12-30-do-do-muot.md` chỉ góp dòng "bàn nghỉ" và dòng rê chuột ở "Good to know" |
-| `CAI-THIEN.md` | N1 tới N4, L1 tới L4, V6, V9, V10, V12, V13, V14, V23, V25 | V11, V24: giới hạn hẹp, ghi ở tài liệu kỹ thuật; T2: dòng "Old cards" (làm sau khi soạn bản nháp); T3, T4: các dòng "Work keeps running", "A stuck step", "Tự cho phép" và hai dòng cuối ở "Good to know", thêm 31/12 theo báo cáo của phiên làm hai việc đó và đối chiếu với plan, UI-SPEC; riêng câu "không quay về bản cũ khi card có dòng DeskPocket can thiệp" chưa có trong CAI-DAT và ARCHITECTURE, phải đối chiếu trước khi phát hành; V14: đã sửa 31/12 nên bỏ dòng nút "Tách ra"; T1, L5 tới L8: chưa làm |
+| `CAI-THIEN.md` | N1 tới N4, L1 tới L4, V6, V9, V10, V12, V13, V14, V23, V25 | V11, V24: giới hạn hẹp, ghi ở tài liệu kỹ thuật; T2: dòng "Old cards" (làm sau khi soạn bản nháp); T3, T4: các dòng "Work keeps running", "A stuck step", "Tự cho phép" và hai dòng cuối ở "Good to know", thêm 31/12 theo báo cáo của phiên làm hai việc đó và đối chiếu với plan, UI-SPEC; câu "không quay về bản cũ khi card có dòng DeskPocket can thiệp" khớp ARCHITECTURE mục 11 (bản trước `VERSION` 28) và đã thêm vào CAI-DAT mục 6; V14: đã sửa 31/12 nên bỏ dòng nút "Tách ra" ở "Good to know" và thêm dòng "Buttons stay"; T1, L5 tới L8: chưa làm |
 
 ## Việc phải làm khi phát hành
 

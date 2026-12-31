@@ -827,7 +827,7 @@ git diff --name-only "$(git describe --tags --abbrev=0)"..main -- docs/plans
 
 Mỗi thay đổi người dùng thấy được có một dòng. Thay đổi về mặc định, quyền hay bảo mật thì nói rõ hệ quả cho người dùng, như các bản trước. Viết tiếng Anh trước, kèm một đoạn tiếng Việt (`AGENTS.md` mục 4).
 
-Bản nháp cho bản kế tiếp sau `v0.2.2`, soạn 30/12 theo đúng ba nguồn trên, kèm bảng đối chiếu: [plans/2026-12-30-ghi-chu-phat-hanh.md](plans/2026-12-30-ghi-chu-phat-hanh.md). Có commit mới thì bổ sung vào đó trước khi phát hành. Phần người dùng cần biết khi cập nhật (không quay về bản cũ, tải lại trang, bản riêng giữ dữ liệu ở đâu) cũng phải có ở [CAI-DAT.md](CAI-DAT.md) mục 5 và 6.
+Ghi chú của bản `v0.3.0` (31/12), soạn theo đúng ba nguồn trên, kèm bảng đối chiếu: [plans/2026-12-30-ghi-chu-phat-hanh.md](plans/2026-12-30-ghi-chu-phat-hanh.md). Bản sau thì soạn file mới theo cùng cách. Phần người dùng cần biết khi cập nhật (không quay về bản cũ, tải lại trang, bản riêng giữ dữ liệu ở đâu) cũng phải có ở [CAI-DAT.md](CAI-DAT.md) mục 5 và 6.
 
 ### Khi làm bản cài desktop: phải cân nhắc
 

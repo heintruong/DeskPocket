@@ -97,7 +97,7 @@ Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì 
 
 Mỗi lần mở, DeskPocket tự xem có bản mới không. Có thì cửa sổ đen hỏi: bấm **Enter** để cập nhật, gõ **k** rồi Enter để để sau. Bàn của bạn nằm ở chỗ khác nên không bị đụng tới. DeskPocket đang mở sẵn thì đóng cửa sổ đen rồi mở lại mới thấy câu hỏi. Trang DeskPocket đang mở từ trước thì tải lại sau khi cập nhật.
 
-**Đừng quay về bản cũ** khi trên bàn đã có card từng được nén (`/compact`, hoặc Claude tự nén): bản cũ không đọc được card đó. Cần quay về thì chép thư mục `.deskpocket` ra chỗ khác trước.
+**Đừng quay về bản cũ** khi trên bàn đã có card từng được nén (`/compact`, hoặc Claude tự nén): bản cũ không đọc được card đó. Cũng vậy khi đã có card mang dòng "DeskPocket can thiệp" (một bước đứng im bị ngắt, hay một việc chạy lâu được nhắc). Cần quay về thì chép thư mục `.deskpocket` ra chỗ khác trước.
 
 Bạn có tự sửa file trong thư mục DeskPocket thì bản cập nhật sẽ thay chúng. Bản trước đó còn ở thư mục `.update\old`, tới lần cập nhật sau.
 
