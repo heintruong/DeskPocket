@@ -85,6 +85,7 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 - **Your desk on your phone:** on a phone the desk becomes a list; start work, answer permission requests and open any card in full. Off by default, see [below](#use-it-from-your-phone).
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
 - **Close the page, work goes on:** running work keeps going with no page open, and your computer notifies you when something needs you, fails or finishes (turn it on in Settings).
+- **Stuck work frees itself:** 15 minutes of silence from Claude, or 60 from a running tool, and the step is interrupted so Claude can find another way; on a long run Claude is told every 30 minutes to check it is still on track.
 - **Also:** `/compact`, `/clear` and `/rewind` inside a card, attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
 
 ## Use it from your phone

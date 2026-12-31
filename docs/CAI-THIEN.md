@@ -39,6 +39,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | T1 | Gõ Telex trên Windows | Thử | Chưa thử |
 | T2 | Card quá 30 ngày còn hỏi tiếp được không | Thử | Thử xong 30/12 trên macOS: không, nếu người dùng còn chạy Claude Code ở terminal. Chủ dự án chọn 30/12: daemon giữ phiên của card và ghi tài liệu; xong, gộp 30/12 (`5adc8b8`, [plan](plans/2026-12-30-giu-phien-30-ngay.md)) |
 | T3 | Việc chạy tiếp khi không mở trang nào, xong thì máy báo | Vừa | Chủ dự án giao 30/12; xong 31/12 ([plan](plans/2026-12-31-chay-khi-vang.md)), qua review độc lập. Chưa thử với Claude thật; toast trên Windows và `notify-send` trên Linux chưa ai nhìn thấy |
+| T4 | Canh lượt treo và lượt chạy quá dài | Vừa | Chủ dự án giao 30/12; xong 31/12 ([plan](plans/2026-12-31-canh-viec-treo.md)), qua review độc lập. Chưa thử với Claude thật. Còn lại: ô chỉnh ngưỡng trong Cài đặt; lệnh nền còn chạy thì vẫn giữ khóa thư mục và một chỗ chạy (có từ trước) |
 | L1 | Việc song song trong cùng một repo | Lớn | Giai đoạn 1, bước sandbox macOS và giai đoạn 2 xong 30/12; giai đoạn 3, 4 chưa duyệt |
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |

@@ -76,7 +76,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
   function facts(c, e) {
     c.from = e.from;
     c.base = e.base;
-    c.queue = [...e.pending.values(), ...e.waiting].map(({ id, text, atts, auto }) => ({ id, text, atts: names(atts), ...(auto && { auto }) }));
+    c.queue = [...e.pending.values(), ...e.waiting].filter((x) => !x.own).map(({ id, text, atts, auto }) => ({ id, text, atts: names(atts), ...(auto && { auto }) }));
     for (const t of c.turns) {
       const x = e.turns.find((y) => y.id === t.id);
       if (x) Object.assign(t, { sid: x.sid, lastUuid: x.lastUuid, cut: x.cut, lost: x.lost, tasks: x.tasks, atts: x.atts });
