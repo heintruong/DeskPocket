@@ -15,6 +15,7 @@
 //   backend.made(card, path, at)               where to load a file the card made (null: nowhere)
 //   backend.reveal(card, path)                 show that file in the machine's file manager
 //   backend.remote                             other devices on this desk: the networks, the switch, pairing, the list
+//   backend.owns                               every copy of a repo on this machine, and the old versions kept for it: list, delete, show in the file manager
 //   backend.bring(card, stop, desk)            what a card made in its copy of the repo goes into your folder; stop: do not wait for it any more. The result is `card.bring`
 //   backend.samples                            ready-made questions the composer offers (data only; one per scenario)
 // cfg = { model, mode, effort, files }. Every scenario runs inside one card, one turn per question. It is picked from
@@ -273,16 +274,36 @@ const remote = {
   async drop(id) { relink({ devices: link.devices.filter(d => d.id !== id) }); },
 };
 // as the daemon does: a command of the desk is refused, unless a skill has that name (here: one of `commands`)
-const OLD = { n: 1, at: '/Users/ban/.deskpocket-wt/.cu-deskpocket-3f9a1c/2026-12-30_091502-7be2d0' }; // where what you had not committed is kept once it is replaced
+const OLD = { n: 1, at: '/Users/ban/.deskpocket-wt/.cu-ban-rieng-3f9a1c/2026-12-30_091502-7be2d0' }; // where what you had not committed is kept once it is replaced
 const AUTO = { files: ['.mcp.json'], more: 0 }; // what a copy of the repo brings and a tool runs commands from
 const mine = text => { if (ownCommand(text, n => backend.commands.some(c => c.name === '/' + n))) throw Object.assign(new Error(SAY['desk-command']), { code: 'desk-command' }); };
+
+// Cài đặt → Bản riêng: the copy the cards of this desk work in (`MINE`, once asked for), one with work and an ignored file, one whose repo moved, one already deleted that still has old versions
+const DAY = 86400000, WT = '/Users/ban/.deskpocket-wt/', inOwn = new Set(); let tellOwns = () => {};
+const ownRow = (name, repo, branch, more) => ({ own: name, repo, at: Date.now() - DAY, state: 'ok', branch, left: 0, nested: [], hidden: { files: [], more: 0 }, repos: { files: [], more: 0 }, cut: false, seen: '', desk: [], closed: 0, away: false, old: null, ...more });
+let copies = [ownRow('sua-bao-cao-51c0de', '/Users/ban/du-an/bao-cao', 'deskpocket/sua-bao-cao', { at: Date.now() - 3 * DAY, left: 4, closed: 1, hidden: { files: ['.env', 'node_modules/', 'vendor/'], more: 2 }, repos: { files: ['vendor/lib/'], more: 0 }, old: { times: 3, size: 2411724, at: WT + '.cu-sua-bao-cao-51c0de' } }),
+  ownRow('thu-giao-dien-0a1b2c', '/Users/ban/du-an/trang-chu', 'deskpocket/thu-giao-dien', { at: Date.now() - 9 * DAY, state: 'lost', left: -1 }),
+  ownRow('don-anh-77aa01', '/Users/ban/du-an/trang-chu', null, { state: 'gone', left: -1, old: { times: 1, size: 48213, at: WT + '.cu-don-anh-77aa01' } })];
+const MINE = 'ban-rieng-3f9a1c', users = r => r.own === MINE ? [...inOwn].filter(c => table?.alive(c)) : [];
+const owns = {
+  on(fn) { tellOwns = fn; },
+  async list() { await sleep(250); return copies.map(r => ({ ...r, desk: users(r).map(c => ({ acct: c.desk, id: c.id, title: c.title })) })); },
+  async drop(name) {
+    const r = copies.find(x => x.own === name), no = code => { throw Object.assign(new Error(code), { code }); }; if (!r || r.state === 'gone') no('apart-gone');
+    await sleep(900); if (users(r).some(c => running.has(c))) no('apart-running');
+    for (const c of users(r)) table.lock(c, 'Bản riêng của card này không còn trên đĩa, nên card chỉ để xem. Phần đã commit trên nhánh của nó vẫn ở trong repo: ở nhánh đó, hoặc ở nhánh đã gộp nó.');
+    copies = copies.flatMap(x => x !== r ? [x] : x.old ? [{ ...x, state: 'gone', branch: null }] : []); tellOwns(); return { kept: r.left ? r.branch : null, also: null };
+  },
+  async clear(name) { await sleep(500); copies = copies.flatMap(x => x.own !== name ? [x] : x.state === 'gone' ? [] : [{ ...x, old: null }]); tellOwns(); },
+  reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
+};
 
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
   shot: id => shots.get(id), livePort, extDir: () => null, // no daemon: nobody knows where the folder is
   setAuto: async a => { auto = a; },
-  desks, closed, terminal, remote,
+  desks, closed, terminal, remote, owns,
   async close(c, desk, all) {
     const work = all.filter(x => x.type === 'work'); if (!work.some(worth)) return null;
     const ids = new Map(work.map(x => [x.id, 'd' + ++seq])), id = ids.get(c.id); table = desk; // the ids a saved card has
@@ -332,6 +353,7 @@ export const backend = {
     const own = cfg.folder && (cfg.apart || /^bản riêng/i.test(text)); // a copy of the repo: takes a moment, then the card comes
     if (own) await sleep(900);
     const c = desk.root({ type: 'work', title: short(text), status: 'working', busy: 'đang nghĩ…', cfg, ...(own && { folder: '~/.deskpocket-wt/ban-rieng-3f9a1c', apart: { from: cfg.folder, branch: 'deskpocket/sua-loi-dang-nhap', dirty: 2 } }) }, on);
+    if (own) { table = desk; inOwn.add(c); if (!copies.some(r => r.own === MINE)) copies.unshift(ownRow(MINE, cfg.folder, 'deskpocket/sua-loi-dang-nhap', { at: Date.now(), left: 3 })); tellOwns(); }
     await say(c, { id: uuid(), text, cfg, atts }, desk);
     if (own && c.status === 'done') desk.update(c, { bring: { left: 3, auto: AUTO } });
   },
@@ -342,6 +364,7 @@ export const backend = {
     desk.update(c, { bring: { ...had, going: 'wait' } }); await sleep(1600); if (!on('wait')) return;
     desk.update(c, { bring: { ...had, going: 'now' } }); await sleep(500);
     desk.update(c, { bring: /vướng/i.test(c.title) && !no ? { ...had, no: { code: 'apart-clash', files: ['src/dang-nhap.js'], more: 0 } } : { left: 0, done: had.left, auto: AUTO, old: OLD } });
+    if (!c.bring.left) { copies = copies.map(r => r.own === MINE ? { ...r, left: 0, old: { times: (r.old?.times ?? 0) + 1, size: (r.old?.size ?? 0) + 8120, at: WT + '.cu-' + MINE } } : r); tellOwns(); }
   },
   async prompt(card, text, desk, cfg, id, atts) {
     mine(text);

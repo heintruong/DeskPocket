@@ -143,6 +143,7 @@ src/find.js             khớp chữ khi tìm card và tìm trong "Đã đóng" 
 src/search.js           ô tìm card
 src/closed-view.js      xem một việc đã đóng, chỉ để đọc
 src/phone.js            chế độ điện thoại: mục lục của bàn thay cho canvas
+src/owns.js             mục Bản riêng trong Cài đặt: danh sách, xóa, dọn bản cũ
 src/remote.js           mục Kết nối trong Cài đặt: công tắc, mạng, mã QR, thiết bị, hướng dẫn
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/still.js            nút đang ngắm hay đang nhấn thì đứng yên lúc card đang dài ra theo chữ
@@ -179,6 +180,7 @@ daemon/server.js        daemon local: phục vụ giao diện, SSE + POST
 daemon/security.js      kiểm tra Host, Origin, token, đường dẫn file, thư mục
 daemon/queue.js         khóa thư mục, giới hạn lượt chạy, hàng quyết định theo card
 daemon/apart.js         bản riêng của repo (git worktree) cho việc song song; chỗ duy nhất daemon chạy git
+daemon/clear.js         xóa bản riêng và chỗ giữ bản cũ, không làm mất phần chưa nằm trên nhánh nào
 daemon/bring.js         đưa thay đổi của bản riêng vào thư mục của bạn: được hết hoặc không gì đổi, không ghi xuyên symlink
 daemon/translate.js     đổi message của Agent SDK thành tin cho trình duyệt
 daemon/desk-tools.js    công cụ `document`, `list` để Claude đưa tài liệu, danh sách việc lên bàn
@@ -226,6 +228,7 @@ scripts/desks-test.mjs  kiểm tra tab và trang tài khoản (src/desks.js)
 scripts/layout-test.mjs  kiểm tra xếp chỗ card, đường nối, hộp khung, xếp lưới (src/layout.js)
 scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/groups.js)
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
+scripts/owns-test.mjs    kiểm tra lời của mục Bản riêng (src/owns.js)
 scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
 scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên Claude Code, chế độ điện thoại, mục Kết nối, bấm nút lúc card đang nhận chữ
 scripts/browser.mjs     phần dùng chung của ui-check và perf-check: lấy `desk` ra để thử, đóng trình duyệt và dọn hồ sơ tạm

@@ -59,6 +59,9 @@ export const real = (abs) => {
 /** Chỗ mà `p` trỏ tới: `~` là thư mục nhà, tương đối thì tính từ `cwd`. @param {string} p @param {string} cwd */
 export const target = (p, cwd) => path.resolve(cwd, p.startsWith('~') ? path.join(HOME, p.slice(1)) : p);
 
+/** `p` là `dir` hay nằm trong đó, chỉ so chữ: cho hai đường dẫn đã là đường dẫn thật (`sameFolder`), kể cả khi không còn trên đĩa. @param {string} p @param {string} dir */
+export const below = (p, dir) => p === dir || p.startsWith(dir + path.sep);
+
 /** So trên đường dẫn thật nên symlink trong `cwd` trỏ ra ngoài không lọt. @param {string} p @param {string} cwd */
 export const inside = (p, cwd) => {
   const to = target(p, cwd);

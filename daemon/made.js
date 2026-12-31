@@ -79,3 +79,7 @@ export function byteRange(header, size) {
  */
 export const revealCommand = (abs, os = process.platform) => os === 'win32' ? [path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [`/select,"${abs}"`], { stdio: 'ignore', windowsVerbatimArguments: true }]
   : os === 'darwin' ? ['open', ['-R', abs], { stdio: 'ignore' }] : ['xdg-open', [path.dirname(abs)], { stdio: 'ignore' }];
+/** Lệnh mở thư mục `abs` trong trình quản lý file. @param {string} abs @param {string} [os] @returns {[string, string[], object]} */
+export const folderCommand = (abs, os = process.platform) => os === 'win32' ? [path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [`"${abs}"`], { stdio: 'ignore', windowsVerbatimArguments: true }] : [os === 'darwin' ? 'open' : 'xdg-open', [abs], { stdio: 'ignore' }];
+/** Chạy `command` → đã mở được chưa. Chỉ biết là đã chạy: `explorer` thoát với mã 1 cả khi mọi thứ ổn. @param {Function} spawn @param {[string, string[], object]} command @returns {Promise<boolean>} */
+export const reveal = async (spawn, command) => { try { const c = spawn(...command); await new Promise((ok, no) => { c.once('spawn', ok); c.once('error', no); }); c.unref?.(); return true; } catch { return false; } };

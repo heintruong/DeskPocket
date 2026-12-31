@@ -4,6 +4,8 @@ import { cards, nameOf } from './state.js';
 import { settings } from './look.js';
 import { I, esc, chip } from './ui.js';
 import { md, reveal } from './md.js';
+import { sizeText } from './controls.js';
+export { sizeText };
 import { frameDoc, FILES } from './artifact.js';
 import { listed, foldTodos } from './turns.js';
 import { attsTpl } from './att-view.js';
@@ -33,7 +35,6 @@ addEventListener('message',e=>{if(e.data!=='dp-frame')return;const f=[...documen
 export const isFile=a=>FILES.includes(a?.kind);
 export const files={url:()=>null,reveal:false}; // what the backend can do, set by src/app.js: where to load a file from, and pointing at it in its folder
 export const broken=new Map(); // address → why it shows nothing ('gone', 'bad'), '' while src/app.js is asking
-export const sizeText=n=>n<1048576?`${Math.max(1,Math.round(n/1024))} KB`:`${(n/1048576).toFixed(1).replace('.',',')} MB`;
 const fName=f=>f.title||f.path.split('/').pop();
 const facts=f=>`${f.kind==='other'?`File ${/\.([a-z0-9]{1,8})$/i.exec(f.path)?.[1].toUpperCase()??''}`.trim():AKIND[f.kind]} · ${sizeText(f.size)}`;
 const WHY={gone:'File không còn ở chỗ cũ.',bad:'Trình duyệt không hiện được file này.',other:'DeskPocket chưa xem được loại file này.',off:'Chưa xem được file này ở đây.'};

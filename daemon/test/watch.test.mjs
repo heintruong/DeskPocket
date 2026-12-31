@@ -155,6 +155,44 @@ test('18 · card ở bản riêng cũng được canh: cứu trong cùng tiến 
   }
 });
 
+/** Một card ở bản riêng mới. `drop`: xóa bản riêng đó như nút ở Cài đặt; không trang nào nối. */
+async function owned(w) {
+  const repo = path.join(w.root, 'repo'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'pipe', encoding: 'utf8' }).trim(); fs.mkdirSync(repo); fs.writeFileSync(path.join(repo, 'a.txt'), 'một');
+  git('init', '-q'); git('add', '-A'); git('-c', 'user.name=a', '-c', 'user.email=a@b.c', 'commit', '-qm', 'x');
+  await w.ask('sua', { cfg: { ...CFG, folder: repo, apart: true } }); await started(w); const dir = w.out.find(m => m.t === 'root').cfg.folder, own = path.basename(dir); assert.notEqual(dir, repo);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'dở dang'); const seen = (await w.a.handle['own-list']()).list.find(r => r.own === own).seen;
+  return { git, dir, own, moc: path.join(path.dirname(dir), '.moc-' + own), drop: () => w.a.handle['own-drop']({ own, seen }) };
+}
+/** Lần chạy thứ `n` treo; bị ngắt hay bị hủy rồi vẫn chưa thoát cho tới khi `w.go()`. */
+const slow = (n, opts) => { let go; const gate = new Promise(r => { go = r; }); return Object.assign(world(async function* (call, o, k) {
+  yield init(); yield replay(await call.read()); if (k > n) { yield said(randomUUID(), text('Xong rồi.')); yield ok; return; } yield said(randomUUID(), text('Để mình chạy.'), use('t1')); try { await call.cut(); } finally { if (k === n) await gate; }
+}, { mute: true, settleMs: 5000, ...opts }), { go }); };
+
+// D61–D63: chỗ giao với việc xóa bản riêng, bảng ở docs/plans/2026-12-29-worktree.md
+test('D61 · xóa bản riêng lúc card ở đó bị ngắt: đang ngắt, đang chờ tiến trình cũ thoát để cứu thì từ chối; cứu xong mới xóa được, và không gì chạy lại sau đó', async () => {
+  const w = slow(1), c = await owned(w); assert.equal((await c.drop()).code, 'apart-running', 'đang treo, chưa tới hạn');
+  await w.pass(60.5); await until(() => w.calls[0].ints, 'ngắt'); assert.equal((await c.drop()).code, 'apart-running', 'đang ngắt');
+  await wait(60); assert.deepEqual([w.calls[0].options.abortController.signal.aborted, w.calls.length], [true, 1]); assert.equal((await c.drop()).code, 'apart-running', 'câu cứu đang chờ');
+  w.go(); await w.status('done'); await w.a.idle(); assert.deepEqual(w.calls.map(x => x.options.cwd), [c.dir, c.dir]);
+  assert.deepEqual(await c.drop(), { ok: true, id: 'deskpocket/sua' }); assert.ok(!fs.existsSync(c.dir)); assert.equal(c.git('show', 'deskpocket/sua:a.txt'), 'dở dang');
+  await w.pass(200); await wait(50); assert.deepEqual([w.calls.length, fs.existsSync(c.dir), w.of('locked').map(m => m.code)], [2, false, ['apart-gone']]);
+  assert.deepEqual([(await w.s.retry({ card: 'd1', cfg: {} })).code, (await w.say('nữa')).code, w.calls.length], ['apart-gone', 'apart-gone', 2]);
+});
+
+test('D62 · hết lần cứu (`stalled`) mà tiến trình chưa thoát thì vẫn từ chối; thoát rồi mới xóa được', async () => {
+  const w = slow(3, { settleMs: 300 }), c = await owned(w);
+  for (let k = 1; k <= 3; k++) { await until(() => w.of('log').filter(m => m.line.includes('npm test')).length >= k, 'công cụ chạy ' + k); await w.pass(60.5); } await w.status('error'); assert.equal(w.last().error, 'stalled');
+  assert.equal((await c.drop()).code, 'apart-running'); assert.ok(fs.existsSync(path.join(c.dir, 'a.txt'))); w.go(); await w.a.idle();
+  assert.deepEqual(await c.drop(), { ok: true, id: 'deskpocket/sua' }); assert.equal(c.git('show', 'deskpocket/sua:a.txt'), 'dở dang'); assert.deepEqual([(await w.s.retry({ card: 'd1', cfg: {} })).code, w.calls.length], ['apart-gone', 3]);
+});
+
+test('D63 · bản riêng đã xóa dở, không trang nào nối: câu cứu, Thử lại, câu mới đều không chạy, kể cả sau khi mở lại daemon', async () => {
+  const w = slow(1), c = await owned(w), torn = () => { const t = JSON.parse(fs.readFileSync(c.moc, 'utf8')); fs.writeFileSync(c.moc, JSON.stringify({ ...t, leaving: { git: execFileSync('git', ['-C', c.dir, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf8' }).trim(), commit: t.start, ref: 'refs/heads/deskpocket/sua' } })); };
+  await w.pass(60.5); await until(() => w.calls[0].options.abortController.signal.aborted, 'bị hủy'); torn(); w.go(); await w.status('error'); await w.a.idle(); assert.deepEqual([w.last().error, w.calls.length], ['apart-rest', 1]);
+  const no = async x => [(await x.s.retry({ card: 'd1', cfg: {} })).code, (await x.say('nữa')).code]; assert.deepEqual([await no(w), w.calls.length], [['apart-rest', 'apart-rest'], 1]);
+  const x = slow(1, { home: w.root }); await x.a.idle(); assert.deepEqual([await no(x), x.calls.length, x.beats.size], [['apart-rest', 'apart-rest'], 0, 0]); assert.equal(fs.readFileSync(path.join(c.dir, 'a.txt'), 'utf8'), 'dở dang');
+});
+
 test('8 · subagent chạy lâu mà tin của nó chảy đều: không treo, và nó không nhận câu kiểm', async () => {
   const w = world(manual); await w.ask(); await until(() => w.calls[0]?.got.length, 'nhận câu'); w.calls[0].send(said('u1', use('t1', 'Agent')));
   await w.pass(40, () => w.calls[0].send({ ...said(randomUUID(), use(randomUUID())), parent_tool_use_id: 't1' }));

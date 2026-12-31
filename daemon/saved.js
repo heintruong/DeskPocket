@@ -282,6 +282,8 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
     shots: (item) => [...shut.cards(item ?? null), ...(item === undefined ? [...cards.values()].map((x) => x.c) : [])].flatMap((c) => c.turns.flatMap((/** @type {any} */ t) => (t.shots ?? []).map((/** @type {any} */ s) => s.id))).filter(Boolean),
     /** Xóa hẳn một mục; null là dọn hết. → có gì đổi không. @param {any} item */
     forget(item) { const did = shut.drop(item); if (did) flush(); return did; },
+    /** Số mục "Đã đóng" có card làm việc trong `dir`. @param {string} dir */
+    closedIn: (dir) => shut.inDir(dir),
     /** Kho "Đã đóng", rút gọn cho trang. */
     closed: () => shut.list(),
     /** Chữ để tìm trong kho đó: [{id, texts}]. */
