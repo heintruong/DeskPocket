@@ -65,6 +65,9 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
   const c = asked(); apply(c, { t: 'log', line: '› Read x' }); apply(c, { t: 'compact', state: 'done', auto: true }); apply(c, { t: 'compact', state: 'none', auto: false });
   assert.deepEqual(last(again(c)).events, [{ k: 'compact', state: 'done', auto: true, at: 1 }, { k: 'compact', state: 'none', auto: false, at: 1 }]);
   apply(card(), { t: 'compact', state: 'done', auto: true });
+  // DeskPocket stepped in: a line of the turn, never a turn of its own
+  const w = asked(), n = w.turns.length; apply(w, { t: 'watch', code: 'watch-cut', tool: 'Bash', min: 15 }); apply(w, { t: 'watch', code: 'watch-cut', tool: null, min: 15 }); apply(w, { t: 'watch', code: 'watch-check', min: 30 });
+  assert.deepEqual([last(again(w)).events, w.turns.length], [[{ k: 'watch', code: 'watch-cut', tool: 'Bash', min: 15, at: 0 }, { k: 'watch', code: 'watch-cut', min: 15, at: 0 }, { k: 'watch', code: 'watch-check', min: 30, at: 0 }], n]);
 }
 { // lời ghi quyết định vào đúng lượt lúc hỏi, kể cả khi lượt đó đã bị thay (Thử lại cùng id) hay lúc hỏi chưa có lượt nào
   const c = asked(), was = last(c); apply(c, { t: 'ask', kind: 'perm', data: {} }); apply(c, { t: 'turn', id: 'a', text: 'lại' });
@@ -113,7 +116,7 @@ const upd = (c, patch) => apply(c, { t: 'update', patch });
     { ...ok, changes: [{}] }, { ...ok, queue: 'x' }, { ...ok, from: {} },
     // thứ vẽ thẳng lên trang: id, trạng thái file, số dòng, dấu của dòng diff, sự kiện, nút gợi ý
     { ...ok, id: 'd1" onclick="x' }, { ...ok, id: 'D1' }, { ...ok, id: 'c1' }, ...[{ status: '<b>' }, { add: '<b>' }, { del: 'x' }, { lines: [{ k: '<b>', t: '' }] }, { kind: '<b>' }, { kind: 'md' }, { size: '<b>' }, { at: '1' }].map(f => ({ ...ok, changes: [{ path: 'a', status: 'added', ...f }] })),
-    ...[{ k: 'ask', kind: 'constructor', at: 0 }, { k: 'ask', kind: 'choice', question: 'q', at: 0 }, { k: 'ask', kind: 'plan', at: 0 }, { k: 'decide', at: 0 }, { k: 'lạ', at: 0 }, { k: 'compact', at: 0 }, { k: 'compact', state: 'constructor', at: 0 }, { k: 'ask', kind: 'perm', command: 'x', change: { new: { text: '', more: '<b>' } }, at: 0 }].map(e => ({ ...ok, turns: [{ ...t, events: [e] }] })),
+    ...[{ k: 'ask', kind: 'constructor', at: 0 }, { k: 'ask', kind: 'choice', question: 'q', at: 0 }, { k: 'ask', kind: 'plan', at: 0 }, { k: 'decide', at: 0 }, { k: 'lạ', at: 0 }, { k: 'compact', at: 0 }, { k: 'watch', at: 0 }, { k: 'watch', code: 'lạ', min: 1, at: 0 }, { k: 'watch', code: 'watch-cut', tool: {}, min: 1, at: 0 }, { k: 'compact', state: 'constructor', at: 0 }, { k: 'ask', kind: 'perm', command: 'x', change: { new: { text: '', more: '<b>' } }, at: 0 }].map(e => ({ ...ok, turns: [{ ...t, events: [e] }] })),
     { ...ok, artifacts: [{ id: 'x', kind: 'image', title: '', size: '<b>', versions: [{ content: '' }] }] }, { ...ok, next: { actions: 'x' } }, { ...ok, assignee: 'x' }, { ...ok, artifacts: [{ id: 'x', kind: 'md', title: '', versions: [{ content: {} }] }] }];
   for (const id of ['d12', 'claude-a-d1']) assert.equal(readCard({ ...ok, id }).id, id);
   for (const b of bad) assert.equal(readCard(b), null, JSON.stringify(b));

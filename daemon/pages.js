@@ -4,8 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { MAX_PAGES, MAX_TABS } from '../src/wire.js';
 
-/** @param {{empty: () => void}} o `empty`: gọi khi trang cuối cùng vừa rời */
-export function createPages({ empty }) {
+export function createPages() {
   /** `who`: cửa và thiết bị mà trang vào bằng, là một chuỗi do daemon/server.js đặt. @type {Map<string, {send: (msg: any) => void, who: string}>} */ const pages = new Map();
   let shut = false;
   /** Vì sao `who` không mở thêm được trang: trần đang chạm, 0 là còn chỗ. @param {string} who */
@@ -19,7 +18,7 @@ export function createPages({ empty }) {
       return page;
     },
     /** @param {string} page */
-    leave(page) { if (pages.delete(page) && !pages.size) empty(); },
+    leave(page) { pages.delete(page); },
     /** Trang này đang nối, và chính `who` đã mở nó: mã trang lấy được ở thiết bị khác thì không dùng được. @param {any} page @param {string} who */
     has: (page, who) => !shut && pages.has(page) && pages.get(page)?.who === who,
     full,

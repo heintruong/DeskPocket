@@ -222,17 +222,17 @@ const PAGE = {
     + '<p class="hint">Cách viết theme: <code>docs/THEMES.md</code>.</p>',
   perm: () => { const { cmd, mcp } = settings.auto; return '<p class="hint">Claude dùng được mọi lệnh và công cụ đã cài trên máy mà không hỏi. Nó chỉ hỏi trước khi sửa file, đọc file có tên riêng tư (như <code>.env</code>, khóa SSH), chạy lệnh nguy hiểm (xóa dữ liệu, đọc mật khẩu hay khóa) hoặc gọi công cụ ngoài có tên xóa. Hai công tắc dưới đây bỏ phần hỏi về lệnh và về công cụ ngoài; sửa file và đọc file riêng tư thì vẫn theo chế độ quyền.</p>'
     + toggle('cmd', 'Không hỏi cả lệnh nguy hiểm', 'Lệnh xóa dữ liệu và lệnh đọc giá trị riêng tư cũng chạy mà không hỏi, ở mọi card.', cmd)
-    + (cmd ? '<p class="hint warn">Đang bật: một lệnh có thể sửa hoặc xóa file ở bất kỳ đâu trên máy mà bạn không được hỏi trước.</p>' : '')
+    + (cmd ? '<p class="hint warn">Đang bật: một lệnh có thể sửa hoặc xóa file ở bất kỳ đâu trên máy mà bạn không được hỏi trước, kể cả khi bạn đã đóng trang này.</p>' : '')
     + toggle('mcp', 'Không hỏi cả công cụ ngoài có tên xóa (MCP)', 'Công cụ xóa của các máy chủ MCP cũng chạy mà không hỏi.', mcp)
-    + (mcp ? '<p class="hint warn">Đang bật: dữ liệu ở các dịch vụ đã nối có thể bị sửa hoặc xóa mà bạn không được hỏi trước.</p>' : '')
-    + '<p class="hint foot">Dù đã bật, Plan mode, máy chủ do dự án khai trong <code>.mcp.json</code>, câu hỏi và kế hoạch thì vẫn hỏi. Muốn không hỏi gì thì chọn chế độ Bỏ qua quyền. Đổi là có tác dụng ngay.</p>'; },
+    + (mcp ? '<p class="hint warn">Đang bật: dữ liệu ở các dịch vụ đã nối có thể bị sửa hoặc xóa mà bạn không được hỏi trước, kể cả khi bạn đã đóng trang này.</p>' : '')
+    + '<p class="hint foot">Dù đã bật, Plan mode, máy chủ do dự án khai trong <code>.mcp.json</code>, câu hỏi và kế hoạch thì vẫn hỏi. Muốn không hỏi gì thì chọn chế độ Bỏ qua quyền. Đổi là có tác dụng ngay, và còn áp dụng sau khi bạn đóng trang này, tới khi tắt công tắc hoặc tắt DeskPocket.</p>'; },
   browser: () => toggle('live', 'Xem trình duyệt khi agent test', 'Tab mà agent đang test hiện trực tiếp trên một card. Cần cài tiện ích DeskPocket cho Chrome hoặc Edge.', settings.live)
     + (settings.live ? `<p class="hint" role="status">${LIVE[liveIs] ?? 'Đang tìm tiện ích…'}</p>` + (liveIs === 'none' || liveIs === 'old' ? clips() : '') : '')
     + '<p class="hint foot">Tiện ích chỉ để xem trực tiếp trên card. Agent dùng công cụ trình duyệt nào cũng được mà không cần nó.</p>',
   notify: () => {
     const p = permission(), { on, ...kinds } = settings.notify, ok = on && p === 'granted';
     const why = p === 'none' || p === 'denied' || p === 'default' && on ? BLOCKED[p] : ''; // on, but the browser was not told yes, or took it back since
-    return toggle('notify', 'Thông báo khi tôi ở chỗ khác', 'Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác. Thông báo chỉ ghi trạng thái và tên việc.', ok)
+    return toggle('notify', 'Thông báo khi tôi ở chỗ khác', `Báo qua hệ thống khi bạn đang ở tab hoặc cửa sổ khác${phone.on || link.side() === 'remote' ? '' : ', hoặc đã đóng trang này: việc vẫn chạy tiếp'}. Thông báo chỉ ghi trạng thái và tên việc.`, ok)
       + (why ? `<p class="hint" role="status">${why}</p>` : '')
       + (phone.on ? '<p class="hint">Trình duyệt trên điện thoại thường không cho trang web tự hiện thông báo.</p>' : '') // src/notify.js: tell()
       + (ok ? row('kinds', 'Báo khi', '', at => `<div class="kinds" role="group" ${at}>${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>`) : '');

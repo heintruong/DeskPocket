@@ -286,6 +286,7 @@ const desk={
  shot(c,s){if(!alive(c))return;record(c,{...s,t:'shot'});render(c)}, // a picture a tool gave back, in the turn that is running (docs/UI-SPEC.md §5)
  list(c,l){if(alive(c)){record(c,{...l,t:'list'});render(c)}}, // rows of work, in the turn that is running (docs/UI-SPEC.md §5)
  compact(c,x){if(alive(c)){record(c,{...x,t:'compact'});render(c)}}, // the context was squeezed, or not (docs/UI-SPEC.md §5)
+ watch(c,x){if(alive(c)){record(c,{...x,t:'watch'});render(c)}}, // DeskPocket stepped in: cut a step that hung, or told Claude to check itself (docs/UI-SPEC.md §5)
  stream(c,text){if(alive(c)&&last(c)){live.text(c);record(c,{t:'stream',text});soon(c)}},
  log(c,line){if(alive(c)&&last(c)){live.tool(c,line);record(c,{t:'log',line});soon(c)}},
  mood:(c,state,bubble)=>alive(c)&&setChibi(c,state,bubble),
@@ -896,7 +897,7 @@ function drawNotice(){
 const tellAuto=()=>backend.setAuto?.(settings.auto)?.catch(e=>toast(e.message)); // allowed without asking: the daemon only knows what this page tells it
 tellAuto();onChange((_,p)=>p?.auto&&tellAuto());
 onChange((_,p,remote)=>remote&&syncDesk()); // changed in another tab of this browser
-backend.onAuto?.(a=>{if(a.cmd!==settings.auto.cmd||a.mcp!==settings.auto.mcp)set({auto:a})}); // another page is open: its two switches are the ones that count
+backend.onAuto?.(a=>{if(a.cmd!==settings.auto.cmd||a.mcp!==settings.auto.mcp)set({auto:a})}); // what the daemon goes by, also since before this page came: those two switches are the ones that count
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
@@ -999,6 +1000,10 @@ function drawAgenda(){drawTitle();cancelAnimationFrame(agQ);agQ=requestAnimation
 })}
 // at once, not with the next frame: a hidden tab draws no frames, and that is when the title matters
 function drawTitle(){let need=0,done=0;for(const c of cards.values()){if(pileOf(c)==='you')need++;else if(c.status==='done'&&c.fresh)done++}document.title=notify.tabTitle(TITLE,need,done)} // finished work counts, what you stopped does not
+// with no page open the daemon tells you, by the settings this page told it last. The browser may say yes later than the switch, so also when that changes, and on the way out for a browser that does not tell
+const tellNotify=()=>backend.setNotify?.(notify.wish(settings.notify));
+tellNotify();onChange((_,p)=>'notify' in p&&tellNotify());document.addEventListener('visibilitychange',tellNotify);
+globalThis.navigator?.permissions?.query({name:'notifications'}).then(s=>{s.onchange=tellNotify},()=>{});
 const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
 function tellAway(c,was){
  const k=notify.shouldNotify(was,c.status,notifyNow());

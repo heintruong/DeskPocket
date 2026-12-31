@@ -75,7 +75,8 @@ Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì 
 
 - **Lệnh bạn cho phép chạy với toàn quyền của bạn trên máy**, không có lớp ngăn nào như trên macOS. Dự án lạ thì xem kỹ trước khi cho phép, kể cả `npm test`.
 - **Trên macOS**, lệnh chạy trong một vùng an toàn: chỉ ghi được trong thư mục dự án và không nối được với chương trình khác trên máy. Lệnh nào cần hơn thế thì thẻ ghi **ngoài vùng an toàn**; cho phép là nó chạy với toàn quyền của bạn.
-- **Không muốn bị hỏi:** Cài đặt → Quyền có hai công tắc, **Tự cho phép lệnh** và **Tự cho phép công cụ ngoài (MCP)**, mặc định tắt. Bật thì Claude chạy mà không hỏi ở mọi card, kể cả lệnh xóa file. Plan mode vẫn hỏi.
+- **Không muốn bị hỏi:** Cài đặt → Quyền có hai công tắc, **Tự cho phép lệnh** và **Tự cho phép công cụ ngoài (MCP)**, mặc định tắt. Bật thì Claude chạy mà không hỏi ở mọi card, kể cả lệnh xóa file, và cả khi bạn đã đóng trang. Plan mode vẫn hỏi.
+- **Đóng trang thì việc vẫn chạy tiếp**, tới khi xong hoặc cần bạn duyệt. Muốn được báo lúc đó thì bật Cài đặt → Thông báo và chọn loại, ví dụ Xong. Thông báo đến từ máy đang chạy DeskPocket: trên Windows nó ghi tên "Windows PowerShell", trên macOS mang biểu tượng Script Editor. Muốn dừng hết thì tắt DeskPocket. Máy ngủ thì việc cũng đứng lại.
 - **"Cho phép mọi công cụ của …" gồm cả công cụ ghi và xóa**, ví dụ sửa hay xóa task. Muốn xem từng lần ghi thì đừng bấm nút đó.
 - Công cụ điều khiển trình duyệt có thể dùng trình duyệt thật, với các trang bạn đã đăng nhập. Test trên production thì đọc kỹ từng thẻ.
 - Hội thoại lưu dạng chữ thường ở hai chỗ trong thư mục người dùng của bạn: `.deskpocket`, và `.claude` như khi dùng Claude Code. Nội dung chỉ gửi tới Claude và các công cụ bạn cho phép.

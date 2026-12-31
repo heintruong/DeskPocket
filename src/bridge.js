@@ -52,6 +52,7 @@ const CODES = {
   'remote-save': 'Đã đổi, nhưng không ghi được cài đặt nên lần khởi động sau sẽ về như cũ.',
   'deny-big': 'Luật cấm của dự án và của riêng bạn cộng lại quá nhiều (tối đa 200 luật, 8.000 ký tự) nên Claude chưa chạy. Gộp bớt permissions.deny trong settings.json, settings.local.json của dự án hoặc settings.json của bạn rồi thử lại.',
   'deny-big-apart': 'Luật cấm của dự án và của riêng bạn cộng lại nhiều hơn mức một bản riêng chứa được, vì mỗi luật phải chặn ở cả bản riêng lẫn thư mục chính, nên Claude chưa chạy. Gộp bớt permissions.deny trong các file settings, hoặc hỏi lại mà không bật bản riêng.',
+  'stalled': 'Việc này treo nhiều lần liên tiếp nên DeskPocket đã dừng. Hỏi tiếp để đổi cách làm, hoặc bấm Thử lại để chạy lại câu này.',
   'session-gone': 'Claude Code đã dọn cuộc trò chuyện cũ của card này. Hỏi lại thì Claude bắt đầu cuộc trò chuyện mới, kèm các câu bạn đã hỏi.',
 };
 const said = e => Object.hasOwn(CODES, e ?? '') ? CODES[e] : e; // `error` của card và của lượt: mã, hoặc chữ sẵn có
@@ -270,8 +271,9 @@ const ASK = { // how: (told, again), như ở `desk`
   plan: [(c, d, ...how) => desk.approve(c, { plan: d.plan }, ...how), 'duyệt giúp nha!'],
   choice: [(c, d, ...how) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }, ...how), 'hỏi bạn nè!'],
 };
-let auto = { cmd: false, mcp: false }, onAuto = () => {}, ext = null; // ext: thư mục của tiện ích trên máy này, daemon cho biết khi nối
-const tellAuto = () => post({ t: 'auto', ...auto });
+let auto = { cmd: false, mcp: false }, onAuto = () => {}, mine = false, note = null, ext = null; // mine: bạn vừa đổi công tắc ở trang này mà daemon chưa nhận · note: cài đặt thông báo · ext: thư mục của tiện ích trên máy này, daemon cho biết khi nối
+const tellAuto = () => post({ t: 'auto', ...auto }).then(() => { mine = false; });
+const tellNotify = () => post({ t: 'notify', ...note }).catch(() => {}); // ở thiết bị khác thì daemon từ chối: thông báo hiện trên máy đang chạy nó
 const ON = {
   welcome(m) {
     if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
@@ -279,8 +281,9 @@ const ON = {
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về trang này
     status({ connected: true, action: null });
     setAccounts(m.accounts); ext = m.ext ?? null;
-    if (m.auto) onAuto(auto = m.auto); // trang khác đang mở: theo điều đang áp dụng
-    else tellAuto().catch(() => {}); // trang đầu tiên: daemon không nhớ, trang nói lại. Cả khi tắt, để trang vào sau không bật thay
+    if (m.auto && !mine) onAuto(auto = m.auto); // daemon đang giữ, dù còn trang khác hay không: theo điều đang áp dụng, trừ khi bạn vừa đổi trong lúc mất kết nối
+    else tellAuto().catch(() => {}); // chưa trang nào nói từ lúc daemon chạy: trang này nói. Cả khi tắt, để trang vào sau không bật thay
+    if (note) tellNotify();
     opened();
   },
   accounts: m => setAccounts(m.list),
@@ -362,6 +365,7 @@ const ON = {
   attach(m) { const c = byId.get(m.card); if (c) desk.attach(c, { id: m.id, kind: m.kind, title: m.title, content: m.content, path: m.path, ...(m.at != null && { size: m.size, at: m.at }) }); },
   shot(m) { const c = byId.get(m.card); if (c) { desk.shot(c, { id: m.id, tool: m.tool, code: m.code }); if (m.id) small(c, m.id); } },
   compact(m) { const c = byId.get(m.card); if (c) desk.compact(c, { state: m.state, auto: m.auto }); },
+  watch(m) { const c = byId.get(m.card); if (c) desk.watch(c, { code: m.code, tool: m.tool, min: m.min }); },
   list(m) { const c = byId.get(m.card); if (c) desk.list(c, { id: m.id, title: m.title, items: m.items }); },
   stream(m) { const c = byId.get(m.card); if (c) desk.stream(c, m.text); },
   usage(m) { apply(byId.get(m.card), { context: m.context }); },
@@ -392,8 +396,14 @@ const whole = (card, p) => { const was = cfgs.get(card) ?? {}; return { ...Objec
 export const backend = {
   commands: [], samples: [],
   extDir: () => ext, // thư mục của tiện ích trên máy này, null khi chưa nối
-  setAuto({ cmd, mcp }) { const was = auto; auto = { cmd: !!cmd, mcp: !!mcp }; return st.connected && (was.cmd !== auto.cmd || was.mcp !== auto.mcp) ? tellAuto() : Promise.resolve(); }, // tự cho phép, theo Cài đặt. Vừa theo trang khác (`onAuto`) thì không báo ngược lại
-  onAuto(fn) { onAuto = fn; }, // fn({cmd, mcp}): đang có trang khác mở, và đây là điều đang áp dụng, hoặc nó vừa đổi
+  setAuto({ cmd, mcp }) {
+    const was = auto; auto = { cmd: !!cmd, mcp: !!mcp };
+    if (was.cmd === auto.cmd && was.mcp === auto.mcp) return Promise.resolve();
+    mine = !!page; // chưa nối lần nào thì đây chỉ là giá trị trang nhớ từ trước, không phải điều bạn vừa chọn
+    return st.connected ? tellAuto() : Promise.resolve();
+  }, // tự cho phép, theo Cài đặt. Vừa theo trang khác (`onAuto`) thì không báo ngược lại
+  onAuto(fn) { onAuto = fn; }, // fn({cmd, mcp}): đây là điều daemon đang áp dụng, hoặc trang khác vừa đổi nó
+  setNotify(n) { if (JSON.stringify(n) === JSON.stringify(note)) return; note = n; if (st.connected) tellNotify(); }, // cài đặt thông báo ({on, kinds, say}, `wish` của src/notify.js): daemon báo thay khi không còn trang nào
   open(d) { desk = d; }, // giao diện đã sẵn sàng: từ đây card đã lưu lên bàn được
   ready,
   onStatus(fn) { listener = fn; fn({ ...st }); }, // chỉ trạng thái kết nối: {connected, note, action, pages: số nơi đang mở bàn}

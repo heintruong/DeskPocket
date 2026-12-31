@@ -84,6 +84,8 @@ The app opens at http://localhost:5180. **Just looking?** Go to http://localhost
 - **Several accounts:** each tab is a separate Claude Code login with its own desk, and shows how much of that plan's limits is used and when they reset.
 - **Your desk on your phone:** on a phone the desk becomes a list; start work, answer permission requests and open any card in full. Off by default, see [below](#use-it-from-your-phone).
 - **Watch browser tests:** when Claude tests in your Chrome or Edge, the tab is mirrored live on a card; expand it to click and type. Off by default, needs the [extension](docs/CAI-DAT.md) in `extension/`.
+- **Close the page, work goes on:** running work keeps going with no page open, and your computer notifies you when something needs you, fails or finishes (turn it on in Settings).
+- **Stuck work frees itself:** 15 minutes of silence from Claude, or 60 from a running tool, and the step is interrupted so Claude can find another way; on a long run Claude is told every 30 minutes to check it is still on track.
 - **Also:** `/compact`, `/clear` and `/rewind` inside a card, attachments, plan mode, system notifications, light and dark themes, and a jazz radio.
 
 ## Use it from your phone
@@ -94,7 +96,7 @@ DeskPocket opens itself inside a private, encrypted network such as [Tailscale](
 2. In DeskPocket, open **Cài đặt → Kết nối** (Settings → Connection) and turn on the switch.
 3. Press **Thêm thiết bị** (Add device) and scan the code with the phone's camera. A code works once, for 5 minutes.
 
-HTTPS is optional; the same page explains how to add it. Point the proxy at the port shown on that page, never at DeskPocket's main port (5180): the main port does not ask for a device key. While the switch is on, running work continues even with no page open.
+HTTPS is optional; the same page explains how to add it. Point the proxy at the port shown on that page, never at DeskPocket's main port (5180): the main port does not ask for a device key.
 
 A public domain lets the whole internet knock on that port: only the device key and the 5-minute code stand between a stranger and running commands on your computer. Keep it behind a private network, or add a sign-in at the proxy.
 

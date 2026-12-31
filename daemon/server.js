@@ -14,8 +14,10 @@ import { createAccounts } from './accounts.js';
 import { createRemote, DEVICE_AGE } from './remote.js';
 import { createStore } from './store.js';
 import { createPages } from './pages.js';
+import { createNews } from './notify.js';
 import { sweep } from './rundir.js';
 import { byteRange } from './made.js';
+import { WATCH } from './watch.js';
 
 const args = process.argv.slice(2);
 /** @param {string} msg */
@@ -28,6 +30,13 @@ const PORT = Number(flag('--port') ?? 5180);
 if (!isPort(PORT)) quit('--port phải là số nguyên từ 1 đến 65535.');
 const REMOTE_PORT = Number(flag('--remote-port') ?? (PORT < 65535 ? PORT + 1 : PORT - 1)); // cổng từ xa, chỉ mở khi Kết nối bật
 if (!isPort(REMOTE_PORT) || REMOTE_PORT === PORT) quit('--remote-port phải là số nguyên từ 1 đến 65535 và khác --port.');
+/** Ngưỡng canh lượt (daemon/watch.js), phút → ms; không có cờ thì theo mặc định. @param {string} name @param {number} def */
+const minutes = (name, def) => {
+  const v = flag(name), n = Number(v);
+  if (v !== undefined && !(/^\d+(\.\d+)?$/.test(v) && n <= 1440)) quit(`${name} phải là số phút từ 0 đến 1440; 0 là tắt.`);
+  return v === undefined ? def : n * 60_000;
+};
+const watch = { step: minutes('--watch-step', WATCH.step), tool: minutes('--watch-tool', WATCH.tool), check: minutes('--watch-check', WATCH.check) };
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm' };
 const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024, MAX_CONNS = 64; // `MAX_CONNS`: kết nối cùng lúc ở một cửa từ xa, dư cho 5 thiết bị mỗi cái 6 kết nối; người lạ gõ cửa liên tục cũng không ăn hết tài nguyên của daemon
@@ -63,20 +72,21 @@ function remoteDoor(base) {
 
 /** @param {import('node:http').ServerResponse} res @param {object} msg */
 const send = (res, msg) => res.write(`data: ${JSON.stringify(msg)}\n\n`);
-const pages = createPages({ empty: () => accounts.left() });
+const pages = createPages();
+const news = createNews({ alone: () => !pages.size() });
 const crowd = () => pages.emit({ t: 'pages', n: pages.size() }); // mỗi khi một trang vào hay rời
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const accounts = createAccounts({
   home: os.homedir(), // các instance Claude Code nằm ở đây (~/.claude, ~/.claude-<tên>); danh sách tab ở ~/.deskpocket
   claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'claude.exe' : 'claude'), // đi kèm SDK
-  query, emit: pages.emit, spawn,
+  query, emit: (/** @type {any} */ m) => { pages.emit(m); news.hear(m); }, spawn, watch,
 });
 accounts.refresh();
 accounts.keep(); // phiên của card không bị Claude Code ở terminal dọn sau 30 ngày; mỗi giờ một lần, vì daemon có thể chạy nhiều ngày
 setInterval(accounts.keep, 3600_000).unref();
 const remote = createRemote({
-  store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit, link: (on) => accounts.link(on, !pages.size()),
+  store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit,
   listen: (url, host) => new Promise((ok, no) => {
     const s = serve(remoteDoor(url));
     s.maxConnections = MAX_CONNS;
@@ -155,10 +165,10 @@ function msg(req, res, door, who) {
     const error = check(FROM_UI, m);
     if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
     m.by = page; // từ header, không tin trường cùng tên trong thân
-    const link = m.t.startsWith('remote-'); // cầm được một thiết bị đã ghép thì không mở thêm được cửa hay ghép thêm được thiết bị
-    if (link && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
-    /** Tin về tài khoản, bản riêng và công tắc `auto` tới `accounts`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number, files?: any}>>|undefined} */
-    const fns = link ? remote.handle : m.t.startsWith('acct-') || m.t.startsWith('own-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct);
+    const link = m.t.startsWith('remote-'); // cầm được một thiết bị đã ghép thì không mở thêm được cửa hay ghép thêm được thiết bị. `notify`: thông báo hiện trên máy này, nên theo cài đặt của trang ở máy này
+    if ((link || m.t === 'notify') && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
+    /** Tin về tài khoản, bản riêng và công tắc `auto` tới `accounts`; `notify` tới `news`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number, files?: any}>>|undefined} */
+    const fns = link ? remote.handle : m.t === 'notify' ? news.handle : m.t.startsWith('acct-') || m.t.startsWith('own-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct);
     if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
     fns[m.t](m).then(
       (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.cards ? { cards: r.cards } : {}), ...(r.url ? { url: r.url, until: r.until } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}), ...(r.files ? { files: r.files } : {}) }),
@@ -304,6 +314,7 @@ async function shutdown() {
   pages.shut(); // trước hết: tin đang đọc dở cũng không giao thêm được việc
   server.close();
   remote.stop();
+  news.stop();
   accounts.disconnectAll();
   accounts.stopLogins();
   accounts.stopCopies();

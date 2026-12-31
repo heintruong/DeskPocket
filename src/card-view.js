@@ -67,6 +67,9 @@ function answer(t){
 // What Claude did in a turn, in order: tools and decisions. Running: the last lines (all of them in the panel). Over: folded.
 const COMPACTED={done:'✓ Đã nén ngữ cảnh',none:'· Chưa có gì để nén',failed:'✕ Chưa nén được, cuộc trò chuyện còn nguyên'};
 const compactLine=x=>logLine(x.auto?'· Claude đã tự nén ngữ cảnh':COMPACTED[x.state]);
+// DeskPocket stepped in (daemon/watch.js); the tool's name comes from outside, so logLine reveals it
+const watchLine=x=>logLine(x.code==='watch-check'?`· Đã chạy ${x.min} phút, DeskPocket nhắc Claude tự kiểm lại`:`· ${x.tool?`${logText('› '+x.tool).slice(2)} đứng im`:'Đứng im'} ${x.min} phút, DeskPocket đã ngắt để Claude tìm cách khác`);
+const NOTES={compact:compactLine,watch:watchLine}; // lines of the history that are not a question or an answer
 const ASKED={plan:'Kế hoạch',choice:'Câu hỏi',perm:'Xin quyền'};
 const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}</div>${
  e.kind==='plan'?`<div class="planbox md">${md(e.plan)}</div>`
@@ -74,12 +77,12 @@ const askBody=e=>`<div class="askd"><div class="dh">${chip('id',ASKED[e.kind])}<
  :permBody(e)}</div>`;
 function ops(t,all){
  const run=t.state==='running',rows=[];let e=0;
- const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(x.k==='compact')rows.push(compactLine(x));else if(!run)rows.push(askBody(x))}};
+ const till=n=>{for(;e<t.events.length&&t.events[e].at<=n;e++){const x=t.events[e];if(x.k==='decide')rows.push(logLine('· '+x.t));else if(NOTES[x.k])rows.push(NOTES[x.k](x));else if(!run)rows.push(askBody(x))}};
  t.logs.forEach((l,i)=>{till(i);rows.push(logLine(l))});till(Infinity);
  if(run)return rows.length?`<div class="log">${rows.slice(all?0:-6).join('')}</div>`:'';
- const n=t.logs.filter(l=>l[0]==='›').length,d=t.events.filter(x=>x.k==='decide').length;
- if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('')+t.events.filter(x=>x.k==='compact').map(compactLine).join('');
- return `<details class="ops"><summary>${[n&&`${n} thao tác`,d&&`${d} quyết định`].filter(Boolean).join(' · ')}</summary><div class="log">${rows.join('')}</div></details>`;
+ const n=t.logs.filter(l=>l[0]==='›').length,d=t.events.filter(x=>x.k==='decide').length,w=t.events.filter(x=>x.k==='watch').length;
+ if(!n&&!d)return t.logs.slice(0,-1).map(logLine).join('')+t.events.filter(x=>NOTES[x.k]).map(x=>NOTES[x.k](x)).join('');
+ return `<details class="ops"><summary>${[n&&`${n} thao tác`,d&&`${d} quyết định`,w&&`DeskPocket can thiệp ${w} lần`].filter(Boolean).join(' · ')}</summary><div class="log">${rows.join('')}</div></details>`;
 }
 function endNote(c,t){ // how a turn that is over ended, when it did not just end well; boxed: errBox says it already
  if(t.state==='running')return '';

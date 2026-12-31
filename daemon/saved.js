@@ -76,7 +76,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
   function facts(c, e) {
     c.from = e.from;
     c.base = e.base;
-    c.queue = [...e.pending.values(), ...e.waiting].map(({ id, text, atts, auto }) => ({ id, text, atts: names(atts), ...(auto && { auto }) }));
+    c.queue = [...e.pending.values(), ...e.waiting].filter((x) => !x.own).map(({ id, text, atts, auto }) => ({ id, text, atts: names(atts), ...(auto && { auto }) }));
     for (const t of c.turns) {
       const x = e.turns.find((y) => y.id === t.id);
       if (x) Object.assign(t, { sid: x.sid, lastUuid: x.lastUuid, cut: x.cut, lost: x.lost, tasks: x.tasks, atts: x.atts });
@@ -351,7 +351,7 @@ export function createSaved({ store, key, delay = 2000, most = 5000, max = MAX_C
      */
     wake,
     /**
-     * Card `id` vừa bị dừng vì mất kết nối. `texts`: câu Claude chưa đọc, không có trang nào nhận nên vào nháp ở đây · `on`: lượt đang chạy,
+     * Card `id` vừa bị dừng vì daemon đang tắt. `texts`: câu Claude chưa đọc, vào nháp ở đây · `on`: lượt đang chạy,
      * chưa trả lời xong thì card mang cờ "dừng lúc tắt". @param {string} id @param {string[]} texts @param {boolean} on
      */
     paused(id, texts, on) {

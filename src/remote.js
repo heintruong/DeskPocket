@@ -125,7 +125,7 @@ export function createRemotePage({ remote, toast, changed }) {
           <li>Bật công tắc ngay bên dưới, để nguyên mạng Tailscale đang được chọn.</li>
           <li>Bấm <b>Thêm thiết bị</b>, rồi quét mã bằng máy ảnh của điện thoại.</li></ol>
         <p class="hint">Tailscale là một mạng riêng đã mã hóa, nối các máy của bạn với nhau dù ở nhà hay ở ngoài. ${link.https ? 'DeskPocket mở cửa trong mạng đó và ở địa chỉ HTTPS bạn đã khai.' : 'DeskPocket chỉ mở cửa trong mạng đó.'}</p></details>
-      <div class="set"><div><label for="s-link" id="s-link-n">Cho thiết bị khác vào bàn này</label><p class="hint" id="s-link-d">Khi bật, việc đang làm chạy tiếp cả khi không còn trang nào mở, tới lúc xong hoặc cần bạn.</p></div>
+      <div class="set"><div><label for="s-link" id="s-link-n">Cho thiết bị khác vào bàn này</label><p class="hint" id="s-link-d">Mở bàn này từ điện thoại hay máy khác của bạn, xem và trả lời Claude ở đó.</p></div>
         <input type="checkbox" role="switch" class="switch" id="s-link" aria-labelledby="s-link-n" aria-describedby="s-link-d" .checked=${link.on} ?disabled=${!link.on && (busy || !nets)}
           @change=${async e => { const s = e.target; await apply({ on: s.checked }); s.checked = link.on; }}></div>
       ${status()}
