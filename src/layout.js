@@ -10,7 +10,7 @@ export function shift(c,dy){c.y+=dy;place(c);kids(c).forEach(k=>shift(k,dy))}
 export const GAP=76; // vertical space between sibling cards: leaves room for the character sitting on the lower card
 // Push cards (with their subtrees) down so nothing overlaps. Only cards that stand in the same column push each other, and a card you
 // dragged (c.moved) stays where you put it: you tidy the desk once, and work going on does not undo it.
-const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
+export const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
 export function settle(){
  const tops=[...cards.values()].filter(c=>c.type==='work'&&!c.parent).sort((a,b)=>a.y-b.y); // first cards too, when they share a column: a chat grows where it stands
  tops.forEach((b,i)=>tops.slice(0,i).forEach(a=>{
@@ -59,10 +59,10 @@ export function tidy(blocks,gap,by){
 // back from "Đã đóng" keeps its number. An id that is not a card's: Infinity
 export const madeOf=id=>{const m=/(?:^|-)[a-z](\d+)$/.exec(id??'');return m?+m[1]:Infinity};
 
-// settle cards, redraw frames and edges once per frame, however many cards rendered (R9). A phone moves no card: the desk is not on its screen
+// settle cards, redraw frames and edges once per frame, however many cards rendered (R9). One that waits is never put off: with a call in every frame it would never run. A phone moves no card: the desk is not on its screen
 let layQ=0,frames=()=>{};
 export const onRelayout=f=>{frames=f}; // who draws the frames (src/app.js)
-export const relayout=()=>{cancelAnimationFrame(layQ);layQ=requestAnimationFrame(()=>{if(!phone.on)settle();frames();if(!phone.on)drawEdges()})};
+export const relayout=()=>{layQ||=requestAnimationFrame(()=>{layQ=0;if(!phone.on)settle();frames();if(!phone.on)drawEdges()})};
 
 /* ===== edges ===== */
 export const edgeEls=new Map();
