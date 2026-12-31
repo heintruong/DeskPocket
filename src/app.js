@@ -895,7 +895,7 @@ function drawNotice(){
 const tellAuto=()=>backend.setAuto?.(settings.auto)?.catch(e=>toast(e.message)); // allowed without asking: the daemon only knows what this page tells it
 tellAuto();onChange((_,p)=>p?.auto&&tellAuto());
 onChange((_,p,remote)=>remote&&syncDesk()); // changed in another tab of this browser
-backend.onAuto?.(a=>{if(a.cmd!==settings.auto.cmd||a.mcp!==settings.auto.mcp)set({auto:a})}); // another page is open: its two switches are the ones that count
+backend.onAuto?.(a=>{if(a.cmd!==settings.auto.cmd||a.mcp!==settings.auto.mcp)set({auto:a})}); // what the daemon goes by, also since before this page came: those two switches are the ones that count
 backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
@@ -998,6 +998,10 @@ function drawAgenda(){drawTitle();cancelAnimationFrame(agQ);agQ=requestAnimation
 })}
 // at once, not with the next frame: a hidden tab draws no frames, and that is when the title matters
 function drawTitle(){let need=0,done=0;for(const c of cards.values()){if(pileOf(c)==='you')need++;else if(c.status==='done'&&c.fresh)done++}document.title=notify.tabTitle(TITLE,need,done)} // finished work counts, what you stopped does not
+// with no page open the daemon tells you, by the settings this page told it last. The browser may say yes later than the switch, so also when that changes, and on the way out for a browser that does not tell
+const tellNotify=()=>backend.setNotify?.(notify.wish(settings.notify));
+tellNotify();onChange((_,p)=>'notify' in p&&tellNotify());document.addEventListener('visibilitychange',tellNotify);
+globalThis.navigator?.permissions?.query({name:'notifications'}).then(s=>{s.onchange=tellNotify},()=>{});
 const notifyNow=()=>{const {on,...kinds}=settings.notify;return{away:notify.away(),on:on&&notify.permission()==='granted',kinds}};
 function tellAway(c,was){
  const k=notify.shouldNotify(was,c.status,notifyNow());

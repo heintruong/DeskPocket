@@ -158,6 +158,8 @@ test('không có trang nào đang nối thì không nhận tin; nối rồi thì
   for (const acct of ['lạ', 'main', '__proto__', 'constructor', ['claude'], null]) assert.match((await post({ ...m, acct })).text, /Tab này không còn/, String(acct));
   assert.deepEqual(JSON.parse((await post({ t: 'closed-texts', acct: 'claude', req: 2 })).text), { t: 'ok', req: 2, list: [] });
   assert.equal((await post({ t: 'closed-texts', req: 2 })).code, 400, 'thiếu acct'); assert.match((await post({ t: 'closed-texts', acct: 'lạ', req: 2 })).text, /Tab này không còn/);
+  const news = { t: 'notify', on: false, kinds: { need: true, error: true, done: false }, say: { need: 'a', error: 'b', done: 'c' }, req: 2 }; // thông báo khi vắng trang: không cần `acct`
+  assert.deepEqual(JSON.parse((await post(news)).text), { t: 'ok', req: 2 }); assert.equal((await post({ ...news, say: { need: 'a' } })).code, 400);
   assert.match((await post({ t: 'acct-login', acct: 'claude', kind: 'x', req: 2 })).text, /không hợp lệ/);
   assert.match((await post({ t: 'acct-remove', acct: 'claude', req: 3 })).text, /tab cuối cùng/);
   assert.equal((await post({ t: 'acct-logout', acct: 'claude', req: 4 })).code, 400, 'không còn tin đăng xuất');

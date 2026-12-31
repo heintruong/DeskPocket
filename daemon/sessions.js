@@ -566,7 +566,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   /** @type {Set<Promise<void>>} */ const overs = new Set(); // lượt chưa thoát hẳn, kể cả của card đã đóng
   /** @type {Map<string, Promise<any>>} */ const going = new Map(); // card đã đóng mà tiến trình chưa thoát: mở lại thì chờ
   let n = 0;
-  let gen = 0; // tăng mỗi lần mọi việc bị dừng (`disconnectAll`): việc còn đang `await` từ trước đó thì bỏ, không chạy khi không ai xem
+  let gen = 0; // tăng mỗi lần mọi việc bị dừng (`disconnectAll`): việc còn đang `await` từ trước đó thì bỏ, không chạy khi daemon đang tắt hay tab đã đóng
   const OK = /** @type {const} */ ({ ok: true });
   const names = (/** @type {{name: string, kind: string}[]} */ atts) => atts.map(({ name, kind }) => ({ name, kind }));
   const pick = (/** @type {any} */ { model, effort, mode }) => ({ model, effort, mode });
@@ -1220,7 +1220,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
   }
 
   /**
-   * Bản riêng cho một việc mới. Trang đi mất trong lúc tạo thì gỡ ngay: không card nào biết tới nó. Tắt daemon thì lệnh git bị dừng (`stop` của daemon/apart.js) rồi `idle` chờ gỡ xong.
+   * Bản riêng cho một việc mới. Tab bị đóng trong lúc tạo thì gỡ ngay: không card nào biết tới nó. Tắt daemon thì lệnh git bị dừng (`stop` của daemon/apart.js) rồi `idle` chờ gỡ xong.
    * @param {string} from @param {string} title @param {number} g `gen` lúc nhận câu
    */
   function copyOf(from, title, g) {
@@ -1598,7 +1598,7 @@ export function createSessions({ query, emit: tell, spawn = () => { throw new Er
     /** Điều đang diễn ra mà bản lưu không giữ, cho trang vừa vào: các quyết định đang mở. `again`: đã hỏi rồi, nên không vào lịch sử hay kêu chuông lần nữa. */
     now: () => [...[...decisions.cards.values()].flatMap((c) => c.open ? [{ t: 'ask', ...c.open, again: true }] : [])],
 
-    /** Không còn trang nào mà Kết nối đang tắt, hay daemon sắp tắt: không ai xem thì không gì chạy. Dừng mọi lượt như nút Dừng, mọi quyết định trả deny; card ở lại để hỏi tiếp. */
+    /** Daemon sắp tắt, hay tab đang đóng. Dừng mọi lượt như nút Dừng, mọi quyết định trả deny; card ở lại để hỏi tiếp. */
     disconnectAll() {
       gen++;
       for (const e of cards.values()) {
