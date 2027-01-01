@@ -36,6 +36,7 @@ node scripts/perf-check.mjs   # tùy chọn: đo độ mượt của bàn 50, 10
   3. thay đổi đụng daemon, đường dẫn, file hay tiến trình con: phải qua test trên cả Windows và macOS **trước khi gộp** (chốt 31/12, vì cả bộ trên máy Windows thử mất hơn mười phút và mỗi lúc chỉ một phiên dùng được máy đó):
      - lúc sửa và trong các lượt review: chỉ cần cả bộ trên macOS. Thay đổi đụng thứ khác nhau giữa hai hệ điều hành (đường dẫn, tiến trình con, symlink, quyền file) thì chạy thêm **riêng bài test liên quan** trên Windows, không chạy cả bộ;
      - cả bộ trên Windows: **một lần cho mỗi nhánh**, sau khi review xong và nhánh đã gộp `main` mới nhất vào, ngay trước khi gộp. Không chạy lại sau từng lượt sửa;
+     - làm việc trên máy không phải Mac (ví dụ Linux qua ssh): nhánh đụng `daemon/` phải chạy cả bộ **trên Mac** một lần, ngay trước khi gộp (chốt 1/1/2027). Lớp sandbox của "bản riêng" (`sandbox-exec`) và vài ca test chỉ chạy trên macOS, máy khác bỏ qua chúng;
      - trước mỗi bản phát hành: cả bộ và `node scripts/ui-check.mjs` trên Windows, ở `main`;
   4. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
 - Khi báo kết quả, nói rõ đã kiểm tra những gì và **chưa** kiểm tra được những gì (âm thanh, thiết bị khác…).
