@@ -85,7 +85,7 @@ Ba thứ không đụng giao diện và chưa đổi tin nào giữa daemon và 
   - **Trần của bài test bị nới:** `GUIDE` từ 1.174 lên 1.436 ký tự, nên bài "bộ hướng dẫn" nâng từ 400 lên 500 token (ước lượng dư). Mỗi lượt tốn thêm khoảng 65 token.
   - Chưa đo lại các câu của `list` và `document` ([plan](2026-12-23-tien-do.md)); hai câu mới chỉ nói về lệnh và file.
 
-**Cần quyết trước khi làm phần B:** ai giải nén hay clone app ngay ở thư mục nhà thì `~/DeskPocket` chính là thư mục của app, và Claude sẽ làm việc giữa mã của app. Từ giai đoạn 2 của [plan zip và PWA](2027-01-01-zip-kem-node-pwa.md) app tự cài vào chỗ riêng nên chỉ còn người dùng bản zip cũ hoặc clone gặp. Đề xuất: coi như không có thư mục mặc định (`home-fail`), mở menu cho họ chọn.
+**Cần quyết trước khi làm phần B:** ai giải nén hay clone app ngay ở thư mục nhà thì `~/DeskPocket` chính là thư mục của app, và Claude sẽ làm việc giữa mã của app. Từ giai đoạn 2 của plan zip và PWA (`docs/plans/2027-01-01-zip-kem-node-pwa.md`, PR 12) app tự cài vào chỗ riêng nên chỉ còn người dùng bản zip cũ hoặc clone gặp. Đề xuất: coi như không có thư mục mặc định (`home-fail`), mở menu cho họ chọn.
 
 ## Phần A. Thẻ xin quyền nói bằng tiếng người
 
