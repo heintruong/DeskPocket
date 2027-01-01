@@ -8,6 +8,10 @@ export function place(c){c.el.style.left=c.x+'px';c.el.style.top=c.y+'px'}
 export function subBottom(c){return Math.max(c.y+c.el.offsetHeight,...kids(c).map(subBottom))}
 export function shift(c,dy){c.y+=dy;place(c);kids(c).forEach(k=>shift(k,dy))}
 export const GAP=76; // vertical space between sibling cards: leaves room for the character sitting on the lower card
+// where a card made from `p` stands, until somebody drags it: next to its parent, under the children before it
+export const nextTo=(p,ks=kids(p))=>({x:p.x+p.el.offsetWidth+110,y:ks.length?Math.max(...ks.map(subBottom))+GAP:p.y});
+// every card under `p` goes back to that place, dragged or not, in the order they came
+export function fan(p){kids(p).forEach((k,i,ks)=>{Object.assign(k,nextTo(p,ks.slice(0,i)),{moved:false});place(k);fan(k)})}
 // Push cards (with their subtrees) down so nothing overlaps. Only cards that stand in the same column push each other, and a card you
 // dragged (c.moved) stays where you put it: you tidy the desk once, and work going on does not undo it.
 export const apart=(a,b)=>a.x>=b.x+b.el.offsetWidth||b.x>=a.x+a.el.offsetWidth;
