@@ -269,7 +269,7 @@ test('daemon thật: cửa nào chỉ nhận Host và Origin của cửa đó', 
     assert.equal(await d.code('main', '/msg', { method: 'POST', headers: { cookie: far.cookie, origin: d.origin('main'), 'dp-page': far.page } }), 401);
     assert.equal(await d.code(at, '/events', { headers: { cookie: `${dpd}; ${pc.cookie}` } }), 401);
     // cầm được thiết bị cũng không mở thêm cửa, không ghép thêm được thiết bị, không tắt được thông báo của máy chính
-    for (const m of [{ t: 'quit' }, { t: 'remote-nets' }, { t: 'remote-set', on: false }, { t: 'remote-pair' }, { t: 'remote-drop', device: far.last().devices[0].id }, { t: 'notify', on: false, kinds: { need: true, error: true, done: true }, say: { need: 'a', error: 'b', done: 'c' } }]) assert.deepEqual(await far.say(m), { t: 'err', req: 1, message: 'remote-local', code: 'remote-local' }, m.t);
+    for (const m of [{ t: 'quit' }, { t: 'agent-get' }, { t: 'update-get' }, { t: 'update-later' }, { t: 'update-go', now: true }, { t: 'autostart', on: true }, { t: 'remote-nets' }, { t: 'remote-set', on: false }, { t: 'remote-pair' }, { t: 'remote-drop', device: far.last().devices[0].id }, { t: 'notify', on: false, kinds: { need: true, error: true, done: true }, say: { need: 'a', error: 'b', done: 'c' } }]) assert.deepEqual(await far.say(m), { t: 'err', req: 1, message: 'remote-local', code: 'remote-local' }, m.t);
     far.res.destroy();
   }
   assert.equal(pc.last().on, true); assert.equal((await pc.say({ t: 'remote-set' })).t, 'err', 'thiếu `on`');

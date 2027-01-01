@@ -187,7 +187,7 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
 
   /** Chạy `claude auth …` của tài khoản `a`. Không đọc, không ghi log thứ nó in ra: trong đó có địa chỉ đăng nhập. @param {Acct} a @param {string[]} args */
   function claudeAuth(a, args) {
-    const child = spawn(claude, ['auth', ...args], { env: envFor(a.id, home, cleanEnv(process.env)), stdio: ['pipe', 'pipe', 'pipe'] }); // stdin để mở: đóng thì nó thoát
+    const child = spawn(claude, ['auth', ...args], { env: envFor(a.id, home, cleanEnv(process.env)), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }); // stdin để mở: đóng thì nó thoát
     child.stdout?.resume();
     child.stderr?.resume();
     /** @type {Promise<number|null>} */
@@ -376,6 +376,8 @@ export function createAccounts({ home = os.homedir(), dir = path.join(home, '.de
     keep: () => Promise.all([...accts.values()].map(keep)),
     /** Công tắc tự cho phép, null khi chưa trang nào nói. */
     auto: () => auto,
+    /** Có tab nào đang có việc chạy dở không. */
+    busy: () => [...accts.values()].some((a) => a.sessions.busy()),
     /** Dừng và giữ mọi thứ: daemon sắp tắt. Trang cuối cùng rời thì không gì dừng (docs/ARCHITECTURE.md mục 6). */
     disconnectAll() { auto = null; for (const a of accts.values()) a.sessions.disconnectAll(); },
     /** Xong khi mọi lượt đã thoát hẳn và mọi bàn đã nằm trên đĩa. */

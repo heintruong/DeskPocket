@@ -1,0 +1,101 @@
+// Cài từ gói (scripts/launch.mjs), đọc zip (daemon/unzip.js) và các file của gói (scripts/pack.mjs): node scripts/install-test.mjs. Gói giả, thư mục tạm, không mạng.
+// Bảng ca: docs/plans/2027-01-01-zip-kem-node-pwa.md phần B, F.
+import { WIN } from './fake-home.mjs';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { APP, CMD, NODE, back, baseDir, baseOf, currentOf, previousOf, prune, settle, unpack, use, versions } from './launch.mjs';
+import { unzip } from '../daemon/unzip.js';
+
+const root = fileURLToPath(new URL('..', import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-cài (1) & 100% ')), git = (args, o) => { const r = spawnSync('git', args, { maxBuffer: 1 << 28, ...o }); assert.equal(r.status, 0, String(r.stderr)); return r.stdout; };
+const write = (dir, files) => { for (const [f, s] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); } };
+const read = (...f) => fs.readFileSync(path.join(...f), 'utf8');
+/** Gói giả của bản `v`: start.mjs in ra bản, tham số và Node đang chạy nó. Node là bản thật của máy này. */
+let n = 0;
+function pack(v, { inside = v, app } = {}) {
+  const src = path.join(tmp, `ma-${++n}`), dir = path.join(tmp, `goi-${n}`, 'DeskPocket'); fs.mkdirSync(dir, { recursive: true });
+  write(src, { 'daemon/package.json': JSON.stringify({ version: inside }), 'scripts/start.mjs': `console.log(JSON.stringify([${JSON.stringify(v)}, process.argv.slice(2), process.execPath])); process.exitCode = process.argv[2] === 'hỏng' ? 7 : 0;`,
+    'scripts/launch.mjs': read(root, 'scripts/launch.mjs') + `\n// ${v}`, [`scripts/${CMD}`]: read(root, 'scripts', CMD), 'extension/manifest.json': v, 'src/a b.js': v, 'scripts/keeper.mjs': '//', 'daemon/server.js': '//' });
+  assert.equal(spawnSync('tar', ['-czf', path.join('..', path.basename(path.dirname(dir)), 'DeskPocket', APP), ...fs.readdirSync(src)], { cwd: src }).status, 0);
+  if (app) fs.writeFileSync(path.join(dir, APP), app);
+  write(dir, { version: v }); fs.copyFileSync(path.join(root, 'scripts/launch.mjs'), path.join(dir, 'launch.mjs')); fs.copyFileSync(path.join(root, 'scripts', CMD), path.join(dir, CMD)); const node = path.join(tmp, NODE); if (!fs.existsSync(node)) fs.copyFileSync(process.execPath, node); fs.linkSync(node, path.join(dir, NODE)); // chép một lần: mỗi gói một bản thì hết chỗ ở /tmp
+  return dir;
+}
+
+try {
+  { // chỗ cài
+    assert.equal(baseDir({ LOCALAPPDATA: 'C:\\Users\\Hà\\AppData\\Local' }, 'C:\\Users\\Hà', 'win32'), 'C:\\Users\\Hà\\AppData\\Local\\DeskPocket');
+    assert.equal(baseDir({}, 'C:\\Users\\Hà', 'win32'), 'C:\\Users\\Hà\\AppData\\Local\\DeskPocket'); }
+
+  const base = path.join(tmp, 'chỗ cài'), a = pack('0.5.0'), b = pack('0.10.0');
+  assert.equal(currentOf(base), null); assert.deepEqual(versions(base), []);
+  assert.equal(await unpack(a, base), '0.5.0'); assert.equal(baseOf(path.join(base, 'versions', '0.5.0')), null, 'mới bung, chưa dùng');
+  await use(base, '0.5.0'); assert.equal(previousOf(base), null, 'lần cài đầu không có gì để quay về'); assert.equal(read(base, 'current'), '0.5.0'); assert.equal(read(base, 'versions/0.5.0/src/a b.js'), '0.5.0');
+  assert.equal(baseOf(path.join(base, 'versions', '0.5.0')), base); assert.equal(baseOf(root), null, 'bản clone không phải bản cài');
+  assert.match(read(base, 'launch.mjs'), /\/\/ 0\.5\.0$/); assert.equal(read(base, 'extension/manifest.json'), '0.5.0'); assert.ok(fs.existsSync(path.join(base, NODE)));
+
+  // cập nhật: bung cạnh bản đang dùng, bản đó không đổi cho tới `use`
+  fs.writeFileSync(path.join(base, 'versions/0.5.0/src/dau.js'), 'còn nguyên'); await unpack(b, base); assert.equal(currentOf(base), '0.5.0');
+  assert.equal(await unpack(a, base), '0.5.0', 'có sẵn thì thôi'); assert.equal(read(base, 'versions/0.5.0/src/dau.js'), 'còn nguyên');
+  await use(base, '0.10.0'); assert.equal(previousOf(base), '0.5.0', 'chưa chạy được lần nào thì còn nhớ bản trước'); assert.equal(currentOf(base), '0.10.0'); assert.equal(read(base, 'extension/manifest.json'), '0.10.0'); assert.deepEqual(versions(base), ['0.10.0', '0.5.0'], '0.10 mới hơn 0.5');
+
+  // bản mới không chạy được: về bản trước, và lần sau bung lại từ gói. Chạy được rồi thì thôi nhớ
+  await back(base, '0.5.0', '0.10.0'); assert.equal(currentOf(base), '0.5.0'); assert.equal(previousOf(base), null); assert.deepEqual(versions(base), ['0.5.0']);
+  { const c = pack('0.11.0'), at = path.join(tmp, 'nâng hai lần'); for (const d of [a, b, c]) await unpack(d, at); await use(at, '0.5.0'); settle(at); await use(at, '0.10.0'); await use(at, '0.11.0'); assert.equal(previousOf(at), '0.5.0', 'nâng hai lần liền: quay về bản đã chạy được, không phải bản chưa ai mở');
+    fs.rmSync(path.join(at, 'versions/0.5.0/extension'), { recursive: true }); await assert.rejects(back(at, '0.5.0', '0.11.0')); assert.equal(previousOf(at), '0.5.0', 'quay về đứt giữa chừng: lần sau còn quay về được'); }
+  await unpack(b, base); await use(base, '0.10.0'); settle(base); assert.equal(previousOf(base), null); assert.deepEqual(versions(base), ['0.10.0', '0.5.0']);
+  // file của một bản mất, hay rỗng vì mất điện lúc ghi: mở lại gói là lành
+  for (const hurt of [f => fs.rmSync(f), f => fs.writeFileSync(f, '')]) { hurt(path.join(base, 'versions/0.10.0/daemon/server.js')); assert.equal(currentOf(base), '0.5.0'); await unpack(b, base); assert.equal(currentOf(base), '0.10.0'); }
+  { // lần cài đầu đứt sau khi bung, trước khi ghi `current`: bấm lại là xong, không kẹt mãi
+    const half = path.join(tmp, 'cài dở'); await unpack(a, half); fs.copyFileSync(path.join(a, 'launch.mjs'), path.join(half, 'launch.mjs')); const r = spawnSync(process.execPath, [path.join(half, 'launch.mjs')], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr); assert.equal(read(half, 'current'), '0.5.0'); assert.equal(baseOf(path.join(half, 'versions', '0.5.0')), half); }
+
+  // `current` hỏng, hay trỏ vào bản không còn: dùng bản mới nhất đang có
+  for (const bad of ['', '..\\..\\x', '../../x', '9.9.9', '0.5']) { fs.writeFileSync(path.join(base, 'current'), bad); assert.equal(currentOf(base), '0.10.0', JSON.stringify(bad)); }
+  fs.rmSync(path.join(base, 'current')); assert.equal(currentOf(base), '0.10.0');
+
+  // gói hỏng: không để lại gì, bản đang có còn nguyên
+  const before = fs.readdirSync(path.join(base, 'versions'));
+  for (const [dir, why] of [[pack('0.11.0', { app: Buffer.from('không phải gói') }), /không bung được/], [pack('0.11.0', { inside: '0.9.0' }), /bên trong là 0\.9\.0/], [pack('../x'), /không đúng dạng/]]) await assert.rejects(unpack(dir, base), why);
+  { const cut = pack('0.11.0'), f = path.join(cut, APP); fs.truncateSync(f, Math.floor(fs.statSync(f).size / 2)); await assert.rejects(unpack(cut, base), /không bung được/, 'tải dở'); }
+  assert.deepEqual(fs.readdirSync(path.join(base, 'versions')), before);
+  await Promise.all([unpack(pack('0.12.0'), base), unpack(pack('0.12.0'), base)]); assert.ok(versions(base).includes('0.12.0'), 'hai lần cùng lúc');
+
+  fs.mkdirSync(path.join(base, 'versions/.new-1/x'), { recursive: true }); fs.mkdirSync(path.join(base, 'versions/cua-toi'));
+  prune(base, ['0.12.0', '0.10.0']); assert.deepEqual(fs.readdirSync(path.join(base, 'versions')).sort(), ['0.10.0', '0.12.0', 'cua-toi'], 'giữ hai bản, không đụng thứ lạ');
+
+  if (baseDir()) { // bấm file trong thư mục vừa giải nén, chỗ cài nằm trong nhà giả
+    const env = { ...process.env, LOCALAPPDATA: path.join(os.homedir(), 'AppData', 'Local') }, at = baseDir(env);
+    const go = (dir, args = []) => { const r = spawnSync(path.join(dir, NODE), [path.join(dir, 'launch.mjs'), ...args], { encoding: 'utf8', env }); return [r.status, `${r.stdout}${r.stderr}`]; };
+    const said = ([code, out], want = 0) => { assert.equal(code, want, out); return JSON.parse(out.trim().split('\n').at(-1)); };
+    assert.deepEqual(said(go(a, ['--no-open', 'có dấu & cách'])), ['0.5.0', ['--no-open', 'có dấu & cách'], path.join(at, 'versions', '0.5.0', NODE)], 'chạy bằng Node đi kèm, từ chỗ cài');
+    fs.rmSync(path.dirname(a), { recursive: true, force: true }); assert.equal(said(go(at))[0], '0.5.0', 'xóa thư mục giải nén rồi vẫn mở được');
+    assert.equal(said(go(b))[0], '0.10.0', 'zip mới hơn: cài'); fs.rmSync(path.join(at, 'current')); assert.equal(said(go(b))[0], '0.10.0'); assert.equal(read(at, 'current'), '0.10.0', 'lần cài trước đứt: mở lại zip là lành'); assert.equal(said(go(pack('0.6.0')))[0], '0.10.0', 'zip cũ hơn: không hạ bản'); assert.deepEqual(versions(at), ['0.10.0', '0.5.0']);
+    await back(at, '0.5.0', '0.10.0'); { const r = go(b); assert.equal(said(r)[0], '0.5.0', 'zip của bản đã hỏng: không thử lại mỗi lần mở'); assert.match(r[1], /0\.10\.0 đã không chạy được/); } assert.equal(said(go(pack('0.11.0')))[0], '0.11.0', 'bản mới hơn nữa thì cài'); assert.ok(!fs.existsSync(path.join(at, 'bad')));
+    assert.equal(said(go(at, ['hỏng']), 7)[0], '0.11.0', 'mã thoát đi ra ngoài');
+    fs.rmSync(path.join(at, 'versions'), { recursive: true }); const [code, out] = go(at); assert.equal(code, 1); assert.match(out, /không thấy bản nào/);
+    if (WIN) {
+      const cmd = (dir, args) => { const r = spawnSync(process.env.ComSpec, ['/d', '/c', `.\\${CMD}`, ...args], { cwd: dir, encoding: 'utf8', env, input: '' }); return [r.status, `${r.stdout}${r.stderr}`]; };
+      assert.deepEqual(said(cmd(b, ['a', 'b']))[1], ['a', 'b']); fs.rmSync(path.join(b, 'launch.mjs')); const [c, t] = cmd(b, []); assert.equal(c, 1); assert.match(t, /Chưa giải nén/); }
+  }
+
+  { // đọc zip: của git (như khi phát hành), nén và không nén
+    const dir = path.join(tmp, 'zip'), names = ['DeskPocket/a.txt', 'DeskPocket/b.bin']; write(dir, { 'a.txt': 'chữ '.repeat(5000), 'b.bin': Buffer.from([0, 1, 2, 255]), 'thừa.txt': 'x' }); git(['init', '-q'], { cwd: dir }); // kho riêng: bài này cũng chạy ở bản chép không có .git
+    const zip = (...more) => git(['archive', '--format=zip', ...more, '--prefix=DeskPocket/', ...['a.txt', 'b.bin', 'thừa.txt'].map(f => `--add-file=${path.join(dir, f)}`), '4b825dc642cb6eb9a060e54bf8d69288fbee4904'], { cwd: dir });
+    for (const z of [zip(), zip('-0')]) { const m = unzip(z, names); assert.deepEqual([...m.keys()].sort(), names); assert.equal(m.get(names[0]).toString(), 'chữ '.repeat(5000)); assert.deepEqual([...m.get(names[1])], [0, 1, 2, 255]); }
+    const z = zip('-0'), bad = Buffer.from(z); bad[z.indexOf('chữ chữ') + 1] ^= 1; assert.throws(() => unzip(bad, names), /hỏng/, 'sai một bit');
+    for (const [what, buf] of [['trống', Buffer.alloc(0)], ['không phải zip', Buffer.alloc(5000, 65)], ['cụt đầu', z.subarray(200)], ['cụt đuôi', z.subarray(0, -30)]]) assert.throws(() => unzip(buf, names), /hỏng/, what);
+    assert.throws(() => unzip(z, ['DeskPocket/c']), /thiếu/); assert.throws(() => unzip(z, names, 1000), /hỏng/, 'quá lớn');
+    const bomb = Buffer.from(zip()), at = bomb.lastIndexOf('DeskPocket/a.txt') - 46; bomb.writeUInt32LE(10, at + 24); assert.throws(() => unzip(bomb, names), { code: 'get-unpack' }, 'bung ra nhiều hơn mục lục khai'); }
+
+  if (fs.existsSync(path.join(root, '.git'))) { // gói phát hành phải có đủ những file mà app nạp, và zip nhẹ không được có node_modules: bản 0.3.0 không cập nhật được lên zip như vậy
+    const { INSIDE } = await import('./pack.mjs'), inside = git(['ls-files', '-z', ...INSIDE], { cwd: root }).toString().split('\0').filter(Boolean), all = git(['ls-files', '-z'], { cwd: root }).toString();
+    assert.ok(!/(^|[\0/])node_modules\//.test(all)); assert.ok(!inside.some(f => f.startsWith('daemon/test/')));
+    for (const f of inside.filter(f => /^(daemon|scripts)\/.*\.m?js$/.test(f))) for (const [, to] of read(root, f).matchAll(/^\s*(?:import|export)\b[^'"\n]*?from '(\.[^']+)'|^import '(\.[^']+)'/gm)) if (to) assert.ok(inside.includes(path.posix.join(path.posix.dirname(f), to)), `${f} nạp ${to} mà gói không có`);
+    for (const f of inside.filter(f => f.startsWith('daemon/'))) assert.ok(!/scripts\/(update|start|setup)\.mjs'/.test(read(root, f).replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')), `${f}: bản zip nhẹ vừa cập nhật còn giữ module cũ của file đó`);
+    assert.ok(!/[^\r]\n/.test(read(root, 'scripts', CMD)), `scripts/${CMD} phải là CRLF`); }
+} finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
+console.log('✓ install');

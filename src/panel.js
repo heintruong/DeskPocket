@@ -9,6 +9,7 @@ import { permission, askPermission } from './notify.js';
 import { createRemotePage } from './remote.js';
 import { createOwnsPage } from './owns.js';
 import { install, onWay, way } from './install.js';
+import { offer } from './release.js';
 import { phone } from './state.js';
 import { copy } from './ui.js';
 
@@ -37,7 +38,7 @@ let sure = 0, calm = 0; // the button that turns DeskPocket off waits for its se
 
 const SWITCH = { // the switches, by data-sw
   pin: on => set({ autoPin: on }), chars: on => set({ showChars: on }), notify: setNotify,
-  live: on => set({ live: on }),
+  live: on => set({ live: on }), boot: setBoot,
   cmd: on => set({ auto: { ...settings.auto, cmd: on } }), mcp: on => set({ auto: { ...settings.auto, mcp: on } }),
 };
 
@@ -66,6 +67,7 @@ export function initPanel(h) {
     else if ('import' in d) importChar();
     else if ('install' in d) install().catch(e => hooks.toast(e.message));
     else if ('quit' in d) quit(b);
+    else if (d.act) hooks.answer(d.act);
   });
   el.addEventListener('input', e => {
     const t = e.target;
@@ -106,6 +108,8 @@ function drawNav() { if (!pane) return; for (const b of el.querySelectorAll('[da
 export const syncPanel = () => { if (!pane) return; drawNav(); rest = null; render(); };
 /** The accounts or the desk on show changed (src/app.js): the account page follows. */
 export const drawAccount = () => { if (tab === 'acct') render(); };
+/** What there is to say about a new version changed (src/app.js). */
+export const drawApp = () => { if (tab === 'app') render(); };
 
 // Name and color go together (desks.set takes both). The name is the one in the field: a color picked right after typing
 // must not send the old name. Refused (an empty name…): say why, and the field goes back.
@@ -121,7 +125,7 @@ const lock = () => el.querySelectorAll('[data-do]').forEach(b => b.disabled = bu
 function act(name, b) {
   if (name === 'ask' || name === 'keep') { asking = name === 'ask'; render(); focusOn('do', asking ? 'keep' : 'ask'); pane.scrollTop = pane.scrollHeight; return; } // the question is at the bottom
   busy = true; lock();
-  hooks.desks[name](shown, b.dataset.kind).catch(e => hooks.toast(e.message)).finally(() => {
+  (name === 'fetch' ? hooks.app.agent() : hooks.desks[name](shown, b.dataset.kind)).catch(e => hooks.toast(e.message)).finally(() => {
     busy = false; if (name === 'remove') asking = false; lock(); render();
     if (open() && document.activeElement === document.body) focusOn('do', name); // a locked button loses the focus
   });
@@ -137,7 +141,7 @@ function renderAcct() {
     shown = a.id; rest = inp = null; pane.innerHTML = '';
   }
   const t = document.createElement('template');
-  t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode], login: link.side() !== 'remote', tabs: !phone.on });
+  t.innerHTML = settingsHtml(a, list, settings.claude, CFG, { asking, risk: RISK[settings.claude.mode], login: link.side() !== 'remote', tabs: !phone.on, getting: hooks.getting() });
   const first = t.content.firstElementChild; // the row of the name
   if (!inp) pane.append(first); else { first.remove(); if (inp !== document.activeElement) inp.value = a.name; }
   if (t.innerHTML !== rest) { rest = t.innerHTML; while (pane.children.length > 1) pane.lastChild.remove(); pane.append(t.content); usage = null; }
@@ -163,6 +167,17 @@ function quit(b) {
   if (n && now - sure < AGAIN) return;
   clearTimeout(calm); sure = 0; b.disabled = true;
   hooks.quit().then(() => togglePanel(false), e => { hooks.toast(e.message); render(); }); // the notice on the desk says that it is off
+}
+// Starts with the machine? Only the machine knows: you may have switched it off in its own settings. null while it is being asked, or when it did not say
+let boot = null;
+const canBoot = () => link.side() === 'local' && hooks.app?.info()?.kind === 'installed';
+const askBoot = () => { boot = null; if (canBoot()) setBoot(null); };
+function setBoot(on) { return hooks.app.autostart(on).then(v => { boot = v; }, e => { hooks.toast(e.message); }).finally(() => { if (tab === 'app') render(); }); }
+// The version that runs, and what can be done about a newer one: the same answers as the pill on the desk
+function version() {
+  const i = hooks.app?.info(), o = offer(hooks.release()); if (!i) return '';
+  const notes = `<a href="https://github.com/heintruong/DeskPocket/releases" target="_blank" rel="noopener">Có gì mới</a>`;
+  return row('version', `DeskPocket ${esc(i.version)}`, o ? `${esc(o.text)} ${notes}` : notes, at => `<div class="btns wrap" ${at} role="group">${o ? [o.no, o.yes].filter(Boolean).map(a => `<button class="btn${a === o.yes ? ' pri' : ''}" data-act="${a[0]}">${a[1]}</button>`).join('') : ''}</div>`);
 }
 function askLive() {
   liveIs = null; render();
@@ -204,6 +219,7 @@ function show(t) {
   tab = t; pane.setAttribute('aria-label', PAGES[t]);
   for (const b of el.querySelectorAll('[data-tab]')) b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   if (t === 'browser') askLive(); else render();
+  if (t === 'app') askBoot();
   if (t === 'link') link.enter(); else if (t === 'own') owns.enter();
   pane.scrollTop = 0; el.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -253,9 +269,12 @@ const PAGE = {
   },
   app: () => {
     const w = way(), n = hooks.running();
-    return row('install', 'Cài thành ứng dụng', w.text, at => w.way === 'ask' ? `<button class="btn pri" ${at} data-install>Cài</button>` : '')
+    return (link.side() === 'remote' ? '' : version())
+      + row('install', 'Cài thành ứng dụng', w.text, at => w.way === 'ask' ? `<button class="btn pri" ${at} data-install>Cài</button>` : '')
+      + (canBoot() && boot !== null ? toggle('boot', 'Tự chạy khi đăng nhập máy', 'DeskPocket chạy nền, không mở cửa sổ nào. Mở bàn bằng biểu tượng ứng dụng hoặc trang đã lưu.', boot) : '')
       + (link.side() === 'remote' ? '' : row('quit', 'Tắt DeskPocket', sure && n ? `${n} việc đang chạy sẽ dừng, mở lại thì cho chạy tiếp được. Bấm lần nữa để tắt.` : 'Bàn được lưu lại. Đóng trang này thì DeskPocket vẫn chạy; nút này mới tắt hẳn.',
-        at => `<button class="btn${sure && n ? ' sure' : ''}" ${at} data-quit>${sure && n ? 'Bấm lần nữa' : 'Tắt'}</button>`));
+        at => `<button class="btn${sure && n ? ' sure' : ''}" ${at} data-quit>${sure && n ? 'Bấm lần nữa' : 'Tắt'}</button>`))
+      + (canBoot() ? '<p class="hint foot">DeskPocket gặp lỗi thì xem <code>~/.deskpocket/daemon.log</code>.</p>' : '');
   },
   chars: () => {
     const P = pack(), r = roster(), c = r[sel] || r[0];

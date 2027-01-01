@@ -18,6 +18,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 node scripts/setup.mjs        # một lần, và khi daemon/package.json đổi: kiểm Node, cài thư viện
 node scripts/start.mjs        # cài nếu cần, chạy, mở trình duyệt; bấm đúp DeskPocket.cmd (Windows) hay DeskPocket.command (macOS; Linux: ./DeskPocket.command) là chạy nó
 node daemon/server.js         # daemon + giao diện, http://localhost:5180 (tùy chọn --port N)
+node scripts/pack.mjs <ra>    # dựng các file phát hành: zip nhẹ và zip Windows kèm Node (docs/ARCHITECTURE.md mục 11). Lần đầu tải Node từ nodejs.org
 python3 scripts/serve.py      # chỉ giao diện với mock (?mock), http://localhost:5180, đã tắt cache
 node scripts/test.mjs         # mọi bài kiểm tra, không gọi Claude thật. Chạy riêng một bài: node scripts/<tên>-test.mjs, daemon: node --test "daemon/test/*.test.mjs"
 node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao diện qua các kịch bản chính trên bản mock (tìm card, khung, sắp xếp lại bàn, kho "Đã đóng", phiên Claude Code, bản riêng và "Đưa về", bấm nút lúc card đang nhận chữ), chụp ảnh sáng và tối. Dùng để xem giao diện trên Windows qua ssh; ảnh vẫn phải có người xem
@@ -105,7 +106,7 @@ Các câu hỏi sau thuộc PRD tương lai. Gặp phải thì **hỏi chủ d�
 - Card ↔ session Claude: **đã chốt nguyên tắc** mỗi card một session ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 2). Đóng card thì session được giữ để mở lại từ kho "Đã đóng" (chốt 24/12). Chi tiết từng loại card nằm trong plan tích hợp.
 - Devlog là gì: file trong repo, Jira, Linear hay GitHub Issues; card task tạo từ đâu.
 - Nhiều tài khoản: **đã chốt** mỗi tab một tài khoản, một bàn riêng; tab là một instance Claude Code ([docs/UI-SPEC.md](docs/UI-SPEC.md) mục 4). Còn mở: ô dán API key, cách đăng nhập khi phát hành cho người khác.
-- Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết. Bản cài desktop chưa làm: trước khi viết plan phải đọc [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 11 (cách cập nhật của bản zip, và những điểm phải cân nhắc khi thay nó).
+- Kiến trúc chạy: **đã chốt** local trước, daemon Node cộng Agent SDK ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)). Dịch vụ hosted chưa quyết. Bản zip kèm Node, chạy nền (Windows): **đã chốt** 1/1/2027 ([plan](docs/plans/2027-01-01-zip-kem-node-pwa.md)). Vỏ desktop (Electron, Tauri…) chưa làm: trước khi viết plan phải đọc [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) mục 11 (cách cập nhật đang dùng, và những điểm phải cân nhắc khi thay nó).
 - Lưu trữ: **đã chốt** bố cục bàn và lịch sử card lưu ở file của daemon ([plan](docs/plans/2026-12-24-lat-3-luu-tru.md)). Còn mở: nhiều dự án, lưu trên server.
 - Mức tương đương Claude Code ở bản đầu.
 - Các loại card còn thiếu: terminal, preview. (Trình duyệt của agent đã có: [plan](docs/plans/2026-12-27-card-trinh-duyet.md). Câu hỏi lựa chọn, plan, lỗi đã có, là vùng trên card.)

@@ -1,5 +1,7 @@
 // Tài khoản trên giao diện: mỗi tab là một instance Claude Code với một bàn riêng (docs/plans/2026-12-23-instance-claude.md).
 // Chỉ có hàm thuần trả về chuỗi hoặc dữ liệu, không đụng DOM: chạy được trong node (scripts/desks-test.mjs).
+import { missing } from './release.js';
+
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const COLORS = ['peri', 'mint', 'butter', 'peach', 'rose'];
@@ -54,15 +56,14 @@ const SAVED = { // vì sao bàn đã lưu không về được (SAVED_CODES, VIE
   'view-too-big': 'Ghi chú và chữ đang gõ trên bàn này quá dài nên chỗ sắp xếp mới chưa được lưu. Hãy bớt chữ.',
   'view-bad': 'Chỗ sắp xếp mới của bàn này chưa lưu được.',
 };
-/** Bản cài thiếu Claude Code đi kèm SDK (máy có cài CLI riêng cũng không thay được: DeskPocket chỉ chạy bản đi kèm). Daemon không gửi `agent` thì coi như có. */
+/** Máy chưa có Claude Code đi kèm SDK (bản cài còn đang tải: `missing` của src/release.js; máy có cài CLI riêng cũng không thay được: DeskPocket chỉ chạy bản đi kèm). Daemon không gửi `agent` thì coi như có. */
 const noAgent = a => a?.agent === false;
-const NO_AGENT = 'DeskPocket thiếu bản Claude Code đi kèm.', GET_AGENT = 'Tắt DeskPocket, xóa thư mục <code>daemon/node_modules</code>, chạy <code>node scripts/setup.mjs</code> rồi mở lại.';
 const SAMPLE = '<a class="btn" href="?mock" target="_blank" rel="noopener">Xem bản mẫu</a>'; // chạy được mà không cần agent
 /** Kết nối chung (backend.onStatus) gộp với tài khoản đang xem → chấm kết nối và viên thuốc báo. show: có hiện viên thuốc không. */
 export function notice(conn, acct, now = Date.now()) {
   if (conn.connected === false) return { color: 'rose', text: conn.note, show: true, action: null };
   if (conn.connected === null) return { color: 'butter', text: conn.note, show: false, action: null };
-  if (noAgent(acct)) return { color: 'rose', text: NO_AGENT, show: true, action: 'agent' };
+  if (noAgent(acct)) { const m = missing(conn.agent); return { color: m.loading ? 'butter' : 'rose', text: m.text, show: true, action: m.loading ? null : m.retry ? 'agent-get' : 'agent' }; }
   if (acct?.auth === false) return { color: 'rose', text: 'Tab này chưa đăng nhập Claude.', show: true, action: 'login' };
   const kept = [acct?.saved, acct?.savedClosed].filter(k => Object.hasOwn(SAVED, k ?? '')).map(k => SAVED[k]).join(' '); // của bàn và của Đã đóng: không che nhau
   if (kept) return { color: 'butter', text: kept, show: true, action: 'saved' };
@@ -71,8 +72,8 @@ export function notice(conn, acct, now = Date.now()) {
 }
 
 /** Menu của nút `+`. `agent` false: không có gì để chọn, nói vì sao và dẫn tới bản mẫu. Còn lại: các instance chưa mở (`list`: tên từ backend.desks.instances()), rồi ô gõ tạo instance mới. Tên là dữ liệu ngoài: escape. */
-export function addMenuHtml(list, agent = true) {
-  if (!agent) return `<div class="mh">Chưa có agent nào để chọn</div><div class="mnote">${NO_AGENT} ${GET_AGENT}</div>${SAMPLE}`;
+export function addMenuHtml(list, agent = true, getting) {
+  if (!agent) { const m = missing(getting); return `<div class="mh">Chưa có agent nào để chọn</div><div class="mnote">${m.text} ${m.tip}</div>${SAMPLE}`; }
   return (list.length ? '<div class="mh">Mở instance</div>' + list.map(id =>
     `<button class="mi" data-inst="${esc(id)}">${esc(id)}<small>${id === 'claude' ? 'Đăng nhập mặc định của Claude Code trên máy' : `~/.${esc(id)}`}</small></button>`).join('') : '')
     + '<div class="mh">Tạo instance mới</div><label class="mnew"><span>claude-</span><input maxlength="33" placeholder="tên" aria-label="Tên instance mới, sau claude-" autocomplete="off" autocapitalize="off" spellcheck="false"></label>'
@@ -109,13 +110,14 @@ export function usageHtml(a, now) {
 /** Trang "Tài khoản" của hộp Cài đặt, nói về tài khoản `a` của bàn đang xem. Dòng tên luôn là phần tử đầu (src/panel.js giữ nó lại khi đang gõ).
  *  list: mọi tài khoản · claude: mặc định cho card mới của bàn này · cfg: các lựa chọn {model, mode, effort} dạng [[id, nhãn]] (CFG của src/controls.js)
  *  login: đăng nhập được ở đây (không: trang ở thiết bị khác) · tabs: đóng được tab ở đây · asking: đang hỏi lại trước khi đóng tab · risk: lời cảnh báo của chế độ quyền đang chọn. Email, tên, gói, lỗi là dữ liệu ngoài: escape hết. */
-export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '', login = true, tabs = true } = {}) {
+export function settingsHtml(a, list, claude, cfg, { asking = false, risk = '', login = true, tabs = true, getting } = {}) {
+  const gone = missing(getting);
   // cùng email mà khác gói (Team và Max) thì mỗi gói một giới hạn: chỉ nói trùng, không nói chung giới hạn
   const twin = a.auth === true && a.email ? list.find(o => o.id !== a.id && o.auth === true && o.email === a.email) : null;
   // Trước khi phát hành cho người khác: phải bỏ cách đăng nhập gói Claude (data-kind="claude") hoặc được Anthropic duyệt
   // (docs/ARCHITECTURE.md mục 2, dòng "Đăng nhập").
   const [color, say, btns, tip = ''] = !login && !a.login && a.auth === false && !noAgent(a) ? ['rose', 'Chưa đăng nhập', btn('check', 'Kiểm tra lại'), 'Đăng nhập làm trên máy đang chạy DeskPocket.'] : a.login ? ['butter', login ? 'Trình duyệt đang mở trang đăng nhập. Xong ở đó thì quay lại đây.' : 'Đang đăng nhập trên máy đang chạy DeskPocket.', login ? btn('cancel', 'Hủy') : '']
-    : noAgent(a) ? ['rose', NO_AGENT, btn('check', 'Kiểm tra lại') + SAMPLE, GET_AGENT]
+    : noAgent(a) ? [gone.loading ? 'butter' : 'rose', gone.text, (gone.loading ? '' : gone.retry ? btn('fetch', 'Thử lại') : btn('check', 'Kiểm tra lại')) + SAMPLE, gone.tip]
     : a.auth === true ? ['mint', [a.email, a.plan].filter(Boolean).map(esc).join(' · ') || 'Đã đăng nhập',
       btn('check', 'Kiểm tra lại')] // không có Đăng xuất: instance gắn với một tài khoản
     : a.auth === false ? ['rose', 'Chưa đăng nhập',

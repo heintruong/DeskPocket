@@ -1,6 +1,6 @@
 // Hợp đồng trình duyệt ↔ daemon. Module thuần: trình duyệt và daemon cùng import.
 // Mô tả đường truyền: docs/ARCHITECTURE.md mục 6.
-export const VERSION = 30; // 30: tin `quit`, `quitting` (trang cũ không biết `quitting` nên báo mất kết nối khi DeskPocket được tắt); 29: dọn bản riêng: tin `own-list`, `own-drop`, `own-clear`, `own-reveal`, `owns`, `locked`, mã `apart-rest` và OWN_CODES, `err` có thể có `files`; 28: tin `watch` và mã `stalled` (trang cũ không biết tin này nên card tự ngắt, tự nhắc mà không nói gì); 27: tin `notify`, và đóng hết trang thì việc chạy tiếp, `auto` giữ nguyên (trang cũ không gửi `notify` nên daemon không báo được gì khi vắng, và còn nói điều ngược lại ở Cài đặt); 26: mã `deny-unread-local`, `deny-unread-user` (trang cũ không biết hai mã này nên card im lặng khi luật cấm không đọc được); 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
+export const VERSION = 31; // 31: bản cài và cập nhật từ giao diện: tin `agent-get`, `update-get`, `update-later`, `update-go`, `autostart`, `agent`, `release`, mã GET_CODES (trang cũ không biết `agent`, `release` nên không hỏi cập nhật và không nói đang tải Claude Code); 30: tin `quit`, `quitting` (trang cũ không biết `quitting` nên báo mất kết nối khi DeskPocket được tắt); 29: dọn bản riêng: tin `own-list`, `own-drop`, `own-clear`, `own-reveal`, `owns`, `locked`, mã `apart-rest` và OWN_CODES, `err` có thể có `files`; 28: tin `watch` và mã `stalled` (trang cũ không biết tin này nên card tự ngắt, tự nhắc mà không nói gì); 27: tin `notify`, và đóng hết trang thì việc chạy tiếp, `auto` giữ nguyên (trang cũ không gửi `notify` nên daemon không báo được gì khi vắng, và còn nói điều ngược lại ở Cài đặt); 26: mã `deny-unread-local`, `deny-unread-user` (trang cũ không biết hai mã này nên card im lặng khi luật cấm không đọc được); 25: gộp hai dãy số. Từ nhánh `dien-thoai`: nhiều trang cùng lúc (mọi `POST` mang header `dp-page`, bố cục gửi từng phần, việc làm ở một trang tới mọi trang), Kết nối (`remote-…`, `pages-full` có `max`), `cfg` (cấu hình card do daemon giữ; `pick` nay mang phần vừa đổi và tới mọi trang), `peek`; bỏ `bye`, `status`, `split.cfg`. Từ `main`: 24: tin `bring` (đưa bản riêng về: daemon cũ không biết tin này) và trường `bring` của card; 23: `lessSkills` của card (skill của dự án và skill riêng cũng qua phép lọc); 22: `skipped`, `noSkills` của card, mã `deny-big` và `deny-big-apart` (luật cấm của dự án, plugin cá nhân); 21: tin `pick` (trang cũ không gửi nên chip vừa đổi mất khi tải lại trang); 20: `cfg.apart` (bản riêng): daemon cũ bỏ qua nó thì Claude sửa thẳng vào thư mục chính; 18: `term-list`, `term-open` và `origin` của card; 17: tin `compact` (trang cũ không biết tin này nên lượt `/compact` trống trơn). Trang và daemon lệch bản thì trang cũ phải tải lại
 
 // Mỗi trang đang mở bàn có một mã `page`, daemon cho nó trong `welcome`. `POST /msg` và `POST /blob` mang mã đó ở header `dp-page`. Quá số trang thì `/events` trả 503.
 // Từ chối `POST /msg` (409): đã đủ trang nên trang này chưa vào được · trang này không còn nối.
@@ -10,6 +10,10 @@ export const MAX_PAGES = 8, MAX_TABS = 5, PAGE_CODES = ['pages-full', 'page-gone
 // Thiết bị ghép được cùng lúc. Từ chối các tin `remote-…`: địa chỉ không nhận · mạng không mã hóa · cổng từ xa đang bận · hệ điều hành không cho mở cổng đó · tin tới từ cổng từ xa · đủ thiết bị · chưa bật, hoặc cửa chưa mở được
 // nên chưa có đường dẫn ghép · đã áp dụng nhưng không ghi được file, nên khởi động lại là mất.
 export const MAX_DEVICES = 5, REMOTE_CODES = ['remote-bad', 'remote-plain', 'remote-port', 'remote-denied', 'remote-local', 'remote-full', 'remote-off', 'remote-save'];
+
+// Tải Claude Code hay bản mới (`agent`, `release`), đổi bản, tự chạy. `get-…`: mạng · máy chủ không có file đó · mã băm không khớp · không bung được · đĩa đầy · không ghi được.
+// `up-…`: app chưa có khóa để kiểm chữ ký · chữ ký thiếu hay sai · số bản trong gói khác · không có gì để cập nhật. `start-…`: bản này không tự chạy được · đường dẫn quá dài · hệ điều hành không cho ghi.
+export const GET_CODES = ['get-net', 'get-none', 'get-sum', 'get-unpack', 'get-full', 'get-disk', 'up-key', 'up-sig', 'up-version', 'up-none', 'start-none', 'start-long', 'start-fail'];
 
 // UUID v4 cho mọi trang: `crypto.randomUUID` không có khi trang mở qua http ở địa chỉ khác localhost.
 export function uuid() {
@@ -50,6 +54,10 @@ export const FROM_UI = {
   // `own-drop`: xóa; `seen` như trang đã hiện, `ok.id` là nhánh còn lại (không có: nhánh đã gộp nên xóa luôn), `ok.also` (tùy chọn) là nhánh mới giữ những commit không còn ở nhánh nào của nó · `own-clear`: xóa chỗ giữ bản cũ; `times`, `size` như trang đã hiện · `own-reveal`: mở trong trình quản lý file, `old` true là chỗ giữ bản cũ
   'own-list': [], 'own-drop': ['own', 'seen'], 'own-clear': ['own', 'times', 'size'], 'own-reveal': ['own', 'old'],
   quit: [], // tắt daemon như Ctrl+C, chỉ nhận ở cổng chính (`remote-local`). `ok` tới trước, rồi mọi trang nhận `quitting`
+  // Bản cài, cập nhật, tự chạy lúc đăng nhập máy: chỉ nhận ở cổng chính (`remote-local`). Từ chối: GET_CODES.
+  // `agent-get`: thử tải lại Claude Code · `update-get`: tải bản mới mà tin `release` đang nói; không có việc chạy thì tải xong là đổi bản luôn · `update-later`: 24 giờ không nhắc bản đó
+  // · `update-go`: đổi sang bản đã tải xong, `now` true là dừng việc đang chạy, false là chờ xong việc · `autostart`: `on` true, false, hay null là chỉ hỏi; `ok.on` là trạng thái thật của máy
+  'agent-get': [], 'update-get': [], 'update-later': [], 'update-go': ['now'], autostart: ['on'],
   'closed-texts': ['acct'], // chữ để tìm trong kho "Đã đóng", trang hỏi khi mở chỗ tìm; trả lời ở `ok.list`: [{id, texts: [string]}]
 };
 
@@ -64,7 +72,7 @@ export const FROM_UI = {
 export const FROM_DAEMON = {
   // `welcome` có thêm `page` (ở trên) và `auto`: hai công tắc {cmd, mcp} đang áp dụng, còn nguyên cả khi trước đó không còn trang nào; null khi chưa trang nào nói từ lúc daemon chạy: trang này nói của nó (tin `auto`).
   // Hai trường đó không nằm trong bảng: gặp daemon bản cũ thì tin vẫn phải tới chỗ so `version`, để trang nói ra là lệch bản
-  welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
+  welcome: ['version', 'accounts'], accounts: ['list'], // `welcome` có thêm `app`: {version, kind: 'clone'|'zip'|'installed', root: thư mục đang chạy} và `ext`: đường dẫn thư mục tiện ích trình duyệt trên máy này (Cài đặt cho chép khi cài tiện ích)
   // Kết nối, trong bản chụp và mỗi khi đổi. `state`: 'off' · 'on' · 'net-gone' (địa chỉ mạng không còn trên máy) · 'port-busy' (cổng từ xa bị chiếm) · 'port-denied' (hệ điều hành không cho mở cổng đó); ba trạng thái sau thì daemon tự thử lại.
   // `devices`: [{id, name, from, at, seen, live}], `from` địa chỉ lúc ghép (null: ghép qua HTTPS; chỉ gửi phía 'local'), `at` lúc ghép, `seen` lần cuối thấy (ms), `live` đang mở bàn. `side`: 'local' hoặc 'remote', trang này vào bằng cổng nào
   remote: ['on', 'addr', 'https', 'port', 'state', 'devices', 'side'],
@@ -76,7 +84,12 @@ export const FROM_DAEMON = {
   answered: ['card', 'ask', 'value', 'note'], // quyết định đã được trả lời; `note`: lời ghi do trang đó viết, có thể trống
   owns: [], // danh sách bản riêng vừa đổi: trang đang hiện nó thì hỏi lại
   locked: ['card', 'code'], // card từ nay chỉ để xem, vì bản riêng của nó vừa bị xóa; `code` như ở `restore`
-  quitting: [], // daemon đang tắt vì có người tắt nó (nút Tắt, Ctrl+C): kết nối sắp đóng, không phải mất mạng
+  quitting: [], // daemon đang tắt vì có người tắt nó (nút Tắt, Ctrl+C): kết nối sắp đóng, không phải mất mạng. `next` (tùy chọn): số bản sắp mở, khi nó tắt để cập nhật
+  // Claude Code của bản cài, trong bản chụp và mỗi khi đổi; `state`: 'loading' (có `got`, `total` byte, `total` 0 là chưa biết) · 'failed' (`code` trong GET_CODES) · 'ok'. Bản khác có sẵn nó nên không gửi tin này
+  agent: ['state'],
+  // Bản mới. `state`: 'none' (thôi báo) · 'new' · 'loading' (`got`, `total`) · 'ready' (tải xong, đang có việc chạy) · 'waiting' (sẽ đổi khi xong việc) · 'failed' (`code`) · 'back' (bản đó không chạy được nên đã quay về). `version`: bản đang nói tới.
+  // `move`: đang là bản zip nhẹ, nên đây là lời mời chuyển sang bản chạy nền
+  release: ['state', 'move'],
   gone: ['cards'], // đã đóng: cả nhánh, gốc đứng đầu
   thumb: ['card', 'shot', 'data'], auto: ['cmd', 'mcp'], // bản nhỏ đầu tiên của một ảnh · hai công tắc vừa đổi
   view: ['acct'], // các phần bố cục daemon vừa nhận (`cards`, `notes`, `groups`), không có camera. Trang đã gửi cũng nhận: từ đó nó biết phần nào của mình đã tới, theo đúng thứ tự daemon nhận
