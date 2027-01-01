@@ -311,6 +311,7 @@ export const backend = {
       cards: work.map(x => ({ parent: ids.get(x.parent), at: { x: x.x, y: x.y, moved: true, slot: x.charSlot }, data: pack(revive(readCard({ ...pack(x), id: ids.get(x.id) }))) })) });
     tellShut(c.desk); return id;
   },
+  quit: async () => { throw new Error('Nút Tắt có ở bản thật.'); },
   commands: [{ name: '/review', hint: 'Review thay đổi hiện tại' }, { name: '/security-review', hint: 'Soát lỗi bảo mật' }, { name: '/init', hint: 'Viết CLAUDE.md cho repo' }],
   samples: [
     { label: 'Hỏi đáp', text: 'nên làm canvas hay sidebar? phân tích giúp' },

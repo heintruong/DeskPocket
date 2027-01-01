@@ -70,7 +70,9 @@ export function apply() {
   const t = theme(), modes = Object.keys(t.tokens).filter(m => m !== 'base');
   const mode = modes.includes(settings.mode) ? settings.mode : modes[0], root = document.documentElement;
   root.dataset.theme = t.id; root.dataset.mode = mode; root.style.colorScheme = mode; // native selects, pickers follow the mode
-  for (const [k, v] of Object.entries({ ...t.tokens.base, ...t.tokens[mode] })) root.style.setProperty('--' + k, v);
+  const tokens = { ...t.tokens.base, ...t.tokens[mode] };
+  for (const [k, v] of Object.entries(tokens)) root.style.setProperty('--' + k, v);
+  document.querySelector?.('meta[name=theme-color]')?.setAttribute('content', tokens.bg); // thanh tiêu đề của cửa sổ ứng dụng (PWA)
 }
 
 // the active effect style; every card lifecycle point goes through it (see fx.js)

@@ -45,10 +45,10 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); luật cấm ở `settings.local.json` của dự án và `settings.json` của người dùng: gộp 30/12 (`0b5b281`, [plan](plans/2026-12-30-luat-cam-cai-dat-rieng.md)); hook cá nhân không làm |
-| L5 | Cài đặt nhẹ hơn | Lớn | Chưa làm, thuộc mục chưa quyết; bàn cùng L7 và L8 |
+| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1 đã viết |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
-| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
-| L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
+| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chạy ngầm nằm trong plan của L5 (không dùng khay, đã có nút Tắt); giữ máy thức và logo chưa làm |
+| L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; nền đã có từ L5 (service worker, manifest, icon PNG) |
 | L9 | Làm việc bằng giọng nói | Lớn | Tạm dừng 29/12 ở bước brainstorm, chưa có plan; [ghi chép và số đo](plans/2026-12-29-giong-noi.md) |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
 
@@ -165,7 +165,7 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 ### L5. Cài đặt nhẹ hơn
 
 - **Vì sao:** bản hiện tại là file zip và cần Node. Đây là rào cản với người không phải lập trình viên.
-- **Trạng thái:** chưa làm. Bản cài desktop thuộc mục chưa quyết; trước khi viết plan phải đọc [ARCHITECTURE.md](ARCHITECTURE.md) mục 11.
+- **Trạng thái:** đang làm theo [plan zip kèm Node + PWA](plans/2027-01-01-zip-kem-node-pwa.md), duyệt 1/1/2027. Giai đoạn 1 (cài thành ứng dụng, nút Tắt, mỗi nhà một daemon) đã viết; giai đoạn 2 (Windows) và 3 (macOS, Linux) bỏ yêu cầu cài Node, chưa bắt đầu.
 
 - **PWA từ `http://localhost`, đã thử trên một máy Windows 11 (Edge và Chrome 159, 1/1/2027), bản nháp, chưa có mã trong repo:** cài được, mở thành cửa sổ riêng. Service worker đặt ở `src/sw.js` với header `Service-Worker-Allowed: /`, CSP thêm `manifest-src 'self'` và `worker-src 'self'`. Tắt daemon rồi mở biểu tượng thì hiện trang "DeskPocket chưa bật" do service worker giữ sẵn; bật daemon lại thì trang tự về bàn nhờ `<meta http-equiv="refresh">`, không cần script. Cài bằng lệnh điều khiển của trình duyệt, chưa bấm tay. Chưa kiểm: nút "Bật DeskPocket" trên trang đó qua một giao thức riêng (`deskpocket://`).
 
@@ -225,8 +225,7 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 - **Nguồn:** như L7 (trong phiên gom context là "việc 4"). Phiên điều phối chỉ đối chiếu lại: `new Notification` ở `src/notify.js`, CSP `default-src 'none'` ở `daemon/server.js`, kiểu `Device` ở `daemon/remote.js`, chỉ có `assets/icon.svg`, chưa có manifest hay service worker.
 - **Đã thấy trong repo:**
   - Thông báo do trang phát bằng `new Notification` ở [src/notify.js](../src/notify.js); Chrome trên Android từ chối, code bắt lỗi rồi bỏ qua.
-  - Chưa có service worker, chưa có file manifest, icon chỉ có bản SVG.
-  - CSP ở [daemon/server.js](../daemon/server.js) là `default-src 'none'`, chưa có `worker-src` và `manifest-src`.
+  - Từ L5 giai đoạn 1 đã có service worker (`src/sw.js`, hiện chỉ lo trang "chưa chạy"), manifest, icon PNG và `manifest-src` trong CSP. Chưa có phần nhận tin đẩy.
   - Thiết bị đã ghép lưu ở [daemon/remote.js](../daemon/remote.js) dạng `{id, name, hash, from, at, seen}`, daemon biết thiết bị nào đang mở trang. Đây là chỗ hợp lý để gắn đăng ký đẩy; gỡ thiết bị thì xóa theo.
   - Đường HTTPS là tùy chọn, qua `tailscale serve`; plan điện thoại ghi đường này mới có test tự động, chưa chạy thật, và ghi thông báo đẩy là phần còn thiếu.
   - Kết nối bật thì việc vẫn chạy tiếp khi không còn trang nào, nên L8 không phụ thuộc việc thông báo từ daemon.

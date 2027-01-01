@@ -48,13 +48,17 @@ sudo systemctl reload apparmor
 2. Bấm chuột phải vào file zip, chọn **Extract All**. Đặt thư mục ở chỗ nào bạn muốn giữ lâu dài.
 3. Mở thư mục vừa giải nén, bấm đúp **DeskPocket.cmd**.
 
-**macOS, Linux:** giải nén rồi bấm đúp **DeskPocket.command** (Linux: mở terminal trong thư mục đó, chạy `./DeskPocket.command`). Lần đầu macOS chặn vì file tải từ mạng: bấm chuột phải vào file, chọn **Open**. Từ đây chỗ nào ghi DeskPocket.cmd thì bạn dùng DeskPocket.command.
+**macOS, Linux:** giải nén rồi bấm đúp **DeskPocket.command** (Linux: mở terminal trong thư mục đó, chạy `./DeskPocket.command`). Lần đầu macOS chặn vì file tải từ mạng: đóng hộp báo đó, mở **System Settings → Privacy & Security**, kéo xuống bấm **Open Anyway** rồi nhập mật khẩu máy. Nút này chỉ hiện trong khoảng một giờ sau khi bị chặn. Từ đây chỗ nào ghi DeskPocket.cmd thì bạn dùng DeskPocket.command.
 
 Windows có thể hỏi vì file tải từ mạng: chọn **Run**, hoặc **More info → Run anyway**. Lần đầu nó tải vài trăm MB thư viện, xong thì trình duyệt tự mở http://localhost:5180.
 
 ## 3. Dùng hằng ngày
 
-Bấm đúp **DeskPocket.cmd**. Giữ cửa sổ đen mở khi làm việc; đóng nó là tắt DeskPocket. Bàn được lưu, lần sau mở lại vẫn còn.
+Bấm đúp **DeskPocket.cmd**. Giữ cửa sổ đen mở khi làm việc. Bàn được lưu, lần sau mở lại vẫn còn.
+
+- **Tắt:** Cài đặt → Ứng dụng → **Tắt DeskPocket**, hoặc đóng cửa sổ đen. Chỉ đóng trang thì DeskPocket vẫn chạy. Còn việc đang chạy thì nút hỏi lại một lần.
+- **Cài thành ứng dụng (không bắt buộc):** Cài đặt → Ứng dụng → **Cài**, trong Edge hoặc Chrome. DeskPocket có cửa sổ và biểu tượng riêng. Biểu tượng này chỉ mở bàn, không bật DeskPocket: bấm lúc chưa chạy thì có trang chỉ cách mở, và nó tự vào bàn khi DeskPocket chạy.
+- **Mỗi máy chỉ chạy một DeskPocket.** Bấm đúp lần nữa thì nó mở trang đang chạy. Riêng bản 0.3.0 trở về trước chưa biết việc này: tắt hẳn bản cũ trước khi mở bản mới.
 
 - **Xem thử, chưa cần Claude:** mở http://localhost:5180/?mock. Đây là bản mẫu với dữ liệu giả, không gọi Claude.
 - **Chưa đăng nhập:** app báo ngay trên bàn, kèm nút **Đăng nhập**.

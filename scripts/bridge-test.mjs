@@ -368,6 +368,11 @@ assert.equal(losses, 1, 'thử nối lại mà vẫn hỏng: không báo thêm')
 welcome(); assert.ok(st.connected); assert.deepEqual([backend.blocked(r), sent.map(m => m.t)], [null, ['auto', 'notify']]);
 backend.files('/y'); await tick();
 assert.equal(sent.at(-1).t, 'files', 'nối lại thì hỏi lại danh sách file');
+// có người tắt DeskPocket: nói là đã tắt, không báo như mất mạng, và lời đó còn nguyên khi kết nối đóng rồi thử lại
+sent = []; await backend.quit(); assert.deepEqual(sent.map(m => m.t), ['quit']);
+got('quitting'); assert.deepEqual([st.connected, st.action, losses], [false, null, 1]); assert.match(st.note, /DeskPocket đã tắt.*trên máy này/);
+const said = st.note; es.readyState = 0; es.onerror(); await tick(); es.onerror(); await tick(); assert.deepEqual([st.note, losses], [said, 1]);
+es.readyState = 1; welcome(); assert.ok(st.connected); await tick();
 
 // bàn đã lưu: gỡ rồi dựng lại, card chỉ để xem; bố cục gửi đi khi đổi, và không bao giờ trước khi bàn về
 const until = async (f, w) => { for (let i = 0; !f(); i++) { assert.ok(i < 400, 'chờ mãi: ' + w); await new Promise(r => setTimeout(r, 10)); } };

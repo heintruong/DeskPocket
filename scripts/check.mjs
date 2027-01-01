@@ -219,6 +219,9 @@ for (const [id, s] of Object.entries(fx.styles)) {
   }
 }
 
+/* ---------- trang "chưa chạy" (src/sw.js) mang bản chép của assets/icon.svg: service worker không nạp file nào ---------- */
+if (!readFileSync(join(root, 'src/sw.js'), 'utf8').includes(readFileSync(join(root, 'assets/icon.svg'), 'utf8').replace(/<!--.*?-->/g, '').trim())) err('src/sw.js', 'hình trong ICON khác assets/icon.svg: chép lại (bỏ phần ghi chú)');
+
 /* ---------- cú pháp của giao diện: không bài test nào nạp src/app.js, một dấu ngoặc lệch là trang trắng ---------- */
 for (const f of readdirSync(join(root, 'src')).filter(f => f.endsWith('.js'))) {
   const r = spawnSync(process.execPath, ['--input-type=module', '--check'], { input: readFileSync(join(root, 'src', f)), encoding: 'utf8' });
