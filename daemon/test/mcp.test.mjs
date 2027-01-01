@@ -18,7 +18,7 @@ import { check, FROM_DAEMON, cleanPatch } from '../../src/wire.js';
 process.setMaxListeners(0);
 const until = async (f, what) => { const end = Date.now() + 3000; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 2)); } };
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-mcp-'))); dirs.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-mcp-'))); dirs.push(d); return d; };
 const ok = { type: 'result', subtype: 'success', is_error: false, result: 'ok' };
 const NODE = { command: 'node', args: ['cli.js'] };
 const MODES = ['ask', 'edits', 'plan', 'bypass'];

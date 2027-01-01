@@ -20,7 +20,7 @@ const chars = text => ({ type: 'stream_event', parent_tool_use_id: null, event: 
 const ok = { type: 'result', subtype: 'success', is_error: false, result: 'ok' };
 const hang = signal => new Promise((_, rej) => { const no = () => rej(new DOMException('Đã hủy', 'AbortError')); if (signal.aborted) no(); else signal.addEventListener('abort', no); });
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-resume-'))); dirs.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-resume-'))); dirs.push(d); return d; };
 
 /** Một thư mục nhà qua nhiều lần chạy daemon. `script(call)`: các tin của một lượt, mặc định trả lời ngay; session mới có id mới, nối lại thì giữ. */
 function home(script) {

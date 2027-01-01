@@ -2,7 +2,7 @@
 // Thư mục nhà tạm: không đụng ~/.claude* hay ~/.deskpocket, không gọi Claude thật.
 import { commit, git } from './fixtures/repos.mjs';
 import { WIN, envOf } from '../../scripts/fake-home.mjs';
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -128,12 +128,13 @@ function session(home, work, { inst = 'claude', texts = ['một', 'hai'], entry 
   fs.mkdirSync(dir, { recursive: true }); const file = path.join(dir, id + '.jsonl'); fs.writeFileSync(file, rows.map(r => JSON.stringify(r) + '\n').join(''));
   return { id, file };
 }
+const desks = []; afterEach(() => { for (const a of desks.splice(0)) a.disconnectAll(); }); // một ca hỏng giữa chừng không để lại Claude Code đang chạy: nó giữ cả bài, không thoát được
 /** `claude agents --json` giả: `on` là các phiên đang mở, null thì lỗi; tiến trình đọc thì chạy thật. */
 const fakeRun = (on = []) => (file, args, o, cb) => file === process.execPath ? execFile(file, args, o, cb) : on ? cb(null, JSON.stringify(on)) : cb(new Error('không chạy được'));
 const probe = { accountInfo: async () => ({}), supportedModels: async () => [{ value: 'opus', displayName: 'Opus' }, { value: 'haiku', displayName: 'Haiku' }] };
 async function desk({ home = tmp(), on, run = fakeRun(on), termOpts, query = () => probe } = {}) {
   const work = path.join(home, 'repo'), out = []; fs.mkdirSync(work, { recursive: true });
-  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: BIN, emit: m => out.push(m), termOpts: { run, ...termOpts } });
+  const a = createAccounts({ home, query, spawn() { throw new Error('không được chạy'); }, claude: BIN, emit: m => out.push(m), termOpts: { run, ...termOpts } }); desks.push(a);
   await a.play(); await a.refresh(0);
   const of = (id = 'claude') => a.of(id);
   return { a, home, work, out, list: id => of(id)['term-list']({}), open: (session, cfg = {}, id, by) => of(id)['term-open']({ session, by, cfg: { model: 'haiku', effort: 'low', mode: 'ask', folder: null, ...cfg } }),

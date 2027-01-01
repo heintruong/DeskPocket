@@ -14,7 +14,7 @@ import { optionsFor } from '../sessions.js';
 import { HEADS } from './fixtures/heads.mjs';
 
 const J = path.join, put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
-const tmp = t => { const d = fs.realpathSync(fs.mkdtempSync(J(os.tmpdir(), 'dp-plug-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+const tmp = t => { const d = fs.realpathSync.native(fs.mkdtempSync(J(os.tmpdir(), 'dp-plug-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const tree = d => fs.readdirSync(d, { recursive: true }).map(f => f.replaceAll('\\', '/')).filter(f => fs.statSync(J(d, f)).isFile()).sort();
 /** Phần đầu do ta viết: mọi dòng giữa hai `---` đầu tiên. */
 const headOf = s => { const l = s.split('\n'); assert.equal(l[0], '---'); return l.slice(1, l.indexOf('---', 1)); };

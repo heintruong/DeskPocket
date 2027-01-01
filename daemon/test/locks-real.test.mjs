@@ -17,7 +17,7 @@ import { api } from './fixtures/fake-api.mjs';
 const TOK = 'tokenBIMAT123';
 /** Thư mục nhà có token ở mọi chỗ Claude Code cất, và một dự án có `.claude/` riêng. */
 function world(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-locks-'))), home = path.join(root, 'home'), work = path.join(root, 'repo');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-locks-'))), home = path.join(root, 'home'), work = path.join(root, 'repo');
   const put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
   fs.mkdirSync(path.join(root, 'tmp'));
   for (const f of ['.claude.json.backup', '.claude/.credentials.json', '.claude/backups/a.json', '.claude/settings.json', '.claude/projects/p/s.json', '.claude/plugins/x.json', '.claude-worker/.claude.json', '.claude-worker/projects/p/s.json']) put(path.join(home, f), JSON.stringify({ t: TOK }));

@@ -15,7 +15,7 @@ import { HEADS } from './fixtures/heads.mjs';
 const J = path.join, put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof s === 'string' ? s : JSON.stringify(s)); };
 const SH = WIN ? 'PowerShell' : 'Bash', STATES = { 'máy thường': o => o, 'máy công ty': o => { delete o.managedSettings; return o; } };
 function world(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(J(os.tmpdir(), 'dp-skillr-'))), w = { root, home: J(root, 'home'), work: J(root, 'repo'), user: J(root, 'home/.claude') };
+  const root = fs.realpathSync.native(fs.mkdtempSync(J(os.tmpdir(), 'dp-skillr-'))), w = { root, home: J(root, 'home'), work: J(root, 'repo'), user: J(root, 'home/.claude') };
   for (const d of [w.user, w.work, J(root, 'tmp')]) fs.mkdirSync(d, { recursive: true });
   t.after(() => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   put(J(w.home, '.claude.json'), { projects: { [WIN ? w.work.replaceAll('\\', '/') : w.work]: { hasTrustDialogAccepted: true } } }); // người dùng đã tin tưởng repo ở terminal

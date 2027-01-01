@@ -14,7 +14,7 @@ process.setMaxListeners(0);
 const CFG = { model: 'opus', mode: 'ask', effort: 'low', folder: null }, WIDE = { ...CFG, mode: 'bypass' }, PICKED = { ...CFG, model: 'sonnet', effort: 'high' };
 const until = async (f, what) => { const end = Date.now() + 3000; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 2)); } };
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-pick-'))); dirs.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-pick-'))); dirs.push(d); return d; };
 
 /** Một thư mục nhà qua nhiều lần chạy daemon. Câu "treo" chờ tới khi `go()` (rồi hỏi quyền chạy lệnh nếu `cmd`), câu "kế" trình kế hoạch. */
 function home() {

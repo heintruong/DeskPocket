@@ -27,7 +27,7 @@ const cut = { type: 'result', subtype: 'error_during_execution', is_error: true,
 const lost = sid => ({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: [`No conversation found with session ID: ${sid}`] });
 const hang = signal => new Promise((_, rej) => { const no = () => rej(new DOMException('Đã hủy', 'AbortError')); if (signal.aborted) no(); else signal.addEventListener('abort', no); });
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-resume-'))); dirs.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-resume-'))); dirs.push(d); return d; };
 
 /** Một thư mục nhà qua nhiều lần chạy daemon. `script(call)`: các tin của một lượt, mặc định trả lời ngay; session mới có id mới, nối lại thì giữ. */
 function home(script) {

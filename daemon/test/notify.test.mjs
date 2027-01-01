@@ -23,7 +23,7 @@ const ok = [{ type: 'assistant', parent_tool_use_id: null, uuid: 'u1', message: 
 
 /** `script(options, gate)`: các tin của một lượt. `shown`: các thông báo đã gọi, [tiêu đề, thân]. */
 function world(script, o = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-notify-'))), home = path.join(root, 'home'), shown = [], out = [];
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-notify-'))), home = path.join(root, 'home'), shown = [], out = [];
   process.on('exit', () => fs.rmSync(root, { recursive: true, force: true })); fs.mkdirSync(home);
   let go = () => {};
   const query = ({ prompt, options }) => {

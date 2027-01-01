@@ -97,7 +97,7 @@ const NO = { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', ra
 
 /** `usage(probe)`: câu trả lời của hàm hỏi mức dùng, `null`: SDK không có hàm · `script`: các tin của một lượt. */
 function world({ usage: u = async () => usage({ five_hour: w(10) }), who = () => ({ email: 'a@b.c' }), script = async function* () { yield DONE; }, ...more } = {}) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-lim-'))); dirs.push(home);
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-lim-'))); dirs.push(home);
   const out = [], s = { usage: u, who, asks: [], closed: 0 };
   const query = ({ prompt, options }) => {
     const probe = !options.tools.length, ask = s.usage && { [ASK]: () => { s.asks.push(probe ? 'probe' : 'turn'); return s.usage(probe); } };

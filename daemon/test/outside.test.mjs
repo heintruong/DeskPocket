@@ -21,7 +21,7 @@ const WEB = ['WebSearch', { query: 'tin mới' }], FETCH = ['WebFetch', { url: '
 
 /** Một nhà tạm, mỗi card đứng chờ: `call(card, tool)` là Claude gọi công cụ, trả 'chạy' (không hỏi), hoặc thẻ đang mở `{data, answer, done}`. */
 async function desk(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-out-'))), work = path.join(root, 'repo'), out = [], opts = [], ends = [];
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-out-'))), work = path.join(root, 'repo'), out = [], opts = [], ends = [];
   fs.mkdirSync(work); fs.mkdirSync(path.join(root, 'home')); fs.writeFileSync(path.join(work, 'a.txt'), 'a');
   const query = ({ prompt, options }) => {
     if (!options.tools.length) return { accountInfo: async () => ({}), supportedModels: async () => [{ value: 'opus', displayName: 'Opus' }] };

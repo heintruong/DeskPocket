@@ -34,7 +34,7 @@ const progress = { type: 'tool_progress', tool_use_id: 'x', tool_name: 'Bash', p
 
 /** `script(call, options)`: các tin của một tiến trình. `call.send(tin)` từ ngoài, `call.cut()`: chờ bị ngắt. `mute`: Claude Code không trả lời `interrupt()`. */
 function world(script, { watch = {}, mute = false, home: old, settleMs = 200 } = {}) {
-  const root = old ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))), home = path.join(root, 'home'), out = [], shown = [], calls = [];
+  const root = old ?? fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))), home = path.join(root, 'home'), out = [], shown = [], calls = [];
   if (!old) { process.on('exit', () => fs.rmSync(root, { recursive: true, force: true })); fs.mkdirSync(home); }
   const query = ({ prompt, options }) => {
     if (!options.tools.length) return { accountInfo: async () => ({}), supportedModels: async () => [] };
@@ -226,7 +226,8 @@ test('13, 14 · tắt daemon lúc câu cứu đang chạy, mở lại: "dừng l
   await until(() => w.saved()?.cards[0]?.halted, 'đã lưu');
   const c = readCard(w.saved().cards[0]), note = { k: 'watch', code: 'watch-cut', tool: 'Bash', min: 60, at: 1 };
   assert.deepEqual([c.status, c.halted, c.draft, c.queue, c.title, c.turns.map(t => t.text), c.turns[0].events], ['stopped', true, undefined, [], 'Chạy test', ['Chạy test'], [note]]);
-  const v = world(hangs(0), { home: w.root }); await wait(20); assert.deepEqual(await v.say('tiếp đi'), { ok: true }); await v.status('done');
+  const v = world(hangs(0), { home: w.root }); await v.a.play(); v.out.length = 0; // bàn đã nạp xong từ đĩa, lâu bao nhiêu cũng chờ; bỏ các tin phát lại để phần dưới chỉ thấy tin mới
+  assert.deepEqual(await v.say('tiếp đi'), { ok: true }); await v.status('done');
   assert.deepEqual([v.calls[0].options.resume, v.calls[0].got[0].message.content], [SID, 'tiếp đi'], 'nối đúng session');
   const turn = v.of('turn')[0].id; assert.deepEqual(await v.s.split({ card: 'd1', turn, items: [] }), { ok: true }); await v.a.idle();
   const { id } = await v.s.close({ card: 'd1' }); const { cards } = await v.s.peek({ item: id }); assert.deepEqual(cards[0].turns[0].events, [note]);
@@ -305,7 +306,7 @@ test('Thử lại (từ một trang chưa kịp cập nhật) chen vào lúc ch�
 });
 
 test('19 · cờ sai: daemon báo rồi thoát', () => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))); process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-watch-'))); process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   const server = fileURLToPath(new URL('../server.js', import.meta.url));
   for (const [f, ...v] of [['--watch-step', '-1'], ['--watch-step', 'lâu'], ['--watch-check'], ['--watch-check', '1e3'], ['--watch-check', '1441'], ['--watch-tool', '-1'], ['--watch-tool', 'lâu'], ['--watch-tool'], ['--watch-tool', '1441']]) {
     const r = spawnSync(process.execPath, [server, f, ...v], { env: envOf(root, root), encoding: 'utf8', timeout: 20_000 }); assert.equal(r.status, 1, [f, ...v].join(' ')); assert.match(r.stderr, new RegExp(`${f} phải là số phút từ 0 đến 1440`));

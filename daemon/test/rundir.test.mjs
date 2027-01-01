@@ -7,7 +7,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { runDir, startedAt, startedAtNow, sweep } from '../rundir.js';
 
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
 process.env.TMPDIR = process.env.TEMP = process.env.TMP = path.join(base, 'tmp'); fs.mkdirSync(process.env.TMPDIR); // runDir chỉ ghi trong đây
 process.on('exit', () => fs.rmSync(base, { recursive: true, force: true }));
 const dead = spawnSync(process.execPath, ['-e', '']).pid;

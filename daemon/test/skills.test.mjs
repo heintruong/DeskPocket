@@ -15,7 +15,7 @@ import { HEADS } from './fixtures/heads.mjs';
 
 const J = path.join, put = (f, s = 'x') => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); }, read = f => fs.readFileSync(f, 'utf8');
 function world(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(J(os.tmpdir(), 'dp-skill-'))), work = J(root, 'repo'), user = J(root, 'nha/.claude'); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = fs.realpathSync.native(fs.mkdtempSync(J(os.tmpdir(), 'dp-skill-'))), work = J(root, 'repo'), user = J(root, 'nha/.claude'); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const d of [work, user]) fs.mkdirSync(d, { recursive: true });
   const S = (...p) => J(work, '.claude/skills', ...p), U = (...p) => J(user, 'skills', ...p), at = (...p) => J(configRoot(work, user), '.claude/skills', ...p);
   return { root, work, user, S, U, at };

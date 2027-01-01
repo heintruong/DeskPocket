@@ -28,7 +28,7 @@ async function until(f, what = 'điều kiện') {
 const SANDBOX = WIN ? { enabled: false } : { enabled: true, allowUnsandboxedCommands: true, filesystem: { denyRead: ['~/.claude.json*', '~/.claude', '~/.claude-*'] } };
 const CFG = { model: 'haiku', mode: 'ask', effort: 'low', folder: null };
 const tmps = [];
-const tmp = () => { const d = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'dp-test-'))); tmps.push(d); return d; };
+const tmp = () => { const d = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'dp-test-'))); tmps.push(d); return d; };
 process.on('exit', () => tmps.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 const hang = signal => new Promise((_, rej) => {
   const no = () => rej(new DOMException('Đã hủy', 'AbortError'));
@@ -1741,7 +1741,7 @@ test('skill riêng của người dùng: thứ trỏ ra ngoài chính skill đó
 
 test('skill riêng của người dùng: cả thư mục là symlink tới chỗ khác thì vẫn dùng được; SKILL.md trỏ ra ngoài, hay thư mục chứa chỗ cất token, thì bỏ skill đó', t => {
   const dir = tmp(), home = tmp(), user = path.join(home, '.claude'), out = tmp(), S = (...p) => path.join(user, 'skills', ...p), other = path.join(os.homedir(), '.claude-khac-v9');
-  assert.ok(os.homedir().startsWith(realpathSync(os.tmpdir())) || os.homedir().startsWith(os.tmpdir()), 'nhà giả');
+  assert.ok(os.homedir().startsWith(realpathSync.native(os.tmpdir())), 'nhà giả');
   put(out, 'chung/SKILL.md', 'dùng chung'); put(out, 'chung/a.md', 'phụ'); put(out, 'la.md', 'NGOAI'); put(user, 'SKILL.md', 'x'); put(user, '.credentials.json', 'TOKEN'); put(home, 'SKILL.md', 'x'); put(other, 'SKILL.md', 'x'); put(S('trong'), 'docs/x.md', 'thân');
   t.after(() => fs.rmSync(other, { recursive: true }));
   for (const [to, n] of [[path.join(out, 'chung'), 'chung'], [user, 'cau-hinh'], [home, 'nha'], [other, 'instance-khac']]) assert.ok(link(to, S(n)), n);

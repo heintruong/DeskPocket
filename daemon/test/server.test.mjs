@@ -116,7 +116,7 @@ test('/blob: đủ các lớp của /msg, trần 5 MB và 50 MB, loại theo byt
     assert.deepEqual([r.code, JSON.parse(r.text).code], [404, 'att-tab'], String(acct));
   }
   // loại khác: trên đĩa, đúng 50 MB thì nhận, hơn thì cắt kể cả khi không khai cỡ (chunked), không để lại gì
-  const disk = () => fs.readdirSync(tmp, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).filter(f => !WIN || path.relative(tmp, f).startsWith(`dp-${child.pid}-`)); // Claude Code trên Windows cũng để file của nó trong thư mục tạm
+  const disk = () => fs.readdirSync(tmp, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).filter(f => { const [top, next] = path.relative(tmp, f).split(path.sep); return process.platform === 'darwin' || (top.startsWith(`dp-${child.pid}-`) && next !== '.git'); }); // Claude Code cũng để file của nó trong thư mục tạm (Windows, Linux), và trên Linux dựng sẵn khung trong `.git` trống của `runDir` cho sandbox của nó
   const zip = await up(Buffer.alloc(50 * 1024 * 1024), { 'dp-name': encodeURIComponent('../../x.ZIP') });
   assert.deepEqual([zip.code, JSON.parse(zip.text).kind, JSON.parse(zip.text).size], [200, 'other', 50 * 1024 * 1024]);
   const [on] = disk(), dir = path.dirname(on);

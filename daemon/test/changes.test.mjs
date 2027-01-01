@@ -8,7 +8,7 @@ import { createChanges } from '../changes.js';
 import { png } from './fixtures/files.mjs';
 
 const tmps = [];
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-ch-'))); tmps.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-ch-'))); tmps.push(d); return d; };
 process.on('exit', () => tmps.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 
 /** Thư mục có sẵn `files`, và các việc mà Claude làm trong đó, theo đúng hình dạng kết quả tool của SDK. */

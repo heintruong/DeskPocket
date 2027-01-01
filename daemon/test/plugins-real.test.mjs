@@ -21,7 +21,7 @@ const J = path.join, put = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive
 const BIN = J(fileURLToPath(new URL('../node_modules/@anthropic-ai', import.meta.url)), `claude-agent-sdk-${process.platform}-${process.arch}`, WIN ? 'claude.exe' : 'claude');
 const SH = WIN ? 'PowerShell' : 'Bash', TOK = 'tokenBIMAT123';
 function world(t, repo = 'repo') {
-  const root = fs.realpathSync(fs.mkdtempSync(J(os.tmpdir(), 'dp-plugr-'))), w = { root, home: J(root, 'home'), work: J(root, repo), stop: async () => {} };
+  const root = fs.realpathSync.native(fs.mkdtempSync(J(os.tmpdir(), 'dp-plugr-'))), w = { root, home: J(root, 'home'), work: J(root, repo), stop: async () => {} };
   for (const d of [w.home, w.work, J(root, 'tmp')]) fs.mkdirSync(d);
   t.after(async () => { await w.stop(); await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   return w;

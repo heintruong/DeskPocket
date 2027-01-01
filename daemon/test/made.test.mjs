@@ -46,7 +46,7 @@ test('Range, file 1000 byte', () => {
 });
 
 test('chỗ trên đĩa: không ra ngoài, không qua symlink; tên có dấu cách, dấu tiếng Việt, `~`, dấu phẩy thì được', t => {
-  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-made-'))), dir = path.join(top, 'dự án'), out = path.join(top, 'ngoài');
+  const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-made-'))), dir = path.join(top, 'dự án'), out = path.join(top, 'ngoài');
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   for (const d of [path.join(dir, 'biểu đồ'), out]) fs.mkdirSync(d, { recursive: true });
   for (const f of ['biểu đồ/doanh thu, quý 1.png', '~nháp.png']) { fs.writeFileSync(path.join(dir, f), png(2, 3)); assert.equal(placeOf(dir, f), path.join(dir, f)); }

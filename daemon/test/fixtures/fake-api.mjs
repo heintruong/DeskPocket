@@ -17,6 +17,6 @@ export async function api(calls) {
       e('content_block_stop', { index: 0 }); e('message_delta', { delta: { stop_reason: c ? 'tool_use' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } }); e('message_stop', {}); s.end();
     });
   });
-  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  await new Promise(r => srv.listen(0, '127.0.0.1', r)); srv.unref(); // ca hỏng trước khi gọi `close` thì bài vẫn thoát được
   return { seen, url: 'http://127.0.0.1:' + srv.address().port, close: () => srv.close() };
 }

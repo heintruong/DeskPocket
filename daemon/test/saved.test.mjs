@@ -21,7 +21,7 @@ const hang = signal => new Promise((_, rej) => { const no = () => rej(new DOMExc
 
 /** `script(options, text)`: các tin của một lượt. */
 function world(script, saveOpts) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-saved-'))), home = path.join(root, 'home'), out = [];
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-saved-'))), home = path.join(root, 'home'), out = [];
   process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(home);
   const query = ({ prompt, options }) => {

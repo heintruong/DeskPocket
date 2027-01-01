@@ -14,7 +14,7 @@ const D = (...deny) => ({ permissions: { deny } }), many = (n, k = 'R') => Array
 const P = d => J(d, '.claude/settings.json'), L = d => J(d, '.claude/settings.local.json');
 /** Nhà giả riêng của bài, một dự án trong đó, và file của người dùng ở tab `claude`. */
 function world(t) {
-  const root = fs.realpathSync(fs.mkdtempSync(J(os.tmpdir(), 'dp-deny-'))), home = J(root, 'home'), work = J(home, 'code/repo'), user = J(home, '.claude');
+  const root = fs.realpathSync.native(fs.mkdtempSync(J(os.tmpdir(), 'dp-deny-'))), home = J(root, 'home'), work = J(home, 'code/repo'), user = J(home, '.claude');
   fs.mkdirSync(work, { recursive: true }); t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return { root, home, work, user, U: J(user, 'settings.json') };
 }

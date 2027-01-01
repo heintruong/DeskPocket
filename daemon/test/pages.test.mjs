@@ -25,7 +25,7 @@ const result = text => ({ type: 'result', subtype: 'success', is_error: false, r
 
 /** `script(options, text, gate, next)`: các tin của một lượt; `gate()` treo tới khi bài gọi `go()`, hoặc tới khi lượt bị hủy · `next()`: tin kế tiếp daemon đẩy vào tiến trình này. */
 function world(script) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-pages-'))), home = path.join(root, 'home');
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-pages-'))), home = path.join(root, 'home');
   process.on('exit', () => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(home);
   let go = () => {}, stopped = 0;
