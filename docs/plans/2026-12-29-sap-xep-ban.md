@@ -26,7 +26,7 @@ Khung đã có "Xếp theo tên" cho các việc bên trong nó. Cả bàn thì 
    - Một dòng nói rõ hậu quả: "Việc, khung và ghi chú trên bàn này sẽ xếp thành lưới. Chỗ bạn tự đặt sẽ đổi."
    - Nút **Sắp xếp** và **Thôi**. `Esc` hoặc bấm ra ngoài là thôi.
 3. **Bấm Sắp xếp:**
-   - Mỗi **việc** (card đầu cùng mọi card con, giữ nguyên hình nhánh) là một khối. Mỗi **khung** là một khối: khung mở tính cả hộp của nó, khung gập tính xấp; card trong khung giữ nguyên chỗ so với nhau.
+   - Mỗi **việc** (card đầu cùng mọi card con) là một khối. *(Sửa 2/1/2027: trước đây giữ nguyên hình nhánh, nên card con đã kéo đi thì sắp xếp lại không thấy gì đổi. Nay card con về lại cạnh card cha.)* Mỗi **khung** là một khối: khung mở tính cả hộp của nó, khung gập tính xấp; card trong khung giữ nguyên chỗ so với nhau.
    - Các khối xếp thành lưới, bắt đầu từ góc trên trái của những thứ đang có trên bàn.
    - **Theo tên:** A tới Z theo tên card đầu hoặc tên khung, "Việc 2" trước "Việc 10".
    - **Theo thời gian tạo:** cũ trước, mới sau. Khung tính theo việc cũ nhất của nó.
