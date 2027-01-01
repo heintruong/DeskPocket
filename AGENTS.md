@@ -28,6 +28,7 @@ node scripts/perf-check.mjs   # tùy chọn: đo độ mượt của bàn 50, 10
 - **Ba máy** (chốt 1/1/2027):
   - **Linux** (`hp-server`, `~/projects/DeskPocket`) và **Mac**: sửa code, test và commit được ở cả hai, kể cả cùng lúc. Cách chia nhánh: mục 4, luật 9.
   - **Windows** (`heinpc`, `C:\Users\Hein\projects\DeskPocket`): build và test bản Windows, vào bằng `ssh heinpc` (shell là `cmd`). Không sửa code ở đây.
+  - **Test ở máy khác** (từ máy nào sang máy nào cũng vậy): chép mã vào thư mục riêng tên `dp-<máy phiên đang chạy: mac|linux|win>-<nhánh>`, ví dụ `dp-mac-pwa-giai-doan-1`. Tạo bằng `mkdir <tên> && …`, không dùng `mkdir -p`, để thư mục đã có thì dừng chứ không ghi đè. Chỉ xóa đúng thư mục mình tạo. Không test trong bản clone của máy đó.
   - "Dev PC" trong các plan cũ là máy Windows đã thôi dùng; đừng dựng lại gì ở đó.
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.
 - Cổng 5173 bị một app khác chiếm, trên cả Mac lẫn Linux. Đừng đổi về 5173.
