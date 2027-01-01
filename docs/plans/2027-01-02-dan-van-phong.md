@@ -48,9 +48,9 @@ Việc nào không đạt thì **bỏ khỏi việc mẫu**, và báo chủ dự
 | Tóm tắt PDF 10 trang | 3/3 lượt: đủ 5 ý, số liệu và số trang đều đúng, 9–12 giây, không chạy lệnh nào | Đạt |
 | Gộp 3 file `.xlsx` | 6/6 file: đủ 125 dòng, mọi ô khác hai dòng lệch khớp file gốc, ngày và số giữ đúng kiểu, số 0 đầu điện thoại còn nguyên, tên file gốc đúng, file gốc không đổi. Cả 6 lượt chỉ đúng 2 dòng lệch cột đã cài sẵn; 5 lượt tự căn lại hai dòng đó trong file mới và có nói ra, 1 lượt giữ nguyên rồi hỏi. 85–169 giây. 1/6 file có một lỗi thứ tự thẻ nhỏ trong phần kiểu chữ | Đạt, chờ mở bằng Excel thật |
 | Soạn báo cáo `.docx` | 12/12 file: mở được, đủ ý, đúng dấu. 26–49 giây. 1/12 file **mất hết định dạng** (không tiêu đề, không gạch đầu dòng) mà Claude không nhận ra; 1/12 có lỗi thứ tự thẻ nhỏ | Đạt, chờ mở bằng Word thật |
-| `description` của lệnh | 72/72 lệnh có, **72/72 bằng tiếng Anh**, kể cả khi hỏi bằng tiếng Việt | Cần câu nhắc |
+| `description` của lệnh | Khi chưa có câu nhắc: 72/72 lệnh có, **72/72 bằng tiếng Anh**, dù hỏi bằng tiếng Việt | Cần câu nhắc |
 
-Trong số đó 9 file Word và 1 file Excel chạy khi đã thêm câu nhắc nêu bên dưới. Bốn lượt khác (3 Word, 1 Excel) không ra file vì bộ duyệt tự động của script thử từ chối nhầm lệnh. Không tính vào bảng, nhưng cho thấy: **bấm "Từ chối" là người dùng không có file**, chỉ có nội dung trong câu trả lời.
+Trong số các file trên, 9 file Word và 1 file Excel chạy khi đã thêm câu nhắc nêu bên dưới. Bốn lượt khác (3 Word, 1 Excel) không ra file vì bộ duyệt tự động của script thử từ chối nhầm lệnh. Không tính vào bảng, nhưng cho thấy: **bấm "Từ chối" là người dùng không có file**, chỉ có nội dung trong câu trả lời.
 
 **Điều plan chưa tính tới:**
 
@@ -69,7 +69,7 @@ Trong số đó 9 file Word và 1 file Excel chạy khi đã thêm câu nhắc n
 
 - Giữ cả bốn việc mẫu, không bỏ việc nào. Riêng Word và Excel: mở thử bằng Office thật trước khi làm phần B. "Viết email" không nằm trong bước 0 nên chưa thử.
 - ~~Phần A thêm cả hai câu trên vào `daemon/guide.js`, rồi đo lại cả Word lẫn Excel.~~ Xong, xem "Phần lõi trong daemon" ngay dưới. Không nới luật hỏi quyền.
-- Báo nhầm `$_.Key`: sửa `risky` là bớt hỏi, trái ràng buộc "cái gì đang hỏi thì vẫn hỏi", nên phải do chủ dự án quyết.
+- Báo nhầm `$_.Key`: sửa `risky` là bớt hỏi, trái ràng buộc "cái gì đang hỏi thì vẫn hỏi", nên phải do chủ dự án quyết. Cùng loại, review tìm thêm: `grep -rn password src`, `git commit -m "Sửa a; đổi token"`, `git -C p commit -m "đổi token"`, `git commit` có lời nhắn viết bằng heredoc (đều ra `secret`), và `git rm --cached a` (ra `delete`). Trước nay chỉ là hỏi thừa; sang phần A thì thẻ nói sai.
 - File phụ: xem lại khi làm phần B, lúc đã có thư mục mặc định thật.
 
 **Chưa thử:** máy có Office (Claude có thể điều khiển thẳng Excel, Word thay vì tự ghi file), model khác Haiku, file Excel có công thức, ô gộp hay nhiều trang tính.
@@ -83,6 +83,7 @@ Ba thứ không đụng giao diện và chưa đổi tin nào giữa daemon và 
 - Hai câu đã đo, chép **nguyên văn** vào cuối `GUIDE`. Đo lại với `GUIDE` thật, Haiku trên `heinpc`, 4 lượt Word và 4 lượt Excel: 35/35 lệnh có lời tiếng Việt, 0/8 lượt hiện thẻ xóa (trước đó 11/11 với Word, 4/7 với Excel), cả 8 file đủ nội dung. Thẻ "ghi file" vẫn hiện ở 2/4 lượt Excel, khi Claude viết script ra file.
   - **Đừng rút gọn hai câu này.** Bản ngắn hơn, đặt trước câu "Keep titles short", chỉ còn 2/41 lệnh tiếng Việt.
   - **Trần của bài test bị nới:** `GUIDE` từ 1.174 lên 1.436 ký tự, nên bài "bộ hướng dẫn" nâng từ 400 lên 500 token (ước lượng dư). Mỗi lượt tốn thêm khoảng 65 token.
+  - Câu thứ hai áp cho mọi card. Chưa đo ca nhờ làm lại một file đã có: Claude có thể tạo thêm file tên khác thay vì thay file cũ. Đo trước khi làm phần B.
   - Chưa đo lại các câu của `list` và `document` ([plan](2026-12-23-tien-do.md)); hai câu mới chỉ nói về lệnh và file.
 
 **Cần quyết trước khi làm phần B:** ai giải nén hay clone app ngay ở thư mục nhà thì `~/DeskPocket` chính là thư mục của app, và Claude sẽ làm việc giữa mã của app. Từ giai đoạn 2 của plan zip và PWA (`docs/plans/2027-01-01-zip-kem-node-pwa.md`, PR 12) app tự cài vào chỗ riêng nên chỉ còn người dùng bản zip cũ hoặc clone gặp. Đề xuất: coi như không có thư mục mặc định (`home-fail`), mở menu cho họ chọn.
@@ -193,6 +194,7 @@ Bước 0 cho thấy `description` toàn tiếng Anh; `daemon/guide.js` đã có
 | Là symlink tới một thư mục | Trả đường dẫn thật |
 | Đã có một **file** tên `DeskPocket` | `null`, file còn nguyên |
 | Thư mục nhà không ghi được | `null` |
+| `DeskPocket` có sẵn nhưng không ghi được | Hiện trả đường dẫn; quyết khi làm phần B |
 | Gọi hai lần cùng lúc | Cả hai trả cùng đường dẫn |
 
 | Tin tới daemon | Kết quả |

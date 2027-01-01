@@ -2,7 +2,8 @@
 // Bộ hướng dẫn cho Claude: chỉ dạy cách dùng bàn, không đổi cách làm việc, không cắt khả năng nào. Đi kèm mọi lượt qua `systemPrompt`
 // (optionsFor): SDK coi đây là prompt tùy biến, không đặt thì rỗng, nên chỉ thêm một khối. Session ghi lại prompt ở lượt đầu: sửa chữ chỉ có
 // tác dụng với card mới.
-// Đổi chữ nào thì đo lại: docs/plans/2026-12-23-tien-do.md, mục "Kết quả".
+// Đổi chữ nào thì đo lại: docs/plans/2026-12-23-tien-do.md, mục "Kết quả". Ngoại lệ là đoạn cuối, có đổi cách Claude chạy lệnh và đặt tên file mới, để thẻ xin quyền đọc hiểu được:
+// docs/plans/2027-01-02-dan-van-phong.md, mục "Phần lõi trong daemon". Rút gọn nó là mất tác dụng, đã đo.
 export const GUIDE = `You are working on DeskPocket: a desk where each conversation is one card, and what you make stands beside it on cards of its own. The user glances at the desk to see where every piece of work is.
 
 Tools for the desk:

@@ -60,7 +60,7 @@ export async function workDir(home) {
   const dir = path.join(home, 'DeskPocket');
   try {
     await fs.promises.mkdir(dir).catch(() => {}); // thường là đã có; không tạo được thì dòng dưới biết
-    return (await fs.promises.stat(dir)).isDirectory() ? realpath(dir) : null;
+    return (await fs.promises.stat(dir)).isDirectory() ? await fs.promises.realpath(dir) : null; // không dùng `realpath` ở trên: trên macOS nó giữ chữ hoa chữ thường được gõ, còn menu thư mục thì không, và khóa thư mục so theo chữ
   } catch { return null; }
 }
 

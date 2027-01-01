@@ -858,7 +858,7 @@ test('risky: xóa dữ liệu hoặc đọc giá trị riêng tư, viết kiểu
 
 test('risks: nói đúng lệnh gây ra gì, thứ tự cố định', () => {
   for (const [codes, list] of [
-    [['delete'], ['rm -rf build', 'Remove-Item x', 'cmd /c del/s/q x', 'find . -name x -delete', 'r""m x', 'Remove`-Item x', 'truncate -s 0 a', 'git rm x']],
+    [['delete'], ['rm -rf build', 'Remove-Item x', 'cmd /c del/s/q x', 'find . -name x -delete', 'r""m x', 'Remove`-Item x', 'truncate -s 0 a', 'truncate x/table -s 0', 'git rm x']],
     [['delete', 'secret'], ['rm .env', 'cat .env; rm x']],
     [['disk'], ['format D:', 'dd if=a of=b', 'mkfs.ext4 /dev/x', 'mkfs /dev/x', 'diskpart', 'Format-Volume D']],
     [['git'], ['git reset --hard', 'git stash drop', 'git branch -D a', 'git clean -fd', 'git checkout -- a']],

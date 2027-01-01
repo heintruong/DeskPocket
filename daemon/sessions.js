@@ -199,7 +199,7 @@ export function risks(command) {
     for (const part of text.split(/[;|&\r\n(){}<>]+/)) {
       const w = part.split(/\s+/).filter(Boolean), names = w.map((x) => x.split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|com)$/, '') ?? '');
       if (names[0] === 'git' && names[1] === 'commit') continue;
-      names.forEach((n, i) => { const code = n.startsWith('mkfs.') ? 'disk' : WIPES.get(n); if (code) found.add(n === 'truncate' && names[i + 1] === 'table' ? 'db' : code); });
+      names.forEach((n, i) => { const code = n.startsWith('mkfs.') ? 'disk' : WIPES.get(n); if (code) found.add(n === 'truncate' && w[i + 1]?.toLowerCase() === 'table' ? 'db' : code); });
       const git = names.indexOf('git'); // xét một lần mỗi mẩu: lệnh dài mấy cũng chỉ quét vài lượt
       if (git >= 0) for (const code of gitWipes(w.slice(git + 1))) found.add(code);
       if (names.includes('format') && w.some((x) => /^[a-z]:$/i.test(x))) found.add('disk');
