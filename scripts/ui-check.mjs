@@ -546,6 +546,11 @@ try {
   await offer({ ...got, state: 'failed', code: 'up-sig' }); await sleep(300); check('Cập nhật hỏng: viên gợi ý nói lý do, vừa màn hình', await inside(`${tip}.querySelector('.pri')`) && await ev(`/chữ ký/.test(${tip}.innerText)`), await ev(`${tip}.innerText`)); await shot('15-cap-nhat-hong');
   await clickOn(`${tip}.querySelector('[data-act=later]')`); await until(`!${tip}.offsetHeight`, 'viên gợi ý đi'); await ev(`document.documentElement.dataset.mode==='light'||document.querySelector('#theme').click()`);
 
+  // Linux thiếu sandbox: viên gợi ý chỉ tới hướng dẫn; ẩn rồi thì Cài đặt → Ứng dụng vẫn nói
+  await ev(`import('/src/mock.js').then(x=>{x.backend.app.sandbox='missing'})`); await offer({ state: 'none' }); await until(`${tip}.offsetHeight>0&&/bubblewrap/.test(${tip}.innerText)`, 'viên báo thiếu sandbox'); check('Thiếu sandbox: viên gợi ý có Ẩn và Xem cách sửa', await inside(`${tip}.querySelector('.pri')`) && await answers(tip) === 'Ẩn|Xem cách sửa', await ev(`${tip}.innerText`)); await both('15-thieu-sandbox');
+  await clickOn(`${tip}.querySelector('[data-act=box-hide]')`); await until(`!${tip}.offsetHeight`, 'ẩn viên gợi ý'); await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=app]')`); await until(`!!document.querySelector('#s-box')`, 'dòng lớp bảo vệ'); check('Ẩn rồi thì Cài đặt → Ứng dụng vẫn chỉ tới hướng dẫn', await ev(`/CAI-DAT\\.md#/.test(document.querySelector('#s-box').href)&&/mở lại DeskPocket/.test(${page}.innerText)`)); await both('15-sandbox-cai-dat');
+  await ev(`import('/src/mock.js').then(x=>{x.backend.app.sandbox=null})`); await clickOn(`document.querySelector('#panel [data-close]')`); await ev(`document.documentElement.dataset.mode==='light'||document.querySelector('#theme').click()`);
+
   await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=link]')`);
   await until(`!!document.querySelector('#s-link:not(:disabled)')`, 'mục Kết nối');
   check('Kết nối: mặc định tắt, mạng riêng chọn sẵn, mạng thường không chọn được', await ev(`!document.querySelector('#s-link').checked&&!!document.querySelector('.nets input:checked')&&!document.querySelector('.net.off input')`), await ev(`document.querySelector('.nets').innerText.replace(/\\s+/g,' ')`));

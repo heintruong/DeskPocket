@@ -28,7 +28,7 @@ for (const status of [502, 504]) assert.match(await (await worker(async () => ne
   assert.equal(ask.calls.length, 2);
 }
 const text = async (origin, ua) => (await worker(dead, { origin, ua })({ url: '/' })).text();
-assert.match(await text('http://localhost:5180', WIN), /DeskPocket\.cmd/); assert.match(await text('http://127.0.0.1:5180', MAC), /DeskPocket\.command/); assert.match(await text('http://localhost:5180', 'X11; Linux x86_64'), /\.\/DeskPocket\.command/);
+assert.match(await text('http://localhost:5180', WIN), /DeskPocket\.cmd/); for (const re of [/<b>DeskPocket<\/b>/, /DeskPocket\.command/]) assert.match(await text('http://127.0.0.1:5180', MAC), re); for (const re of [/~\/\.local\/share\/deskpocket\/DeskPocket\.sh/, /DeskPocket\.command/]) assert.match(await text('http://localhost:5180', 'X11; Linux x86_64'), re);
 const far = await text('https://may.mang.ts.net', 'iPhone'); assert.match(far, /Không nối được tới máy của bạn/); assert.doesNotMatch(far, /DeskPocket\.c/, 'ở thiết bị khác thì không có file nào để bấm');
 for (const t of [far, await text('http://localhost:5180', WIN)]) { assert.match(t, /<meta http-equiv="refresh" content="\d+">/, 'tự thử lại'); assert.doesNotMatch(t, /<script|\bon\w+=|https?:\/\/(?!www\.w3\.org)/, 'không script, không tải gì'); }
 for (const word of ['caches', 'indexedDB', 'importScripts', 'postMessage']) assert.ok(!new RegExp(`\\b${word}\\b`).test(code.replace(/\/\/.*/g, '')), 'sw.js không dùng ' + word);

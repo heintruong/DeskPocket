@@ -1,7 +1,7 @@
 // Lời của bản mới và của việc tải Claude Code (src/release.js): node scripts/release-test.mjs
 import assert from 'node:assert/strict';
 import { GET_CODES } from '../src/wire.js';
-import { WHY, missing, offer } from '../src/release.js';
+import { BOX, WHY, boxOffer, missing, offer } from '../src/release.js';
 import { addMenuHtml, notice, settingsHtml } from '../src/desks.js';
 
 assert.deepEqual(Object.keys(WHY).sort(), [...GET_CODES].sort(), 'mỗi mã một lời');
@@ -12,6 +12,8 @@ assert.deepEqual(acts({ ...on, state: 'loading' }), [null, null]); assert.match(
 assert.deepEqual(acts({ ...on, state: 'ready' }), ['now', 'wait'], 'còn việc đang chạy thì hỏi, nút chính không dừng việc'); assert.deepEqual(acts({ ...on, state: 'waiting' }), ['now', null]);
 for (const code of GET_CODES) assert.ok(offer({ ...on, state: 'failed', code }).text.includes(WHY[code])); assert.doesNotMatch(offer({ ...on, state: 'failed', code: 'lạ' }).text, /undefined/);
 assert.deepEqual(acts({ ...on, state: 'back' }), ['later', 'get']);
+
+for (const app of [null, undefined, {}, { sandbox: null }, { sandbox: 'lạ' }, { sandbox: 'toString' }]) assert.equal(boxOffer(app), null); for (const k of Object.keys(BOX)) assert.deepEqual([boxOffer({ sandbox: k }).text, boxOffer({ sandbox: k }).no[0], boxOffer({ sandbox: k }).yes[0]], [BOX[k], 'box-hide', 'box-guide']);
 
 const me = { id: 'claude', name: 'Tôi', color: 'peri', agent: false, auth: null }, said = agent => notice({ connected: true, agent }, me);
 assert.deepEqual([said({ state: 'loading', got: 5, total: 10 }).color, said({ state: 'loading', got: 5, total: 10 }).action], ['butter', null]); assert.match(said({ state: 'loading', got: 5, total: 10 }).text, /Claude Code… 50%/);

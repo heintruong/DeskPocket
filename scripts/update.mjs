@@ -34,7 +34,8 @@ export async function update({ root = fileURLToPath(new URL('..', import.meta.ur
     if (!res.ok) throw new Error(`tải về bị lỗi ${res.status}`);
     fs.rmSync(home, { recursive: true, force: true }); fs.mkdirSync(fresh, { recursive: true }); fs.mkdirSync(old);
     fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
-    const tar = spawnSync(TAR, ['-xf', 'new.zip', '-C', 'new', '--strip-components', '1'], { cwd: home, encoding: 'utf8' }); // tên ngắn: tar của Windows hỏng với đường dẫn có dấu
+    const tar = process.platform === 'linux' ? spawnSync(process.execPath, [fileURLToPath(new URL('../daemon/unzip.js', import.meta.url)), 'new.zip', 'new'], { cwd: home, encoding: 'utf8' }) // tar của Linux không mở được zip
+      : spawnSync(TAR, ['-xf', 'new.zip', '-C', 'new', '--strip-components', '1'], { cwd: home, encoding: 'utf8' }); // tên ngắn: tar của Windows hỏng với đường dẫn có dấu
     if (tar.status !== 0) throw new Error(`không giải nén được: ${tar.error?.message ?? tar.stderr}`);
     if (versionOf(fresh) !== next) throw new Error(`file tải về ghi bản ${versionOf(fresh)}, không phải ${next}`);
 

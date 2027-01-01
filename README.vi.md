@@ -33,7 +33,11 @@ Mỗi card giữ trọn cuộc trò chuyện của nó. Tài liệu, thành qu�
 
 **Windows:** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-windows-x64.zip), giải nén rồi bấm đúp `DeskPocket.cmd`. Không phải cài gì thêm: app chạy nền, tự mở trình duyệt, và lần đầu tải Claude Code (khoảng 170 MB). Có bản mới thì bàn hiện lời mời, bạn đồng ý mới tải. Hướng dẫn từng bước: [docs/CAI-DAT.md](docs/CAI-DAT.md).
 
-**macOS, Linux:** cài [Node.js](https://nodejs.org) 24 trở lên, [tải bản này](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén rồi bấm đúp `DeskPocket.command` (macOS; lần đầu bị chặn thì vào **System Settings → Privacy & Security** bấm **Open Anyway**, vì file tải từ mạng) hoặc chạy `./DeskPocket.command` trong terminal. Nó tự cài thứ cần thiết và chạy trong cửa sổ đó.
+**macOS (chip Apple):** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-macos-arm64.zip), mở ra, kéo **DeskPocket** vào Applications rồi bấm đúp. Lần đầu bị chặn vì file tải từ mạng: vào **System Settings → Privacy & Security** bấm **Open Anyway**.
+
+**Linux (x64):** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-linux-x64.zip), giải nén rồi chạy `./DeskPocket.sh`. Lớp sandbox của Claude Code còn cần `bubblewrap`, `socat`, và thêm một bước trên Ubuntu: [xem ở đây](docs/CAI-DAT.md#thêm-cho-linux).
+
+**Máy khác** (Mac Intel, chip ARM khác): cài [Node.js](https://nodejs.org) 24 trở lên, [tải bản này](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén rồi bấm đúp `DeskPocket.command`, hoặc chạy `./DeskPocket.command` trong terminal. Nó tự cài thứ cần thiết và chạy trong cửa sổ đó.
 
 **Chạy từ terminal, dùng Git và Node.js 24 trở lên:**
 
@@ -213,7 +217,8 @@ daemon/updates.js       cập nhật từ giao diện: xem bản mới, tải, k
 daemon/release-key.js   khóa công khai để kiểm chữ ký bản cập nhật (trống thì từ chối mọi bản)
 daemon/download.js      tải một file ra đĩa, tính mã băm dọc đường
 daemon/unzip.js         lấy vài file đã biết tên ra khỏi một file zip
-daemon/autostart.js     tự chạy khi đăng nhập máy (Windows: khóa Run)
+daemon/autostart.js     tự chạy khi đăng nhập máy (Windows: khóa Run; macOS: LaunchAgents; Linux: autostart)
+daemon/sandbox.js       Linux: máy có chạy được sandbox của Claude Code không, để nhắc
 daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
@@ -226,8 +231,10 @@ assets/app.webmanifest  khai báo ứng dụng (PWA), dùng icon-192.png, icon-5
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
 scripts/update.mjs      bản zip tự cập nhật từ GitHub Releases khi mở (docs/ARCHITECTURE.md mục 11)
 DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs); dùng cho bản clone và bản zip nhẹ
-scripts/pack.mjs        dựng các file phát hành: DeskPocket.zip (nhẹ), DeskPocket-windows-x64.zip (kèm Node), chữ ký
+scripts/pack.mjs        dựng các file phát hành: DeskPocket.zip (nhẹ), ba gói kèm Node (Windows, macOS, Linux), chữ ký
 scripts/DeskPocket.cmd  file để bấm trong bản kèm Node: gọi launch.mjs bằng Node nằm cạnh nó
+scripts/DeskPocket.sh   như trên cho Linux, và ở chỗ cài của macOS
+scripts/DeskPocket-macos.sh  chương trình chính của DeskPocket.app
 scripts/launch.mjs      bản kèm Node: cài vào chỗ cố định, mở bản đang dùng (file `current`)
 scripts/keeper.mjs      bản kèm Node: trông coi daemon chạy nền, ghi log, đổi bản khi cập nhật, quay về khi bản mới hỏng
 DeskPocket.command      như trên cho macOS (bấm đúp) và Linux (./DeskPocket.command)

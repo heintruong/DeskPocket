@@ -1,6 +1,6 @@
 // Trông coi: chạy nền, không cửa sổ, mở daemon của bản cài, ghi log, và đổi bản khi daemon vừa cập nhật. Chỉ dùng cho bản cài ở chỗ cố định (scripts/launch.mjs); scripts/start.mjs gọi nó.
 // Không biết gì về trình duyệt. Bảng mã thoát của daemon: docs/plans/2027-01-01-zip-kem-node-pwa.md phần E.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,11 +24,25 @@ function openLog() {
 }
 const note = s => { try { const fd = openLog(); fs.writeSync(fd, `[${new Date().toISOString()}] ${s}\n`); fs.closeSync(fd); } catch {} };
 
+/** Mở từ Finder hay lúc đăng nhập thì `PATH` chỉ còn các thư mục của hệ thống, Claude không thấy `git` của Homebrew, `npx`… Hỏi shell đăng nhập của người dùng, như họ mở một terminal. Mở từ terminal (có TERM) thì `PATH` đã đúng.
+ * Shell không trả lời trong 3 giây, hay cấu hình của nó hỏng: thêm các chỗ hay gặp. Node đi kèm không được thêm vào. */
+async function userPath() {
+  const now = process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin';
+  if (process.platform === 'win32' || process.env.TERM) return process.env.PATH;
+  const said = await new Promise(r => {
+    const c = execFile(process.env.SHELL || os.userInfo().shell || '/bin/sh', ['-ilc', '/usr/bin/env'], { cwd: os.homedir(), timeout: 3000, killSignal: 'SIGKILL' }, (e, out) => r(out ?? '')); // -i: nhiều người đặt PATH ở .zshrc, .bashrc
+    c.stdin?.on('error', () => {}).end();
+  });
+  const theirs = said.match(/^PATH=(\/.*)$/m)?.[1];
+  if (!theirs) note('không hỏi được PATH của shell đăng nhập, dùng các chỗ hay gặp');
+  return [...new Set((theirs ? `${theirs}:${now}` : `${now}:/opt/homebrew/bin:/usr/local/bin:${os.homedir()}/.local/bin`).split(':'))].join(':');
+}
+
 let child = null;
 /** Mở daemon của bản `v` → tiến trình, `gone`: mã thoát (null khi bị giết). */
 function open(v, flags) {
   const at = path.join(base, 'versions', v), fd = openLog();
-  child = spawn(path.join(at, NODE), [path.join(at, 'daemon', 'server.js'), ...flags], { cwd: os.homedir(), stdio: ['ignore', fd, fd], windowsHide: true }); // cwd ở nhà: đứng trong thư mục của bản thì Windows không cho xóa bản đó
+  child = spawn(path.join(at, NODE), [path.join(at, 'daemon', 'server.js'), ...flags], { cwd: os.homedir(), env, stdio: ['ignore', fd, fd], windowsHide: true }); // cwd ở nhà: đứng trong thư mục của bản thì Windows không cho xóa bản đó
   fs.closeSync(fd);
   child.gone = new Promise(r => { child.once('error', e => { note(`không mở được bản ${v}: ${e.message}`); r(1); }); child.once('exit', code => r(code)); });
   return child;
@@ -45,6 +59,7 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => child?.kill
 /** Thoát mà không phải lỗi của bản đó: người dùng tắt · đã có daemon khác · cổng bận. */
 const FINE = [0, 3, 4];
 let v = currentOf(base), was = previousOf(base), bad = null, flags = args; // was: bản để quay về khi `v` chưa lần nào chạy được · bad: bản vừa không chạy được, để daemon nói ra
+const PATH = await userPath(), env = PATH ? { ...process.env, PATH } : process.env;
 prune(base, [v, was ?? versions(base).find(x => x !== v)]); // giữ bản đang dùng và một bản để quay về
 for (;;) {
   note(`mở bản ${v}`);

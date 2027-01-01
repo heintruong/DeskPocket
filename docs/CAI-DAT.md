@@ -7,7 +7,8 @@ Hướng dẫn cho đồng nghiệp dùng Windows.
 | Máy | Cần gì |
 |---|---|
 | Windows 10, 11 (x64) | Không cần cài gì. Lần đầu cần mạng để tải Claude Code, khoảng 170 MB |
-| macOS, Linux | [Node.js](https://nodejs.org) 24 trở lên, bản LTS |
+| macOS 13.5 trở lên (chip Apple), Linux x64 | Như trên: không cần cài gì, lần đầu cần mạng. Linux xem thêm mục dưới |
+| Máy khác: Mac chip Intel, chip ARM chạy Windows hay Linux | [Node.js](https://nodejs.org) 24 trở lên, bản LTS |
 
 Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thật thì thêm:
 
@@ -18,7 +19,7 @@ Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thậ
 
 ### Thêm cho Linux
 
-Lớp sandbox của Claude Code cần `bubblewrap` và `socat` (Ubuntu: `sudo apt install bubblewrap socat`).
+Lớp sandbox của Claude Code cần `bubblewrap` và `socat` (Ubuntu: `sudo apt install bubblewrap socat`). DeskPocket không tự cài được vì cần `sudo`. Máy thiếu, hay đang chặn lớp này, thì trên bàn có lời nhắc; sửa xong thì mở lại DeskPocket.
 
 Ubuntu (đã thử trên 26.04) còn chặn user namespace bằng AppArmor: cài đủ hai gói rồi mà mọi lệnh trong sandbox vẫn hỏng với `apply-seccomp: write /proc/self/setgroups … Permission denied`. Tắt luật `bwrap-userns-restrict` có sẵn, rồi thêm hồ sơ `bwrap` theo [tài liệu của Claude Code](https://code.claude.com/docs/en/sandbox-troubleshooting). Nội dung file `/etc/apparmor.d/bwrap`:
 
@@ -55,21 +56,35 @@ Cửa sổ đen hiện vài giây rồi trình duyệt tự mở http://localhos
 
 DeskPocket tự chép mình vào `%LOCALAPPDATA%\DeskPocket`, nên thư mục vừa giải nén để đâu cũng được. Những lần sau mở bằng **DeskPocket.cmd** trong `%LOCALAPPDATA%\DeskPocket` (dán đường dẫn đó vào thanh địa chỉ của Explorer), hoặc file cũ nếu bạn giữ cả thư mục vừa giải nén. Lỡ xóa thì tải lại, bàn vẫn còn.
 
-### macOS, Linux
+### macOS (chip Apple)
+
+1. Tải [DeskPocket-macos-arm64.zip](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-macos-arm64.zip) và mở nó. Kéo **DeskPocket** vào **Applications**.
+2. Bấm đúp **DeskPocket**. Lần đầu macOS chặn vì file tải từ mạng: đóng hộp báo đó, mở **System Settings → Privacy & Security**, kéo xuống bấm **Open Anyway** rồi nhập mật khẩu máy. Nút này chỉ hiện trong khoảng một giờ sau khi bị chặn.
+
+Không có cửa sổ nào của riêng DeskPocket: vài giây sau trình duyệt tự mở http://localhost:5180, và app chạy nền từ đó. Bấm đúp lần nữa là mở lại trang. App tự chép mình vào `~/Library/Application Support/DeskPocket`.
+
+### Linux x64
+
+1. Tải [DeskPocket-linux-x64.zip](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-linux-x64.zip) và giải nén.
+2. Mở terminal trong thư mục vừa giải nén, chạy `./DeskPocket.sh`. Trong trình quản lý file thì bấm chuột phải vào nó, chọn **Run as a Program**.
+
+Trình duyệt tự mở http://localhost:5180, DeskPocket chạy nền, đóng terminal được. App tự chép mình vào `~/.local/share/deskpocket`; từ đó mở bằng `~/.local/share/deskpocket/DeskPocket.sh`, và xóa thư mục vừa giải nén được.
+
+### Máy khác: bản có cửa sổ dòng lệnh
 
 1. Tải [DeskPocket.zip](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén vào chỗ bạn muốn giữ lâu dài.
 2. Bấm đúp **DeskPocket.command** (Linux: mở terminal trong thư mục đó, chạy `./DeskPocket.command`). Lần đầu nó tải vài trăm MB thư viện, xong thì trình duyệt tự mở.
 
-Lần đầu macOS chặn vì file tải từ mạng: đóng hộp báo đó, mở **System Settings → Privacy & Security**, kéo xuống bấm **Open Anyway** rồi nhập mật khẩu máy. Nút này chỉ hiện trong khoảng một giờ sau khi bị chặn.
+Trên macOS lần đầu cũng phải qua **Open Anyway** như trên.
 
-Bản này chạy trong cửa sổ dòng lệnh: giữ cửa sổ đó mở khi làm việc. Từ đây chỗ nào ghi DeskPocket.cmd thì bạn dùng DeskPocket.command. Windows cũng dùng được bản này nếu đã có Node.js 24.
+Bản này chạy trong cửa sổ dòng lệnh: giữ cửa sổ đó mở khi làm việc. Mọi hệ điều hành dùng được bản này nếu đã có Node.js 24.
 
 ## 3. Dùng hằng ngày
 
-Bấm đúp **DeskPocket.cmd**. Bàn được lưu, lần sau mở lại vẫn còn.
+Mở DeskPocket như ở mục 2. Bàn được lưu, lần sau mở lại vẫn còn.
 
 - **Tắt:** Cài đặt → Ứng dụng → **Tắt DeskPocket**. Chỉ đóng trang thì DeskPocket vẫn chạy. Còn việc đang chạy thì nút hỏi lại một lần. Bản còn cửa sổ dòng lệnh thì đóng cửa sổ đó cũng là tắt.
-- **Tự chạy khi đăng nhập máy (Windows, không bắt buộc):** Cài đặt → Ứng dụng. DeskPocket chạy nền, không mở cửa sổ nào; mở bàn bằng biểu tượng ứng dụng hoặc trang đã lưu. Tắt ở đó, hoặc trong Task Manager → Startup apps.
+- **Tự chạy khi đăng nhập máy (bản chạy nền, không bắt buộc):** Cài đặt → Ứng dụng. DeskPocket chạy nền, không mở cửa sổ nào; mở bàn bằng biểu tượng ứng dụng hoặc trang đã lưu. Tắt ở đó, hoặc trong cài đặt của máy (Windows: Task Manager → Startup apps; macOS: System Settings → General → Login Items).
 - **Cài thành ứng dụng (không bắt buộc):** Cài đặt → Ứng dụng → **Cài**, trong Edge hoặc Chrome. DeskPocket có cửa sổ và biểu tượng riêng. Biểu tượng này chỉ mở bàn, không bật DeskPocket: bấm lúc chưa chạy thì có trang chỉ cách mở, và nó tự vào bàn khi DeskPocket chạy.
 - **Mỗi máy chỉ chạy một DeskPocket.** Bấm đúp lần nữa thì nó mở trang đang chạy. Riêng bản 0.3.0 trở về trước chưa biết việc này: tắt hẳn bản cũ trước khi mở bản mới.
 
@@ -141,24 +156,30 @@ Tab mà Claude đang test hiện trực tiếp trên một card, phóng to thì 
 
 Bàn của bạn nằm ở chỗ khác nên cập nhật không đụng tới.
 
-**Bản chạy nền (Windows):** có bản mới thì trên bàn hiện một dòng với **Cập nhật** và **Để sau** (im 24 giờ). Không bấm Cập nhật thì không tải gì. Còn việc đang chạy thì DeskPocket tải trước rồi hỏi: cập nhật khi xong việc, hay dừng việc và cập nhật. Bản mới không chạy được thì nó tự quay về bản trước và nói ra.
+**Bản chạy nền:** có bản mới thì trên bàn hiện một dòng với **Cập nhật** và **Để sau** (im 24 giờ). Không bấm Cập nhật thì không tải gì. Còn việc đang chạy thì DeskPocket tải trước rồi hỏi: cập nhật khi xong việc, hay dừng việc và cập nhật. Bản mới không chạy được thì nó tự quay về bản trước và nói ra.
 
 DeskPocket kiểm chữ ký của file tải về; chữ ký sai thì không cài. Cập nhật xong mà có lời báo tiện ích trình duyệt khác bản thì tải lại tiện ích (mục 7).
 
 **Bản có cửa sổ dòng lệnh:** mỗi lần mở, cửa sổ đó hỏi khi có bản mới: bấm **Enter** để cập nhật, gõ **k** rồi Enter để để sau. DeskPocket đang mở sẵn thì tắt rồi mở lại mới thấy câu hỏi. Trang đang mở từ trước thì tải lại sau khi cập nhật.
 
-**Chuyển sang bản không cần cửa sổ đen (Windows):** từ bản 0.5.0, trên bàn có lời mời chuyển. Đồng ý thì DeskPocket tự tải, cài vào chỗ cố định, tắt bản cũ rồi mở lại từ đó. Bàn giữ nguyên. Thư mục DeskPocket cũ bạn tự xóa được; đã nạp tiện ích trình duyệt từ thư mục đó thì nạp lại từ `%LOCALAPPDATA%\DeskPocket\extension` trước khi xóa.
+**Chuyển sang bản không cần cửa sổ đen:** trên bàn có lời mời chuyển (Windows từ bản 0.5.0; macOS chip Apple và Linux x64 từ bản 0.6.0). Đồng ý thì DeskPocket tự tải, cài vào chỗ cố định, tắt bản cũ rồi mở lại từ đó. Bàn giữ nguyên. Thư mục DeskPocket cũ bạn tự xóa được; đã nạp tiện ích trình duyệt từ thư mục đó thì nạp lại từ thư mục `extension` ở chỗ cài trước khi xóa. Từ đó mở DeskPocket bằng file ở chỗ cài.
+
+| Máy | Chỗ cài | File để mở ở đó |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\DeskPocket` | `DeskPocket.cmd` |
+| macOS | `~/Library/Application Support/DeskPocket` | `DeskPocket.command` (hoặc tải bản `.app` ở mục 2) |
+| Linux | `~/.local/share/deskpocket` | `DeskPocket.sh` |
 
 **Đừng quay về bản cũ** khi trên bàn đã có card từng được nén (`/compact`, hoặc Claude tự nén): bản cũ không đọc được card đó. Cũng vậy khi đã có card mang dòng "DeskPocket can thiệp" (một bước đứng im bị ngắt, hay một việc chạy lâu được nhắc). Cần quay về thì chép thư mục `.deskpocket` ra chỗ khác trước.
 
-Bạn có tự sửa file trong thư mục DeskPocket thì bản cập nhật sẽ thay chúng. Bản trước đó còn ở thư mục `.update\old` (bản có cửa sổ dòng lệnh) hay `%LOCALAPPDATA%\DeskPocket\versions` (bản chạy nền), tới lần cập nhật sau.
+Bạn có tự sửa file trong thư mục DeskPocket thì bản cập nhật sẽ thay chúng. Bản trước đó còn ở thư mục `.update\old` (bản có cửa sổ dòng lệnh) hay `versions` ở chỗ cài (bản chạy nền), tới lần cập nhật sau.
 
 Dùng Git thì `git pull` rồi bấm đúp **DeskPocket.cmd**: thư viện đổi thì nó tự cài lại.
 
 ### Gỡ DeskPocket
 
 1. Cài đặt → Ứng dụng: tắt **Tự chạy khi đăng nhập máy** nếu đang bật, rồi bấm **Tắt**.
-2. Xóa thư mục `%LOCALAPPDATA%\DeskPocket` (bản có cửa sổ dòng lệnh: xóa thư mục bạn đã giải nén).
+2. Xóa chỗ cài ghi ở bảng trên, và trên macOS thì cả **DeskPocket** trong Applications (bản có cửa sổ dòng lệnh: xóa thư mục bạn đã giải nén).
 3. Bàn và hội thoại vẫn còn ở thư mục `.deskpocket` trong thư mục người dùng của bạn. Muốn bỏ hẳn thì xóa cả thư mục đó. Còn bản riêng thì xem mục 5 trước.
 
 ## 7. Khi gặp lỗi
@@ -169,7 +190,7 @@ Bản chạy nền ghi lỗi vào `.deskpocket\daemon.log` trong thư mục ngư
 |---|---|
 | `Chưa mở được DeskPocket` | Cài chưa xong: lý do ở ngay sau dòng đó. Thường là ổ đĩa đầy, hoặc phần mềm diệt virus đang giữ file |
 | `DeskPocket chưa chạy được` | Cửa sổ đen in kèm những dòng cuối của log. Dòng đó nói cổng đang bận thì xem dòng dưới |
-| `Cổng 5180 đang bận` | Một app khác đang dùng cổng đó. Mở PowerShell trong thư mục DeskPocket, chạy `.\DeskPocket.cmd --port 5190` |
+| `Cổng 5180 đang bận` | Một app khác đang dùng cổng đó. Mở PowerShell trong thư mục DeskPocket, chạy `.\DeskPocket.cmd --port 5190`. Linux, macOS: mở terminal ở chỗ cài, chạy `./DeskPocket.sh --port 5190` hay `./DeskPocket.command --port 5190` |
 | `Máy chưa có Node.js` dù vừa cài | Đóng mọi cửa sổ đen rồi bấm lại; vẫn thế thì khởi động lại máy |
 | `Chưa cập nhật được` | DeskPocket vẫn chạy bản đang có, lần mở sau sẽ hỏi lại. Lặp lại mãi thì tải zip ở mục 2 và giải nén ra thư mục mới |
 | "Tiện ích DeskPocket khác bản với app" | Mở `chrome://extensions`, bấm nút tải lại ở tiện ích DeskPocket, rồi tải lại trang |

@@ -294,6 +294,23 @@ Thêm ngoài bảng: SDK nhận đường dẫn Claude Code (`pathToClaudeCodeEx
 
 **Chưa thử:** đăng xuất rồi đăng nhập lại; bấm đúp bằng chuột, giải nén bằng Explorer, tải bằng Edge; có cửa sổ nào nháy lên trên màn hình thật hay không; hỏi model thật từ bản cài (nhà giả không có đăng nhập). Phần này mới thử với Claude Code thật và API giả, gọi đúng như bản cài gọi: 47 ca của các bài `*-real` qua, gồm cả luật cấm.
 
+## Giai đoạn 3: làm thật khác plan chỗ nào (2/1/2027)
+
+| Plan viết | Làm | Vì sao |
+|---|---|---|
+| Mục tự chạy macOS, Linux gọi `start.mjs` | Gọi `launch.mjs` ở gốc chỗ cài, như Windows | Cập nhật xong không phải ghi lại |
+| `Exec` của Linux bắt đầu bằng Node của app | Bắt đầu bằng `/usr/bin/env` | Đo thật: `gio` và systemd tìm chương trình trước khi đổi `%%` thành `%`, nên đường dẫn có `%` ở vị trí đó thì không chạy |
+| Hỏi `PATH` của shell trên macOS | Cả Linux, khi không mở từ terminal (không có `TERM`) | Mở lúc đăng nhập cũng thiếu `PATH` như Finder; và nhờ vậy đoạn mã này được chạy thật trên Linux |
+| File để bấm ở chỗ cài của macOS: chưa nói | `DeskPocket.command` | Người chuyển từ bản zip nhẹ không có `.app`, mà macOS chỉ mở được đuôi đó bằng bấm đúp |
+| Giao diện chỉ tới hướng dẫn cho Ubuntu | Viên gợi ý ẩn được, và một dòng ở Cài đặt → Ứng dụng. `VERSION` 32 | Bước AppArmor có hệ quả bảo mật, người dùng có quyền không làm, nên không nhắc mãi |
+| Không nói tới bản zip nhẹ trên Linux | `scripts/update.mjs` dùng `daemon/unzip.js` ở đó | `tar` của Linux không mở được zip: bản nhẹ trên Linux **chưa bao giờ** tự cập nhật được. Bài test cũ không thấy, vì `tar -a` ở Linux tạo ra một file tar mang tên `.zip` |
+
+**Đã thử thật trên hp-server** (Ubuntu 26.04, gói dựng bằng `pack.mjs` và ký bằng khóa thử, GitHub giả ở `127.0.0.1`, nhà giả có dấu cách, `&`, `%`): cài lần đầu 1 giây, bấm lại 0,13 giây; Claude Code thật tải từ npm và chạy được; `PATH` lấy đúng từ shell đăng nhập; mục tự chạy được systemd dịch đúng, `gio` mở đúng, và chạy như một unit thì daemon sống tiếp sau khi lệnh xong; 0.6.0 → 0.7.0 từ giao diện 2,2 giây, ghi chú còn nguyên.
+
+**macOS: CHƯA KIỂM gì trên máy thật.** Mới có: gói dựng ra đúng hình dạng, `Info.plist` và `LaunchAgents` đọc được, `sh -n` qua, ca test thuần. Phải thử: bấm đúp `.app` (không có Terminal, không mắc ở Dock), Open Anyway, hộp thoại khi lỗi, `PATH` có `git` của Homebrew và `npx`, đăng nhập lại với công tắc tự chạy, tắt ở Login Items thì công tắc có thấy không, app chạy từ chỗ tạm chỉ đọc, và có hỏi quyền vào Desktop, Documents không.
+
+**Linux chưa thử:** đăng xuất rồi đăng nhập lại vào một desktop (máy này không có màn hình), **Run as a Program** trong trình quản lý file, và lời nhắc khi AppArmor đang chặn (cần `sudo` để dựng lại).
+
 ## Tài liệu phải sửa
 
 | File | Giai đoạn | Sửa gì |

@@ -5,7 +5,7 @@
 import { createHash, verify } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP, CMD, NODE, baseDir, baseOf, compare, currentOf, unpack, use } from '../scripts/launch.mjs';
+import { APP, NODE, baseDir, baseOf, compare, currentOf, unpack, use } from '../scripts/launch.mjs';
 import { codeOf } from './claude-code.js';
 import { fetchFile } from './download.js';
 import { unzip } from './unzip.js';
@@ -16,7 +16,9 @@ const latest = async (/** @type {string} */ releases) => (await fetch(`${release
 
 const EVERY = 6 * 3600_000, LATER = 24 * 3600_000, IDLE = 2000; // ms: giữa hai lần xem · "Để sau" im bao lâu · nhịp xem đã hết việc chưa
 /** Nền tảng có gói kèm Node. */
-const PACKS = { 'win32-x64': 'DeskPocket-windows-x64.zip' };
+const PACKS = { 'win32-x64': 'DeskPocket-windows-x64.zip', 'darwin-arm64': 'DeskPocket-macos-arm64.zip', 'linux-x64': 'DeskPocket-linux-x64.zip' };
+/** Thư mục chứa gói bên trong zip `name`: macOS gói tất cả vào một `.app`. @param {string} name */
+export const inside = (name) => name.includes('macos') ? 'DeskPocket.app/Contents/Resources/' : 'DeskPocket/';
 /** Điều được ký: tên gói, số bản, mã băm của file. Gói cũ hay gói của hệ điều hành khác, dù ký thật, không thế chỗ được. @param {string} name @param {string} version @param {Buffer} sum */
 export const signed = (name, version, sum) => Buffer.from(`deskpocket-release\n${name}\n${version}\n${sum.toString('hex')}\n`);
 
@@ -52,8 +54,8 @@ export function createUpdates({ root, version, key, emit, busy, leave, open, own
       const zip = fs.readFileSync(file), sum = createHash('sha512').update(zip).digest(); // kiểm đúng những byte sắp bung
       let good = false; try { good = verify(null, signed(pack, v, sum), key, Buffer.from(fs.readFileSync(path.join(tmp, 'sig'), 'utf8'), 'base64')); } catch {}
       if (!good) throw Object.assign(new Error('chữ ký không đúng'), { code: 'up-sig' });
-      const names = ['version', APP, NODE, 'launch.mjs', CMD], from = path.join(tmp, 'goi'); fs.mkdirSync(from);
-      for (const [n, data] of unzip(zip, names.map((x) => 'DeskPocket/' + x))) fs.writeFileSync(path.join(from, path.basename(n)), data);
+      const names = ['version', APP, NODE, 'launch.mjs'], from = path.join(tmp, 'goi'); fs.mkdirSync(from);
+      for (const [n, data] of unzip(zip, names.map((x) => inside(pack) + x))) fs.writeFileSync(path.join(from, path.basename(n)), data);
       if (fs.readFileSync(path.join(from, 'version'), 'utf8').trim() !== v) throw Object.assign(new Error('số bản trong gói khác thẻ'), { code: 'up-version' });
       await unpack(from, /** @type {string} */ (place));
       if (busy()) say({ state: 'ready', version: v }); else go(v);

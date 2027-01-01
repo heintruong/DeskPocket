@@ -22,6 +22,7 @@ import { WATCH } from './watch.js';
 import { createClaudeCode } from './claude-code.js';
 import { createUpdates } from './updates.js';
 import { createAutostart } from './autostart.js';
+import { checkSandbox } from './sandbox.js';
 import { KEY } from './release-key.js';
 import { baseOf } from '../scripts/launch.mjs';
 
@@ -110,6 +111,7 @@ const updates = createUpdates({
 const failed = flag('--update-failed');
 if (failed) updates.back(failed);
 const autostart = createAutostart({ base });
+const sandbox = checkSandbox(); // hỏi một lần lúc mở: sửa máy xong thì mở lại DeskPocket
 const remote = createRemote({
   store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit,
   listen: (url, host) => new Promise((ok, no) => {
@@ -145,7 +147,7 @@ function events(req, res, door, who, live) {
     : { ...m, side: 'remote', devices: m.devices.map((/** @type {any} */ { from, ...d }) => d) }), who);
   if (!page) return json(res, 503); // `EventSource` không cho trang thấy mã này: trang hỏi lại bằng `POST /msg` và nhận `pages-full`
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-  send(res, { t: 'welcome', version: VERSION, page, accounts: accounts.list(), auto: accounts.auto(), ext: path.join(base ?? ROOT, 'extension'), app: { version: appVersion, kind: updates.kind, root: ROOT } }); // `ext`: chỗ của tiện ích trên máy này, để trang đưa cho người dùng chép
+  send(res, { t: 'welcome', version: VERSION, page, accounts: accounts.list(), auto: accounts.auto(), ext: path.join(base ?? ROOT, 'extension'), app: { version: appVersion, kind: updates.kind, root: ROOT, sandbox } }); // `ext`: chỗ của tiện ích trên máy này, để trang đưa cho người dùng chép
   for (const m of [agent.view(), updates.view()]) if (m) send(res, m);
   updates.check();
   // Điện thoại mất sóng không đóng kết nối: hệ điều hành dò sau 10 giây im lặng, trước nhịp ping. ponytail: mất đúng lúc ping còn chưa được nhận thì phải chờ TCP gửi lại tới hết hạn (có thể hơn 10 phút),

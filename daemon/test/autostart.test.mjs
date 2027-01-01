@@ -1,7 +1,10 @@
 // Tự chạy khi đăng nhập máy (daemon/autostart.js) với registry giả. Bảng ca: docs/plans/2027-01-01-zip-kem-node-pwa.md phần H.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAutostart, windowsCommand } from '../autostart.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createAutostart, desktopEntry, launchAgent, windowsCommand } from '../autostart.js';
 
 const SYS = 'C:\\Windows', BASE = 'C:\\Users\\Ha\\AppData\\Local\\DeskPocket';
 /** reg.exe giả: `keys` là {khóa: giá trị của mục DeskPocket}. */
@@ -39,4 +42,30 @@ test('không ghi được thì nói vì sao', async () => {
   const code = async (o, on = true) => { const m = machine(o), r = await m.a.autostart({ on }); return [r.ok, r.code, m.calls.filter((c) => c[0] !== 'query').length]; };
   assert.deepEqual(await code({ base: null }), [false, 'start-none', 0], 'không phải bản cài'); assert.deepEqual(await code({ base: 'C:\\Users\\' + 'x'.repeat(90) }), [false, 'start-long', 0], 'quá 260 ký tự: không ghi lệnh bị cắt');
   assert.deepEqual((await code({ denied: true })).slice(0, 2), [false, 'start-fail']);
+});
+
+// macOS và Linux: một file ở nhà giả. launchctl giả: `off` là danh sách mục bị tắt trong System Settings.
+function files(platform, o = {}) {
+  const home = fs.mkdtempSync(path.join(os.homedir(), 'tự chạy-')), off = new Set(), calls = [], file = platform === 'darwin' ? path.join(home, 'Library/LaunchAgents/app.deskpocket.plist') : path.join(o.config ?? path.join(home, '.config'), 'autostart/deskpocket.desktop');
+  const ctl = async ([what, who]) => { calls.push([what, who]); if (what === 'enable') off.clear(); return { code: 0, out: `disabled services = {\n\t"com.x" => disabled\n${[...off].map((x) => `\t"app.deskpocket" => ${x}\n`).join('')}}` }; };
+  return { file, off, calls, home, a: createAutostart({ base: '/home/hà & co/deskpocket', platform, home, ctl, config: undefined, ...o }) };
+}
+test('macOS, Linux: bật, hỏi, tắt bằng một file; bật lại thì ghi đúng lệnh', async () => {
+  for (const os of ['darwin', 'linux']) {
+    const m = files(os), ask = async (on) => (await m.a.autostart({ on })).on; assert.equal(await ask(null), false); assert.equal(await ask(true), true); assert.match(fs.readFileSync(m.file, 'utf8'), /launch\.mjs/); assert.equal(await ask(null), true);
+    fs.writeFileSync(m.file, 'hỏng'); assert.equal(await ask(true), true); assert.match(fs.readFileSync(m.file, 'utf8'), /launch\.mjs/); assert.equal(await ask(false), false); assert.ok(!fs.existsSync(m.file)); assert.equal(await ask(false), false, 'tắt cái đang tắt');
+  }
+});
+test('người dùng tự tắt ở chỗ khác: nói là đang tắt, bật lại ở đây thì chạy lại', async () => {
+  for (const line of ['Hidden=true', 'X-GNOME-Autostart-enabled=false']) { const l = files('linux'); await l.a.autostart({ on: true }); fs.appendFileSync(l.file, line + '\n'); assert.equal((await l.a.autostart({ on: null })).on, false, line); assert.equal((await l.a.autostart({ on: true })).on, true); }
+  for (const word of ['disabled', 'true']) { const m = files('darwin'); await m.a.autostart({ on: true }); m.off.add(word); assert.equal((await m.a.autostart({ on: null })).on, false, word); assert.equal((await m.a.autostart({ on: true })).on, true); }
+});
+test('đường dẫn có ký tự khó: plist và .desktop vẫn đúng; ký tự điều khiển thì từ chối; không ghi được thì nói', async () => {
+  assert.ok(launchAgent('/U/a & <b>').includes('<string>/U/a &amp; &lt;b&gt;/node</string><string>/U/a &amp; &lt;b&gt;/launch.mjs</string><string>--no-open</string>'));
+  // đọc ngược theo Desktop Entry Specification: chuỗi, rồi ngoặc kép, rồi %%
+  const back = (/** @type {string} */ t) => [.../** @type {any} */ (t.match(/^Exec=(.*) --no-open$/m))[1].replace(/\\\\/g, '\\').matchAll(/"((?:\\.|[^"\\])*)"/g)].map((m) => m[1].replace(/\\(.)/g, '$1').replace(/%%/g, '%'));
+  for (const d of ['/home/hà/x y', '/a & b', '/100%/%f', '/$HOME/`id`', '/a"b', '/a\\b', "/o'x;y"]) assert.deepEqual(back(desktopEntry(d)), [`${d}/node`, `${d}/launch.mjs`], d);
+  assert.equal((await files('linux', { base: '/a\nExec=rm' }).a.autostart({ on: true })).code, 'start-none'); assert.equal((await files('linux', { base: null }).a.autostart({ on: true })).code, 'start-none');
+  const m = files('linux'); fs.writeFileSync(path.join(m.home, '.config'), 'là file'); assert.equal((await m.a.autostart({ on: true })).code, 'start-fail');
+  const c = files('linux', { config: path.join(os.homedir(), 'cấu hình') }); await c.a.autostart({ on: true }); assert.ok(fs.existsSync(c.file), 'theo XDG_CONFIG_HOME');
 });

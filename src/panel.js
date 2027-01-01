@@ -9,7 +9,7 @@ import { permission, askPermission } from './notify.js';
 import { createRemotePage } from './remote.js';
 import { createOwnsPage } from './owns.js';
 import { install, onWay, way } from './install.js';
-import { offer } from './release.js';
+import { BOX_GUIDE, boxOffer, offer } from './release.js';
 import { phone } from './state.js';
 import { copy } from './ui.js';
 
@@ -274,6 +274,7 @@ const PAGE = {
       + (canBoot() && boot !== null ? toggle('boot', 'Tự chạy khi đăng nhập máy', 'DeskPocket chạy nền, không mở cửa sổ nào. Mở bàn bằng biểu tượng ứng dụng hoặc trang đã lưu.', boot) : '')
       + (link.side() === 'remote' ? '' : row('quit', 'Tắt DeskPocket', sure && n ? `${n} việc đang chạy sẽ dừng, mở lại thì cho chạy tiếp được. Bấm lần nữa để tắt.` : 'Bàn được lưu lại. Đóng trang này thì DeskPocket vẫn chạy; nút này mới tắt hẳn.',
         at => `<button class="btn${sure && n ? ' sure' : ''}" ${at} data-quit>${sure && n ? 'Bấm lần nữa' : 'Tắt'}</button>`))
+      + (link.side() !== 'remote' && boxOffer(hooks.app?.info()) ? row('box', 'Lớp bảo vệ của Claude', boxOffer(hooks.app.info()).text + ' Sửa xong thì mở lại DeskPocket.', at => `<a class="btn" ${at} href="${BOX_GUIDE}" target="_blank" rel="noopener">Xem cách sửa</a>`, true) : '')
       + (canBoot() ? '<p class="hint foot">DeskPocket gặp lỗi thì xem <code>~/.deskpocket/daemon.log</code>.</p>' : '');
   },
   chars: () => {

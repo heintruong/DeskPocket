@@ -33,6 +33,11 @@ export function offer(r) {
   }
 }
 
+/** Linux: máy chưa chạy được sandbox của Claude Code (`app.sandbox` trong tin `welcome`) → lời, hoặc null. */
+export const BOX = { missing: 'Lệnh của Claude đang chạy không có lớp bảo vệ: máy thiếu bubblewrap hoặc socat.', blocked: 'Máy này đang chặn lớp bảo vệ của Claude nên nhiều lệnh sẽ hỏng.' };
+export const BOX_GUIDE = 'https://github.com/heintruong/DeskPocket/blob/main/docs/CAI-DAT.md#thêm-cho-linux';
+export const boxOffer = app => Object.hasOwn(BOX, app?.sandbox ?? '') ? { text: BOX[app.sandbox], no: ['box-hide', 'Ẩn'], yes: ['box-guide', 'Xem cách sửa'] } : null;
+
 /** Máy chưa có Claude Code để chạy: vì sao, theo tin `agent` (không có tin thì là bản clone hay bản zip thiếu thư viện) → {text, tip, loading, retry}. */
 export function missing(m) {
   if (m?.state === 'loading') return { text: `Đang tải Claude Code…${part(m)}`, tip: 'Chỉ lần đầu. Bàn dùng được ngay, hỏi Claude thì chờ tải xong.', loading: true, retry: false };

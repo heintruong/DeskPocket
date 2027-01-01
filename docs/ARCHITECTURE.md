@@ -59,7 +59,7 @@ Card Trình duyệt đi một đường riêng: trang nói chuyện thẳng vớ
 | Chạy lệnh | **Không** bật "Bỏ qua quyền" từ giao diện, trừ khi daemon được chạy với cờ cho phép riêng. **Bật sandbox** cho lệnh Bash; lệnh bị nó chặn thì card xin chạy ngoài, người dùng cho phép mới chạy (27/12, mục 7 điểm 5). Trên Windows DeskPocket chưa dùng sandbox nên không có Bash (24/12, mục 7 "Trên Windows") | [Chốt] 22/12 |
 | Nhiều tài khoản | **Mỗi tab là một tài khoản Claude với một bàn riêng.** **Mỗi tab là một instance Claude Code** đặt ở thư mục nhà, dùng chung được với terminal: `claude` là đăng nhập mặc định của máy (`~/.claude`), `claude-<tên>` có thư mục cấu hình `~/.claude-<tên>` (`CLAUDE_CONFIG_DIR`; ở terminal: `alias claude-worker='CLAUDE_CONFIG_DIR=~/.claude-worker claude'`). Instance gắn với một tài khoản: chưa đăng nhập hoặc mất đăng nhập thì đăng nhập bằng `claude auth login` (gói Claude hoặc Console) do Claude Code tự làm trên trình duyệt; **không có đăng xuất**, cần tài khoản khác thì tạo instance khác. Đóng tab không đăng xuất, không xóa gì trên đĩa; DeskPocket không bao giờ xóa instance. Mỗi tài khoản một bộ session trong daemon; khóa thư mục và giới hạn 3 lượt chạy dùng chung, vì đó là giới hạn của máy. Chi tiết: mục 6, 7, [plan tài khoản](plans/2026-12-23-tai-khoan.md) và [plan instance](plans/2026-12-23-instance-claude.md). **Trước khi phát hành cho người khác** phải bỏ cách đăng nhập gói Claude hoặc được Anthropic duyệt (dòng "Đăng nhập" ở trên) | [Chốt] 23/12 |
 | Nhạc radio | **Tạm thời** phát thẳng MP3 của Purrple Cat (CC BY 4.0, 7 kênh theo 7 tuyến trên jazzplaylist.com) từ `purrplecat-audio.pages.dev`, bằng thẻ `<audio>`, danh sách cố định trong `src/radio.js`. Nguồn chính thức khi phát hành còn mở. Đã bỏ YouTube vì bị đòi xác nhận robot ([plan](plans/2026-12-22-radio.md)) | [Tạm] 23/12 |
-| Phát hành và cập nhật | Hai loại file trên GitHub Releases: bản **kèm Node** chạy nền, cập nhật từ giao diện, kiểm chữ ký (Windows x64, từ 0.5.0), và **bản zip nhẹ** `DeskPocket.zip` chạy bằng Node của máy, hỏi cập nhật khi mở. Mục 11 | [Chốt] 25/12, thêm bản kèm Node 1/1/2027 |
+| Phát hành và cập nhật | Hai loại file trên GitHub Releases: bản **kèm Node** chạy nền, cập nhật từ giao diện, kiểm chữ ký (Windows x64 từ 0.5.0; macOS Apple silicon và Linux x64 từ 0.6.0), và **bản zip nhẹ** `DeskPocket.zip` chạy bằng Node của máy, hỏi cập nhật khi mở. Mục 11 | [Chốt] 25/12, thêm bản kèm Node 1/1/2027 |
 | Devlog, nhiều người cùng làm | Chưa thiết kế | [Chưa quyết] |
 
 ## 3. Công nghệ giao diện
@@ -383,7 +383,7 @@ Các tin `remote-…`, `quit`, `agent-get`, `update-…` và `autostart` chỉ n
 | `stream {card, text}` | Chữ đang chạy ra. Kết thúc khi có `update` mang `body`: nội dung đó **thay** phần chữ đã chạy |
 | `ask {acct, ask, card, kind, data, again?}` | Mở quyết định. `again`: đã mở từ trước, gửi cho trang vừa vào; chỉ hiện lại, không chuông và không ghi vào lịch sử. Kế hoạch: `kind: 'plan'`, `data: {plan}`, trả `{ok, mode?, note?}`. Câu hỏi: `kind: 'choice'`, `data: {question, options, multi, at?}`, trả chuỗi, mảng chuỗi hoặc `null`. Xin quyền: `kind: 'perm'`, `data: {tool, command, change?, mcp?, forCard?}`, trả `true`, `false`, hoặc `'card'` (công cụ này) và `'server'` (mọi công cụ của máy chủ này) khi có `forCard`; thẻ của lệnh và của công cụ dựng sẵn khác cũng có `forCard`, chỉ nhận `'card'` (mục 7, điểm 10, "Khỏi hỏi"); `change` là nội dung sẽ ghi, `mcp` là công cụ MCP và mọi tham số (hình dạng ở [UI-SPEC.md](UI-SPEC.md) mục 5). Daemon **xếp hàng quyết định theo card**: card đang có một quyết định mở thì cái sau chờ; tới lượt mà câu trả lời trước đã cho phép nó trong card thì nó chạy luôn, không mở thẻ. Hiện `openDecision` tự hủy quyết định cũ, nên quyết định thứ hai lặng lẽ từ chối cái thứ nhất |
 | `usage {card, context}` | Phần trăm ngữ cảnh session của card đã dùng. Mức dùng gói là của tài khoản, nằm trong `accounts` |
-| `welcome {version, page, accounts, auto, ext, app}` | Tin đầu tiên trên `/events`. `app`: `{version, kind, root}`, `kind` là `clone`, `zip` (bản nhẹ) hay `installed` (bản kèm Node). `page`: mã của trang này. `auto`: hai công tắc `{cmd, mcp}` đang áp dụng, trang theo đó; `null` là chưa trang nào nói từ lúc daemon chạy, trang gửi `auto` của mình. Bạn đổi công tắc trong lúc mất kết nối thì ở lần nối lại, điều bạn vừa chọn thắng. `ext`: đường dẫn tuyệt đối của thư mục `extension/` trên máy này, để Cài đặt → Trình duyệt cho chép khi cài tiện ích (daemon vẫn không tham gia việc chiếu). `accounts`: mỗi phần tử `{id, name, color, main, agent, auth, email, plan, models, folders, limits, login, error}`; `id` là tên instance, `main` là `true` với `claude` (chỉ để giao diện ghi chú); `agent` là `false` khi máy không có Claude Code để chạy (thiếu file đi kèm SDK), xem lại mỗi lần gửi; `auth` là `true`, `false`, hoặc `null` khi đang hỏi lần đầu; `folders` là thư mục gần đây, mới nhất trước, tối đa 8: đã dùng trong lần chạy này rồi tới của các card trong bản lưu và kho Đã đóng, bỏ thư mục mà card không chạy được ở đó; chỉ để gợi ý, chọn vẫn bị xét như mọi thư mục; `models [{id, name}]` lấy từ `supportedModels()` (bỏ `default` và model cũ `claude-…`); `limits` là mức dùng gói: `null` khi chưa biết, hoặc `{at, windows: [{kind, name, used, resets, hit}]}` với `at` là lúc đo (ms), `kind` là `five_hour`, `seven_day`, `model` (giới hạn tuần riêng của model `name`) hoặc `other`, `used` là phần trăm nguyên 0–100, `resets` là lúc đặt lại (ms) hoặc `null`, `hit` là đã hết; `windows` rỗng khi Claude không báo giới hạn gói (API key). Chỉ nằm trong RAM, không ghi đĩa, không ghi log; `login` khác `null` khi đang chờ đăng nhập |
+| `welcome {version, page, accounts, auto, ext, app}` | Tin đầu tiên trên `/events`. `app`: `{version, kind, root, sandbox}`, `sandbox` chỉ có ở Linux: `missing` (thiếu `bwrap` hay `socat`), `blocked` (hệ điều hành chặn), `null` (ổn); hỏi một lần lúc daemon mở, chỉ để nhắc. `kind` là `clone`, `zip` (bản nhẹ) hay `installed` (bản kèm Node). `page`: mã của trang này. `auto`: hai công tắc `{cmd, mcp}` đang áp dụng, trang theo đó; `null` là chưa trang nào nói từ lúc daemon chạy, trang gửi `auto` của mình. Bạn đổi công tắc trong lúc mất kết nối thì ở lần nối lại, điều bạn vừa chọn thắng. `ext`: đường dẫn tuyệt đối của thư mục `extension/` trên máy này, để Cài đặt → Trình duyệt cho chép khi cài tiện ích (daemon vẫn không tham gia việc chiếu). `accounts`: mỗi phần tử `{id, name, color, main, agent, auth, email, plan, models, folders, limits, login, error}`; `id` là tên instance, `main` là `true` với `claude` (chỉ để giao diện ghi chú); `agent` là `false` khi máy không có Claude Code để chạy (thiếu file đi kèm SDK), xem lại mỗi lần gửi; `auth` là `true`, `false`, hoặc `null` khi đang hỏi lần đầu; `folders` là thư mục gần đây, mới nhất trước, tối đa 8: đã dùng trong lần chạy này rồi tới của các card trong bản lưu và kho Đã đóng, bỏ thư mục mà card không chạy được ở đó; chỉ để gợi ý, chọn vẫn bị xét như mọi thư mục; `models [{id, name}]` lấy từ `supportedModels()` (bỏ `default` và model cũ `claude-…`); `limits` là mức dùng gói: `null` khi chưa biết, hoặc `{at, windows: [{kind, name, used, resets, hit}]}` với `at` là lúc đo (ms), `kind` là `five_hour`, `seven_day`, `model` (giới hạn tuần riêng của model `name`) hoặc `other`, `used` là phần trăm nguyên 0–100, `resets` là lúc đặt lại (ms) hoặc `null`, `hit` là đã hết; `windows` rỗng khi Claude không báo giới hạn gói (API key). Chỉ nằm trong RAM, không ghi đĩa, không ghi log; `login` khác `null` khi đang chờ đăng nhập |
 | `remote {on, addr, https, port, state, devices, side}` | Kết nối: ngay sau `welcome`, và mỗi khi đổi (cả khi một thiết bị vào, rời). `state`: `off`, `on`, `net-gone` (địa chỉ mạng không còn trên máy), `port-busy`, `port-denied` (hệ điều hành không cho mở cổng đó: Windows giữ sẵn vài dải cổng); ba trạng thái sau thì daemon tự thử lại mỗi 30 giây. `devices`: `[{id, name, from, at, seen, live}]`, `from` là địa chỉ lúc ghép (`null`: ghép qua HTTPS), chỉ gửi cho trang ở phía `local`; không có mã băm của khóa. `side`: `local` hoặc `remote`, theo cổng mà trang này vào |
 | `pages {n}` | Số trang đang mở bàn, tới mọi trang mỗi khi một trang vào hay rời |
 | `accounts {list}` | Cả danh sách tài khoản, gửi mỗi khi có gì đổi. Daemon hỏi Claude Code lúc khởi động; mỗi lần trang nối vào thì hỏi lại tab chưa đăng nhập (có thể vừa đăng nhập ở terminal) và tab đã hỏi cách đây hơn một giờ (để thấy model mới). Không hỏi được (lỗi, quá 20 giây) thì giữ điều đã biết, không coi là chưa đăng nhập. Mức dùng tới sau email, trong một `accounts` khác, chờ tối đa 8 giây; đổi sang email khác thì bỏ số cũ |
@@ -722,7 +722,7 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
     - Các tin này bị từ chối ở cổng từ xa (`remote-local`).
     - Kiểm: `daemon/test/updates.test.mjs`, `daemon/test/claude-code.test.mjs`, `scripts/install-test.mjs`, `daemon/test/remote.test.mjs`.
 
-28. **Chạy nền và tự chạy** (`scripts/keeper.mjs`, `daemon/autostart.js`; 2/1/2027, cùng plan mục E, H). Daemon sống lâu hơn cửa sổ đã mở nó, nên cổng localhost cũng mở lâu hơn; các lớp ở trên không đổi. Cài đặt → Ứng dụng nói rõ nó đang chạy và có nút Tắt. Tự chạy mặc định tắt, ghi ở `HKCU` nên không cần quyền quản trị. Log ở `~/.deskpocket/daemon.log` (`0600`) không ghi nội dung hội thoại, lệnh hay khóa; riêng mở bằng `--pair` thì đường dẫn ghép (dùng một lần, 5 phút) cũng nằm trong đó.
+28. **Chạy nền và tự chạy** (`scripts/keeper.mjs`, `daemon/autostart.js`; 2/1/2027, cùng plan mục E, H). Daemon sống lâu hơn cửa sổ đã mở nó, nên cổng localhost cũng mở lâu hơn; các lớp ở trên không đổi. Cài đặt → Ứng dụng nói rõ nó đang chạy và có nút Tắt. Tự chạy mặc định tắt, ghi ở chỗ của riêng người dùng nên không cần quyền quản trị: khóa `HKCU\…\Run`, `~/Library/LaunchAgents/app.deskpocket.plist`, `~/.config/autostart/deskpocket.desktop`. Trên macOS, Linux trông coi chạy shell đăng nhập của chính người dùng một lần để lấy `PATH`, như mọi terminal vẫn làm. Log ở `~/.deskpocket/daemon.log` (`0600`) không ghi nội dung hội thoại, lệnh hay khóa; riêng mở bằng `--pair` thì đường dẫn ghép (dùng một lần, 5 phút) cũng nằm trong đó.
 
 ### Trên Windows
 
@@ -828,27 +828,32 @@ Mỗi lát có plan riêng trong `docs/plans/`, chủ dự án duyệt trước 
 
 ## 11. Phát hành và cập nhật
 
-### Hai loại file phát hành
+### Các file phát hành
 
 | File | Ai dùng | Cập nhật |
 |---|---|---|
 | `DeskPocket-windows-x64.zip` (từ 0.5.0) | Windows x64, không cần Node, chạy nền | Từ giao diện, kiểm chữ ký |
-| `DeskPocket.zip`, bản nhẹ | macOS, Linux, Windows có sẵn Node, và mọi máy đang ở 0.3.0, 0.4.0 | `scripts/update.mjs` khi mở, như dưới |
+| `DeskPocket-macos-arm64.zip` (từ 0.6.0) | macOS chip Apple, một `DeskPocket.app`. **Chưa thử trên máy thật** | Như trên |
+| `DeskPocket-linux-x64.zip` (từ 0.6.0) | Linux x64 | Như trên |
+| `DeskPocket.zip`, bản nhẹ | Mac Intel, chip ARM khác, ai có sẵn Node, và mọi máy đang ở 0.3.0, 0.4.0 | `scripts/update.mjs` khi mở, như dưới |
 
 **`DeskPocket.zip` phải giữ địa chỉ cũ và dạng nhẹ:** không có `node_modules`, không kèm Node, `DeskPocket.cmd` ở gốc. Bản 0.3.0 chỉ hiểu đúng dạng đó. `scripts/install-test.mjs` giữ điều này.
 
 ### Bản kèm Node (1/1/2027, [plan](plans/2027-01-01-zip-kem-node-pwa.md))
 
 ```
-DeskPocket.cmd → node.exe launch.mjs → scripts/start.mjs → scripts/keeper.mjs → daemon/server.js
+DeskPocket.cmd → node launch.mjs → scripts/start.mjs → scripts/keeper.mjs → daemon/server.js
  (bấm đúp)        (cài, đọc current)    (chờ trang, mở trình duyệt)  (chạy nền)
 ```
 
-Chỗ cài là `%LOCALAPPDATA%\DeskPocket`: `current` ghi số bản đang dùng, `versions/<bản>/` mỗi bản một thư mục có Node riêng, `claude/<bản>/` là Claude Code dùng chung giữa các bản, `extension/` có đường dẫn không đổi theo bản, `launch.mjs` và `node.exe` ở gốc là file khởi động cố định mà mục tự chạy trỏ tới.
+Trên Linux file để bấm là `DeskPocket.sh`. Trên macOS là `DeskPocket.app`, chương trình chính của nó là `scripts/DeskPocket-macos.sh`: không có Terminal nên lỗi hiện bằng hộp thoại.
+
+Chỗ cài (`baseDir` trong `scripts/launch.mjs`): `%LOCALAPPDATA%\DeskPocket`, `~/Library/Application Support/DeskPocket`, `~/.local/share/deskpocket`. Trong đó `current` ghi số bản đang dùng, `versions/<bản>/` mỗi bản một thư mục có Node riêng, `claude/<bản>/` là Claude Code dùng chung giữa các bản, `extension/` có đường dẫn không đổi theo bản, `launch.mjs` và Node ở gốc là file khởi động cố định mà mục tự chạy trỏ tới, `DeskPocket.cmd`, `.command` hay `.sh` ở gốc là file để bấm.
 
 - **Cài và cập nhật là một:** bung vào thư mục tạm cạnh đó, đổi tên vào `versions/<bản>`, rồi mới ghi `current`. Đứt ở đâu thì bản cũ vẫn nguyên, và bấm lại là cài tiếp. Thiếu hay rỗng một file chính thì bản đó coi như chưa cài, mở lại gói là bung lại. Mở zip của bản cũ hơn thì vẫn chạy bản đang cài.
 - **Trông coi** mở daemon và đọc mã thoát của nó: 0 thì thoát theo; 75 (vừa cập nhật) thì đọc lại `current` và mở bản đó; 3 (đã có daemon khác), 4 (cổng bận) hay mã lạ thì ghi log rồi thoát, không tự chạy lại.
 - **Quay về:** mỗi lần đổi bản, bản đang dùng được ghi vào `previous`; bản mới trả lời được lần đầu thì file đó bị xóa. Còn `previous` mà bản mới thoát với mã lạ hay không trả lời trong 20 giây thì trông coi dùng lại bản trước, và giao diện nói ra. Vì nằm trên đĩa nên mất điện lúc đang thử, hay nâng bằng cách mở zip mới, cũng quay về được. Số bản hỏng nằm ở file `bad`: mở lại đúng zip đó thì chạy bản đang có, còn bấm **Thử lại** ở giao diện thì vẫn thử.
+- **`PATH` (macOS, Linux):** mở từ Finder hay lúc đăng nhập thì `PATH` chỉ còn thư mục của hệ thống. Trông coi hỏi shell đăng nhập của người dùng (`$SHELL -ilc /usr/bin/env`, tối đa 3 giây); không được thì thêm `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`. Mở từ terminal (có `TERM`) thì giữ nguyên. Node đi kèm không nằm trong `PATH` của Claude.
 - Cờ `--pair`, `--remote-https` chỉ có tác dụng ở lần mở đầu, không lặp lại sau khi đổi bản.
 - Giữ hai bản gần nhất, dọn ở lần khởi động sau.
 - **Hợp đồng cho một vỏ desktop sau này:** đọc cổng ở `~/.deskpocket/daemon.json`, mở `http://localhost:<cổng>`, chưa chạy thì gọi `launch.mjs --no-open`.
@@ -859,12 +864,12 @@ Chỗ cài là `%LOCALAPPDATA%\DeskPocket`: `current` ghi số bản đang dùng
 
 1. Xem `releases/latest` của repo chuyển hướng về bản nào. Không gửi gì ngoài yêu cầu đó, chờ tối đa 3 giây.
 2. Bản đó mới hơn `version` trong `daemon/package.json` (nơi duy nhất ghi số bản) thì hỏi. Người dùng không đồng ý thì không tải gì.
-3. Tải `DeskPocket.zip` của bản đó, giải nén vào `.update/new`, kiểm số bản, rồi đổi tên từng mục vào chỗ. Bản cũ nằm lại ở `.update/old`, `node_modules` được giữ.
+3. Tải `DeskPocket.zip` của bản đó, giải nén vào `.update/new` (Linux dùng `daemon/unzip.js`, vì `tar` ở đó không mở được zip), kiểm số bản, rồi đổi tên từng mục vào chỗ. Bản cũ nằm lại ở `.update/old`, `node_modules` được giữ.
 4. Lỗi ở bước nào thì trả mọi thứ về chỗ cũ và chạy bản đang có. Bản clone (có `.git`) không tự cập nhật.
 
 **Quay về bản cũ:** không quay về bản trước `/compact` (`VERSION` 16 trong `src/wire.js`) khi trên bàn đã có card từng nén, kể cả do Claude tự nén. Bản cũ không đọc được card đó: nó ẩn đi, card con mất hẳn khi bàn được ghi lại, và "Dọn hết" của kho "Đã đóng" xóa luôn. Cần quay về thì chép `~/.deskpocket` ra chỗ khác trước. Cũng vậy với bản trước `VERSION` 28 khi đã có card từng được DeskPocket ngắt hay nhắc (tin `watch`).
 
-Từ 0.5.0, bản zip nhẹ trên Windows x64 còn mời chuyển sang bản kèm Node ngay trong giao diện: cùng đường tải và kiểm chữ ký, cài vào chỗ cố định, tắt bản cũ rồi mở từ đó.
+Trên nền tảng có gói kèm Node, bản zip nhẹ (từ 0.5.0) còn mời chuyển sang bản kèm Node ngay trong giao diện: cùng đường tải và kiểm chữ ký, cài vào chỗ cố định, tắt bản cũ rồi mở từ đó.
 
 ### Khóa ký
 
@@ -898,12 +903,12 @@ node scripts/pack.mjs /tmp/phat-hanh --key ~/deskpocket-release.pem
 ```
 
 ```bash
-gh release create v0.5.0 /tmp/phat-hanh/DeskPocket.zip /tmp/phat-hanh/DeskPocket-windows-x64.zip /tmp/phat-hanh/DeskPocket-windows-x64.zip.sig --target main --title "DeskPocket 0.5.0" --notes "Có gì mới"
+gh release create v0.5.0 /tmp/phat-hanh/DeskPocket*.zip /tmp/phat-hanh/DeskPocket*.zip.sig --target main --title "DeskPocket 0.5.0" --notes "Có gì mới"
 ```
 
 - `pack.mjs` lấy mã từ `HEAD`, tải Node từ nodejs.org và kiểm SHA-256 ghi sẵn trong script, kèm giấy phép của Node vào zip. Đổi bản Node thì đổi cả hai ở đó. Khóa ký không khớp `KEY` thì nó dừng.
 - **Bản nào tăng `FORMAT` của kho (`daemon/store.js`) thì ghi chú phát hành phải nói:** quay về bản trước, kể cả tự quay về, thì bản cũ mở bàn trống và để bàn mới sang file `.moi-…`. Dữ liệu còn, nhưng không tự trở lại.
-- Thẻ phải là `v` cộng đúng số bản, và phải đủ cả ba file, đúng tên. Thiếu `DeskPocket.zip` thì máy bản cũ không cập nhật; thiếu `.sig` thì máy bản mới từ chối.
+- Thẻ phải là `v` cộng đúng số bản, và phải đủ cả bảy file (`DeskPocket.zip`, ba gói kèm Node, ba `.sig`), đúng tên. Thiếu `DeskPocket.zip` thì máy bản cũ không cập nhật; thiếu `.sig` thì máy bản mới từ chối.
 
 **Ghi chú phát hành ("Có gì mới") không được sót việc đã làm** (chủ dự án yêu cầu 30/12). Soạn từ ba nguồn, theo thứ tự này, không chỉ từ trí nhớ hay từ một danh sách:
 
