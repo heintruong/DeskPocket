@@ -52,6 +52,18 @@ export function fixedEmpty(dir) {
   } catch { return null; }
 }
 
+/**
+ * Thư mục mặc định, khi người dùng không chọn thư mục nào: `DeskPocket` trong thư mục nhà. Là thư mục bình thường, người dùng tự mở và để file vào được, nên không đổi quyền
+ * và không đụng gì bên trong. Trả đường dẫn thật; null khi không tạo được, hoặc chỗ đó đang là thứ khác. @param {string} home bắt buộc, để bài test không tạo nhầm ở nhà thật @returns {Promise<string|null>}
+ */
+export async function workDir(home) {
+  const dir = path.join(home, 'DeskPocket');
+  try {
+    await fs.promises.mkdir(dir).catch(() => {}); // thường là đã có; không tạo được thì dòng dưới biết
+    return (await fs.promises.stat(dir)).isDirectory() ? realpath(dir) : null;
+  } catch { return null; }
+}
+
 /** Tiến trình `pid` còn sống, kể cả khi thuộc người khác (EPERM). @param {number} pid */
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
 

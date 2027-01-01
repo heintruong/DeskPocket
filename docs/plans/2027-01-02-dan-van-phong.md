@@ -1,6 +1,6 @@
 # Dân văn phòng dùng được ngay
 
-**Trạng thái:** chủ dự án duyệt 2/1/2027, kèm hai sửa đổi của chủ dự án: lệnh gốc gập sau "Chi tiết", và không chọn thư mục thì có thư mục mặc định ("gõ là chạy"). Chưa viết mã. Mã trong [CAI-THIEN.md](../CAI-THIEN.md): L10.
+**Trạng thái:** chủ dự án duyệt 2/1/2027, kèm hai sửa đổi của chủ dự án: lệnh gốc gập sau "Chi tiết", và không chọn thư mục thì có thư mục mặc định ("gõ là chạy"). Bước 0 xong 2/1/2027, còn chờ mở thử bằng Word và Excel thật. Phần lõi trong daemon đã viết trên nhánh `van-phong-loi-daemon` (chủ dự án đồng ý làm trước, không chờ PWA); giao diện chưa viết. Mã trong [CAI-THIEN.md](../CAI-THIEN.md): L10.
 
 **Mục tiêu:** một người không rành công nghệ mở DeskPocket lần đầu, giao được việc thật và hiểu mình đang cho phép điều gì, không cần ai ngồi cạnh.
 
@@ -38,6 +38,54 @@ Trên máy Windows, với Haiku, trong một thư mục tạm, PATH không có P
 | Xem trường `description` của 10 lệnh | Ghi lại: có bao nhiêu lệnh có, bằng tiếng gì |
 
 Việc nào không đạt thì **bỏ khỏi việc mẫu**, và báo chủ dự án trước khi làm tiếp. Không mời người mới bấm vào thứ sẽ hỏng.
+
+### Kết quả 2/1/2027
+
+**Cách thử:** `heinpc`, `claude-haiku-5-5`, chạy `query()` với đúng `optionsFor` và `GUIDE` của daemon (chế độ "Hỏi trước"), câu hỏi lấy nguyên từ bảng việc mẫu ở phần B. PATH chỉ còn `System32`, PowerShell 5.1 và Node: không Python, `py`, `pwsh`, Git. Máy này **không cài Office**, nên "mở được" được kiểm bằng LibreOffice, `openpyxl`/`python-docx` và bộ kiểm của Open XML SDK (Microsoft), không phải bằng Word hay Excel thật.
+
+| Thử | Kết quả | Chấm |
+|---|---|---|
+| Tóm tắt PDF 10 trang | 3/3 lượt: đủ 5 ý, số liệu và số trang đều đúng, 9–12 giây, không chạy lệnh nào | Đạt |
+| Gộp 3 file `.xlsx` | 6/6 file: đủ 125 dòng, mọi ô khác hai dòng lệch khớp file gốc, ngày và số giữ đúng kiểu, số 0 đầu điện thoại còn nguyên, tên file gốc đúng, file gốc không đổi. Cả 6 lượt chỉ đúng 2 dòng lệch cột đã cài sẵn; 5 lượt tự căn lại hai dòng đó trong file mới và có nói ra, 1 lượt giữ nguyên rồi hỏi. 85–169 giây. 1/6 file có một lỗi thứ tự thẻ nhỏ trong phần kiểu chữ | Đạt, chờ mở bằng Excel thật |
+| Soạn báo cáo `.docx` | 12/12 file: mở được, đủ ý, đúng dấu. 26–49 giây. 1/12 file **mất hết định dạng** (không tiêu đề, không gạch đầu dòng) mà Claude không nhận ra; 1/12 có lỗi thứ tự thẻ nhỏ | Đạt, chờ mở bằng Word thật |
+| `description` của lệnh | 72/72 lệnh có, **72/72 bằng tiếng Anh**, kể cả khi hỏi bằng tiếng Việt | Cần câu nhắc |
+
+Trong số đó 9 file Word và 1 file Excel chạy khi đã thêm câu nhắc nêu bên dưới. Bốn lượt khác (3 Word, 1 Excel) không ra file vì bộ duyệt tự động của script thử từ chối nhầm lệnh. Không tính vào bảng, nhưng cho thấy: **bấm "Từ chối" là người dùng không có file**, chỉ có nội dung trong câu trả lời.
+
+**Điều plan chưa tính tới:**
+
+1. **Soạn Word lần nào cũng hiện thẻ "xóa file".** 11/11 lượt, Claude viết `if (Test-Path $out) { Remove-Item $out }` ngay trước khi tạo file mới, nên `risky` bắt. Gộp Excel cũng vậy ở 4/7 lượt. Theo phần A, người mới bấm "Soạn báo cáo Word" sẽ thấy "Xóa file hoặc nội dung file, không qua Thùng rác", và dễ bấm Từ chối.
+2. **`risky` báo nhầm mật khẩu.** Lệnh đọc Excel có `$_.Key` (khóa của bảng băm trong PowerShell) bị coi là đọc chỗ chứa khóa, ở 2/7 lượt gộp Excel. Trước đây thẻ chỉ hỏi chung chung; sang phần A thẻ sẽ nói hẳn một điều sai: "Đọc chỗ thường chứa mật khẩu hoặc khóa".
+3. **Để lại file phụ.** Gộp Excel có lượt để lại `scripts/`, `extract/`, `verify/` hoặc file `.ps1` cạnh kết quả, và 3 lượt (1 Word, 2 Excel) tạo `scripts` ở **thư mục cha** của thư mục làm việc mà không hỏi. Với thư mục mặc định ở phần B thì đó là `C:\Users\<tên>\scripts`.
+
+**Đã đo cách sửa 1 và trường `description`** bằng cách thêm câu vào cuối `GUIDE`, chỉ trong script thử:
+
+| Câu thêm | Đo được |
+|---|---|
+| `When you run a command, write its description in the language of the user, in plain words a non-technical person understands: say what it does to their files.` | 24/24 lệnh có lời bằng tiếng Việt, ví dụ "Tạo file Word báo cáo tuần trong thư mục làm việc và kiểm tra lại nội dung" |
+| `When you make a new file, do not put a delete step in the command: pick a name that is not taken yet.` | Soạn Word: thẻ xóa từ 11/11 lượt xuống 0/4. Chưa đo với gộp Excel |
+
+**Đề xuất, chờ chủ dự án chốt:**
+
+- Giữ cả bốn việc mẫu, không bỏ việc nào. Riêng Word và Excel: mở thử bằng Office thật trước khi làm phần B. "Viết email" không nằm trong bước 0 nên chưa thử.
+- ~~Phần A thêm cả hai câu trên vào `daemon/guide.js`, rồi đo lại cả Word lẫn Excel.~~ Xong, xem "Phần lõi trong daemon" ngay dưới. Không nới luật hỏi quyền.
+- Báo nhầm `$_.Key`: sửa `risky` là bớt hỏi, trái ràng buộc "cái gì đang hỏi thì vẫn hỏi", nên phải do chủ dự án quyết.
+- File phụ: xem lại khi làm phần B, lúc đã có thư mục mặc định thật.
+
+**Chưa thử:** máy có Office (Claude có thể điều khiển thẳng Excel, Word thay vì tự ghi file), model khác Haiku, file Excel có công thức, ô gộp hay nhiều trang tính.
+
+### Phần lõi trong daemon, làm trước 2/1/2027
+
+Ba thứ không đụng giao diện và chưa đổi tin nào giữa daemon và trang:
+
+- `risks()` trong `daemon/sessions.js`, `risky` nay gọi nó. Danh sách lệnh trong bài test cũ giữ nguyên; thêm bài test theo bảng của phần A. Đối chiếu với hàm cũ trên 1,46 triệu lệnh ghép ngẫu nhiên: không khác lệnh nào.
+- `workDir()` trong `daemon/rundir.js`, kèm bài test theo bảng của phần B. Chưa chỗ nào gọi.
+- Hai câu đã đo, chép **nguyên văn** vào cuối `GUIDE`. Đo lại với `GUIDE` thật, Haiku trên `heinpc`, 4 lượt Word và 4 lượt Excel: 35/35 lệnh có lời tiếng Việt, 0/8 lượt hiện thẻ xóa (trước đó 11/11 với Word, 4/7 với Excel), cả 8 file đủ nội dung. Thẻ "ghi file" vẫn hiện ở 2/4 lượt Excel, khi Claude viết script ra file.
+  - **Đừng rút gọn hai câu này.** Bản ngắn hơn, đặt trước câu "Keep titles short", chỉ còn 2/41 lệnh tiếng Việt.
+  - **Trần của bài test bị nới:** `GUIDE` từ 1.174 lên 1.436 ký tự, nên bài "bộ hướng dẫn" nâng từ 400 lên 500 token (ước lượng dư). Mỗi lượt tốn thêm khoảng 65 token.
+  - Chưa đo lại các câu của `list` và `document` ([plan](2026-12-23-tien-do.md)); hai câu mới chỉ nói về lệnh và file.
+
+**Cần quyết trước khi làm phần B:** ai giải nén hay clone app ngay ở thư mục nhà thì `~/DeskPocket` chính là thư mục của app, và Claude sẽ làm việc giữa mã của app. Từ giai đoạn 2 của [plan zip và PWA](2027-01-01-zip-kem-node-pwa.md) app tự cài vào chỗ riêng nên chỉ còn người dùng bản zip cũ hoặc clone gặp. Đề xuất: coi như không có thư mục mặc định (`home-fail`), mở menu cho họ chọn.
 
 ## Phần A. Thẻ xin quyền nói bằng tiếng người
 
@@ -105,7 +153,7 @@ Nút đồng ý: chỉ có `delete` thì "Cho phép xóa"; chỉ có `secret`, h
 | Nâng cao tắt, lệnh có ký tự ẩn hoặc đảo chiều chữ | Lệnh mở sẵn |
 | Nâng cao bật | Lệnh hiện thẳng, không có nút "Chi tiết" |
 
-Nếu bước 0 cho thấy `description` toàn tiếng Anh: thêm một câu vào `daemon/guide.js` nhờ Claude viết nó bằng ngôn ngữ của người dùng, rồi đo lại.
+Bước 0 cho thấy `description` toàn tiếng Anh; `daemon/guide.js` đã có câu nhờ Claude viết nó bằng ngôn ngữ của người dùng (mục "Phần lõi trong daemon").
 
 **File:** `daemon/sessions.js`, `src/wire.js`, `src/bridge.js`, `src/card-view.js`, `src/mock.js`; test `daemon/test/sessions.test.mjs`, `scripts/perm-test.mjs` (mới); docs `UI-SPEC.md` mục 5, `DESIGN.md` mục 9.
 
@@ -174,7 +222,7 @@ Một công tắc trong Cài đặt › Giao diện: **"Hiện phần nâng cao"
 | Nút "Bản riêng" ở ô nhập | Dấu nhánh và nút "Đưa về" của card đang ở bản riêng |
 | "Tiếp một phiên Claude Code…" | Chế độ quyền, nhất là màu cảnh báo của "Bỏ qua quyền" |
 | "Mức suy nghĩ" trên thanh trên | Model |
-| Trang Cài đặt "Bản riêng" và "Trình duyệt" | Trang "Bản riêng" khi đang có bản riêng nào đó |
+| Trang Cài đặt "Bản riêng" và "Trình duyệt" | Trang "Bản riêng" khi đang có bản riêng nào đó; trang "Ứng dụng" (nút Cài, nút Tắt, từ nhánh PWA) |
 | Dòng "`/` lệnh · `@` file" | Gõ `/` và `@` vẫn chạy như thường |
 | Lệnh gốc trên thẻ xin quyền (gập sau "Chi tiết", xem phần A) | Câu hậu quả, câu "Claude nói", các nút |
 

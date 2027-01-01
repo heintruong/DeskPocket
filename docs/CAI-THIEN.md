@@ -50,7 +50,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
 | L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; liên quan L5, chờ bàn với chủ dự án |
 | L9 | Làm việc bằng giọng nói | Lớn | Tạm dừng 29/12 ở bước brainstorm, chưa có plan; [ghi chép và số đo](plans/2026-12-29-giong-noi.md) |
-| L10 | Dân văn phòng dùng được ngay: thẻ xin quyền bằng tiếng người, "gõ là chạy", giấu phần kỹ thuật | Lớn | Có [plan](plans/2027-01-02-dan-van-phong.md), duyệt 2/1/2027; chờ L5 giai đoạn 1 gộp. Nguồn ý tưởng: [docs/doi-thu/](doi-thu/README.md) |
+| L10 | Dân văn phòng dùng được ngay: thẻ xin quyền bằng tiếng người, "gõ là chạy", giấu phần kỹ thuật | Lớn | Có [plan](plans/2027-01-02-dan-van-phong.md), duyệt 2/1/2027. Bước 0 xong, lõi daemon xong trên nhánh `van-phong-loi-daemon`; giao diện chờ L5 giai đoạn 1 gộp. Nguồn ý tưởng: [docs/doi-thu/](doi-thu/README.md) |
 | K1 | Thêm theme, kênh radio, bộ nhân vật | | Không làm lúc này |
 
 ## Nhỏ: rẻ, và làm dày đúng thông điệp chính
