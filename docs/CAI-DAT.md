@@ -37,11 +37,7 @@ sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
 ```
 
 ```bash
-sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
-```
-
-```bash
-sudo apparmor_parser -r /etc/apparmor.d/bwrap
+sudo systemctl reload apparmor
 ```
 
 **Hệ quả:** từ đó **mọi chương trình** trên máy đều dùng được `bwrap` để vượt lớp chặn user namespace của Ubuntu, không riêng Claude Code. Không chấp nhận được thì đừng làm bước này.
