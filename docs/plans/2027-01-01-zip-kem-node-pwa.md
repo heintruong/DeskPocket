@@ -95,7 +95,7 @@ Node 26.15.1, SDK 0.3.355. Zip dựng thật cho hai nền tảng; các nền t�
 - **Giấy phép Claude Code.** Gói ghi "All rights reserved". [Trang pháp lý](https://code.claude.com/docs/en/legal-and-compliance) cho "preinstalling or running Claude Code in your products" với điều kiện theo Commercial Terms, và đòi cài, chạy đúng bản Anthropic phát hành. Trang **không nói** về file tải công khai trên GitHub. Xem câu hỏi 1.
 - **Đăng nhập gói Claude trong app bên thứ ba.** Cũng trang đó không cho bên thứ ba đưa đăng nhập Claude.ai vào app của mình, nhưng cho người dùng tự đăng nhập vào bản Claude Code nguyên gốc. DeskPocket đang theo vế sau. Plan này không đổi gì ở đó, nhưng phát hành rộng hơn thì nên hỏi Anthropic.
 - **Updater của v0.3.0 không nhận được zip có `daemon/node_modules`** (đã kiểm chứng): nó báo `ENOTEMPTY`, quay về bản cũ, và lần nào mở cũng hỏi lại. Nó còn bỏ cuộc sau 120 giây tải. Vậy `DeskPocket.zip` ở địa chỉ cũ **phải giữ dạng nhẹ như hôm nay**.
-- **Khóa giữa hai tiến trình có sẵn trong Node** (đã kiểm chứng trên cả Windows và macOS): mở một file `node:sqlite` ở chế độ `EXCLUSIVE`. Tám tiến trình giành cùng lúc thì đúng một cái được; giết ngang thì hệ điều hành tự nhả khóa, kể cả khi tiến trình con còn sống.
+- **Khóa giữa hai tiến trình có sẵn trong Node** (đã kiểm chứng trên cả Windows và macOS): mở một file `node:sqlite` rồi để mở một giao dịch `BEGIN EXCLUSIVE`. Không đặt thêm `locking_mode=EXCLUSIVE`: có nó thì giành đúng cùng lúc là thường không ai được (review 2/1, đo 42/60 lượt). Tám tiến trình giành cùng lúc thì đúng một cái được; giết ngang thì hệ điều hành tự nhả khóa, kể cả khi tiến trình con còn sống.
 
 ## Thiết kế
 
@@ -214,7 +214,7 @@ Giữ hai bản gần nhất; bản cũ hơn xóa ở lần chạy sau, vì Wind
 | Yêu cầu | Service worker |
 |---|---|
 | Mở trang, daemon trả lời (kể cả 401, 403, 500) | Đưa nguyên trả lời đó |
-| Mở trang, không nối được | Trang "chưa chạy" |
+| Mở trang, không nối được, hay nhận 502, 504 | Trang "chưa chạy". Daemon không bao giờ trả hai mã đó: đó là proxy của đường HTTPS báo phía sau nó không có ai (thêm 2/1, từ review) |
 | Khung nhúng, ảnh, script, `/events`, mọi `POST`, tên miền khác | Không đụng |
 
 - Trang "chưa chạy" chỉ cách bật theo hệ điều hành, và tự vào bàn khi daemon trả lời. Mở từ điện thoại qua HTTPS thì lời khác: "Không nối được tới máy đang chạy DeskPocket".

@@ -1,6 +1,7 @@
 // @ts-check
 // Mỗi thư mục nhà một daemon: hai daemon cùng đọc ghi ~/.deskpocket thì cái sau đè mất bàn của cái trước. Khóa là một giao dịch độc quyền của SQLite trên
 // `lock.db`, giữ tới lúc tiến trình thoát; bị giết ngang hay mất điện thì hệ điều hành tự nhả, nên không có khóa cũ nào phải dọn.
+// Đừng mở `lock.db` ở chỗ nào khác trong tiến trình đang giữ khóa: trên macOS, Linux, đóng bất kỳ lần mở nào của file là nhả khóa.
 // `daemon.json` ({pid, port, version}) nói daemon đang chạy ở cổng nào; chỉ đáng tin khi khóa đang có người giữ. Plan: docs/plans/2027-01-01-zip-kem-node-pwa.md phần C.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -22,8 +23,8 @@ export function claim(dir = DIR) {
   /** @type {DatabaseSync|undefined} */ let db;
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    db = new DatabaseSync(file);
-    db.exec('PRAGMA journal_mode=MEMORY; PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE'); // MEMORY: không để lại file phụ cạnh nó
+    db = new DatabaseSync(file, { timeout: 300 });
+    db.exec('PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE'); // MEMORY: không để lại file phụ cạnh nó. Giao dịch để mở là khóa; `locking_mode=EXCLUSIVE` thì không được: các bên cùng giữ khóa đọc nên giành cùng lúc là không ai được
     fs.rmSync(info(dir), { force: true }); // của daemon trước, chết mà chưa xóa: người đến sau không được mở theo nó
   } catch (e) {
     try { db?.close(); } catch {}

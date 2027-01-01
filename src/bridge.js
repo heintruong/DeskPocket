@@ -85,6 +85,7 @@ const guests = new Set();  // id card mà daemon chưa cho biết chỗ (thườ
 const known = new Map();   // id tài khoản → bố cục daemon đang giữ, theo các tin `desk` và `view`: khác nó là chưa gửi
 const looks = new Map();   // id tài khoản → các phần vừa gửi mà daemon đã trả lời: nhận, hoặc từ chối (JSON)
 const flying = new Map();  // id tài khoản → các phần đang gửi
+const trips = new Set();   // các lần gửi bố cục chưa có trả lời
 const stay = new Map();    // id card bạn đang đứng trong ô gõ lúc trang khác đổi nháp của nó → chữ của bạn, giữ tới khi bạn gõ tiếp (thì của bạn thắng) hay rời ô (thì theo trang kia)
 const cfgs = new WeakMap(), CFG_KEYS = ['model', 'effort', 'mode']; // card → cấu hình daemon đang giữ cho nó. `card.cfg` khác ở đâu thì đó là chip bạn đã đổi mà chưa gửi
 const asks = new WeakMap(); // card → id quyết định đang mở trên nó
@@ -191,9 +192,10 @@ function saveLooks(leaving = false) {
       if (!code && mine(read.get(on))) read.delete(on);
       if (now !== code && (code ? !now && read.get(on) !== code : mine(now))) { notes.set(on, code); tell(); } // lời khác đang chờ đọc thì không đè
     };
-    post({ t: 'view', acct: on, view: part }, { keepalive: leaving && j.length < 20000 }) // keepalive chỉ nhận thân nhỏ
+    const trip = post({ t: 'view', acct: on, view: part }, { keepalive: leaving && j.length < 20000 }) // keepalive chỉ nhận thân nhỏ
       .then(() => over(null), e => { if (e.code?.startsWith('view-')) over(e.code); })
-      .finally(() => { if (flying.get(on) === j) flying.delete(on); });
+      .finally(() => { trips.delete(trip); if (flying.get(on) === j) flying.delete(on); });
+    trips.add(trip);
   }
 }
 setInterval(() => saveLooks(), LOOK);
@@ -463,7 +465,8 @@ export const backend = {
   made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,
   /** Đưa kết quả của bản riêng về thư mục chính; `stop` là thôi chờ. Kết quả tới ở `card.bring`. */
   bring: (card, stop) => to(card, { t: 'bring', ...(stop && { stop: true }) }),
-  quit: () => post({ t: 'quit' }), // tắt DeskPocket trên máy này; mọi trang tự nói là nó đã tắt
+  /** Tắt DeskPocket trên máy này; mọi trang tự nói là nó đã tắt. Thứ vừa đổi ở trang này phải tới nơi trước: tắt rồi thì không gửi được nữa. ponytail: trang khác đang gõ dở thì mất tối đa một nhịp `LOOK`. */
+  async quit() { await Promise.all(trips); saveLooks(); await Promise.all(trips); await post({ t: 'quit' }); },
   reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy
   blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {

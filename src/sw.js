@@ -32,6 +32,7 @@ self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || r.mode !== 'navigate' || r.destination !== 'document' || u.origin !== self.location.origin || u.pathname !== '/') return;
-  e.respondWith(fetch(r).catch(() => new Response(offline(u.hostname, self.navigator.userAgent), { status: 503, headers: {
+  // 502, 504: daemon không bao giờ trả hai mã này, đó là proxy của đường HTTPS (`tailscale serve`) nói rằng phía sau nó không có ai
+  e.respondWith(fetch(r).then(a => { if (a.status === 502 || a.status === 504) throw a; return a; }).catch(() => new Response(offline(u.hostname, self.navigator.userAgent), { status: 503, headers: {
     'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" } })));
 });

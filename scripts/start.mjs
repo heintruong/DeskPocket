@@ -13,7 +13,11 @@ const open = url => { if (!args.includes('--no-open')) (process.platform === 'wi
 const wait = () => new Promise(r => setTimeout(r, 200));
 /** Daemon của nhà này đang chạy ở cổng khác → địa chỉ của nó. Tự đọc file thay vì nạp daemon/lock.js: lúc này bản mới có thể chưa tải về, mà module đã nạp thì không nạp lại được. */
 const other = async () => {
-  try { const url = `http://localhost:${JSON.parse(fs.readFileSync(path.join(os.homedir(), '.deskpocket', 'daemon.json'), 'utf8')).port}`; return await up(url) ? url : null; } catch { return null; }
+  try {
+    const { pid, port } = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.deskpocket', 'daemon.json'), 'utf8')), url = `http://localhost:${port}`;
+    process.kill(pid, 0); // daemon đó chết ngang thì file còn lại, mà cổng có thể đã thuộc về DeskPocket của nhà khác
+    return await up(url) ? url : null;
+  } catch { return null; }
 };
 const join = url => { console.log(`DeskPocket đang chạy sẵn: ${url}`); open(url); };
 

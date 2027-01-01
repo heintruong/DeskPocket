@@ -239,6 +239,14 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
   for (const d of ['sandbox allow-scripts', "default-src 'none'", "frame-ancestors 'self'"]) assert.ok(f.headers['content-security-policy'].split('; ').includes(d), d);
 });
 
+test('PWA: CSP cho manifest của chính daemon, service worker thấy được `/`, và chỉ nó', async () => {
+  assert.ok((await req('/')).headers['content-security-policy'].split('; ').includes("manifest-src 'self'"));
+  const man = await req('/assets/app.webmanifest'); assert.deepEqual([man.code, man.headers['content-type']], [200, 'application/manifest+json']);
+  const allow = async p => (await req(p)).headers['service-worker-allowed'];
+  assert.equal(await allow('/src/sw.js'), '/');
+  for (const p of ['/', '/src/app.js', '/src/frame.html', '/assets/app.webmanifest', '/khong-co']) assert.equal(await allow(p), undefined, p);
+});
+
 test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạm', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM, không handler nào chạy: xem bài "chết đột ngột"' }, async () => {
   const mine = () => fs.readdirSync(tmp).filter(d => d.startsWith(`dp-${child.pid}-`));
   assert.equal(mine().length, 1);

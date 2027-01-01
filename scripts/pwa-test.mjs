@@ -19,6 +19,7 @@ function worker(net, { origin = 'http://localhost:5180', ua = MAC } = {}) {
 const dead = async () => { throw new TypeError('Failed to fetch'); };
 
 for (const status of [200, 401, 403, 500]) { const was = new Response('x', { status }), ask = worker(async () => was); assert.equal(await ask({ url: '/' }), was, `daemon trả ${status}: đưa nguyên`); }
+for (const status of [502, 504]) assert.match(await (await worker(async () => new Response('proxy', { status }), { origin: 'https://may.mang.ts.net' })({ url: '/' })).text(), /Không nối được tới máy của bạn/, `proxy trả ${status}: phía sau nó không có daemon`);
 { const ask = worker(dead); // daemon tắt: chỉ việc mở trang `/` có trang thay, mọi thứ khác lỗi như khi không có service worker
   for (const url of ['/', '/?mock']) { const r = await ask({ url }); assert.equal(r.status, 503); assert.match(r.headers.get('content-security-policy'), /default-src 'none'/); assert.match(await r.text(), /DeskPocket chưa chạy/); }
   for (const r of [{ url: '/', destination: 'iframe' }, { url: '/src/frame.html', destination: 'iframe' }, { url: '/made/c1/a.pdf' }, { url: '/shot/1', mode: 'no-cors', destination: 'image' }, { url: '/src/app.js', mode: 'cors', destination: 'script' },
