@@ -24,19 +24,23 @@ node scripts/ui-check.mjs     # tùy chọn: lái Edge hoặc Chrome không giao
 node scripts/perf-check.mjs   # tùy chọn: đo độ mượt của bàn 50, 100, 200 card trên bản mock, 15 phút trở lên (`--quick` để thử nhanh). Kết quả lần đầu: docs/plans/2026-12-30-do-do-muot.md
 ```
 
+- **Ba máy** (chốt 1/1/2027):
+  - **Linux** (`hp-server`, `~/projects/DeskPocket`) và **Mac**: sửa code, test và commit được ở cả hai, kể cả cùng lúc. Cách chia nhánh: mục 4, luật 9.
+  - **Windows** (`heinpc`, `C:\Users\Hein\projects\DeskPocket`): build và test bản Windows, vào bằng `ssh heinpc` (shell là `cmd`). Không sửa code ở đây.
+  - "Dev PC" trong các plan cũ là máy Windows đã thôi dùng; đừng dựng lại gì ở đó.
 - App dùng ES module, **phải mở qua server**, không mở thẳng file được.
-- Cổng 5173 trên máy này đang bị một app khác chiếm. Đừng đổi về 5173.
+- Cổng 5173 bị một app khác chiếm, trên cả Mac lẫn Linux. Đừng đổi về 5173.
 - Mỗi tab của daemon thật là một instance Claude Code của máy: `~/.claude` hoặc `~/.claude-<tên>`, cũng là đăng nhập mà terminal đang dùng. Danh sách tab nằm ở `~/.deskpocket/`. Test **không được đụng** `~/.claude*` và `~/.deskpocket` thật: dùng thư mục tạm làm thư mục nhà giả (`home` của `createAccounts`, hoặc đặt cả `HOME` và `USERPROFILE` vào thư mục tạm, vì Windows đọc biến thứ hai), không chạy `claude auth` thật.
 - `scripts/serve.py` cần Python. Máy không có Python thì chạy daemon rồi mở với `?mock`.
-- **Thử giao diện bằng trình duyệt tích hợp của app Claude.** Không dùng `bsk` hay Chrome để thử DeskPocket trừ khi được yêu cầu: hai thứ đó chiếm trình duyệt thật của chủ dự án.
+- **Thử giao diện bằng trình duyệt tích hợp của app Claude.** Không dùng `bsk` hay Chrome để thử DeskPocket trừ khi được yêu cầu: hai thứ đó chiếm trình duyệt thật của chủ dự án. Chủ dự án bảo mở cho xem thì mở bằng `bsk` (chốt 1/1/2027). Phiên chạy qua ssh không có trình duyệt tích hợp thì dùng `node scripts/ui-check.mjs`.
 - **Thử với Claude thật thì dùng Haiku.** Với **Jira thật thì chỉ đọc**: comment, đổi trạng thái hay sửa gì đều phải được chủ dự án đồng ý trước. Muốn thử lớp chặn ghi thì dùng mã task không có thật.
 - **Không có test tự động cho giao diện.** Một thay đổi chỉ được coi là xong khi:
   1. `node scripts/test.mjs` qua hết;
   2. đã mở app trên trình duyệt và **chạy thử đúng luồng bị ảnh hưởng**, xem console không có lỗi;
-  3. thay đổi đụng daemon, đường dẫn, file hay tiến trình con: phải qua test trên cả Windows và macOS **trước khi gộp** (chốt 31/12, vì cả bộ trên máy Windows thử mất hơn mười phút và mỗi lúc chỉ một phiên dùng được máy đó):
-     - lúc sửa và trong các lượt review: chỉ cần cả bộ trên macOS. Thay đổi đụng thứ khác nhau giữa hai hệ điều hành (đường dẫn, tiến trình con, symlink, quyền file) thì chạy thêm **riêng bài test liên quan** trên Windows, không chạy cả bộ;
+  3. thay đổi đụng daemon, đường dẫn, file hay tiến trình con: phải qua test trên cả Windows và macOS **trước khi gộp** (chốt 31/12):
+     - lúc sửa và trong các lượt review: chỉ cần cả bộ trên máy đang làm việc (Linux hay Mac). Thay đổi đụng thứ khác nhau giữa hai hệ điều hành (đường dẫn, tiến trình con, symlink, quyền file) thì chạy thêm **riêng bài test liên quan** trên Windows, không chạy cả bộ;
      - cả bộ trên Windows: **một lần cho mỗi nhánh**, sau khi review xong và nhánh đã gộp `main` mới nhất vào, ngay trước khi gộp. Không chạy lại sau từng lượt sửa;
-     - làm việc trên máy không phải Mac (ví dụ Linux qua ssh): nhánh đụng `daemon/` phải chạy cả bộ **trên Mac** một lần, ngay trước khi gộp (chốt 1/1/2027). Lớp sandbox của "bản riêng" (`sandbox-exec`) và vài ca test chỉ chạy trên macOS, máy khác bỏ qua chúng;
+     - nhánh làm trên Linux mà đụng `daemon/` phải chạy cả bộ **trên Mac** một lần, ngay trước khi gộp (chốt 1/1/2027). Lớp sandbox của "bản riêng" (`sandbox-exec`) và vài ca test chỉ chạy trên macOS, máy khác bỏ qua chúng;
      - trước mỗi bản phát hành: cả bộ và `node scripts/ui-check.mjs` trên Windows, ở `main`;
   4. với thay đổi về hình ảnh: đã chụp màn hình hoặc tự xem bằng mắt, ở **cả chế độ sáng và tối**.
 - Khi báo kết quả, nói rõ đã kiểm tra những gì và **chưa** kiểm tra được những gì (âm thanh, thiết bị khác…).
@@ -70,7 +74,7 @@ Cần phá một ranh giới thì **dừng lại và hỏi** chủ dự án trư
 
 7. **Hỏi ít, hỏi đúng chỗ.** Lựa chọn kỹ thuật hay quy trình mà agent đã có khuyến nghị rõ thì làm theo khuyến nghị và nói ngắn là đã chọn gì. Chỉ dừng lại hỏi khi: phá ranh giới mục 3, gặp điểm chưa quyết ở mục 6, commit, gộp, push, hoặc thực tế khác với plan.
 8. **Chia phiên.** Mỗi giai đoạn lớn của plan làm trong một session phụ (tên bắt đầu bằng `deskpocket:`), model Opus hoặc Sonnet tùy việc (Sonnet cho việc rõ ràng, lặp lại; Opus cho việc khó hoặc đụng bảo mật), effort medium hoặc high. Phiên chính chạy Fable (chốt 27/12), điều phối, review, chạy thử thật và báo cáo; việc nhỏ thì phiên chính tự làm.
-9. **Nhiều máy:** mỗi lúc chỉ sửa trên một máy, đồng bộ qua git.
+9. **Nhiều máy:** mỗi nhánh chỉ sửa ở một máy, đồng bộ qua git. Hai máy làm hai nhánh cùng lúc thì: mỗi lúc chỉ một phiên gộp vào `main`; số `VERSION` trong `src/wire.js` chốt lúc gộp; máy Windows mỗi lúc chỉ một bên chạy cả bộ test.
 
 ### Về các bộ quy trình cho agent (superpowers, ponytail…)
 
