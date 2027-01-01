@@ -664,7 +664,7 @@ function tidyDesk(by){
   if(!g){fan(c);const l=c.type==='note'?[c]:branchOf(c);blocks.set(c.id,{id:c.id,name:nameOf(c),n:madeOf(c.id),last:c.type==='note',l,tops:[c],...around(l)})}
   else if(g.box&&!blocks.has(g.id))blocks.set(g.id,{id:g.id,name:g.name,n:Math.min(...groupTops(g).map(t=>madeOf(t.id))),l:groupCards(g),tops:groupTops(g),...g.box});
  }
- if(blocks.size<2)return;
+ if(!blocks.size)return; // one block left while the menu was open: `fan` has moved its cards, so it still gets the notice and the way back
  const all=[...blocks.values()],view={...layer(on).cam};
  const x0=Math.min(...all.map(b=>b.x)),y0=Math.min(...all.map(b=>b.y));
  for(const {id,x,y} of tidy(all,GAP,by)){
@@ -675,7 +675,7 @@ function tidyDesk(by){
  redraw();fitView();
  toast('Đã sắp xếp lại bàn',{label:'Hoàn tác',run(){
   // by id: the cards may be new objects by now (the desk came back after a reconnect). A card that came after the tidying goes back with the card it hangs on.
-  // ponytail: a note gets a new id when the desk comes back, so after a reconnect notes stay where the grid put them; match them by their order if that ever bites
+  // ponytail: a note or a pinned document gets a new id when the desk comes back, so after a reconnect notes stay where the grid put them and documents next to their card; match them by their order if that ever bites
   const by=new Map(),back=c=>by.get(c.id)??(cards.has(c.parent)?back(cards.get(c.parent)):{dx:0,dy:0});
   for(const [id,o] of was){const c=cards.get(id);if(c)by.set(id,{dx:o.x-c.x,dy:o.y-c.y,moved:o.moved})}
   for(const c of [...cards.values()].filter(c=>c.desk===on)){const d=back(c);c.x+=d.dx;c.y+=d.dy;if(by.has(c.id))c.moved=d.moved;place(c)}
