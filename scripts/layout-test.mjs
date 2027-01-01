@@ -20,7 +20,7 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 globalThis.location = { search: '?mock' };
 const { cards, layer, phone, showLayer } = await import('../src/state.js');
 const { STATES } = await import('../src/life.js');
-const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy, madeOf } = await import('../src/layout.js');
+const { orth, settle, subBottom, clearOf, GAP, drawEdges, edgeEls, boxOf, dropFrame, tidy, madeOf, nextTo, fan } = await import('../src/layout.js');
 
 const put = (id, x, y, h, more = {}) => {
   const c = { id, type: 'work', status: 'todo', desk: 'claude', x, y, ...more, el: { offsetWidth: 300, offsetHeight: h, style: {} } };
@@ -55,6 +55,18 @@ desk(() => { // mở một khung: mọi việc của nó dời cùng một quãn
   const a = put('a', 0, 0, 100), b = put('b', 400, 0, 100), k = put('k', 800, 50, 100, { parent: 'b' });
   assert.equal(clearOf(a, b), 80 + 100 + GAP); assert.deepEqual([a.y, b.y, k.y, out.y, hid.y], [256, 256, 306, 80, 0]);
   assert.equal(clearOf(a, b), 0, 'chỗ trống thì không dời');
+});
+
+// ---- xếp lại các card con quanh cha, kể cả card đã kéo đi
+desk(() => {
+  const p = put('p', 100, 50, 200, { moved: true }), X = 100 + 300 + 110, X2 = X + 300 + 110;
+  assert.deepEqual(nextTo(p), { x: X, y: 50 }, 'con đầu tiên: bên phải, ngang đầu cha');
+  const a = put('a', -900, 3000, 100, { parent: 'p', moved: true }), b = put('b', 20, -400, 120, { parent: 'p', type: 'doc', moved: true }), a1 = put('a1', 0, 0, 400, { parent: 'a', moved: true }), x = put('x', 7, 8, 100, { moved: true });
+  const at = () => [p, a, b, a1, x].map(c => [c.x, c.y, c.moved]), want = [[100, 50, true], [X, 50, false], [X, 50 + 400 + GAP, false], [X2, 50, false], [7, 8, true]];
+  fan(p); assert.deepEqual(at(), want, 'mỗi con về cạnh cha, xếp theo thứ tự sinh ra, chừa chỗ cho cả nhánh của con trước; cha và việc khác đứng yên');
+  fan(p); settle(); assert.deepEqual(at(), want, 'xếp lần nữa, hay tự xếp chỗ sau đó, không dời gì');
+  assert.deepEqual(nextTo(p), { x: X, y: 50 + 400 + GAP + 120 + GAP }, 'con kế tiếp: dưới các con đang có');
+  fan(x); assert.deepEqual(at(), want, 'không có con thì thôi');
 });
 
 // ---- vẽ đường nối lên bàn

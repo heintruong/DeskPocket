@@ -4,7 +4,7 @@ import { settings, set, apply, onChange, sound, roster, pack, charAt, DEFAULTS }
 import { life, STATES, stateOf } from './life.js';
 import './themes/clean.js';
 import { MOCK, phone, world, layers, layer, cur, cam, showLayer, cards, here, onShow, kids, branchOf, alive, nameOf, cardOf } from './state.js';
-import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf } from './layout.js';
+import { place, shift, subBottom, clearOf, GAP, edgeEls, drawEdges, relayout, onRelayout, dropFrame, tidy, madeOf, nextTo, fan } from './layout.js';
 import { steady, pressing } from './still.js';
 import { textsOf } from './find.js';
 import { drawGroups, loadGroups, saveGroups, dropGroups, gather, join, aim, groupAt, groupOf, groupTops, groupCards, groupBoxes, groupNames, around, tuck, setFold, onGroup, LIFT, rename, kept, heardClosed } from './groups.js';
@@ -116,7 +116,7 @@ function addCard(o){
  if(!c.quiet)ensureVisible(c);return c;
 }
 function spawnChild(p,o,at){ // at: where it stood on a saved desk. Not known: next to its parent, under the other children
- const ks=kids(p);at=at?.x!=null&&at.y!=null?at:{x:p.x+p.el.offsetWidth+110,y:ks.length?Math.max(...ks.map(k=>subBottom(k)))+GAP:p.y}; // measured only when needed: a size asked for right after a card was drawn lays out the whole desk
+ const ks=kids(p);at=at?.x!=null&&at.y!=null?at:nextTo(p,ks); // measured only when needed: a size asked for right after a card was drawn lays out the whole desk
  // children of a first card take the next roster slot (2, 3, 4, then wrap); deeper cards keep their parent's slot
  const charSlot=o.charSlot??(p.parent?p.charSlot:(ks.length+1)%roster().length);
  return addCard({...o,parent:p.id,x:at.x,y:at.y,charSlot});
@@ -654,18 +654,18 @@ function tidyUp(g){
  giveRoom(g);
 }
 onGroup((g,what)=>what==='tidy'?tidyUp(g):fold(g,what==='fold'));
-/* the whole desk in a grid, by name or in the order things were made (docs/UI-SPEC.md §4). A piece of work is one block, a frame is one block with
-   what is in it left as it is, notes come last. What you had is kept for as long as the notice offers to undo */
+/* the whole desk in a grid, by name or in the order things were made (docs/UI-SPEC.md §4). A piece of work is one block, its cards
+   back next to the one they came from (`fan`), a frame is one block with what is in it left as it is, notes come last. What you had is kept for as long as the notice offers to undo */
 const topsOf=on=>[...cards.values()].filter(c=>c.desk===on&&!cards.has(c.parent)&&(c.type==='work'||c.type==='note'));
 function tidyDesk(by){
- const on=cur,blocks=new Map();
+ const on=cur,blocks=new Map(),was=new Map([...cards.values()].filter(c=>c.desk===on).map(c=>[c.id,{x:c.x,y:c.y,moved:c.moved}])); // before `fan`
  for(const c of topsOf(on)){
   const g=c.type==='work'?groupOf(c):null;
-  if(!g){const l=c.type==='note'?[c]:branchOf(c);blocks.set(c.id,{id:c.id,name:nameOf(c),n:madeOf(c.id),last:c.type==='note',l,tops:[c],...around(l)})}
+  if(!g){fan(c);const l=c.type==='note'?[c]:branchOf(c);blocks.set(c.id,{id:c.id,name:nameOf(c),n:madeOf(c.id),last:c.type==='note',l,tops:[c],...around(l)})}
   else if(g.box&&!blocks.has(g.id))blocks.set(g.id,{id:g.id,name:g.name,n:Math.min(...groupTops(g).map(t=>madeOf(t.id))),l:groupCards(g),tops:groupTops(g),...g.box});
  }
- if(blocks.size<2)return;
- const all=[...blocks.values()],was=new Map([...cards.values()].filter(c=>c.desk===on).map(c=>[c.id,{x:c.x,y:c.y,moved:c.moved}])),view={...layer(on).cam};
+ if(!blocks.size)return; // one block left while the menu was open: `fan` has moved its cards, so it still gets the notice and the way back
+ const all=[...blocks.values()],view={...layer(on).cam};
  const x0=Math.min(...all.map(b=>b.x)),y0=Math.min(...all.map(b=>b.y));
  for(const {id,x,y} of tidy(all,GAP,by)){
   const b=blocks.get(id),dx=x0+x-b.x,dy=y0+y-b.y;
@@ -675,7 +675,7 @@ function tidyDesk(by){
  redraw();fitView();
  toast('Đã sắp xếp lại bàn',{label:'Hoàn tác',run(){
   // by id: the cards may be new objects by now (the desk came back after a reconnect). A card that came after the tidying goes back with the card it hangs on.
-  // ponytail: a note gets a new id when the desk comes back, so after a reconnect notes stay where the grid put them; match them by their order if that ever bites
+  // ponytail: a note or a pinned document gets a new id when the desk comes back, so after a reconnect notes stay where the grid put them and documents next to their card; match them by their order if that ever bites
   const by=new Map(),back=c=>by.get(c.id)??(cards.has(c.parent)?back(cards.get(c.parent)):{dx:0,dy:0});
   for(const [id,o] of was){const c=cards.get(id);if(c)by.set(id,{dx:o.x-c.x,dy:o.y-c.y,moved:o.moved})}
   for(const c of [...cards.values()].filter(c=>c.desk===on)){const d=back(c);c.x+=d.dx;c.y+=d.dy;if(by.has(c.id))c.moved=d.moved;place(c)}
