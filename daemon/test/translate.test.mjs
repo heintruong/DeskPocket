@@ -263,7 +263,7 @@ test('hỏi người dùng (kế hoạch, câu hỏi) không thành dòng log: q
 });
 
 test('log: file trong thư mục làm việc hiện đường dẫn tương đối, file ngoài thư mục và lệnh giữ nguyên', () => {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-tr-'))), out = [], deep = 'a'.repeat(60) + '/' + 'b'.repeat(60) + '.js';
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-tr-'))), out = [], deep = 'a'.repeat(60) + '/' + 'b'.repeat(60) + '.js';
   try {
     fs.symlinkSync(os.tmpdir(), path.join(dir, 'ra'));
     const logs = (cwd, ...uses) => { out.length = 0; createTranslator({ card: 'c', emit: m => out.push(m), cwd }).feed({ type: 'assistant', uuid: 'u', message: { content: uses.map(([name, input], i) => ({ type: 'tool_use', id: 't' + i, name, input })) } }); return out.map(m => m.line); };

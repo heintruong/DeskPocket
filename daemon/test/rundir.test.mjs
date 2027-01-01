@@ -4,13 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { runDir, startedAt, startedAtNow, sweep } from '../rundir.js';
 
-const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
+const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
 process.env.TMPDIR = process.env.TEMP = process.env.TMP = path.join(base, 'tmp'); fs.mkdirSync(process.env.TMPDIR); // runDir chỉ ghi trong đây
 process.on('exit', () => fs.rmSync(base, { recursive: true, force: true }));
-const dead = spawnSync(process.execPath, ['-e', '']).pid;
+const dead = 2 ** 31 - 4; // không hệ điều hành nào cấp tới. PID của một tiến trình vừa chết thì không dùng được: Windows cấp lại nó sau vài giây
 /** Như thể `p` thuộc người khác. */
 const foreign = (t, p) => { const real = fs.lstatSync; return t.mock.method(fs, 'lstatSync', (f, ...a) => { const s = real(f, ...a); if (f === p) s.uid += 1; return s; }); };
 

@@ -5,7 +5,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createStore, FORMAT } from '../store.js';
 
 const KEY = 'desk-claude';
@@ -73,7 +72,7 @@ test('thư mục có sẵn 0755 thì siết về 0700', { skip: WIN && 'Windows 
 });
 
 test('mở kho: dọn file tạm của daemon đã chết; của daemon còn sống và file khác thì để yên', async () => {
-  const { dir, ls } = world(), dead = spawnSync(process.execPath, ['-e', '']).pid, live = `${KEY}.json.${process.ppid}-1.tmp`, other = `accounts.json.${dead}-1.tmp`;
+  const { dir, ls } = world(), dead = 2 ** 31 - 4, live = `${KEY}.json.${process.ppid}-1.tmp`, other = `accounts.json.${dead}-1.tmp`;
   fs.mkdirSync(dir); for (const f of [`${KEY}.json.${dead}-1.tmp`, `closed-claude-b.json.${dead}-12.tmp`, live, other, KEY + '.json.hong-1']) fs.writeFileSync(path.join(dir, f), 'x');
   await createStore(dir).read(KEY); assert.deepEqual(ls(), [other, live, KEY + '.json.hong-1'].sort());
 });

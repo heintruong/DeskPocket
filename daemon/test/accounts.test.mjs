@@ -11,7 +11,7 @@ import { createAccounts, envFor, goodId, modelList, FALLBACK } from '../accounts
 import { check, FROM_DAEMON } from '../../src/wire.js';
 
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-acct-'))); dirs.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-acct-'))); dirs.push(d); return d; };
 const until = async (f, what) => { const end = Date.now() + 3000; while (!f()) { assert.ok(Date.now() < end, 'chờ mãi không thấy: ' + what); await new Promise(r => setTimeout(r, 2)); } };
 const CFG = { model: 'opus', mode: 'ask', effort: 'low', folder: null };
 

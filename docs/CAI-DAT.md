@@ -15,6 +15,33 @@ Chỉ cần vậy là cài và xem được bản mẫu. Để làm việc thậ
 | Tài khoản Claude | Đã đăng nhập Claude Code trên máy thì DeskPocket dùng luôn đăng nhập đó |
 | Máy chủ MCP bạn cần (không bắt buộc) | Cho Claude dùng công cụ ngoài: Jira, Trello, trình duyệt… |
 
+### Thêm cho Linux
+
+Lớp sandbox của Claude Code cần `bubblewrap` và `socat` (Ubuntu: `sudo apt install bubblewrap socat`).
+
+Ubuntu (đã thử trên 26.04) còn chặn user namespace bằng AppArmor: cài đủ hai gói rồi mà mọi lệnh trong sandbox vẫn hỏng với `apply-seccomp: write /proc/self/setgroups … Permission denied`. Tắt luật `bwrap-userns-restrict` có sẵn, rồi thêm hồ sơ `bwrap` theo [tài liệu của Claude Code](https://code.claude.com/docs/en/sandbox-troubleshooting). Nội dung file `/etc/apparmor.d/bwrap`:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+```
+
+Tạo file đó bằng `sudo`, rồi chạy lần lượt:
+
+```bash
+sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+```
+
+```bash
+sudo systemctl reload apparmor
+```
+
+**Hệ quả:** từ đó **mọi chương trình** trên máy đều dùng được `bwrap` để vượt lớp chặn user namespace của Ubuntu, không riêng Claude Code. Không chấp nhận được thì đừng làm bước này.
+
 ## 2. Cài và chạy
 
 1. Tải [bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip).

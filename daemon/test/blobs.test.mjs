@@ -56,7 +56,7 @@ test('tên file thành một dòng chữ thường, không chen được dòng g
 const ZIP = Buffer.from('504b030400', 'hex'), MB = 1024 * 1024;
 const made = []; process.on('exit', () => made.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 function onDisk(o = {}) {
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-blob-'))), root = path.join(base, 'att'); made.push(base);
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-blob-'))), root = path.join(base, 'att'); made.push(base);
   const all = createBlobs({ root: () => root, ...o });
   return { base, root, all, a: all.of('claude'), b: all.of('claude-b'), files: () => fs.existsSync(root) ? fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter(e => !e.isDirectory()).map(e => path.join(e.parentPath, e.name)) : [] };
 }

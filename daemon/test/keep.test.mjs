@@ -18,7 +18,7 @@ import { api } from './fixtures/fake-api.mjs';
 
 const DAY = 86400_000;
 const dirs = []; process.on('exit', () => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true })));
-const tmp = () => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-keep-'))); dirs.push(d); return d; };
+const tmp = () => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-keep-'))); dirs.push(d); return d; };
 const age = (f, days) => { const at = new Date(Date.now() - days * DAY); fs.utimesSync(f, at, at); };
 const days = f => Math.round((Date.now() - fs.statSync(f).mtimeMs) / DAY);
 /** File `f` dưới `dir`, giờ sửa lùi `old` ngày. */

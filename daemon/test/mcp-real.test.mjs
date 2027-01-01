@@ -21,7 +21,7 @@ const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const FIX = fileURLToPath(new URL('./fixtures/mcp-server.mjs', import.meta.url));
 
 for (const mode of ['ask', 'bypass']) test(`Claude Code thật, chế độ ${mode}: công cụ MCP chạy không hỏi${mode === 'ask' ? ', trừ tên xóa: từ chối thì không tới máy chủ, cho phép trong card thì chạy luôn' : ', cả tên xóa'}; ảnh về tới bàn, máy chủ hỏng được báo tên và không làm hỏng lượt`, { timeout: 60_000 }, async (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-real-'))), home = path.join(root, 'home'), work = path.join(root, 'repo'), note = n => path.join(root, n + '.log'), out = [];
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-real-'))), home = path.join(root, 'home'), work = path.join(root, 'repo'), note = n => path.join(root, n + '.log'), out = [];
   fs.mkdirSync(home); fs.mkdirSync(work); fs.mkdirSync(path.join(root, 'tmp'));
   const model = await api([['mcp__jira__jira_search', { jql: 'x' }], ['mcp__jira__jira_delete_issue', { issue_key: 'DEV-1' }], ['mcp__jira__jira_get_issue', { issue_key: 'DEV-1', image: PNG }], ['mcp__jira__jira_add_comment', { issue_key: 'DEV-1', comment: 'a' }],
     ['mcp__notes__add', { a: 1 }], ['mcp__notes__add', { a: 2 }], ['mcp__notes__delete_a', { n: 1 }], ['mcp__notes__delete_a', { n: 2 }], ['mcp__notes__delete_b', {}], ['mcp__notes__purge', {}]]);
@@ -49,7 +49,7 @@ for (const mode of ['ask', 'bypass']) test(`Claude Code thật, chế độ ${mo
 });
 
 test('daemon thật (cờ --allow-bypass của bản cũ bị bỏ qua, không lỗi): ảnh gốc chỉ đọc được từ trang của DeskPocket, đúng kiểu, không chạy được gì; bản nhỏ được nhận', { timeout: 60_000 }, async (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-shot-'))), home = path.join(root, 'home'); fs.mkdirSync(home); fs.mkdirSync(path.join(root, 'tmp'));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-shot-'))), home = path.join(root, 'home'); fs.mkdirSync(home); fs.mkdirSync(path.join(root, 'tmp'));
   const model = await api([['ToolSearch', { query: 'select:Bash,PowerShell,Monitor,Read,Write,Edit,WebFetch,Agent', max_results: 20 }], ['mcp__jira__jira_get_issue_images', { issue_key: 'DEV-1', image: PNG }]]);
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { jira: { command: process.execPath, args: [FIX, path.join(root, 'x.log'), 'jira_get_issue_images'] } } }));
   const port = await new Promise(r => { const s = http.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
@@ -79,7 +79,7 @@ test('daemon thật (cờ --allow-bypass của bản cũ bị bỏ qua, không l
 });
 
 test('Claude Code thật: máy chủ trong .mcp.json không chạy trước khi được cho phép; sau đó đứng ở thư mục dự án, chạy được qua npx; tắt đi thì không còn tiến trình nào', { timeout: 60_000 }, async (t) => {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-repo-'))), home = path.join(root, 'home'), work = path.join(root, 'dự án'), note = n => path.join(root, n + '.log'), out = [];
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-repo-'))), home = path.join(root, 'home'), work = path.join(root, 'dự án'), note = n => path.join(root, n + '.log'), out = [];
   for (const d of ['home', 'tmp', 'dự án/.git', 'dự án/node_modules/may-chu-gia']) fs.mkdirSync(path.join(root, d), { recursive: true });
   const start = n => { try { return JSON.parse(fs.readFileSync(note(n), 'utf8').split('\n')[0]).start; } catch { return null; } };
   // một gói đã cài sẵn trong dự án: `npx` chạy nó mà không cần mạng

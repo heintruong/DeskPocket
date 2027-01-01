@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 export const WIN = process.platform === 'win32';
-const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-home-')));
+const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-home-')));
 process.env.HOME = process.env.USERPROFILE = home;
 assert.equal(os.homedir(), home, 'phải là thư mục nhà giả');
 process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
