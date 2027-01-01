@@ -574,6 +574,22 @@ try {
   await send('Page.addScriptToEvaluateOnNewDocument', { source: DESK });
   await send('Page.navigate', { url: 'about:blank' }); await send('Page.navigate', { url: `http://localhost:${appPort}/?mock` });
   await until(`!!globalThis.__desk&&!document.querySelector('#splash')`, 'bàn mới để thử bấm lúc card nhận chữ', 40000);
+
+  /* sắp xếp lại bàn: card con đã kéo đi về cạnh card cha, Hoàn tác trả lại chỗ đã kéo; cả khi chỉ còn một việc lúc ô đang mở */
+  await ev(`(async()=>{const {cards}=await import('/src/state.js'),desk=__desk,cfg={model:'opus',mode:'ask',effort:'high',folder:'~/x'},root=title=>desk.root({title,cfg});
+    [...cards.values()].filter(c=>!cards.has(c.parent)).forEach(c=>desk.close(c));const a=root('Việc A'),b=root('Việc B'),k=desk.child(a,{type:'work',title:'Con',cfg}),far=()=>{k.x=a.x-900;k.y=a.y+2000;k.moved=true;k.el.style.left=k.x+'px';k.el.style.top=k.y+'px'};
+    far();globalThis.FAN={k,a,b,far,at:()=>[k.x-a.x,k.y-a.y,!!k.moved].join(),drop:()=>desk.close(b)}})()`);
+  for (const one of [false, true]) {
+    await ev('FAN.far()');
+    await clickOn(`document.querySelector('#tb-tidy')`); await until(`!!document.querySelector('.menu.tidy')`, 'ô Sắp xếp lại bàn');
+    if (one) { await ev('FAN.drop()'); await sleep(900); }
+    await clickOn(`document.querySelector('.menu.tidy .pri')`); await sleep(900);
+    const [x, y, moved] = (await ev('FAN.at()')).split(',');
+    check(`Sắp xếp lại bàn đưa card con đã kéo về cạnh card cha${one ? ', chỉ còn một việc' : ''}`, +x > 0 && +x < 900 && +y === 0 && moved === 'false', await ev('FAN.at()'));
+    await clickOn(`document.querySelector('#toast button')`); await sleep(700);
+    check(`Hoàn tác đưa card con về chỗ đã kéo${one ? ', chỉ còn một việc' : ''}`, await ev('FAN.at()') === '-900,2000,true', await ev('FAN.at()'));
+  }
+  await ev('__desk.close(FAN.a)');
   await ev(`(${tapping})()`);
   const aim = async (act, what = act) => { // con trỏ tới nơi mà nút vừa dời thì đi theo, như người
     let at, was; for (let n = 0; n < 10 && (!at || `${at}` !== was); n++) {
