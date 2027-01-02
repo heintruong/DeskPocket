@@ -45,9 +45,9 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); luật cấm ở `settings.local.json` của dự án và `settings.json` của người dùng: gộp 30/12 (`0b5b281`, [plan](plans/2026-12-30-luat-cam-cai-dat-rieng.md)); hook cá nhân không làm |
-| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1, 2 (Windows) và 3 (Linux, macOS) đã viết, chưa gộp; phần macOS chưa thử trên máy thật |
+| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1, 2 (Windows) và 3 (Linux, macOS) đã viết, thử trên cả ba hệ điều hành, chưa gộp |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
-| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chạy ngầm đã viết cùng L5 (macOS chưa thử; không dùng khay, có nút Tắt, tự chạy khi đăng nhập máy); giữ máy thức và logo chưa làm |
+| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chạy ngầm đã viết cùng L5 (không dùng khay, có nút Tắt, tự chạy khi đăng nhập máy); giữ máy thức và logo chưa làm |
 | L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; nền đã có từ L5 (service worker, manifest, icon PNG) |
 | L9 | Làm việc bằng giọng nói | Lớn | Tạm dừng 29/12 ở bước brainstorm, chưa có plan; [ghi chép và số đo](plans/2026-12-29-giong-noi.md) |
 | L10 | Dân văn phòng dùng được ngay: thẻ xin quyền bằng tiếng người, "gõ là chạy", giấu phần kỹ thuật | Lớn | Có [plan](plans/2027-01-02-dan-van-phong.md), duyệt 2/1/2027. Bước 0 xong, lõi daemon xong trên nhánh `van-phong-loi-daemon`; giao diện chờ L5 giai đoạn 1 gộp. Nguồn ý tưởng: [docs/doi-thu/](doi-thu/README.md) |

@@ -1,7 +1,7 @@
 // @ts-check
 // Tự chạy khi đăng nhập máy (docs/plans/2027-01-01-zip-kem-node-pwa.md phần H). Chỉ có ở bản cài: mục đó trỏ vào file khởi động cố định ở chỗ cài, nên cập nhật không phải ghi lại.
 // Trạng thái đọc từ máy mỗi lần hỏi, không nhớ riêng: người dùng có thể tự tắt nó trong Task Manager, System Settings, hay cài đặt của desktop Linux.
-// Windows: khóa Run. macOS: ~/Library/LaunchAgents (viết theo tài liệu, chưa thử trên máy thật). Linux: ~/.config/autostart.
+// Windows: khóa Run. macOS: ~/Library/LaunchAgents. Linux: ~/.config/autostart.
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

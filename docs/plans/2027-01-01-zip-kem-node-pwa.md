@@ -307,7 +307,11 @@ Thêm ngoài bảng: SDK nhận đường dẫn Claude Code (`pathToClaudeCodeEx
 
 **Đã thử thật trên hp-server** (Ubuntu 26.04, gói dựng bằng `pack.mjs` và ký bằng khóa thử, GitHub giả ở `127.0.0.1`, nhà giả có dấu cách, `&`, `%`): cài lần đầu 1 giây, bấm lại 0,13 giây; Claude Code thật tải từ npm và chạy được; `PATH` lấy đúng từ shell đăng nhập; mục tự chạy được systemd dịch đúng, `gio` mở đúng, và chạy như một unit thì daemon sống tiếp sau khi lệnh xong; 0.6.0 → 0.7.0 từ giao diện 2,2 giây, ghi chú còn nguyên.
 
-**macOS: CHƯA KIỂM gì trên máy thật.** Mới có: gói dựng ra đúng hình dạng, `Info.plist` và `LaunchAgents` đọc được, `sh -n` qua, ca test thuần. Phải thử: bấm đúp `.app` (không có Terminal, không mắc ở Dock), Open Anyway, hộp thoại khi lỗi, `PATH` có `git` của Homebrew và `npx`, đăng nhập lại với công tắc tự chạy, tắt ở Login Items thì công tắc có thấy không, app chạy từ chỗ tạm chỉ đọc, và có hỏi quyền vào Desktop, Documents không.
+**Đã thử thật trên MacBook Air M1** (macOS 26.5.1, cùng cách dựng gói, nhà giả có dấu cách, `&`, `%`; bản `.app` thử chỉ thêm cổng 5190 và không mở trình duyệt): mở `.app` lần đầu 5,6 giây, mở lại 0,3 giây và vẫn một daemon; không chạy qua Rosetta; `PATH` lấy đúng từ shell đăng nhập; Claude Code thật tải từ npm và chạy được; `launchd` chạy đúng mục tự chạy, daemon sống tiếp sau khi lệnh xong và sau khi gỡ mục; mục bị tắt bằng `launchctl` thì công tắc thấy là tắt và bật lại được; 0.6.0 → 0.7.0 từ giao diện 3,8 giây, ghi chú còn nguyên.
+
+**macOS chưa thử** (cần người ngồi trước màn hình): Open Anyway với file tải từ mạng, app chạy từ chỗ tạm chỉ đọc, hộp thoại khi lỗi hiện ra sao, tắt ở chính System Settings, đăng xuất rồi đăng nhập lại, có hỏi quyền vào Desktop, Documents không, và máy chưa có Rosetta có bị đòi cài không.
+
+**Bốn ca của `apart-box.test.mjs` cần git 2.54 trở lên** (hook khai trong cấu hình git). Máy macOS dùng git 2.50 của Apple thì bốn ca đó hỏng, ở `main` cũng vậy; git cũ không có loại hook đó nên không có gì phải chặn.
 
 **Linux chưa thử:** đăng xuất rồi đăng nhập lại vào một desktop (máy này không có màn hình), **Run as a Program** trong trình quản lý file, và lời nhắc khi AppArmor đang chặn (cần `sudo` để dựng lại).
 

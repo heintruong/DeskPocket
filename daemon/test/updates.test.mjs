@@ -10,14 +10,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { createUpdates, inside as placeIn, signed } from '../updates.js';
 import { KEY } from '../release-key.js';
-import { APP, CMD, NODE, currentOf, versions } from '../../scripts/launch.mjs';
+import { APP, CMD, NODE, START, currentOf, versions } from '../../scripts/launch.mjs';
 import { GET_CODES } from '../../src/wire.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-cập nhật & ')), PACK = 'DeskPocket-thử.zip';
 const pair = () => { const { publicKey, privateKey } = generateKeyPairSync('ed25519'); return { key: publicKey.export({ type: 'spki', format: 'pem' }), secret: privateKey }; };
 const ours = pair(), theirs = pair(), sigOf = (zip, v, { secret } = ours, name = PACK) => sign(null, signed(name, v, createHash('sha512').update(zip).digest()), secret).toString('base64');
 const write = (dir, files) => { for (const [f, s] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); } };
-const inside = (v) => ({ 'daemon/package.json': JSON.stringify({ version: v }), 'scripts/start.mjs': '//', 'scripts/keeper.mjs': '//', 'daemon/server.js': '//', 'scripts/launch.mjs': `// ${v}`, [`scripts/${CMD}`]: v, 'extension/a.json': v });
+const inside = (v) => ({ 'daemon/package.json': JSON.stringify({ version: v }), 'scripts/start.mjs': '//', 'scripts/keeper.mjs': '//', 'daemon/server.js': '//', 'scripts/launch.mjs': `// ${v}`, [`scripts/${START}`]: v, 'extension/a.json': v });
 let n = 0;
 /** Zip phát hành của bản `v`; `says`: số ghi ở ngoài. */
 function zipOf(v, says = v) {

@@ -833,7 +833,7 @@ Mỗi lát có plan riêng trong `docs/plans/`, chủ dự án duyệt trước 
 | File | Ai dùng | Cập nhật |
 |---|---|---|
 | `DeskPocket-windows-x64.zip` (từ 0.5.0) | Windows x64, không cần Node, chạy nền | Từ giao diện, kiểm chữ ký |
-| `DeskPocket-macos-arm64.zip` (từ 0.6.0) | macOS chip Apple, một `DeskPocket.app`. **Chưa thử trên máy thật** | Như trên |
+| `DeskPocket-macos-arm64.zip` (từ 0.6.0) | macOS chip Apple, một `DeskPocket.app` | Như trên |
 | `DeskPocket-linux-x64.zip` (từ 0.6.0) | Linux x64 | Như trên |
 | `DeskPocket.zip`, bản nhẹ | Mac Intel, chip ARM khác, ai có sẵn Node, và mọi máy đang ở 0.3.0, 0.4.0 | `scripts/update.mjs` khi mở, như dưới |
 
@@ -886,7 +886,7 @@ openssl pkey -in deskpocket-release.pem -pubout
 - Dán phần in ra ở lệnh thứ hai vào `KEY`, rồi commit. Đó là khóa công khai, không phải bí mật.
 - `deskpocket-release.pem` là khóa riêng: **không bao giờ** vào repo, GitHub, hay máy chạy agent. Chủ dự án tự chạy lệnh phát hành ở dưới, trên máy giữ khóa, lúc không có agent nào làm việc ở đó; cắm ổ rời rồi trỏ `--key` vào file trên ổ là đủ, không cần chép khóa vào máy. Giữ hai bản ở hai nơi, ví dụ trình quản lý mật khẩu và một ổ rời.
 - Mất khóa thì không đưa được bản cập nhật nào nữa, mọi người phải tải tay. Lộ khóa thì người có nó *và* chiếm được tài khoản GitHub đưa được mã tới mọi máy.
-- macOS có sẵn `openssl` là LibreSSL, chưa kiểm nó có tạo được khóa Ed25519 không; không được thì dùng Node:
+- `openssl` có sẵn của macOS (LibreSSL 3.3.6, thử trên macOS 26.5.1) **không** tạo được khóa Ed25519. Trên Mac thì dùng Node:
 
 ```bash
 node -e "const k=require('crypto').generateKeyPairSync('ed25519');require('fs').writeFileSync('deskpocket-release.pem',k.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});console.log(k.publicKey.export({type:'spki',format:'pem'}))"
