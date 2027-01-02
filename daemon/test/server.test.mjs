@@ -214,6 +214,7 @@ test('chưa đăng nhập: welcome mang danh sách tài khoản, báo chưa đă
   const first = JSON.parse(got.split('\n')[0].slice(6));
   assert.deepEqual([first.t, first.version, first.accounts.map(a => [a.id, a.main])], ['welcome', VERSION, [['claude', true]]]);
   assert.ok(path.isAbsolute(first.ext) && fs.existsSync(path.join(first.ext, 'manifest.json')), 'welcome chỉ đúng thư mục của tiện ích');
+  assert.deepEqual([first.app.version, first.app.kind], [JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version, fs.existsSync(new URL('../../.git', import.meta.url)) ? 'clone' : 'zip']);
   res.destroy();
   await new Promise(r => setTimeout(r, 50));
   const again = await req('/events', { headers: { cookie }, keep: true });

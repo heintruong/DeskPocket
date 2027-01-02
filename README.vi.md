@@ -7,7 +7,6 @@
 <p align="center">
   <a href="https://github.com/heintruong/DeskPocket/releases/latest"><img src="https://img.shields.io/github/v/release/heintruong/DeskPocket?color=6E77EE" alt="Bản phát hành mới nhất"></a>
   <img src="https://img.shields.io/badge/Windows%20%7C%20macOS-4573C9" alt="Windows, macOS">
-  <img src="https://img.shields.io/badge/Node.js-24%2B-3C873A" alt="Node.js 24+">
 </p>
 
 <p align="center">
@@ -30,13 +29,13 @@ Mỗi card giữ trọn cuộc trò chuyện của nó. Tài liệu, thành qu�
 
 ## Bắt đầu
 
-Cần [Node.js](https://nodejs.org) 24 trở lên. Để làm việc thật thì cần thêm tài khoản Claude; bản mẫu thì không.
+Để làm việc thật thì cần tài khoản Claude; bản mẫu thì không.
 
-**Windows:** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén rồi bấm đúp `DeskPocket.cmd`. Nó tự cài thứ cần thiết, chạy app và mở trình duyệt. Có bản mới thì lần mở sau nó hỏi bạn có cập nhật không. Hướng dẫn từng bước: [docs/CAI-DAT.md](docs/CAI-DAT.md).
+**Windows:** [tải bản mới nhất](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-windows-x64.zip), giải nén rồi bấm đúp `DeskPocket.cmd`. Không phải cài gì thêm: app chạy nền, tự mở trình duyệt, và lần đầu tải Claude Code (khoảng 170 MB). Có bản mới thì bàn hiện lời mời, bạn đồng ý mới tải. Hướng dẫn từng bước: [docs/CAI-DAT.md](docs/CAI-DAT.md).
 
-**macOS, Linux:** trong cùng thư mục đã giải nén, bấm đúp `DeskPocket.command` (macOS; lần đầu bấm chuột phải vào file rồi chọn **Open**, vì file tải từ mạng) hoặc chạy `./DeskPocket.command` trong terminal. Nó làm đúng như file của Windows.
+**macOS, Linux:** cài [Node.js](https://nodejs.org) 24 trở lên, [tải bản này](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), giải nén rồi bấm đúp `DeskPocket.command` (macOS; lần đầu bị chặn thì vào **System Settings → Privacy & Security** bấm **Open Anyway**, vì file tải từ mạng) hoặc chạy `./DeskPocket.command` trong terminal. Nó tự cài thứ cần thiết và chạy trong cửa sổ đó.
 
-**Chạy từ terminal, dùng Git:**
+**Chạy từ terminal, dùng Git và Node.js 24 trở lên:**
 
 ```bash
 git clone https://github.com/heintruong/DeskPocket.git
@@ -147,6 +146,7 @@ src/owns.js             mục Bản riêng trong Cài đặt: danh sách, xóa, 
 src/remote.js           mục Kết nối trong Cài đặt: công tắc, mạng, mã QR, thiết bị, hướng dẫn
 src/install.js          mục Ứng dụng trong Cài đặt: cài thành ứng dụng (PWA)
 src/sw.js               service worker: trang "DeskPocket chưa chạy" khi mở bàn lúc daemon tắt
+src/release.js          lời cho bản mới và cho việc tải Claude Code
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/still.js            nút đang ngắm hay đang nhấn thì đứng yên lúc card đang dài ra theo chữ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
@@ -208,6 +208,12 @@ daemon/pages.js         các trang đang mở bàn, tin nào tới trang nào
 daemon/notify.js        thông báo của hệ điều hành khi không còn trang nào mở
 daemon/watch.js         canh lượt treo và lượt chạy quá dài: đồng hồ và lời nhắc Claude
 daemon/lock.js          mỗi thư mục nhà một daemon: khóa, cổng đang chạy
+daemon/claude-code.js   bản cài: tải Claude Code từ npm ở lần chạy đầu, kiểm mã băm
+daemon/updates.js       cập nhật từ giao diện: xem bản mới, tải, kiểm chữ ký, đổi bản
+daemon/release-key.js   khóa công khai để kiểm chữ ký bản cập nhật (trống thì từ chối mọi bản)
+daemon/download.js      tải một file ra đĩa, tính mã băm dọc đường
+daemon/unzip.js         lấy vài file đã biết tên ra khỏi một file zip
+daemon/autostart.js     tự chạy khi đăng nhập máy (Windows: khóa Run)
 daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
@@ -219,7 +225,11 @@ assets/icon.png         logo cho thông báo, 256×256, xuất từ icon.svg (ma
 assets/app.webmanifest  khai báo ứng dụng (PWA), dùng icon-192.png, icon-512.png và icon-maskable.png, xuất từ icon.svg
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
 scripts/update.mjs      bản zip tự cập nhật từ GitHub Releases khi mở (docs/ARCHITECTURE.md mục 11)
-DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs)
+DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs); dùng cho bản clone và bản zip nhẹ
+scripts/pack.mjs        dựng các file phát hành: DeskPocket.zip (nhẹ), DeskPocket-windows-x64.zip (kèm Node), chữ ký
+scripts/DeskPocket.cmd  file để bấm trong bản kèm Node: gọi launch.mjs bằng Node nằm cạnh nó
+scripts/launch.mjs      bản kèm Node: cài vào chỗ cố định, mở bản đang dùng (file `current`)
+scripts/keeper.mjs      bản kèm Node: trông coi daemon chạy nền, ghi log, đổi bản khi cập nhật, quay về khi bản mới hỏng
 DeskPocket.command      như trên cho macOS (bấm đúp) và Linux (./DeskPocket.command)
 scripts/setup.mjs       kiểm Node, cài thư viện của daemon (không đụng tới Claude)
 scripts/fake-home.mjs   thư mục nhà giả cho bài kiểm tra daemon, để không đụng nhà thật
@@ -234,6 +244,9 @@ scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
 scripts/owns-test.mjs    kiểm tra lời của mục Bản riêng (src/owns.js)
 scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
+scripts/install-test.mjs  kiểm tra gói phát hành và việc cài (scripts/pack.mjs, launch.mjs, daemon/unzip.js)
+scripts/keeper-test.mjs  kiểm tra trông coi với daemon giả (scripts/keeper.mjs)
+scripts/release-test.mjs  kiểm tra lời mời bản mới và lời lúc tải Claude Code (src/release.js)
 scripts/pwa-test.mjs    kiểm tra manifest, icon, service worker, cách cài (src/install.js, src/sw.js)
 scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên Claude Code, chế độ điện thoại, mục Kết nối, bấm nút lúc card đang nhận chữ
 scripts/browser.mjs     phần dùng chung của ui-check và perf-check: lấy `desk` ra để thử, đóng trình duyệt và dọn hồ sơ tạm

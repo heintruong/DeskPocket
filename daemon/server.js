@@ -19,10 +19,15 @@ import { sweep } from './rundir.js';
 import { claim, portOf, publish } from './lock.js';
 import { byteRange } from './made.js';
 import { WATCH } from './watch.js';
+import { createClaudeCode } from './claude-code.js';
+import { createUpdates } from './updates.js';
+import { createAutostart } from './autostart.js';
+import { KEY } from './release-key.js';
+import { baseOf } from '../scripts/launch.mjs';
 
 const args = process.argv.slice(2);
 /** @param {string} msg */
-const quit = (msg) => { console.error(msg); process.exit(1); };
+const quit = (msg, code = 1) => { console.error(msg); process.exit(code); };
 /** Chữ đi sau một cờ; không có cờ thì undefined. @param {string} name */
 const flag = (name) => args.includes(name) ? args[args.indexOf(name) + 1] ?? '' : undefined;
 /** @param {number} n */
@@ -85,14 +90,26 @@ const news = createNews({ alone: () => !pages.size() });
 const crowd = () => pages.emit({ t: 'pages', n: pages.size() }); // mỗi khi một trang vào hay rời
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const base = baseOf(ROOT), appVersion = JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version; // base: chỗ cài, null khi là bản clone hay bản zip nhẹ
+const agent = createClaudeCode({ dir: HERE, base, emit: pages.emit, ready: () => accounts.refresh(), query });
 const accounts = createAccounts({
   home: os.homedir(), // các instance Claude Code nằm ở đây (~/.claude, ~/.claude-<tên>); danh sách tab ở ~/.deskpocket
-  claude: path.join(HERE, 'node_modules', '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, process.platform === 'win32' ? 'claude.exe' : 'claude'), // đi kèm SDK
-  query, emit: (/** @type {any} */ m) => { pages.emit(m); news.hear(m); }, spawn, watch,
+  claude: agent.file,
+  query: agent.query,
+  emit: (/** @type {any} */ m) => { pages.emit(m); news.hear(m); }, spawn, watch,
 });
+agent.get();
 accounts.refresh();
 accounts.keep(); // phiên của card không bị Claude Code ở terminal dọn sau 30 ngày; mỗi giờ một lần, vì daemon có thể chạy nhiều ngày
 setInterval(accounts.keep, 3600_000).unref();
+const updates = createUpdates({
+  root: ROOT, version: appVersion, key: KEY, own: path.join(os.homedir(), '.deskpocket'), emit: pages.emit, busy: accounts.busy, leave: (o) => { if (!closing) shutdown(o); },
+  // Bản zip nhẹ chuyển sang bản cài: daemon này thoát xong thì file khởi động ở chỗ cài mở bản mới, cùng cổng
+  open: (to) => { spawn(path.join(to, process.platform === 'win32' ? 'node.exe' : 'node'), [path.join(to, 'launch.mjs'), ...args.filter((a) => a !== '--no-open'), '--no-open'], { cwd: os.homedir(), detached: true, windowsHide: true, stdio: 'ignore' }).on('error', console.error).unref(); },
+});
+const failed = flag('--update-failed');
+if (failed) updates.back(failed);
+const autostart = createAutostart({ base });
 const remote = createRemote({
   store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit,
   listen: (url, host) => new Promise((ok, no) => {
@@ -128,7 +145,9 @@ function events(req, res, door, who, live) {
     : { ...m, side: 'remote', devices: m.devices.map((/** @type {any} */ { from, ...d }) => d) }), who);
   if (!page) return json(res, 503); // `EventSource` không cho trang thấy mã này: trang hỏi lại bằng `POST /msg` và nhận `pages-full`
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-  send(res, { t: 'welcome', version: VERSION, page, accounts: accounts.list(), auto: accounts.auto(), ext: path.join(ROOT, 'extension') }); // `ext`: chỗ của tiện ích trên máy này, để trang đưa cho người dùng chép
+  send(res, { t: 'welcome', version: VERSION, page, accounts: accounts.list(), auto: accounts.auto(), ext: path.join(base ?? ROOT, 'extension'), app: { version: appVersion, kind: updates.kind, root: ROOT } }); // `ext`: chỗ của tiện ích trên máy này, để trang đưa cho người dùng chép
+  for (const m of [agent.view(), updates.view()]) if (m) send(res, m);
+  updates.check();
   // Điện thoại mất sóng không đóng kết nối: hệ điều hành dò sau 10 giây im lặng, trước nhịp ping. ponytail: mất đúng lúc ping còn chưa được nhận thì phải chờ TCP gửi lại tới hết hạn (có thể hơn 10 phút),
   // trong lúc đó trang vẫn chiếm một chỗ và hiện là đang mở; cần nhanh hơn thì cho trang báo sống theo nhịp.
   req.socket.setKeepAlive(true, 10_000);
@@ -174,13 +193,14 @@ function msg(req, res, door, who) {
     if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
     m.by = page; // từ header, không tin trường cùng tên trong thân
     const link = m.t.startsWith('remote-'); // cầm được một thiết bị đã ghép thì không mở thêm được cửa hay ghép thêm được thiết bị. `notify`: thông báo hiện trên máy này, nên theo cài đặt của trang ở máy này
-    if ((link || m.t === 'notify' || m.t === 'quit') && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
+    const app = m.t.startsWith('update-') ? updates.handle : m.t === 'autostart' ? autostart : m.t === 'agent-get' ? agent.handle : undefined; // cài, cập nhật, tự chạy: việc của chính máy này
+    if ((link || app || m.t === 'notify' || m.t === 'quit') && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
     if (m.t === 'quit') { res.once('close', () => { if (!closing) shutdown(); }); return json(res, 200, { t: 'ok', req: m.req }); } // trả lời xong mới tắt. Đang tắt rồi thì thôi: lần thứ hai không được thoát ngang như tín hiệu thứ hai
-    /** Tin về tài khoản, bản riêng và công tắc `auto` tới `accounts`; `notify` tới `news`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number, files?: any}>>|undefined} */
-    const fns = link ? remote.handle : m.t === 'notify' ? news.handle : m.t.startsWith('acct-') || m.t.startsWith('own-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct);
+    /** Tin về tài khoản, bản riêng và công tắc `auto` tới `accounts`; `notify` tới `news`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number, files?: any, on?: boolean}>>|undefined} */
+    const fns = link ? remote.handle : app ?? (m.t === 'notify' ? news.handle : m.t.startsWith('acct-') || m.t.startsWith('own-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct));
     if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
     fns[m.t](m).then(
-      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.cards ? { cards: r.cards } : {}), ...(r.url ? { url: r.url, until: r.until } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}), ...(r.files ? { files: r.files } : {}) }),
+      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.cards ? { cards: r.cards } : {}), ...(r.url ? { url: r.url, until: r.until } : {}), ...(typeof r.on === 'boolean' ? { on: r.on } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}), ...(r.files ? { files: r.files } : {}) }),
       (e) => { console.error(e); json(res, 500, { t: 'err', req: m.req, message: 'Daemon gặp lỗi.' }); },
     );
   });
@@ -317,11 +337,11 @@ const serve = (door) => http.createServer((req, res) => {
 
 const server = serve(LOCAL);
 let closing = false;
-/** Tắt: dừng mọi lượt, ngừng nhận kết nối, chờ Claude Code thoát (tối đa 4 giây). Tín hiệu thứ hai thì thoát ngay. */
-async function shutdown() {
+/** Tắt: dừng mọi lượt, ngừng nhận kết nối, chờ Claude Code thoát (tối đa 4 giây). Tín hiệu thứ hai thì thoát ngay. `next`: bản sắp mở, khi tắt để cập nhật · `after`: việc cuối cùng trước khi thoát với mã `code`. */
+async function shutdown({ code = 0, next = '', after = () => {} } = {}) {
   if (closing) process.exit(1);
   closing = true;
-  pages.emit({ t: 'quitting' });
+  pages.emit({ t: 'quitting', ...(next && { next }) });
   pages.shut(); // trước hết: tin đang đọc dở cũng không giao thêm được việc
   await new Promise((r) => setImmediate(r)); // `quitting` ra khỏi tiến trình rồi mới cắt kết nối: cắt trong cùng nhịp là mất nó
   server.close();
@@ -332,13 +352,14 @@ async function shutdown() {
   accounts.stopCopies();
   server.closeAllConnections();
   await Promise.race([accounts.idle(), new Promise((r) => setTimeout(r, 4000))]);
-  process.exit(0);
+  after();
+  process.exit(code);
 }
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, shutdown);
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => shutdown());
 
-server.on('error', (e) => quit(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e)));
+server.on('error', (e) => /** @type {any} */ (e).code === 'EADDRINUSE' ? quit(`Cổng ${PORT} đang bận. Chạy với --port <số khác>.`, base ? 4 : 1) : quit(String(e))); // 4: nói với trông coi của bản cài rằng đây không phải lỗi của bản này, đừng quay về bản cũ
 server.listen(PORT, '127.0.0.1', async () => {
-  publish({ port: PORT, version: JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version });
+  publish({ port: PORT, version: appVersion });
   sweep(); sweep(path.join(os.homedir(), '.deskpocket-wt'), '.git'); console.log(`DeskPocket: http://localhost:${PORT}`);
   // Hai cờ cho máy không có trình duyệt, cùng luật với `remote-set` và `remote-pair`
   await remote.start();

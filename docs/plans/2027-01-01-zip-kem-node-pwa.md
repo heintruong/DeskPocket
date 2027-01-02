@@ -273,6 +273,27 @@ Kiểm tra theo AGENTS.md mục 2. Cả ba nhánh đều đụng `daemon/` nên 
 
 **Bài test mới:** `scripts/keeper-test.mjs`, `scripts/install-test.mjs`, `daemon/test/lock.test.mjs`, `daemon/test/quit.test.mjs`; mở rộng `update-test.mjs` (gồm ca "zip ở địa chỉ cũ không được có `node_modules`"), `start-test.mjs`, `check.mjs` (manifest, cỡ icon, service worker không lưu gì). Không sửa các file mà nhánh `test-xanh-tren-linux` đang giữ cho tới khi nhánh đó gộp.
 
+## Giai đoạn 2: làm thật khác plan chỗ nào (2/1/2027)
+
+| Plan viết | Làm | Vì sao |
+|---|---|---|
+| Tin `update-…` cho bản mới | Tin từ daemon tên `release`; tin từ trang vẫn là `update-get`, `update-later`, `update-go`. Thêm `agent`, `agent-get` cho việc tải Claude Code. `VERSION` 31 | `update` đã là tên một tin của card |
+| Mục tự chạy trỏ `start.mjs` của bản đang dùng | Trỏ `launch.mjs` ở gốc chỗ cài | Đúng ý "file khởi động cố định, đọc `current`" ở cùng bảng: cập nhật xong không phải ghi lại |
+| Trông coi: "mã 3, thoát theo" | Thoát theo, và `start.mjs` thử lại trong lúc chờ trang | Daemon cũ đang tắt dở còn giữ khóa vài giây; không thử lại thì bấm đúp ngay sau khi tắt báo lỗi |
+| "Một file để bấm": `DeskPocket.cmd` ở gốc | File riêng `scripts/DeskPocket.cmd` cho bản kèm Node; `DeskPocket.cmd` ở gốc repo giữ cho bản nhẹ và bản clone | Bản 0.3.0 cập nhật vẫn cần file ở gốc đúng như cũ |
+| Nút chính khi còn việc đang chạy: chưa nói | **Cập nhật khi xong việc** là nút chính | Nút nổi nhất không nên là nút làm dừng việc |
+| `update-test.mjs` thêm ca "zip ở địa chỉ cũ không được có `node_modules`" | Ca đó nằm ở `install-test.mjs` | Bài này soát đúng danh sách file mà `pack.mjs` đưa vào gói (`INSIDE`) và mọi file của commit. `pack.mjs` trọn vẹn thì cần mạng nên chạy tay |
+| Quay về chỉ khi vừa có mã 75 | Mở lại zip của bản đã hỏng thì chạy bản đang có, không thử lại mỗi lần (`bad`). Bản trước nằm ở file `previous` tới khi bản mới trả lời được; mã 3 và mã 4 (mới: cổng bận) không tính là bản hỏng | Review: mất điện lúc đang thử, hay nâng bằng cách mở zip mới, thì bản hỏng được mở mãi; bấm đúp đúng lúc đổi bản thì bị hạ bản nhầm |
+| Cài ở mọi hệ điều hành theo bảng B | Mới có Windows; nơi khác `baseDir` trả `null` | Giai đoạn 3 |
+
+Thêm ngoài bảng: SDK nhận đường dẫn Claude Code (`pathToClaudeCodeExecutable`) thì cảnh báo cấu hình nằm trên dòng lệnh, nên bản cài gửi cấu hình qua `settingsDelivery: 'initialize'`.
+
+**Đã thử thật trên heinpc** (Windows 11, `PATH` không có Node, nhà giả có dấu cách, dấu tiếng Việt và `&`; gói ký bằng khóa thử, GitHub giả ở `127.0.0.1`): cài lần đầu 5,4 giây, bấm lại 0,2 giây; 0.5.0 → 0.6.0 từ giao diện 5,7 giây, ghi chú trên bàn còn nguyên; gói thiếu file bị từ chối và bản cũ vẫn chạy; 0.3.0 → 0.4.0 → 0.5.0 → bản cài, bàn còn nguyên; tải Claude Code thật từ npm; mục `Run` thật được ghi, chạy đúng lệnh đã ghi, rồi xóa.
+
+**Bẫy khi viết kịch bản thử:** `conhost --headless` thoát ngay khi stdin của nó đã đóng, và giết luôn chương trình bên trong (0/3 lần chạy được). Không có gì nối vào, như lúc Windows chạy mục `Run` hay WMI mở, thì chạy đủ (3/3). Gọi nó từ một script thì để stdin là ống mở.
+
+**Chưa thử:** đăng xuất rồi đăng nhập lại; bấm đúp bằng chuột, giải nén bằng Explorer, tải bằng Edge; có cửa sổ nào nháy lên trên màn hình thật hay không; hỏi model thật từ bản cài (nhà giả không có đăng nhập). Phần này mới thử với Claude Code thật và API giả, gọi đúng như bản cài gọi: 47 ca của các bài `*-real` qua, gồm cả luật cấm.
+
 ## Tài liệu phải sửa
 
 | File | Giai đoạn | Sửa gì |

@@ -3,6 +3,7 @@
 import { VERSION, FROM_DAEMON, MAX_FILE, MAX_PAGES, MAX_TABS, MAX_DEVICES, check, cleanPatch, uuid } from './wire.js';
 import { readView, readPart, mergeView, diffView, rebase, isId, hold } from './record.js';
 import { SAY, thumbOf } from './attach.js';
+import { WHY } from './release.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const FULL = `Đã đủ ${MAX_PAGES} nơi đang mở bàn này. Đóng bớt một nơi thì trang này tự vào.`, TABS = `Thiết bị này đang mở đủ ${MAX_TABS} trang DeskPocket. Đóng bớt một trang thì trang này tự vào.`;
@@ -210,7 +211,7 @@ async function reply(sent) {
   if (!r) throw Object.assign(new Error('Không gửi được tới DeskPocket. Hãy thử lại.'), { lost: true });
   if (r.status === 401) throw await stale();
   const m = await r.json().catch(() => null);
-  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code, files: m?.files, lost: !m });
+  if (!m || m.t === 'err') throw Object.assign(new Error(SAY[m?.code] ?? CODES[m?.code] ?? WHY[m?.code] ?? m?.message ?? 'DeskPocket gặp lỗi. Hãy thử lại.'), { code: m?.code, files: m?.files, lost: !m });
   return m;
 }
 /** Như `fetch('/blob')` nhưng báo tiến độ: `fetch` không làm được việc đó. */
@@ -274,6 +275,7 @@ const ASK = { // how: (told, again), như ở `desk`
   plan: [(c, d, ...how) => desk.approve(c, { plan: d.plan }, ...how), 'duyệt giúp nha!'],
   choice: [(c, d, ...how) => desk.choose(c, { question: d.question, options: d.options, multi: d.multi, at: d.at }, ...how), 'hỏi bạn nè!'],
 };
+let app = null, release = null, onRelease = () => {}; // app: {version, kind, root} của daemon đang nối · release: tin `release` mới nhất
 let auto = { cmd: false, mcp: false }, onAuto = () => {}, mine = false, note = null, ext = null; // mine: bạn vừa đổi công tắc ở trang này mà daemon chưa nhận · note: cài đặt thông báo · ext: thư mục của tiện ích trên máy này, daemon cho biết khi nối
 const tellAuto = () => post({ t: 'auto', ...auto }).then(() => { mine = false; });
 const tellNotify = () => post({ t: 'notify', ...note }).catch(() => {}); // ở thiết bị khác thì daemon từ chối: thông báo hiện trên máy đang chạy nó
@@ -282,8 +284,8 @@ const ON = {
     if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
     page = m.page;
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về trang này
-    status({ connected: true, action: null });
-    setAccounts(m.accounts); ext = m.ext ?? null;
+    status({ connected: true, action: null, ...(st.agent && { agent: null }) });
+    setAccounts(m.accounts); ext = m.ext ?? null; app = m.app ?? null; onRelease(release = null); // còn bản mới để nói thì tin `release` tới ngay sau
     if (m.auto && !mine) onAuto(auto = m.auto); // daemon đang giữ, dù còn trang khác hay không: theo điều đang áp dụng, trừ khi bạn vừa đổi trong lúc mất kết nối
     else tellAuto().catch(() => {}); // chưa trang nào nói từ lúc daemon chạy: trang này nói. Cả khi tắt, để trang vào sau không bật thay
     if (note) tellNotify();
@@ -291,7 +293,9 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
-  quitting: () => lost(QUIT[remote?.side] ?? QUIT.local, null, true),
+  quitting: m => lost(m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true),
+  agent({ t, ...m }) { status({ agent: m }); },
+  release({ t, ...m }) { onRelease(release = m.state === 'none' ? null : m); },
   owns: () => onOwns(),
   locked(m) { const c = byId.get(m.card), why = CODES[m.code] ?? CODES['apart-gone']; if (c) { locked.set(c, why); desk.lock(c, why); } }, // bản riêng của card vừa bị xóa
   pages(m) { status({ pages: m.n }); },
@@ -467,6 +471,14 @@ export const backend = {
   bring: (card, stop) => to(card, { t: 'bring', ...(stop && { stop: true }) }),
   /** Tắt DeskPocket trên máy này; mọi trang tự nói là nó đã tắt. Thứ vừa đổi ở trang này phải tới nơi trước: tắt rồi thì không gửi được nữa. ponytail: trang khác đang gõ dở thì mất tối đa một nhịp `LOOK`. */
   async quit() { await Promise.all(trips); saveLooks(); await Promise.all(trips); await post({ t: 'quit' }); },
+  /** Bản đang chạy, bản mới, Claude Code của bản cài, tự chạy khi đăng nhập máy. Ở thiết bị khác thì daemon từ chối hết. */
+  app: {
+    info: () => app, // {version, kind: 'clone'|'zip'|'installed', root}, null khi chưa nối
+    onRelease(fn) { onRelease = fn; }, // fn(tin `release`, hoặc null khi không có gì để nói)
+    get: () => post({ t: 'update-get' }), later: () => post({ t: 'update-later' }), go: now => post({ t: 'update-go', now }),
+    agent: () => post({ t: 'agent-get' }),
+    autostart: on => post({ t: 'autostart', on }).then(m => m.on === true), // true, false để đổi, null chỉ hỏi → trạng thái thật của máy
+  },
   reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy
   blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {

@@ -44,6 +44,11 @@ test('ghi dở còn .tmp thì file chính nguyên vẹn; ghi hỏng thì báo l�
   free = lockOut(t, file, 'readFile'); await assert.rejects(store.read(KEY), { code: 'EACCES' }); assert.deepEqual(ls(), [KEY + '.json'], 'không đọc được không có nghĩa là hỏng'); free();
 });
 
+test('file đích đang bị chương trình khác đọc (Windows từ chối đổi tên đè lên): chờ nó nhả rồi ghi được', async () => {
+  const w = world(); await w.store.write(KEY, { a: 1 }); const held = fs.openSync(w.file, 'r'); setTimeout(() => fs.closeSync(held), 120);
+  await w.store.write(KEY, { a: 2 }); assert.equal((await w.store.read(KEY)).doc.a, 2); assert.deepEqual(w.ls(), [KEY + '.json']);
+});
+
 test('tên tab sai: từ chối, không chạm đĩa; ghi chồng nhau thì lần cuối thắng', async () => {
   const { store, ls } = world();
   for (const k of ['desk-', 'desk-../x', 'desk-claude/../../x', 'desk-Claude', 'accounts', 'desk-claude\n', 'x-claude', '', 'desk-claude-' + 'a'.repeat(40)]) {

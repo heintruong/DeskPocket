@@ -7,7 +7,6 @@
 <p align="center">
   <a href="https://github.com/heintruong/DeskPocket/releases/latest"><img src="https://img.shields.io/github/v/release/heintruong/DeskPocket?color=6E77EE" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Windows%20%7C%20macOS-4573C9" alt="Windows, macOS">
-  <img src="https://img.shields.io/badge/Node.js-24%2B-3C873A" alt="Node.js 24+">
 </p>
 
 <p align="center">
@@ -30,13 +29,13 @@ Each card holds its own full conversation. The documents, file changes and follo
 
 ## Quick start
 
-You need [Node.js](https://nodejs.org) 24 or later. For real work you also need a Claude account; the demo works without one.
+For real work you need a Claude account; the demo works without one.
 
-**Windows:** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.cmd`. It installs what it needs, starts the app and opens your browser. When a new version is released, it asks whether to update the next time you open it.
+**Windows:** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-windows-x64.zip), extract it and double-click `DeskPocket.cmd`. Nothing else to install: the app starts in the background and opens your browser, then downloads Claude Code (about 170 MB) the first time. New versions are offered on the desk, and nothing is downloaded until you agree.
 
-**macOS, Linux:** in the same extracted folder, double-click `DeskPocket.command` (macOS; the first time, right-click it and choose **Open**, because the file came from the internet) or run `./DeskPocket.command` in a terminal. It does the same as the Windows file.
+**macOS, Linux:** install [Node.js](https://nodejs.org) 24 or later, [download this version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.command` (macOS; the first time it is blocked because the file came from the internet: open **System Settings → Privacy & Security** and choose **Open Anyway**) or run `./DeskPocket.command` in a terminal. It installs what it needs and runs in that window.
 
-**From a terminal, with Git:**
+**From a terminal, with Git and Node.js 24 or later:**
 
 ```bash
 git clone https://github.com/heintruong/DeskPocket.git

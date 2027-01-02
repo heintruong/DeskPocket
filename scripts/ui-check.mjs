@@ -536,6 +536,16 @@ try {
   await ev(`import('/src/mock.js').then(m=>m.backend.closed.forget(document.querySelector('#tabs .on').dataset.desk,null))`); await sleep(400);
   check('Đang xem mà nơi khác xóa mục: màn xem đóng, có một dòng báo', await ev(`!${peek}&&${told}.classList.contains('on')`), await ev(`${told}.innerText`));
 
+  // Bản mới: viên gợi ý trên bàn và Cài đặt → Ứng dụng nói cùng một điều, trả lời ở đâu cũng được
+  const offer = m => ev(`import('/src/mock.js').then(x=>x.release(${JSON.stringify(m)}))`), tip = `document.querySelector('#tip')`, page = `document.querySelector('#panel .pn-body')`, got = { version: '9.9.0', move: false };
+  const answers = at => ev(`[...${at}.querySelectorAll('button[data-act]')].filter(b=>b.offsetHeight&&b.dataset.act).map(b=>b.innerText.trim()).join('|')`);
+  await offer({ ...got, state: 'new' }); await until(`${tip}.offsetHeight>0&&/9\\.9\\.0/.test(${tip}.innerText)`, 'viên báo bản mới'); check('Bản mới: viên gợi ý có Để sau và Cập nhật', await inside(`${tip}.querySelector('.pri')`) && await answers(tip) === 'Để sau|Cập nhật', await ev(`${tip}.innerText`)); await both('15-ban-moi');
+  await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=app]')`); await until(`!!document.querySelector('#s-boot')`, 'mục Ứng dụng'); check('Cài đặt → Ứng dụng: số bản, cùng hai nút, công tắc tự chạy đang tắt', await ev(`/DeskPocket 0\\.5\\.0/.test(${page}.innerText)&&!document.querySelector('#s-boot').checked`) && await answers(page) === 'Để sau|Cập nhật', await ev(`${page}.innerText`)); await both('15-ung-dung');
+  await clickOn(`document.querySelector('#s-boot')`); await until(`document.querySelector('#s-boot')?.checked`, 'bật tự chạy'); await clickOn(`${page}.querySelector('[data-act=get]')`); await until(`/Đang tải DeskPocket 9\\.9\\.0… \\d+%/.test(${page}.innerText)`, 'tiến độ tải');
+  await until(`!!${page}.querySelector('[data-act=now]')`, 'tải xong', 5000); await clickOn(`document.querySelector('#panel [data-close]')`); await sleep(300); check('Tải xong mà còn việc đang chạy: hỏi chờ xong việc hay dừng', await answers(tip) === 'Dừng việc và cập nhật|Cập nhật khi xong việc', await ev(`${tip}.innerText`)); await both('15-tai-xong');
+  await offer({ ...got, state: 'failed', code: 'up-sig' }); await sleep(300); check('Cập nhật hỏng: viên gợi ý nói lý do, vừa màn hình', await inside(`${tip}.querySelector('.pri')`) && await ev(`/chữ ký/.test(${tip}.innerText)`), await ev(`${tip}.innerText`)); await shot('15-cap-nhat-hong');
+  await clickOn(`${tip}.querySelector('[data-act=later]')`); await until(`!${tip}.offsetHeight`, 'viên gợi ý đi'); await ev(`document.documentElement.dataset.mode==='light'||document.querySelector('#theme').click()`);
+
   await clickOn(`document.querySelector('#customize')`); await clickOn(`document.querySelector('.pn-tab[data-tab=link]')`);
   await until(`!!document.querySelector('#s-link:not(:disabled)')`, 'mục Kết nối');
   check('Kết nối: mặc định tắt, mạng riêng chọn sẵn, mạng thường không chọn được', await ev(`!document.querySelector('#s-link').checked&&!!document.querySelector('.nets input:checked')&&!document.querySelector('.net.off input')`), await ev(`document.querySelector('.nets').innerText.replace(/\\s+/g,' ')`));

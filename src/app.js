@@ -13,7 +13,7 @@ import { AKIND, since, artChips, artOf, docArt, fStat, fPath, noLines, fNums, is
 import { createLive, connect, probe, wireInput } from './live.js';
 import { I, $, esc, sleep, chip, stChip, toast } from './ui.js';
 import { mount } from './sprite.js';
-import { initPanel, togglePanel, drawAccount, setNotify, syncPanel } from './panel.js';
+import { initPanel, togglePanel, drawAccount, drawApp, setNotify, syncPanel } from './panel.js';
 import { md } from './md.js';
 import { last, enqueue, claim, resumable, rejoin, repick, rewinds, ownCommand } from './turns.js';
 import { apply as record, readCard, worth } from './record.js';
@@ -22,6 +22,7 @@ import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, homeOf, branchName, copyTitle, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
+import { offer } from './release.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
 import { createHome } from './phone.js';
@@ -857,9 +858,10 @@ $('#tb-fit').innerHTML=I.fit;$('#tb-fit').onclick=fitView;
 const syncMode=()=>{$('#theme').innerHTML=document.documentElement.dataset.mode==='dark'?I.sun:I.moon};
 $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'?'light':'dark'});
 onChange(syncMode);syncMode();
+let release=null; // what the daemon says about a new version (drawTip)
 let far=false; // this page is on another device: it came in by the remote port
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
-initPanel({button:$('#customize'),quit:()=>backend.quit(),running:()=>[...cards.values()].filter(c=>c.type==='work'&&['working','wait'].includes(c.status)).length,remote:backend.remote,owns:backend.owns,side:s=>{far=s==='remote';files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
+initPanel({button:$('#customize'),quit:()=>backend.quit(),running:()=>[...cards.values()].filter(c=>c.type==='work'&&['working','wait'].includes(c.status)).length,remote:backend.remote,owns:backend.owns,app:backend.app,release:()=>far?null:release,answer,getting:()=>conn.agent,side:s=>{far=s==='remote';if(release)drawTip();files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
  live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
  cfg:p=>set({claude:{...settings.claude,...p}}), // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included
@@ -893,14 +895,14 @@ function drawNotice(){
  dot.title=n.text;dot.setAttribute('aria-label',n.text);dot.style.setProperty('--c',`var(--${n.color})`);
  el.hidden=!n.show;$('span',el).textContent=n.text;
  const away=n.action==='login'&&far;if(away)$('span',el).textContent+=' Đăng nhập trên máy đang chạy DeskPocket.'; // the sign-in page opens there
- const a=away?null:n.action==='login'||n.action==='agent'?{label:n.action==='login'?'Đăng nhập':'Xem cách cài',run:()=>togglePanel(true,'acct')}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
+ const a=away?null:n.action==='login'||n.action==='agent'?{label:n.action==='login'?'Đăng nhập':'Xem cách cài',run:()=>togglePanel(true,'acct')}:n.action==='agent-get'?far?null:{label:'Thử lại',run:()=>backend.app.agent().catch(e=>toast(e.message))}:n.action==='saved'?{label:'Đã hiểu',run:()=>backend.desks.seen(cur)}:conn.action;
  b.hidden=!a;if(a){b.textContent=a.label;b.onclick=a.run}
 }
 const tellAuto=()=>backend.setAuto?.(settings.auto)?.catch(e=>toast(e.message)); // allowed without asking: the daemon only knows what this page tells it
 tellAuto();onChange((_,p)=>p?.auto&&tellAuto());
 onChange((_,p,remote)=>remote&&syncDesk()); // changed in another tab of this browser
 backend.onAuto?.(a=>{if(a.cmd!==settings.auto.cmd||a.mcp!==settings.auto.mcp)set({auto:a})}); // what the daemon goes by, also since before this page came: those two switches are the ones that count
-backend.onStatus?.(s=>{conn=s;$('#conn').hidden=false;drawNotice();syncSend(document)});
+backend.onStatus?.(s=>{const was=conn.agent;conn=s;$('#conn').hidden=false;drawNotice();syncSend(document);if(s.agent!==was)drawAccount()});
 const syncChars=()=>document.body.classList.toggle('no-chars',!settings.showChars);
 onChange(syncChars);syncChars();
 const hushWidgets=mountWidgets($('#dock'));
@@ -933,7 +935,7 @@ function dropDesk(id){takeDown(id);dropGroups(id);layers.get(id).el.remove();lay
 tabs.onclick=e=>{const b=e.target.closest('[data-desk]');if(b)b.dataset.desk===cur?togglePanel(undefined,'acct'):showDesk(b.dataset.desk)}; // the open tab: its account page, or away if that is open
 // `+`: a tab for a Claude Code instance, one that is on the machine or a new one. Locked while the backend answers: a double click opens one
 $('#tabadd').onclick=e=>{const b=e.currentTarget,wait=p=>{b.disabled=true;return p.catch(e=>toast(e.message)).finally(()=>{b.disabled=false})};
- wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list,acct()?.agent!==false),newInstance,
+ wait(backend.desks.instances().then(list=>addMenu(b,addMenuHtml(list,acct()?.agent!==false,conn.agent),newInstance,
   inst=>wait(backend.desks.add(inst).then(id=>{showDesk(id);togglePanel(true,'acct')})),toast)))}; // a new tab opens on its account page, to sign in if it has to
 /* tìm card (src/search.js): nút kính lúp, `/`, ⌘/Ctrl + F. Chỉ bàn đang xem. Mọi dòng gom ở đây, một chỗ */
 function findRows(filter){
@@ -1019,18 +1021,24 @@ for(const [t,ev] of [[window,'focus'],[window,'blur'],[document,'visibilitychang
 // notifications are off and something happened while you were away: once you are back, offer to switch them on. Until you answer, then never again
 const EVERY={need:true,error:true,done:true};let missed=new Set(),back=true; // the kinds you would have been told about · you have been here since the last of them
 const MISSED={need:'Có việc chờ bạn duyệt',error:'Có việc gặp lỗi',done:'Có việc đã xong'};
+// a new version goes before that offer: one place, one question (src/release.js says what). On another device there is nothing to answer
+async function answer(act){const a=backend.app;try{await(act==='later'?a.later():act==='get'?a.get():a.go(act==='now'))}catch(e){toast(e.message)}}
+backend.app?.onRelease(r=>{release=r;drawTip();drawApp()});
 const tipOn=()=>notify.canTip({tip:settings.notifyTip,on:settings.notify.on,permission:notify.permission()});
 function drawTip(){
- const k=tipOn()&&notify.topNews(missed),el=$('#tip'),say=$('span',el),t=k?`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`:'';
- if(!k&&el.contains(document.activeElement))$('#customize').focus({preventScroll:true}); // where the switch is; else the keyboard would be sent back to the top
- el.hidden=!k;
+ const o=far?null:offer(release),k=!o&&tipOn()&&notify.topNews(missed),el=$('#tip'),say=$('span',el),[no,yes]=el.querySelectorAll('button'),t=o?o.text:k?`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`:'';
+ const [l,r,icon,name]=o?[o.no,o.yes,I.down,'Bản DeskPocket mới']:[['','Không cần'],['','Bật thông báo'],I.bell,'Gợi ý bật thông báo'];
+ for(const [b,x] of [[no,l],[yes,r]]){b.hidden=!x;if(x){b.textContent=x[1];b.dataset.act=x[0]}}
+ if(el.dataset.of!==name){el.dataset.of=name;el.setAttribute('aria-label',name);$('i',el).innerHTML=icon}
+ if(!t&&el.contains(document.activeElement))$('#customize').focus({preventScroll:true}); // where the switch is; else the keyboard would be sent back to the top
+ el.hidden=!t;
  if(!t)say.textContent='';else if(say.textContent!==t)requestAnimationFrame(()=>{if(!el.hidden)say.textContent=t}); // text that comes once the box is there is read out; the same text is not read again
 }
 onChange((_,p)=>('notify' in p||'notifyTip' in p)&&drawTip());
-$('#tip i').innerHTML=I.bell;
 {const [no,yes]=$('#tip').querySelectorAll('button');
- no.onclick=()=>{set({notifyTip:false});toast('Muốn bật sau thì vào Cài đặt → Thông báo.')};
- yes.onclick=async()=>{const p=await setNotify(true,EVERY); // the browser asks now
+ const mine=b=>{if(b.dataset.act)answer(b.dataset.act);return !!b.dataset.act}; // the offer on show is the new version
+ no.onclick=()=>{if(mine(no))return;set({notifyTip:false});toast('Muốn bật sau thì vào Cài đặt → Thông báo.')};
+ yes.onclick=async()=>{if(mine(yes))return;const p=await setNotify(true,EVERY); // the browser asks now
   if(p==='granted')toast('Đã bật thông báo. Chọn loại muốn nhận trong Cài đặt.');
   else if(p==='denied')toast('Trình duyệt đang chặn thông báo.',{label:'Xem cách mở',run:()=>togglePanel(true,'notify')});
   else toast('Chưa bật thông báo. Muốn bật thì vào Cài đặt → Thông báo.')}}

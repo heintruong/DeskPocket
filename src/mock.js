@@ -298,6 +298,18 @@ const owns = {
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
 };
 
+// A new version and the switch "starts with the machine". Nothing is said until `release(m)` is called (scripts/ui-check.mjs), then your answers play on
+let tellRelease = () => {}, boot = false;
+const NEW = { version: '9.9.0', move: false };
+export const release = m => tellRelease(m);
+const app = {
+  info: () => ({ version: '0.5.0', kind: 'installed', root: '/mock' }),
+  onRelease(fn) { tellRelease = fn; },
+  later: async () => release(null),
+  async get() { for (let i = 1; i < 10; i++) { release({ ...NEW, state: 'loading', got: i, total: 10 }); await sleep(150); } release({ ...NEW, state: 'ready' }); },
+  async go(now) { if (now) throw new Error('Cập nhật có ở bản thật.'); release({ ...NEW, state: 'waiting' }); },
+  autostart: async on => boot = on ?? boot, agent: async () => {},
+};
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,
   reveal: async () => { throw new Error('Mở thư mục của máy có ở bản thật.'); },
@@ -311,7 +323,7 @@ export const backend = {
       cards: work.map(x => ({ parent: ids.get(x.parent), at: { x: x.x, y: x.y, moved: true, slot: x.charSlot }, data: pack(revive(readCard({ ...pack(x), id: ids.get(x.id) }))) })) });
     tellShut(c.desk); return id;
   },
-  quit: async () => { throw new Error('Nút Tắt có ở bản thật.'); },
+  quit: async () => { throw new Error('Nút Tắt có ở bản thật.'); }, app,
   commands: [{ name: '/review', hint: 'Review thay đổi hiện tại' }, { name: '/security-review', hint: 'Soát lỗi bảo mật' }, { name: '/init', hint: 'Viết CLAUDE.md cho repo' }],
   samples: [
     { label: 'Hỏi đáp', text: 'nên làm canvas hay sidebar? phân tích giúp' },

@@ -45,9 +45,9 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); luật cấm ở `settings.local.json` của dự án và `settings.json` của người dùng: gộp 30/12 (`0b5b281`, [plan](plans/2026-12-30-luat-cam-cai-dat-rieng.md)); hook cá nhân không làm |
-| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1 đã viết |
+| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1 và 2 (Windows) đã viết, chưa gộp |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
-| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chạy ngầm nằm trong plan của L5 (không dùng khay, đã có nút Tắt); giữ máy thức và logo chưa làm |
+| L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chạy ngầm trên Windows đã viết cùng L5 (không dùng khay, có nút Tắt, tự chạy khi đăng nhập máy); giữ máy thức và logo chưa làm |
 | L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; nền đã có từ L5 (service worker, manifest, icon PNG) |
 | L9 | Làm việc bằng giọng nói | Lớn | Tạm dừng 29/12 ở bước brainstorm, chưa có plan; [ghi chép và số đo](plans/2026-12-29-giong-noi.md) |
 | L10 | Dân văn phòng dùng được ngay: thẻ xin quyền bằng tiếng người, "gõ là chạy", giấu phần kỹ thuật | Lớn | Có [plan](plans/2027-01-02-dan-van-phong.md), duyệt 2/1/2027. Bước 0 xong, lõi daemon xong trên nhánh `van-phong-loi-daemon`; giao diện chờ L5 giai đoạn 1 gộp. Nguồn ý tưởng: [docs/doi-thu/](doi-thu/README.md) |
@@ -166,7 +166,7 @@ Hai mục này chỉ cần chạy thử. Kết quả tốt thì thành điểm m
 ### L5. Cài đặt nhẹ hơn
 
 - **Vì sao:** bản hiện tại là file zip và cần Node. Đây là rào cản với người không phải lập trình viên.
-- **Trạng thái:** đang làm theo [plan zip kèm Node + PWA](plans/2027-01-01-zip-kem-node-pwa.md), duyệt 1/1/2027. Giai đoạn 1 (cài thành ứng dụng, nút Tắt, mỗi nhà một daemon) đã viết; giai đoạn 2 (Windows) và 3 (macOS, Linux) bỏ yêu cầu cài Node, chưa bắt đầu.
+- **Trạng thái:** đang làm theo [plan zip kèm Node + PWA](plans/2027-01-01-zip-kem-node-pwa.md), duyệt 1/1/2027. Giai đoạn 1 (cài thành ứng dụng, nút Tắt, mỗi nhà một daemon) và giai đoạn 2 (Windows: zip kèm Node, chạy nền, cập nhật từ giao diện, tự chạy) đã viết, chưa gộp. Trước khi phát hành giai đoạn 2, chủ dự án phải tạo khóa ký ([ARCHITECTURE.md](ARCHITECTURE.md) mục 11). Giai đoạn 3 (macOS, Linux) chưa bắt đầu.
 
 - **PWA từ `http://localhost`, đã thử trên một máy Windows 11 (Edge và Chrome 159, 1/1/2027), bản nháp, chưa có mã trong repo:** cài được, mở thành cửa sổ riêng. Service worker đặt ở `src/sw.js` với header `Service-Worker-Allowed: /`, CSP thêm `manifest-src 'self'` và `worker-src 'self'`. Tắt daemon rồi mở biểu tượng thì hiện trang "DeskPocket chưa bật" do service worker giữ sẵn; bật daemon lại thì trang tự về bàn nhờ `<meta http-equiv="refresh">`, không cần script. Cài bằng lệnh điều khiển của trình duyệt, chưa bấm tay. Chưa kiểm: nút "Bật DeskPocket" trên trang đó qua một giao thức riêng (`deskpocket://`).
 

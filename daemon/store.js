@@ -8,6 +8,9 @@ import { goodId } from './paths.js';
 export const MAX_FILE = 128 * 1024 * 1024; // byte. Đọc cả file vào bộ nhớ rồi phát cho trang: lớn hơn thì treo cả hai. Khoảng 64 card ở trần 2 MB
 export const FORMAT = 1; // bản của tài liệu; đổi hình dạng mà bản cũ đọc sai thì tăng
 
+/** Windows: chương trình khác đang đọc file đích (diệt virus, sao lưu) thì đổi tên đè lên bị từ chối, thường chỉ trong chốc lát. Thử lại nửa giây: lúc tắt app chỉ có một lần ghi. */
+const HELD = process.platform === 'win32' ? ['EPERM', 'EACCES', 'EBUSY'] : [];
+
 /** @param {number} pid */
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return /** @type {any} */ (e).code !== 'ESRCH'; } };
 
@@ -67,7 +70,7 @@ export function createStore(dir, max = MAX_FILE) {
         await ready();
         try {
           await fsp.writeFile(tmp, text, { mode: 0o600, flag: 'wx', flush: true });
-          await fsp.rename(tmp, file);
+          for (let i = 0; ; i++) try { await fsp.rename(tmp, file); break; } catch (e) { if (!HELD.includes(/** @type {any} */ (e).code) || i === 10) throw e; await new Promise((r) => setTimeout(r, 50)); }
         } catch (e) { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; }
       });
     },
