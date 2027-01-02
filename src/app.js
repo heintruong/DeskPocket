@@ -22,7 +22,7 @@ import { KINDS, lineDiff } from './artifact.js';
 import { COMPACT } from './wire.js';
 import { CFG, label, modeTitle, setModels, cfgMenu, pickMenu, closeMenu, initTopBar, attachInput, folderMenu, folderName, homeOf, branchName, copyTitle, addMenu, closedMenu, tidyMenu, termMenu } from './controls.js';
 import { tabsHtml, notice, dotStyle, initial, MAX, addMenuHtml, newInstance } from './desks.js';
-import { offer } from './release.js';
+import { BOX_GUIDE, boxOffer, offer } from './release.js';
 import { pickDir } from './folders.js';
 import { createSearch } from './search.js';
 import { createHome } from './phone.js';
@@ -228,6 +228,7 @@ const desk={
   drawAgenda();relayout();
  },
  writing(on){const b=document.hasFocus()&&document.activeElement;if(!b?.matches?.('.prompt'))return null;const c=modal.contains(b)?mcard:cardOf(b);return c?.desk===on&&c.type==='work'?c.id:null}, // the card whose prompt box you are in
+ unsaved:()=>!!ctext.value.trim()||cbox.atts.length>0||[...cards.values()].some(c=>c.atts?.length)||[...document.querySelectorAll('.other-in,.pnote')].some(b=>b.value.trim()), // what a reload would lose
  clear(on,view){
   const box=document.activeElement?.matches?.('.prompt,.txt')?document.activeElement:null,k=box&&(modal.contains(box)?mcard:cardOf(box));
   const note=k?.type==='note'&&k.desk===on?[...cards.values()].filter(c=>c.type==='note'&&c.desk===on).indexOf(k):-1;
@@ -1022,19 +1023,19 @@ for(const [t,ev] of [[window,'focus'],[window,'blur'],[document,'visibilitychang
 const EVERY={need:true,error:true,done:true};let missed=new Set(),back=true; // the kinds you would have been told about · you have been here since the last of them
 const MISSED={need:'Có việc chờ bạn duyệt',error:'Có việc gặp lỗi',done:'Có việc đã xong'};
 // a new version goes before that offer: one place, one question (src/release.js says what). On another device there is nothing to answer
-async function answer(act){const a=backend.app;try{await(act==='later'?a.later():act==='get'?a.get():a.go(act==='now'))}catch(e){toast(e.message)}}
+async function answer(act){if(act==='box-hide')return set({boxTip:false});if(act==='box-guide')return void window.open(BOX_GUIDE,'_blank','noopener');const a=backend.app;try{await(act==='later'?a.later():act==='get'?a.get():a.go(act==='now'))}catch(e){toast(e.message)}}
 backend.app?.onRelease(r=>{release=r;drawTip();drawApp()});
 const tipOn=()=>notify.canTip({tip:settings.notifyTip,on:settings.notify.on,permission:notify.permission()});
 function drawTip(){
- const o=far?null:offer(release),k=!o&&tipOn()&&notify.topNews(missed),el=$('#tip'),say=$('span',el),[no,yes]=el.querySelectorAll('button'),t=o?o.text:k?`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`:'';
- const [l,r,icon,name]=o?[o.no,o.yes,I.down,'Bản DeskPocket mới']:[['','Không cần'],['','Bật thông báo'],I.bell,'Gợi ý bật thông báo'];
+ const n=far?null:offer(release),o=n??(!far&&settings.boxTip?boxOffer(backend.app?.info()):null),k=!o&&tipOn()&&notify.topNews(missed),el=$('#tip'),say=$('span',el),[no,yes]=el.querySelectorAll('button'),t=o?o.text:k?`${MISSED[k]} lúc bạn ở chỗ khác. Lần sau báo bạn ngay nhé?`:'';
+ const [l,r,icon,name]=o?[o.no,o.yes,n?I.down:I.bell,n?'Bản DeskPocket mới':'Lớp bảo vệ của Claude']:[['','Không cần'],['','Bật thông báo'],I.bell,'Gợi ý bật thông báo'];
  for(const [b,x] of [[no,l],[yes,r]]){b.hidden=!x;if(x){b.textContent=x[1];b.dataset.act=x[0]}}
  if(el.dataset.of!==name){el.dataset.of=name;el.setAttribute('aria-label',name);$('i',el).innerHTML=icon}
  if(!t&&el.contains(document.activeElement))$('#customize').focus({preventScroll:true}); // where the switch is; else the keyboard would be sent back to the top
  el.hidden=!t;
  if(!t)say.textContent='';else if(say.textContent!==t)requestAnimationFrame(()=>{if(!el.hidden)say.textContent=t}); // text that comes once the box is there is read out; the same text is not read again
 }
-onChange((_,p)=>('notify' in p||'notifyTip' in p)&&drawTip());
+onChange((_,p)=>('notify' in p||'notifyTip' in p||'boxTip' in p)&&drawTip());
 {const [no,yes]=$('#tip').querySelectorAll('button');
  const mine=b=>{if(b.dataset.act)answer(b.dataset.act);return !!b.dataset.act}; // the offer on show is the new version
  no.onclick=()=>{if(mine(no))return;set({notifyTip:false});toast('Muốn bật sau thì vào Cài đặt → Thông báo.')};

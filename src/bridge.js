@@ -7,6 +7,7 @@ import { WHY } from './release.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const FULL = `Đã đủ ${MAX_PAGES} nơi đang mở bàn này. Đóng bớt một nơi thì trang này tự vào.`, TABS = `Thiết bị này đang mở đủ ${MAX_TABS} trang DeskPocket. Đóng bớt một trang thì trang này tự vào.`;
+const GONE = left => `DeskPocket đang tự gỡ khỏi máy, xong trong khoảng nửa phút. Còn vài thứ bạn tự bỏ nếu có: ${left.length ? 'DeskPocket trong Applications (kéo vào Thùng rác), ' : ''}biểu tượng ứng dụng và tiện ích DeskPocket trong trình duyệt, file đã tải về.`;
 const QUIT = { local: 'DeskPocket đã tắt, bàn của bạn đã được lưu. Mở lại DeskPocket trên máy này để dùng tiếp.', remote: 'DeskPocket ở máy kia đã tắt. Mở lại nó ở máy đó để dùng tiếp.' };
 const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
@@ -128,12 +129,19 @@ function lost(note, action = null, quit = false) { // quit: có người tắt D
   if (had && !quit) desk?.lost(); // một lần cho cả sự kiện; các lần thử nối lại sau đó không tính
   opened();
 }
+let moving = false; // daemon vừa báo đang chuyển sang bản khác
+/** Trang này đã cũ so với daemon. Vừa đổi bản mà ở đây không còn gì chưa lưu (camera thì không kể) thì tự tải lại; còn thì để bạn bấm. */
+function old(note) {
+  const unsaved = () => desk?.unsaved?.() || [...shown].some(on => { const { cam, ...rest } = diffView(known.get(on), layoutOf(on)) ?? {}; return Object.keys(rest).length; });
+  lost(note, reload); if (moving && !unsaved()) reload.run();
+  moving = false;
+}
 const OUT = 'Thiết bị này đã được gỡ khỏi DeskPocket. Muốn vào lại thì thêm thiết bị trên máy rồi quét mã mới.';
 /** Bị từ chối (401). Ở thiết bị khác, một file tĩnh cho biết vì sao: đã gỡ thì cả nó cũng 401. Còn lại là daemon chạy lại nên token mới, cookie của trang này không dùng được nữa. */
 async function stale() {
   es?.close(); es = null;
   const out = remote?.side === 'remote' && (await fetch('/src/wire.js', { cache: 'no-store' }).catch(() => null))?.status === 401;
-  if (out) lost(OUT); else lost('DeskPocket vừa khởi động lại', reload);
+  if (out) lost(OUT); else old('DeskPocket vừa khởi động lại');
   return new Error(out ? OUT : 'DeskPocket vừa khởi động lại. Hãy tải lại trang.');
 }
 const send = (msg, more) => fetch('/msg', { method: 'POST', headers: { 'dp-page': page }, body: JSON.stringify(msg), ...more });
@@ -281,8 +289,8 @@ const tellAuto = () => post({ t: 'auto', ...auto }).then(() => { mine = false; }
 const tellNotify = () => post({ t: 'notify', ...note }).catch(() => {}); // ở thiết bị khác thì daemon từ chối: thông báo hiện trên máy đang chạy nó
 const ON = {
   welcome(m) {
-    if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
-    page = m.page;
+    if (m.version !== VERSION) { es.close(); es = null; return old('DeskPocket đã có bản mới'); }
+    page = m.page; moving = false;
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về trang này
     status({ connected: true, action: null, ...(st.agent && { agent: null }) });
     setAccounts(m.accounts); ext = m.ext ?? null; app = m.app ?? null; onRelease(release = null); // còn bản mới để nói thì tin `release` tới ngay sau
@@ -293,7 +301,7 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
-  quitting: m => lost(m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true),
+  quitting: m => { moving = !!m.next; lost(m.removed ? GONE(m.removed.left) : m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true); },
   agent({ t, ...m }) { status({ agent: m }); },
   release({ t, ...m }) { onRelease(release = m.state === 'none' ? null : m); },
   owns: () => onOwns(),
@@ -477,6 +485,8 @@ export const backend = {
     onRelease(fn) { onRelease = fn; }, // fn(tin `release`, hoặc null khi không có gì để nói)
     get: () => post({ t: 'update-get' }), later: () => post({ t: 'update-later' }), go: now => post({ t: 'update-go', now }),
     agent: () => post({ t: 'agent-get' }),
+    removeInfo: async () => (await post({ t: 'remove-info' })).list[0], // {app, claude, desk}: byte, 0 là không có
+    async remove({ claude, desk }) { await Promise.all(trips); await post({ t: 'remove', claude, desk }); }, // true là bỏ cả thứ đó; mọi trang tự nói là đang gỡ
     autostart: on => post({ t: 'autostart', on }).then(m => m.on === true), // true, false để đổi, null chỉ hỏi → trạng thái thật của máy
   },
   reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy

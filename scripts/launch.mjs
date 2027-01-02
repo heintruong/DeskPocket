@@ -9,11 +9,13 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const WIN = process.platform === 'win32', HERE = path.dirname(fileURLToPath(import.meta.url));
-export const NODE = WIN ? 'node.exe' : 'node', CMD = 'DeskPocket.cmd', APP = 'app.tar.gz';
+export const NODE = WIN ? 'node.exe' : 'node', APP = 'app.tar.gz';
+export const CMD = WIN ? 'DeskPocket.cmd' : process.platform === 'darwin' ? 'DeskPocket.command' : 'DeskPocket.sh', START = WIN ? CMD : 'DeskPocket.sh'; // file để bấm ở chỗ cài · nguồn của nó trong scripts/. macOS chỉ mở được đuôi `.command` bằng bấm đúp
 export const TAR = WIN ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar'; // tar của Git Bash hiểu `C:` là tên máy
 
 /** Chỗ cài, mỗi người dùng một chỗ, không cần quyền quản trị. */
-export const baseDir = (env = process.env, home = os.homedir(), platform = process.platform) => platform === 'win32' ? path.win32.join(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'), 'DeskPocket') : null;
+export const baseDir = (env = process.env, home = os.homedir(), platform = process.platform) => platform === 'win32' ? path.win32.join(env.LOCALAPPDATA || path.win32.join(home, 'AppData', 'Local'), 'DeskPocket')
+  : platform === 'darwin' ? path.posix.join(home, 'Library', 'Application Support', 'DeskPocket') : path.posix.join(home, '.local', 'share', 'deskpocket');
 
 export const isVersion = v => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
 /** Dương khi bản `a` mới hơn `b`. */
@@ -38,7 +40,7 @@ export const settle = base => { try { fs.rmSync(path.join(base, 'previous'), { f
 export const baseOf = root => { const up = path.dirname(path.resolve(root)), base = path.dirname(up); return path.basename(up) === 'versions' && fs.existsSync(path.join(base, 'current')) ? base : null; };
 
 /** Ghi trọn rồi mới đổi tên: mất điện giữa chừng thì file cũ còn nguyên. */
-const put = async (file, data) => { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, data, { flush: true }); await move(tmp, file); };
+const put = async (file, data, mode = 0o644) => { const tmp = `${file}.${process.pid}.tmp`; fs.writeFileSync(tmp, data, { flush: true, mode }); await move(tmp, file); };
 /** Đổi tên; trên Windows phần mềm diệt virus có thể đang giữ file vừa ghi ra vài giây. */
 export const move = async (a, b) => { for (let i = 0; ; i++) try { return fs.renameSync(a, b); } catch (e) { if (i === 24 || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code)) throw e; await wait(200); } };
 
@@ -69,7 +71,7 @@ export async function unpack(from, base) {
 export async function use(base, v) {
   const at = path.join(base, 'versions', v), node = path.join(base, NODE), had = previousOf(base) ?? currentOf(base); // bản đang dùng mà chưa lần nào chạy được thì không đáng để quay về
   if (had && had !== v && fs.existsSync(path.join(base, 'current'))) await put(path.join(base, 'previous'), had);
-  for (const f of ['launch.mjs', ...(WIN ? [CMD] : [])]) await put(path.join(base, f), fs.readFileSync(path.join(at, 'scripts', f)));
+  await put(path.join(base, 'launch.mjs'), fs.readFileSync(path.join(at, 'scripts', 'launch.mjs'))); await put(path.join(base, CMD), fs.readFileSync(path.join(at, 'scripts', START)), 0o755);
   try { const tmp = node + '.tmp'; fs.rmSync(tmp, { force: true }); try { fs.linkSync(path.join(at, NODE), tmp); } catch { fs.copyFileSync(path.join(at, NODE), tmp); } fs.renameSync(tmp, node); } // liên kết cứng: không tốn thêm 90 MB
   catch (e) { if (!fs.existsSync(node)) throw e; } // Node cũ đang chạy nên chưa thay được: nó vẫn chạy được file khởi động
   const ext = path.join(base, 'extension'); fs.mkdirSync(ext, { recursive: true }); // chép đè, không xóa trước: trình duyệt đang nạp tiện ích từ đây

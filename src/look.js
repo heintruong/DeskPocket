@@ -10,7 +10,8 @@ import { packs, play } from './sfx.js';
 import { PACKS } from '../assets/characters/index.js';
 
 const KEY = 'deskpocket.settings';
-export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, tidy: 'name', phone: { by: 'made', fold: {} }, characters: {}, notify: { on: false, need: true, error: true, done: false }, notifyTip: true, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
+export const DEFAULTS = { theme: 'clean', mode: 'light', fx: 'auto', sound: 'auto', pack: 'auto', volume: .6, showChars: true, autoPin: true, tidy: 'name', phone: { by: 'made', fold: {} }, characters: {}, notify: { on: false, need: true, error: true, done: false }, notifyTip: true, boxTip: true, widgets: {}, // widgets: what each one stored, by its id (src/widgets.js)
+  // boxTip: the desk may still say that this Linux machine has no working sandbox; Settings → App always does
   // notifyTip: the page may still offer to switch notifications on (drawTip in src/app.js); false once you answered, there or with the switch
   claude: { model: 'opus', mode: 'ask', effort: 'high' }, // defaults for cards made by hand (top bar, src/controls.js)
   auto: { cmd: false, mcp: false }, // allowed without asking on every card: commands, tools of MCP servers (the daemon is told by src/app.js)
@@ -86,3 +87,8 @@ export const setRoster = r => set({ characters: { ...settings.characters, [pack(
 export const charAt = slot => { const r = roster(); return r[slot % r.length]; };
 
 export { styles, packs, PACKS };
+/** DeskPocket đang được gỡ: bỏ service worker (không còn bàn nào để nó chỉ đường), và cài đặt đã nhớ khi `all`. */
+export async function forget(all) {
+  try { if (all) localStorage.removeItem(KEY); } catch {}
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch {}
+}

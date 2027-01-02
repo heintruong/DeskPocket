@@ -15,6 +15,7 @@ export const WHY = {
   'start-none': 'Bản này chưa tự chạy khi đăng nhập được.',
   'start-long': 'Đường dẫn tới DeskPocket dài quá mức Windows cho phép ở mục tự chạy.',
   'start-fail': 'Máy không cho ghi mục tự chạy.',
+  'remove-none': 'Bản này không tự gỡ được.',
 };
 /** Phần đã tải, trống khi chưa biết cả file bao lớn. @param {{got?: number, total?: number}} m */
 const part = ({ got = 0, total = 0 }) => total ? ` ${Math.floor(got / total * 100)}%` : '';
@@ -25,13 +26,18 @@ export function offer(r) {
   switch (r?.state) {
     case 'new': return r.move ? { text: 'Có bản DeskPocket chạy nền, không cần giữ cửa sổ đen.', no: later, yes: ['get', 'Chuyển sang'] } : { text: `Có bản DeskPocket ${v}.`, no: later, yes: ['get', 'Cập nhật'] };
     case 'loading': return { text: `Đang tải DeskPocket ${v}…${part(r)}`, no: null, yes: null };
-    case 'ready': return { text: `Đã tải xong DeskPocket ${v}. Còn việc đang chạy.`, no: ['now', 'Dừng việc và cập nhật'], yes: ['wait', 'Cập nhật khi xong việc'] };
+    case 'ready': return { text: `DeskPocket ${v} đã sẵn sàng. Còn việc đang chạy.`, no: ['now', 'Dừng việc và cập nhật'], yes: ['wait', 'Cập nhật khi xong việc'] };
     case 'waiting': return { text: `Xong việc đang chạy thì DeskPocket lên bản ${v}.`, no: ['now', 'Dừng việc và cập nhật'], yes: null };
     case 'failed': return { text: `Chưa cập nhật được. ${WHY[r.code] ?? ''}`.trim(), no: later, yes: ['get', 'Thử lại'] };
     case 'back': return { text: `DeskPocket ${v} không chạy được trên máy này nên đã quay về bản trước.`, no: later, yes: ['get', 'Thử lại'] };
     default: return null;
   }
 }
+
+/** Linux: máy chưa chạy được sandbox của Claude Code (`app.sandbox` trong tin `welcome`) → lời, hoặc null. */
+export const BOX = { missing: 'Lệnh của Claude đang chạy không có lớp bảo vệ: máy thiếu bubblewrap hoặc socat.', blocked: 'Máy này đang chặn lớp bảo vệ của Claude nên nhiều lệnh sẽ hỏng.' };
+export const BOX_GUIDE = 'https://github.com/heintruong/DeskPocket/blob/main/docs/CAI-DAT.md#thêm-cho-linux';
+export const boxOffer = app => Object.hasOwn(BOX, app?.sandbox ?? '') ? { text: BOX[app.sandbox], no: ['box-hide', 'Ẩn'], yes: ['box-guide', 'Xem cách sửa'] } : null;
 
 /** Máy chưa có Claude Code để chạy: vì sao, theo tin `agent` (không có tin thì là bản clone hay bản zip thiếu thư viện) → {text, tip, loading, retry}. */
 export function missing(m) {

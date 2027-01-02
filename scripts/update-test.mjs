@@ -12,7 +12,10 @@ const write = (dir, files) => { for (const [f, s] of Object.entries(files)) { fs
 const tree = dir => Object.fromEntries(fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter(e => e.isFile()).map(e => path.join(e.parentPath, e.name)).map(f => [path.relative(dir, f).replaceAll('\\', '/'), fs.readFileSync(f, 'utf8')]).filter(([f]) => !f.startsWith('.update/')).sort());
 const pkg = v => JSON.stringify({ version: v });
 const zipOf = v => { const d = path.join(tmp, 'z' + v), z = d + '.zip'; write(d, { 'DeskPocket/daemon/package.json': pkg(v), 'DeskPocket/src/app.js': 'mới', 'DeskPocket/DeskPocket.cmd': 'mới', 'DeskPocket/them/a.txt': 'thêm' });
-  assert.equal(spawnSync(TAR, ['-a', '-cf', z, '-C', d, 'DeskPocket']).status, 0); return fs.readFileSync(z); };
+  write(d, { 'DeskPocket/DeskPocket.command': '#!/bin/sh\n' });
+  if (process.platform !== 'linux') { assert.equal(spawnSync(TAR, ['-a', '-cf', z, '-C', d, 'DeskPocket']).status, 0); return fs.readFileSync(z); }
+  spawnSync('git', ['init', '-q'], { cwd: d }); const git = (...a) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: d }); assert.equal(r.status, 0, String(r.stderr)); return r.stdout; }; // tar của Linux không tạo được zip: dựng bằng git, đúng như lúc phát hành
+  git('add', 'DeskPocket'); return git('archive', '--format=zip', '--prefix=DeskPocket/', git('write-tree', '--prefix=DeskPocket/').toString().trim()); };
 const good = zipOf('0.10.0');
 
 let tag, zip, hits = 0; // GitHub giả: chưa có bản nào thì /latest chuyển về trang /releases
@@ -32,7 +35,8 @@ try {
   same(await run({ releases: 'http://127.0.0.1:1' }), 0, 'không có mạng'); assert.match(said.join(), /Chạy bản đang có/);
 
   const ok = await run(); assert.equal(ok.got, '0.10.0', said.join());
-  assert.deepEqual(ok.files, Object.fromEntries(Object.entries({ 'daemon/package.json': pkg('0.10.0'), 'daemon/node_modules/x/i.js': 'thư viện', 'src/app.js': 'mới', 'DeskPocket.cmd': 'mới', 'them/a.txt': 'thêm', 'cua-toi.txt': 'người dùng để đây' }).sort()));
+  assert.deepEqual(ok.files, Object.fromEntries(Object.entries({ 'daemon/package.json': pkg('0.10.0'), 'daemon/node_modules/x/i.js': 'thư viện', 'src/app.js': 'mới', 'DeskPocket.cmd': 'mới', 'DeskPocket.command': '#!/bin/sh\n', 'them/a.txt': 'thêm', 'cua-toi.txt': 'người dùng để đây' }).sort()));
+  if (process.platform === 'linux') assert.ok(fs.statSync(path.join(ok.root, 'DeskPocket.command')).mode & 0o100, 'file để bấm chạy được');
   assert.equal(fs.readFileSync(path.join(ok.root, '.update/old/src/bo.js'), 'utf8'), 'bản mới đã bỏ', 'bản cũ còn giữ');
   assert.equal(await update({ root: ok.root, releases, ask: () => assert.fail('đã mới nhất mà còn hỏi') }), undefined);
 

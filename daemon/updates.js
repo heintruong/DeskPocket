@@ -5,7 +5,7 @@
 import { createHash, verify } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP, CMD, NODE, baseDir, baseOf, compare, currentOf, unpack, use } from '../scripts/launch.mjs';
+import { APP, NODE, baseDir, baseOf, compare, currentOf, unpack, use } from '../scripts/launch.mjs';
 import { codeOf } from './claude-code.js';
 import { fetchFile } from './download.js';
 import { unzip } from './unzip.js';
@@ -16,7 +16,9 @@ const latest = async (/** @type {string} */ releases) => (await fetch(`${release
 
 const EVERY = 6 * 3600_000, LATER = 24 * 3600_000, IDLE = 2000; // ms: giữa hai lần xem · "Để sau" im bao lâu · nhịp xem đã hết việc chưa
 /** Nền tảng có gói kèm Node. */
-const PACKS = { 'win32-x64': 'DeskPocket-windows-x64.zip' };
+const PACKS = { 'win32-x64': 'DeskPocket-windows-x64.zip', 'darwin-arm64': 'DeskPocket-macos-arm64.zip', 'linux-x64': 'DeskPocket-linux-x64.zip' };
+/** Thư mục chứa gói bên trong zip `name`: macOS gói tất cả vào một `.app`. @param {string} name */
+export const inside = (name) => name.includes('macos') ? 'DeskPocket.app/Contents/Resources/' : 'DeskPocket/';
 /** Điều được ký: tên gói, số bản, mã băm của file. Gói cũ hay gói của hệ điều hành khác, dù ký thật, không thế chỗ được. @param {string} name @param {string} version @param {Buffer} sum */
 export const signed = (name, version, sum) => Buffer.from(`deskpocket-release\n${name}\n${version}\n${sum.toString('hex')}\n`);
 
@@ -28,13 +30,16 @@ export function createUpdates({ root, version, key, emit, busy, leave, open, own
   const home = baseOf(root), kind = fs.existsSync(path.join(root, '.git')) ? 'clone' : home ? 'installed' : 'zip', place = home ?? base, file = path.join(own, 'update.json');
   const can = kind !== 'clone' && !!pack && !!place && !!key;
   /** @type {null|{state: 'new'|'loading'|'ready'|'waiting'|'failed'|'back', version: string, got?: number, total?: number, code?: string}} */ let st = null;
-  let asked = 0, working = false; /** @type {NodeJS.Timeout|undefined} */ let timer;
+  let asked = 0, working = false, going = false; /** @type {NodeJS.Timeout|undefined} */ let timer;
   const view = () => ({ t: 'release', state: 'none', move: kind === 'zip', ...st });
   const say = (/** @type {typeof st} */ s) => { st = s; emit(view()); };
   const no = (/** @type {string} */ code) => ({ ok: false, message: code, code });
   const put = (/** @type {string} */ v) => { try { const d = JSON.parse(fs.readFileSync(file, 'utf8')); return d.version === v && d.until > now(); } catch { return false; } };
 
   async function check() {
+    // Người dùng vừa mở gói mới hơn trong lúc bản này còn chạy: launch.mjs đã cài nó và đổi `current`, rồi mở trang của bản này. Mở gói là đã đồng ý, nên không hỏi lại và không cần khóa ký
+    const placed = kind === 'installed' && !working && !['ready', 'waiting'].includes(st?.state ?? '') && currentOf(/** @type {string} */ (home));
+    if (placed && compare(placed, version) > 0) return busy() ? say({ state: 'ready', version: placed }) : go(placed);
     if (!can || st || now() - asked < EVERY) return;
     asked = now();
     const v = await latest(releases).catch(() => null);
@@ -52,8 +57,8 @@ export function createUpdates({ root, version, key, emit, busy, leave, open, own
       const zip = fs.readFileSync(file), sum = createHash('sha512').update(zip).digest(); // kiểm đúng những byte sắp bung
       let good = false; try { good = verify(null, signed(pack, v, sum), key, Buffer.from(fs.readFileSync(path.join(tmp, 'sig'), 'utf8'), 'base64')); } catch {}
       if (!good) throw Object.assign(new Error('chữ ký không đúng'), { code: 'up-sig' });
-      const names = ['version', APP, NODE, 'launch.mjs', CMD], from = path.join(tmp, 'goi'); fs.mkdirSync(from);
-      for (const [n, data] of unzip(zip, names.map((x) => 'DeskPocket/' + x))) fs.writeFileSync(path.join(from, path.basename(n)), data);
+      const names = ['version', APP, NODE, 'launch.mjs'], from = path.join(tmp, 'goi'); fs.mkdirSync(from);
+      for (const [n, data] of unzip(zip, names.map((x) => inside(pack) + x))) fs.writeFileSync(path.join(from, path.basename(n)), data);
       if (fs.readFileSync(path.join(from, 'version'), 'utf8').trim() !== v) throw Object.assign(new Error('số bản trong gói khác thẻ'), { code: 'up-version' });
       await unpack(from, /** @type {string} */ (place));
       if (busy()) say({ state: 'ready', version: v }); else go(v);
@@ -64,9 +69,10 @@ export function createUpdates({ root, version, key, emit, busy, leave, open, own
   }
   /** Đổi sang bản `v` và tắt. @param {string} v */
   async function go(v) {
-    clearInterval(timer);
+    if (going) return; // hai trang cùng vào, hay cùng bấm
+    going = true; clearInterval(timer);
     const to = /** @type {string} */ (place), had = currentOf(to);
-    try { if (!had || compare(v, had) >= 0) await use(to, v); } catch (e) { console.error('Chưa đổi được sang bản mới:', e); return say({ state: 'failed', version: v, code: codeOf(e) }); }
+    try { if (!had || compare(v, had) >= 0) await use(to, v); } catch (e) { going = false; console.error('Chưa đổi được sang bản mới:', e); return say({ state: 'failed', version: v, code: codeOf(e) }); }
     if (kind === 'installed') leave({ code: 75, next: v }); else leave({ code: 0, next: v, after: () => open(to) });
   }
   return {

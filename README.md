@@ -33,7 +33,11 @@ For real work you need a Claude account; the demo works without one.
 
 **Windows:** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-windows-x64.zip), extract it and double-click `DeskPocket.cmd`. Nothing else to install: the app starts in the background and opens your browser, then downloads Claude Code (about 170 MB) the first time. New versions are offered on the desk, and nothing is downloaded until you agree.
 
-**macOS, Linux:** install [Node.js](https://nodejs.org) 24 or later, [download this version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.command` (macOS; the first time it is blocked because the file came from the internet: open **System Settings → Privacy & Security** and choose **Open Anyway**) or run `./DeskPocket.command` in a terminal. It installs what it needs and runs in that window.
+**macOS (Apple silicon):** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-macos-arm64.zip), open it, drag **DeskPocket** to Applications and double-click it. The first time it is blocked because the file came from the internet: open **System Settings → Privacy & Security** and choose **Open Anyway**.
+
+**Linux (x64):** [download the latest version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-linux-x64.zip), extract it and run `./DeskPocket.sh`. Claude Code's sandbox also needs `bubblewrap` and `socat`, and one more step on Ubuntu: [details](docs/CAI-DAT.md#thêm-cho-linux) (in Vietnamese).
+
+**Other machines** (Intel Macs, other ARM chips): install [Node.js](https://nodejs.org) 24 or later, [download this version](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket.zip), extract it and double-click `DeskPocket.command`, or run `./DeskPocket.command` in a terminal. It installs what it needs and runs in that window.
 
 **From a terminal, with Git and Node.js 24 or later:**
 

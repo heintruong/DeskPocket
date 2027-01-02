@@ -201,6 +201,9 @@ Daemon xem bản mới khi có trang nối vào, tối đa một lần mỗi 6 g
 | Gửi từ cổng từ xa | Từ chối `remote-local` |
 | Bản clone có `.git` | Không hỏi, như hôm nay |
 | Mở zip 0.5.0 khi máy đã cài 0.6.0 | Chạy 0.6.0, không hạ bản |
+| Mở zip 0.6.0 khi 0.5.0 đang chạy, không có việc (thêm 2/1/2027) | Tự chuyển sang 0.6.0. Mở gói là đã đồng ý nên không hỏi lại; không cần mạng hay khóa ký, như mở gói lúc DeskPocket đang tắt |
+| Như trên, mà có việc đang chạy | Hỏi "Cập nhật khi xong việc" hay "Dừng việc và cập nhật" |
+| Trang đang mở lúc đổi bản | Tự tải lại. Còn câu hỏi đang soạn, file đính kèm hay chữ chưa kịp lưu thì giữ nguyên, có nút **Tải lại trang** |
 
 Giữ hai bản gần nhất; bản cũ hơn xóa ở lần chạy sau, vì Windows không cho xóa Node đang chạy. Cập nhật có sửa `extension/` thì giao diện nhắc tải lại tiện ích, như lời báo lệch bản đang có.
 
@@ -293,6 +296,27 @@ Thêm ngoài bảng: SDK nhận đường dẫn Claude Code (`pathToClaudeCodeEx
 **Bẫy khi viết kịch bản thử:** `conhost --headless` thoát ngay khi stdin của nó đã đóng, và giết luôn chương trình bên trong (0/3 lần chạy được). Không có gì nối vào, như lúc Windows chạy mục `Run` hay WMI mở, thì chạy đủ (3/3). Gọi nó từ một script thì để stdin là ống mở.
 
 **Chưa thử:** đăng xuất rồi đăng nhập lại; bấm đúp bằng chuột, giải nén bằng Explorer, tải bằng Edge; có cửa sổ nào nháy lên trên màn hình thật hay không; hỏi model thật từ bản cài (nhà giả không có đăng nhập). Phần này mới thử với Claude Code thật và API giả, gọi đúng như bản cài gọi: 47 ca của các bài `*-real` qua, gồm cả luật cấm.
+
+## Giai đoạn 3: làm thật khác plan chỗ nào (2/1/2027)
+
+| Plan viết | Làm | Vì sao |
+|---|---|---|
+| Mục tự chạy macOS, Linux gọi `start.mjs` | Gọi `launch.mjs` ở gốc chỗ cài, như Windows | Cập nhật xong không phải ghi lại |
+| `Exec` của Linux bắt đầu bằng Node của app | Bắt đầu bằng `/usr/bin/env` | Đo thật: `gio` và systemd tìm chương trình trước khi đổi `%%` thành `%`, nên đường dẫn có `%` ở vị trí đó thì không chạy |
+| Hỏi `PATH` của shell trên macOS | Cả Linux, khi không mở từ terminal (không có `TERM`) | Mở lúc đăng nhập cũng thiếu `PATH` như Finder; và nhờ vậy đoạn mã này được chạy thật trên Linux |
+| File để bấm ở chỗ cài của macOS: chưa nói | `DeskPocket.command` | Người chuyển từ bản zip nhẹ không có `.app`, mà macOS chỉ mở được đuôi đó bằng bấm đúp |
+| Giao diện chỉ tới hướng dẫn cho Ubuntu | Viên gợi ý ẩn được, và một dòng ở Cài đặt → Ứng dụng. `VERSION` 32 | Bước AppArmor có hệ quả bảo mật, người dùng có quyền không làm, nên không nhắc mãi |
+| Không nói tới bản zip nhẹ trên Linux | `scripts/update.mjs` dùng `daemon/unzip.js` ở đó | `tar` của Linux không mở được zip: bản nhẹ trên Linux **chưa bao giờ** tự cập nhật được. Bài test cũ không thấy, vì `tar -a` ở Linux tạo ra một file tar mang tên `.zip` |
+
+**Đã thử thật trên hp-server** (Ubuntu 26.04, gói dựng bằng `pack.mjs` và ký bằng khóa thử, GitHub giả ở `127.0.0.1`, nhà giả có dấu cách, `&`, `%`): cài lần đầu 1 giây, bấm lại 0,13 giây; Claude Code thật tải từ npm và chạy được; `PATH` lấy đúng từ shell đăng nhập; mục tự chạy được systemd dịch đúng, `gio` mở đúng, và chạy như một unit thì daemon sống tiếp sau khi lệnh xong; 0.6.0 → 0.7.0 từ giao diện 2,2 giây, ghi chú còn nguyên.
+
+**Đã thử thật trên MacBook Air M1** (macOS 26.5.1, cùng cách dựng gói, nhà giả có dấu cách, `&`, `%`; bản `.app` thử chỉ thêm cổng 5190 và không mở trình duyệt): mở `.app` lần đầu 5,6 giây, mở lại 0,3 giây và vẫn một daemon; không chạy qua Rosetta; `PATH` lấy đúng từ shell đăng nhập; Claude Code thật tải từ npm và chạy được; `launchd` chạy đúng mục tự chạy, daemon sống tiếp sau khi lệnh xong và sau khi gỡ mục; mục bị tắt bằng `launchctl` thì công tắc thấy là tắt và bật lại được; 0.6.0 → 0.7.0 từ giao diện 3,8 giây, ghi chú còn nguyên.
+
+**macOS chưa thử** (cần người ngồi trước màn hình): Open Anyway với file tải từ mạng, app chạy từ chỗ tạm chỉ đọc, hộp thoại khi lỗi hiện ra sao, tắt ở chính System Settings, đăng xuất rồi đăng nhập lại, có hỏi quyền vào Desktop, Documents không, và máy chưa có Rosetta có bị đòi cài không.
+
+**Bốn ca của `apart-box.test.mjs` cần git 2.54 trở lên** (hook khai trong cấu hình git). Máy macOS dùng git 2.50 của Apple thì bốn ca đó hỏng, ở `main` cũng vậy; git cũ không có loại hook đó nên không có gì phải chặn.
+
+**Linux chưa thử:** đăng xuất rồi đăng nhập lại vào một desktop (máy này không có màn hình), **Run as a Program** trong trình quản lý file, và lời nhắc khi AppArmor đang chặn (cần `sudo` để dựng lại).
 
 ## Tài liệu phải sửa
 

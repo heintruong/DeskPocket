@@ -2,3 +2,4 @@
 *.cmd -text
 # sh thì ngược lại: một file CRLF không chạy được
 *.command text eol=lf
+*.sh text eol=lf

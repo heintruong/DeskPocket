@@ -15,20 +15,20 @@ const freePort = () => new Promise(r => { const s = net.createServer().listen(0,
 /** Daemon giả: ghi tham số vào `chay.log`, rồi làm theo `lam-<bản>` ở nhà: `ok` nghe và chờ lệnh ở file `lenh` (mã thoát), `im` sống mà không nghe, số là thoát ngay với mã đó. */
 const SERVER = `import fs from 'node:fs'; import http from 'node:http'; import os from 'node:os'; import path from 'node:path';
 const own = path.join(os.homedir(), '.deskpocket'), v = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.url))).version, args = process.argv.slice(2), port = +args[args.indexOf('--port') + 1], f = n => path.join(own, n);
-fs.appendFileSync(f('chay.log'), JSON.stringify({ v, args, pid: process.pid, cwd: process.cwd() }) + '\\n'); const how = fs.existsSync(f('lam-' + v)) ? fs.readFileSync(f('lam-' + v), 'utf8') : 'ok';
+fs.appendFileSync(f('chay.log'), JSON.stringify({ v, args, pid: process.pid, cwd: process.cwd(), path: process.env.PATH }) + '\\n'); const how = fs.existsSync(f('lam-' + v)) ? fs.readFileSync(f('lam-' + v), 'utf8') : 'ok';
 if (/^\\d+$/.test(how)) { console.error('daemon giả hỏng có chủ ý'); process.exit(+how); }
 if (how === 'ok') http.createServer((q, r) => r.end('<title>DeskPocket</title>')).listen(port, '127.0.0.1', () => fs.writeFileSync(f('daemon.json'), JSON.stringify({ pid: process.pid, port, version: v })));
 setInterval(() => { let c; try { c = fs.readFileSync(f('lenh'), 'utf8'); fs.rmSync(f('lenh')); } catch { return; } fs.rmSync(f('daemon.json'), { force: true }); process.exit(+c); }, 50);`;
 
 const node = path.join(tmp, NODE); fs.copyFileSync(process.execPath, node); // chép một lần rồi liên kết cứng: mỗi ca một bản thì hết chỗ ở /tmp
 let n = 0;
-async function setup(how = {}) {
+async function setup(how = {}, more = {}) {
   const dir = path.join(tmp, String(++n)), home = path.join(dir, 'nhà'), own = path.join(home, '.deskpocket'), base = path.join(dir, 'chỗ cài'), port = await freePort(); fs.mkdirSync(own, { recursive: true }); fs.mkdirSync(path.join(home, 'tmp'));
   const write = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
   for (const v of ['0.5.0', '0.6.0', '0.4.0']) { const at = path.join(base, 'versions', v); fs.mkdirSync(path.join(at, 'extension'), { recursive: true }); fs.cpSync(path.join(root, 'scripts'), path.join(at, 'scripts'), { recursive: true, filter: f => !/-(test|check)\.mjs$/.test(f) });
-    write(path.join(at, 'daemon/server.js'), SERVER); write(path.join(at, 'daemon/package.json'), JSON.stringify({ version: v, type: 'module' })); fs.linkSync(node, path.join(at, NODE)); }
+    write(path.join(at, 'daemon/server.js'), SERVER); for (const f of ['rundir.js', 'paths.js']) fs.copyFileSync(path.join(root, 'daemon', f), path.join(at, 'daemon', f)); write(path.join(at, 'daemon/package.json'), JSON.stringify({ version: v, type: 'module' })); fs.linkSync(node, path.join(at, NODE)); }
   await use(base, '0.5.0'); for (const [v, x] of Object.entries(how)) write(path.join(own, 'lam-' + v), x);
-  const env = envOf(home, path.join(home, 'tmp')), file = f => path.join(own, f), read = f => { try { return fs.readFileSync(file(f), 'utf8'); } catch { return ''; } };
+  const env = { ...envOf(home, path.join(home, 'tmp')), TERM: 'dumb', ...more }, file = f => path.join(own, f), read = f => { try { return fs.readFileSync(file(f), 'utf8'); } catch { return ''; } };
   const go = (f, args = []) => { const c = spawn(path.join(base, 'versions/0.5.0', NODE), [path.join(base, 'versions/0.5.0/scripts', f), ...args, '--port', String(port)], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => { out += d; }); pids.add(c.pid); return new Promise(r => c.once('exit', code => setTimeout(() => r([code, out]), 50))); };
   const runs = () => read('chay.log').trim().split('\n').filter(Boolean).map(l => JSON.parse(l)).map(r => (pids.add(r.pid), r));
   const until = async (f, what) => { for (const end = Date.now() + 40_000; Date.now() < end; await wait(50)) if (f()) return; throw new Error(`quá lâu: ${what}\n${read('daemon.log')}`); };
@@ -58,9 +58,27 @@ const cases = {
   async 'bản mới đã chạy được thì thôi nhớ bản trước; cờ chỉ dành cho lần mở đầu không lặp lại'() {
     const t = await setup(), k = t.go('keeper.mjs', ['--pair', '--remote-https', 'https://x.ts.net']); await t.lives('0.5.0'); assert.ok(t.runs()[0].args.includes('--pair')); await use(t.base, '0.6.0'); t.tell(75); await t.lives('0.6.0');
     await t.until(() => !fs.existsSync(path.join(t.base, 'previous')), 'quên bản trước'); assert.deepEqual(t.runs()[1].args, ['--port', String(t.port)]); t.tell(0); await k; },
+  async 'mã 80–83: gỡ đúng phần được bảo, kể cả node đang chạy; file lạ và thứ nằm sau liên kết còn nguyên'() {
+    await Promise.all([[83, false, false], [82, true, false], [81, false, true], [80, true, true]].map(async ([code, claude, desk]) => {
+      const t = await setup(), dir = path.dirname(t.base), out = path.join(dir, 'ngoài'); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'quý.txt'), 'x');
+      fs.mkdirSync(path.join(t.base, 'claude', '1.0.0'), { recursive: true }); fs.writeFileSync(path.join(t.base, 'claude', '1.0.0', 'claude'), 'x'); fs.writeFileSync(t.file('desk-claude.json'), 'bàn');
+      fs.symlinkSync(out, path.join(t.base, 'versions', '0.5.0', 'lối ra'), 'junction'); fs.symlinkSync(out, t.file('lối ra'), 'junction'); fs.mkdirSync(path.join(t.home, '.deskpocket-wt')); fs.mkdirSync(path.join(t.home, 'tmp', 'dp-4194999-abcdef')); // của một daemon đã chết
+      const mine = code === 83 ? [] : ['của tôi.txt']; for (const f of mine) fs.writeFileSync(path.join(t.base, f), 'x');
+      const k = t.go('keeper.mjs'); await t.lives('0.5.0'); t.tell(code); assert.equal((await k)[0], 0); const left = [...(claude ? ['claude'] : []), ...mine].sort(), now = () => { try { return fs.readdirSync(t.base).sort(); } catch { return []; } };
+      await t.until(() => now().join() === left.join() && (left.length || !fs.existsSync(t.base)), `mã ${code} gỡ xong, còn ${now()}`);
+      assert.equal(fs.existsSync(t.file('')), desk, 'bàn'); if (desk) assert.equal(t.read('desk-claude.json'), 'bàn'); if (claude) assert.ok(fs.existsSync(path.join(t.base, 'claude', '1.0.0', 'claude')));
+      assert.equal(fs.readFileSync(path.join(out, 'quý.txt'), 'utf8'), 'x'); assert.ok(!fs.existsSync(path.join(t.home, '.deskpocket-wt'))); assert.ok(!fs.existsSync(path.join(t.home, 'tmp', 'dp-4194999-abcdef'))); })); },
+  async 'mã gỡ lúc bản mới chưa kịp trả lời: gỡ, không quay về bản cũ'() {
+    const t = await setup({ '0.6.0': '83' }); await use(t.base, '0.6.0'); assert.equal((await t.go('keeper.mjs'))[0], 0); await t.until(() => !fs.existsSync(t.base), 'gỡ xong'); assert.ok(!fs.existsSync(t.file(''))); },
   async 'mã khác: thoát theo, không tự chạy lại'() {
     for (const code of ['3', '1']) { const t = await setup({ '0.5.0': code }); assert.equal((await t.go('keeper.mjs'))[0], +code); assert.equal(t.runs().length, 1); }
     const t = await setup(), k = t.go('keeper.mjs'); await t.lives('0.5.0'); process.kill(t.runs()[0].pid, 'SIGKILL'); assert.equal((await k)[0], 1); assert.equal(t.runs().length, 1); },
+  async 'PATH: mở từ Finder thì hỏi shell đăng nhập; shell hỏng hay treo thì thêm chỗ hay gặp; mở từ terminal thì giữ nguyên'() {
+    if (WIN) return; const PATH = '/usr/bin:/bin', shell = (name, s) => { const f = path.join(tmp, name); fs.writeFileSync(f, `#!/bin/sh\n${s}\n`, { mode: 0o755 }); return f; }, got = async env => { const t = await setup({ '0.5.0': '1' }, { PATH, ...env }); await t.go('keeper.mjs'); return [t.runs()[0].path, t]; };
+    const mine = shell('shell của tôi', `[ "$1 $2" = '-ilc /usr/bin/printenv PATH' ] || exit 9; echo 'chào buổi sáng'; echo /sai; sleep 20 & PATH="/opt/của tôi:/usr/bin" exec /bin/sh -c "$2"`); assert.equal((await got({ TERM: '', SHELL: mine }))[0], '/opt/của tôi:/usr/bin:/bin', 'thứ tự của shell trước, không lặp, không có Node đi kèm');
+    const [usual, t] = await got({ TERM: '', SHELL: shell('shell hỏng', 'exit 1') }); assert.match(usual, /^\/usr\/bin:\/bin:\/opt\/homebrew\/bin:\/usr\/local\/bin:.*\/nhà\/\.local\/bin$/); assert.match(t.read('daemon.log'), /PATH của shell/);
+    const at = Date.now(), kid = path.join(tmp, 'pid con'), hang = shell('shell treo', `sleep 30 & echo $! > '${kid}'; wait`); assert.match((await got({ TERM: '', SHELL: hang }))[0], /homebrew/); assert.ok(Date.now() - at < 15_000, 'không chờ shell treo'); const gone = () => { try { process.kill(+fs.readFileSync(kid, 'utf8'), 0); return /^State:\s+Z/m.test(fs.readFileSync(`/proc/${+fs.readFileSync(kid, 'utf8')}/status`, 'utf8')); } catch { return true; } }; await t.until(gone, 'lệnh mà shell đang chờ cũng dừng');
+    { const s = await setup({}, { PATH, TERM: '', SHELL: shell('shell chậm', `touch '${path.join(tmp, 'đang hỏi')}'; sleep 30`) }), k = s.go('keeper.mjs'); await s.until(() => fs.existsSync(path.join(tmp, 'đang hỏi')), 'hỏi shell'); process.kill([...pids].at(-1), 'SIGTERM'); await k; assert.equal(s.runs().length, 0, 'bị bảo dừng lúc đang hỏi shell: không mở daemon'); } assert.equal((await got({ TERM: 'xterm', SHELL: mine }))[0], PATH); },
   async 'log quá cỡ: giữ thêm đúng một file'() {
     const t = await setup({ '0.5.0': '1' }); fs.writeFileSync(t.file('daemon.log'), 'cũ'.repeat(600_000)); await t.go('keeper.mjs'); assert.ok(fs.statSync(t.file('daemon.log.1')).size > 1e6); assert.ok(fs.statSync(t.file('daemon.log')).size < 5000); },
   async 'start: mở nền rồi thoát, mở lần nữa thì vào trang đang chạy'() {

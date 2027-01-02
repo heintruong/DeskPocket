@@ -303,12 +303,13 @@ let tellRelease = () => {}, boot = false;
 const NEW = { version: '9.9.0', move: false };
 export const release = m => tellRelease(m);
 const app = {
-  info: () => ({ version: '0.5.0', kind: 'installed', root: '/mock' }),
+  sandbox: null, info: () => ({ version: '0.5.0', kind: 'installed', root: '/mock', sandbox: app.sandbox }), // sandbox: set by scripts/ui-check.mjs, as on a Linux machine without one
   onRelease(fn) { tellRelease = fn; },
   later: async () => release(null),
   async get() { for (let i = 1; i < 10; i++) { release({ ...NEW, state: 'loading', got: i, total: 10 }); await sleep(150); } release({ ...NEW, state: 'ready' }); },
   async go(now) { if (now) throw new Error('Cập nhật có ở bản thật.'); release({ ...NEW, state: 'waiting' }); },
   autostart: async on => boot = on ?? boot, agent: async () => {},
+  removeInfo: async () => { await sleep(300); return { app: 257000000, claude: 328425696, desk: 12400000 }; }, remove: async () => { await sleep(600); throw new Error('Gỡ DeskPocket có ở bản thật.'); },
 };
 export const backend = {
   made: (card, path, at) => MADE[path] ? `${MADE[path].src}?v=${at}` : null,

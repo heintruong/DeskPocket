@@ -8,16 +8,16 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createUpdates, signed } from '../updates.js';
+import { createUpdates, inside as placeIn, signed } from '../updates.js';
 import { KEY } from '../release-key.js';
-import { APP, CMD, NODE, currentOf, versions } from '../../scripts/launch.mjs';
+import { APP, CMD, NODE, START, currentOf, versions } from '../../scripts/launch.mjs';
 import { GET_CODES } from '../../src/wire.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dp-cập nhật & ')), PACK = 'DeskPocket-thử.zip';
 const pair = () => { const { publicKey, privateKey } = generateKeyPairSync('ed25519'); return { key: publicKey.export({ type: 'spki', format: 'pem' }), secret: privateKey }; };
 const ours = pair(), theirs = pair(), sigOf = (zip, v, { secret } = ours, name = PACK) => sign(null, signed(name, v, createHash('sha512').update(zip).digest()), secret).toString('base64');
 const write = (dir, files) => { for (const [f, s] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); } };
-const inside = (v) => ({ 'daemon/package.json': JSON.stringify({ version: v }), 'scripts/start.mjs': '//', 'scripts/keeper.mjs': '//', 'daemon/server.js': '//', 'scripts/launch.mjs': `// ${v}`, [`scripts/${CMD}`]: v, 'extension/a.json': v });
+const inside = (v) => ({ 'daemon/package.json': JSON.stringify({ version: v }), 'scripts/start.mjs': '//', 'scripts/keeper.mjs': '//', 'daemon/server.js': '//', 'scripts/launch.mjs': `// ${v}`, [`scripts/${START}`]: v, 'extension/a.json': v });
 let n = 0;
 /** Zip phát hành của bản `v`; `says`: số ghi ở ngoài. */
 function zipOf(v, says = v) {
@@ -49,6 +49,10 @@ function daemon(kind = 'installed', o = {}) {
   return d;
 }
 
+test('chỗ của gói trong zip: đúng nơi scripts/pack.mjs đặt', () => {
+  assert.deepEqual(['DeskPocket-windows-x64.zip', 'DeskPocket-macos-arm64.zip', 'DeskPocket-linux-x64.zip'].map(placeIn), ['DeskPocket/', 'DeskPocket.app/Contents/Resources/', 'DeskPocket/']);
+});
+
 test('xem bản mới: chỉ nói khi mới hơn, tối đa 6 giờ một lần, không tự tải gì', async () => {
   for (const t of [undefined, 'v0.9.0', 'v0.8.9', 'v1.0.0-beta', 'ban-thu']) { serve('0.10.0', good); tag = t; const d = daemon(); await d.up.check(); assert.deepEqual(d.said, [], String(t)); assert.equal(d.up.view(), null); }
   const off = daemon('installed', { releases: 'http://127.0.0.1:1' }); await off.up.check(); assert.deepEqual(off.said, [], 'mất mạng: im lặng');
@@ -77,6 +81,14 @@ test('có việc đang chạy: tải trước rồi hỏi; khi xong việc, ho�
   d.busy = false; await d.until(() => d.left.length); assert.deepEqual(d.left, [75, '0.10.0']);
   const e = daemon(); e.busy = true; await e.load(); assert.deepEqual(await e.send('update-go', { now: true }), { ok: true }); assert.deepEqual(e.left, [], 'trả lời xong mới tắt'); await e.until(() => e.left.length); assert.deepEqual(e.left, [75, '0.10.0']);
   const f = daemon(); assert.equal((await f.send('update-go', { now: true })).code, 'up-none', 'chưa tải gì');
+});
+
+test('người dùng mở gói mới hơn lúc bản này còn chạy: rảnh thì đổi luôn, có việc thì hỏi; không cần mạng hay khóa ký', async () => {
+  const placed = (v, o) => { const d = daemon('installed', { key: '', releases: 'http://127.0.0.1:1', ...o }); write(path.join(d.base, 'versions', v), { ...inside(v), [NODE]: 'node' }); write(d.base, { current: v, previous: '0.9.0' }); return d; };
+  const d = placed('0.10.0'); await Promise.all([d.up.check(), d.up.check()]); assert.deepEqual([d.left, d.said, currentOf(d.base)], [[75, '0.10.0'], [], '0.10.0'], 'hai trang cùng vào: đổi một lần'); assert.equal(fs.readFileSync(path.join(d.base, 'previous'), 'utf8'), '0.9.0', 'bản mới hỏng thì còn chỗ quay về');
+  const e = placed('0.10.0'); e.busy = true; await e.up.check(); await e.up.check(); assert.deepEqual([e.left, e.said], [[], [{ t: 'release', state: 'ready', move: false, version: '0.10.0' }]]); await e.send('update-go', { now: false }); assert.equal(e.last().state, 'waiting'); await e.up.check(); assert.equal(e.last().state, 'waiting'); e.busy = false; await e.until(() => e.left.length); assert.deepEqual(e.left, [75, '0.10.0']);
+  const b = placed('0.11.0'); b.up.back('0.10.0'); await b.up.check(); assert.deepEqual(b.left, [75, '0.11.0'], 'bản trước hỏng, mở bản mới hơn nữa');
+  for (const v of ['0.9.0', '0.8.0']) { const s = placed(v); await s.up.check(); assert.deepEqual([s.left, s.said], [[], []], v); }
 });
 
 test('bấm ở hai trang cùng lúc: một lần tải', async () => {
