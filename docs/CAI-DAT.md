@@ -174,7 +174,7 @@ Bản chạy nền ghi lỗi vào `.deskpocket\daemon.log` trong thư mục ngư
 | `Chưa cập nhật được` | DeskPocket vẫn chạy bản đang có, lần mở sau sẽ hỏi lại. Lặp lại mãi thì tải zip ở mục 2 và giải nén ra thư mục mới |
 | "Tiện ích DeskPocket khác bản với app" | Mở `chrome://extensions`, bấm nút tải lại ở tiện ích DeskPocket, rồi tải lại trang |
 | "Chưa tải được Claude Code" | Xem lại mạng rồi bấm **Thử lại** trên bàn. Mạng công ty chặn `registry.npmjs.org` thì nhờ IT mở |
-| "Chưa cập nhật được" trên bàn | Dòng đó nói lý do. DeskPocket vẫn chạy bản đang có; bấm **Thử lại**, hoặc tải zip ở mục 2 và bấm **DeskPocket.cmd** trong đó |
+| "Chưa cập nhật được" trên bàn | Dòng đó nói lý do. DeskPocket vẫn chạy bản đang có; bấm **Thử lại**, hoặc tải zip ở mục 2 và mở từ đó. Cửa sổ nói bản đó "đã không chạy được trên máy này" mà bạn vẫn muốn thử lại thì xóa file `bad` ở chỗ cài (mục 6) rồi mở lại |
 | `Chưa cài được thư viện` | Xem lại mạng, bấm lại **DeskPocket.cmd** |
 | "DeskPocket thiếu bản Claude Code đi kèm" | Chỉ ở bản có cửa sổ dòng lệnh: lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, rồi bấm lại **DeskPocket.cmd** |
 | "Chưa nối được máy chủ MCP: …" | Chạy `claude mcp list` xem máy chủ đó báo lỗi gì, sửa xong thì hỏi lại |
