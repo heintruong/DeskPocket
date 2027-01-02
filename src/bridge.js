@@ -6,6 +6,7 @@ import { SAY, thumbOf } from './attach.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const FULL = `Đã đủ ${MAX_PAGES} nơi đang mở bàn này. Đóng bớt một nơi thì trang này tự vào.`, TABS = `Thiết bị này đang mở đủ ${MAX_TABS} trang DeskPocket. Đóng bớt một trang thì trang này tự vào.`;
+const QUIT = { local: 'DeskPocket đã tắt, bàn của bạn đã được lưu. Mở lại DeskPocket trên máy này để dùng tiếp.', remote: 'DeskPocket ở máy kia đã tắt. Mở lại nó ở máy đó để dùng tiếp.' };
 const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
 const CODES = {
@@ -84,6 +85,7 @@ const guests = new Set();  // id card mà daemon chưa cho biết chỗ (thườ
 const known = new Map();   // id tài khoản → bố cục daemon đang giữ, theo các tin `desk` và `view`: khác nó là chưa gửi
 const looks = new Map();   // id tài khoản → các phần vừa gửi mà daemon đã trả lời: nhận, hoặc từ chối (JSON)
 const flying = new Map();  // id tài khoản → các phần đang gửi
+const trips = new Set();   // các lần gửi bố cục chưa có trả lời
 const stay = new Map();    // id card bạn đang đứng trong ô gõ lúc trang khác đổi nháp của nó → chữ của bạn, giữ tới khi bạn gõ tiếp (thì của bạn thắng) hay rời ô (thì theo trang kia)
 const cfgs = new WeakMap(), CFG_KEYS = ['model', 'effort', 'mode']; // card → cấu hình daemon đang giữ cho nó. `card.cfg` khác ở đâu thì đó là chip bạn đã đổi mà chưa gửi
 const asks = new WeakMap(); // card → id quyết định đang mở trên nó
@@ -115,14 +117,14 @@ function setAccounts(list) {
 }
 
 /** Mất kết nối: bàn đứng yên như đang thấy, chỉ không gửi gì được. Việc đang chạy ra sao thì trang không biết: nối lại, bản chụp của daemon sẽ nói. */
-function lost(note, action = null) {
+function lost(note, action = null, quit = false) { // quit: có người tắt DeskPocket, không phải sự cố để báo
   const had = st.connected;
   lists.clear(); asked.clear(); landing.clear(); // danh sách tài khoản thì giữ: tab và mức dùng vẫn hiện
   for (const w of adding) w.no(new Error('Mất kết nối với DeskPocket. Nối lại được thì thử lại.'));
   adding.clear();
   status({ connected: false, note, action });
   tell();
-  if (had) desk?.lost(); // một lần cho cả sự kiện; các lần thử nối lại sau đó không tính
+  if (had && !quit) desk?.lost(); // một lần cho cả sự kiện; các lần thử nối lại sau đó không tính
   opened();
 }
 const OUT = 'Thiết bị này đã được gỡ khỏi DeskPocket. Muốn vào lại thì thêm thiết bị trên máy rồi quét mã mới.';
@@ -190,9 +192,10 @@ function saveLooks(leaving = false) {
       if (!code && mine(read.get(on))) read.delete(on);
       if (now !== code && (code ? !now && read.get(on) !== code : mine(now))) { notes.set(on, code); tell(); } // lời khác đang chờ đọc thì không đè
     };
-    post({ t: 'view', acct: on, view: part }, { keepalive: leaving && j.length < 20000 }) // keepalive chỉ nhận thân nhỏ
+    const trip = post({ t: 'view', acct: on, view: part }, { keepalive: leaving && j.length < 20000 }) // keepalive chỉ nhận thân nhỏ
       .then(() => over(null), e => { if (e.code?.startsWith('view-')) over(e.code); })
-      .finally(() => { if (flying.get(on) === j) flying.delete(on); });
+      .finally(() => { trips.delete(trip); if (flying.get(on) === j) flying.delete(on); });
+    trips.add(trip);
   }
 }
 setInterval(() => saveLooks(), LOOK);
@@ -288,6 +291,7 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
+  quitting: () => lost(QUIT[remote?.side] ?? QUIT.local, null, true),
   owns: () => onOwns(),
   locked(m) { const c = byId.get(m.card), why = CODES[m.code] ?? CODES['apart-gone']; if (c) { locked.set(c, why); desk.lock(c, why); } }, // bản riêng của card vừa bị xóa
   pages(m) { status({ pages: m.n }); },
@@ -461,6 +465,8 @@ export const backend = {
   made: (card, path, at) => `/made/${card.id}/${path.split('/').map(encodeURIComponent).join('/')}?v=${at}`,
   /** Đưa kết quả của bản riêng về thư mục chính; `stop` là thôi chờ. Kết quả tới ở `card.bring`. */
   bring: (card, stop) => to(card, { t: 'bring', ...(stop && { stop: true }) }),
+  /** Tắt DeskPocket trên máy này; mọi trang tự nói là nó đã tắt. Thứ vừa đổi ở trang này phải tới nơi trước: tắt rồi thì không gửi được nữa. ponytail: trang khác đang gõ dở thì mất tối đa một nhịp `LOOK`. */
+  async quit() { await Promise.all(trips); saveLooks(); await Promise.all(trips); await post({ t: 'quit' }); },
   reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy
   blocked: card => locked.get(card) ?? (idOf.has(card) ? null : ENDED),
   stop(card) {

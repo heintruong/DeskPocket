@@ -269,7 +269,7 @@ test('daemon thật: cửa nào chỉ nhận Host và Origin của cửa đó', 
     assert.equal(await d.code('main', '/msg', { method: 'POST', headers: { cookie: far.cookie, origin: d.origin('main'), 'dp-page': far.page } }), 401);
     assert.equal(await d.code(at, '/events', { headers: { cookie: `${dpd}; ${pc.cookie}` } }), 401);
     // cầm được thiết bị cũng không mở thêm cửa, không ghép thêm được thiết bị, không tắt được thông báo của máy chính
-    for (const m of [{ t: 'remote-nets' }, { t: 'remote-set', on: false }, { t: 'remote-pair' }, { t: 'remote-drop', device: far.last().devices[0].id }, { t: 'notify', on: false, kinds: { need: true, error: true, done: true }, say: { need: 'a', error: 'b', done: 'c' } }]) assert.deepEqual(await far.say(m), { t: 'err', req: 1, message: 'remote-local', code: 'remote-local' }, m.t);
+    for (const m of [{ t: 'quit' }, { t: 'remote-nets' }, { t: 'remote-set', on: false }, { t: 'remote-pair' }, { t: 'remote-drop', device: far.last().devices[0].id }, { t: 'notify', on: false, kinds: { need: true, error: true, done: true }, say: { need: 'a', error: 'b', done: 'c' } }]) assert.deepEqual(await far.say(m), { t: 'err', req: 1, message: 'remote-local', code: 'remote-local' }, m.t);
     far.res.destroy();
   }
   assert.equal(pc.last().on, true); assert.equal((await pc.say({ t: 'remote-set' })).t, 'err', 'thiếu `on`');
@@ -334,7 +334,8 @@ test('daemon thật: chưa ghép thì chỉ có trang ghép; ghép; gỡ thì SS
   d.child.kill('SIGKILL'); await d.gone;
   const e = await daemon(d.home, [], [d.port, d.far, d.direct]); await until(async () => await e.code('direct', '/', { headers: { cookie: again.dpd } }).catch(() => 0) === 200, 'tự mở lại');
   assert.equal((await e.enter('direct', again.dpd)).last().state, 'on'); assert.equal(await e.code('direct', '/events', { headers: { cookie: p2.cookie } }), 401, '`dp` của lần chạy trước: tải lại trang là có cái mới');
-  // daemon khác, cổng khác, cùng ~/.deskpocket: không thấy thiết bị nào, và không ghi vào file của daemon này
+  // lần chạy sau ở cổng khác, cùng ~/.deskpocket (không chạy cùng lúc được: lock.test.mjs): không thấy thiết bị nào, và không ghi vào file của cổng này
+  e.child.kill('SIGKILL'); await e.gone;
   const other = await daemon(d.home), desk = await other.enter('main'), was = fs.readFileSync(file, 'utf8'); assert.deepEqual([desk.last().on, desk.last().devices], [false, []]);
   fs.writeFileSync(path.join(d.home, '.deskpocket', 'remote.json'), was); assert.equal((await desk.say({ t: 'remote-set', on: true, addr: null, https: TS })).t, 'ok'); assert.deepEqual([desk.last().devices, fs.readFileSync(file, 'utf8')], [[], was], '`remote.json` của bản cũ cũng bỏ qua');
 });

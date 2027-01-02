@@ -368,6 +368,11 @@ assert.equal(losses, 1, 'thử nối lại mà vẫn hỏng: không báo thêm')
 welcome(); assert.ok(st.connected); assert.deepEqual([backend.blocked(r), sent.map(m => m.t)], [null, ['auto', 'notify']]);
 backend.files('/y'); await tick();
 assert.equal(sent.at(-1).t, 'files', 'nối lại thì hỏi lại danh sách file');
+// có người tắt DeskPocket: nói là đã tắt, không báo như mất mạng, và lời đó còn nguyên khi kết nối đóng rồi thử lại
+sent = []; await backend.quit(); assert.deepEqual(sent.map(m => m.t), ['quit']);
+got('quitting'); assert.deepEqual([st.connected, st.action, losses], [false, null, 1]); assert.match(st.note, /DeskPocket đã tắt.*trên máy này/);
+const said = st.note; es.readyState = 0; es.onerror(); await tick(); es.onerror(); await tick(); assert.deepEqual([st.note, losses], [said, 1]);
+es.readyState = 1; welcome(); assert.ok(st.connected); await tick();
 
 // bàn đã lưu: gỡ rồi dựng lại, card chỉ để xem; bố cục gửi đi khi đổi, và không bao giờ trước khi bàn về
 const until = async (f, w) => { for (let i = 0; !f(); i++) { assert.ok(i < 400, 'chờ mãi: ' + w); await new Promise(r => setTimeout(r, 10)); } };
@@ -492,6 +497,11 @@ backend.desks.seen('claude'); assert.equal(dl.find(a => a.id === 'claude').saved
   sent = []; look.notes.push({ x: 1, y: 1, text: 'rớt' }); reply = m => { if (m.t === 'view' && drop) { drop = false; throw new Error('mạng'); } return echo(m); };
   await until(() => n() >= 2, 'gửi lại bố cục'); await new Promise(r => setTimeout(r, 1100)); assert.equal(n(), 2);
   const c = live.size; for (const id of ['"><img>', 'c1', 'd' + '1'.repeat(16)]) { got('root', { cfg: CF, acct: 'claude', id, data: { type: 'work' } }); assert.match(warns.at(-1), /id lạ/); } assert.equal(live.size, c); look.notes.pop(); await beat(); reply = ok; }
+// bấm Tắt ngay sau khi gõ: bố cục đi trước, được nhận rồi mới tới `quit`, kể cả khi lần gửi trước còn trên đường
+{ await beat(); sent = []; reply = async m => { await new Promise(r => setTimeout(r, 30)); return echo(m); }; const note = text => look.notes.push({ x: 1, y: 1, text });
+  note('một'); backend.quit(); note('hai'); await until(() => sent.some(m => m.t === 'quit'), 'quit'); assert.deepEqual(sent.map(m => m.t), ['view', 'quit']); assert.ok(JSON.stringify(sent[0]).includes('một'));
+  sent = []; note('ba'); await until(() => sent.length, 'nhịp gửi'); note('bốn'); await backend.quit(); assert.equal(sent.at(-1).t, 'quit'); assert.ok(JSON.stringify(sent.filter(m => m.t === 'view').at(-1)).includes('bốn'));
+  look.notes.splice(-4); await beat(); reply = ok; }
 got('desk', { acct: 'claude', view: { cards: 'x' }, note: null }); assert.deepEqual(cleared.at(-1)[1].notes, [], 'bố cục hỏng không làm hỏng bàn');
 // đóng card cũ vẫn báo cho daemon; lời ghi quyết định đi cùng câu trả lời
 bring(); backend.close(back.at(-2)[0]); await tick(); assert.deepEqual([sent.at(-1).t, sent.at(-1).card], ['close', 'd1']);

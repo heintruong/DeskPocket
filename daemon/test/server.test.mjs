@@ -18,6 +18,7 @@ const kids = []; // mọi daemon đã chạy: một bài hỏng giữa chừng c
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
 async function start() {
+  if (child && child.exitCode === null && child.signalCode === null) { const gone = new Promise(r => child.once('exit', r)); child.kill('SIGKILL'); await gone; } // mỗi nhà một daemon (lock.test.mjs). Trên Windows các ca SIGTERM bị bỏ qua nên cái trước còn sống
   port = await freePort();
   child = spawn(process.execPath, [SERVER, '--port', String(port)], { env: { ...envOf(home, tmp), ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' }, stdio: ['ignore', 'pipe', 'pipe'] });
   kids.push(child);
@@ -238,6 +239,14 @@ test('trang chính: chống nhúng khung, CSP; không phục vụ khi đang đư
   for (const d of ['sandbox allow-scripts', "default-src 'none'", "frame-ancestors 'self'"]) assert.ok(f.headers['content-security-policy'].split('; ').includes(d), d);
 });
 
+test('PWA: CSP cho manifest của chính daemon, service worker thấy được `/`, và chỉ nó', async () => {
+  assert.ok((await req('/')).headers['content-security-policy'].split('; ').includes("manifest-src 'self'"));
+  const man = await req('/assets/app.webmanifest'); assert.deepEqual([man.code, man.headers['content-type']], [200, 'application/manifest+json']);
+  const allow = async p => (await req(p)).headers['service-worker-allowed'];
+  assert.equal(await allow('/src/sw.js'), '/');
+  for (const p of ['/', '/src/app.js', '/src/frame.html', '/assets/app.webmanifest', '/khong-co']) assert.equal(await allow(p), undefined, p);
+});
+
 test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạm', { skip: WIN && 'Windows giết ngay khi nhận SIGTERM, không handler nào chạy: xem bài "chết đột ngột"' }, async () => {
   const mine = () => fs.readdirSync(tmp).filter(d => d.startsWith(`dp-${child.pid}-`));
   assert.equal(mine().length, 1);
@@ -247,7 +256,7 @@ test('SIGTERM: thoát êm, bàn đã nằm trên đĩa và dọn thư mục tạ
   child.kill('SIGTERM');
   assert.equal(await code, 0);
   assert.equal(mine().length, 0);
-  assert.deepEqual([fs.readdirSync(desk).sort(), modeOf(path.join(desk, 'desk-claude.json'))], [['accounts.json', 'desk-claude.json', 'empty'], mode(0o600)]);
+  assert.deepEqual([fs.readdirSync(desk).sort(), modeOf(path.join(desk, 'desk-claude.json'))], [['accounts.json', 'desk-claude.json', 'empty', 'lock.db'], mode(0o600)]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(desk, 'desk-claude.json'), 'utf8')).cards.map(c => [c.id, c.turns[0].text]), [['d1', 'giữ câu này']]);
 });
 

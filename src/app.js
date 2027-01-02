@@ -30,9 +30,11 @@ import { add, admit, fresh, forget, uploading, initDrop, SAY } from './attach.js
 import { attsTpl, seeImage, shotName } from './att-view.js';
 import { mountWidgets } from './widgets.js';
 import * as notify from './notify.js';
+import { serve } from './install.js';
 import { render as paint, html, nothing } from './vendor/lit-html/lit-html.js';
 import { unsafeHTML } from './vendor/lit-html/directives/unsafe-html.js';
 apply();
+if(!MOCK)serve();
 const {backend}=await import(MOCK?'./mock.js':'./bridge.js');
 Object.assign(files,{url:(c,p,at)=>backend.made?.(c,p,at)??null,reveal:!!backend.reveal});
 let conn={connected:true}; // the backend's connection (backend.onStatus); a backend without one is always there
@@ -857,7 +859,7 @@ $('#theme').onclick=()=>set({mode:document.documentElement.dataset.mode==='dark'
 onChange(syncMode);syncMode();
 let far=false; // this page is on another device: it came in by the remote port
 $('#customize').innerHTML=I.gear;$('#customize').onclick=()=>togglePanel();
-initPanel({button:$('#customize'),remote:backend.remote,owns:backend.owns,side:s=>{far=s==='remote';files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
+initPanel({button:$('#customize'),quit:()=>backend.quit(),running:()=>[...cards.values()].filter(c=>c.type==='work'&&['working','wait'].includes(c.status)).length,remote:backend.remote,owns:backend.owns,side:s=>{far=s==='remote';files.reveal=!!backend.reveal&&!far;cards.forEach(render);drawNotice()}, // on another device: nothing that only means something at the machine
  live:()=>probe(connect),ext:()=>backend.extDir(),toast:t=>toast(t),account:()=>({acct:acct(),list:accts}),desks:backend.desks,
  cfg:p=>set({claude:{...settings.claude,...p}}), // a default for new cards, picked on the account page
  preview:async()=>{ // the whole lifecycle of the chosen style, every registered state included

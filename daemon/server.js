@@ -16,6 +16,7 @@ import { createStore } from './store.js';
 import { createPages } from './pages.js';
 import { createNews } from './notify.js';
 import { sweep } from './rundir.js';
+import { claim, portOf, publish } from './lock.js';
 import { byteRange } from './made.js';
 import { WATCH } from './watch.js';
 
@@ -37,8 +38,15 @@ const minutes = (name, def) => {
   return v === undefined ? def : n * 60_000;
 };
 const watch = { step: minutes('--watch-step', WATCH.step), tool: minutes('--watch-tool', WATCH.tool), check: minutes('--watch-check', WATCH.check) };
+// Trước khi đọc kho: daemon thứ hai cùng nhà không được chạy, dù ở cổng khác
+const lock = claim();
+if (!lock.ok) {
+  const port = lock.busy && portOf();
+  console.error(!lock.busy ? `Không giữ được file khóa nên DeskPocket chưa chạy. ${lock.why}` : port ? `DeskPocket đang chạy sẵn: http://localhost:${port}` : 'DeskPocket đang chạy nhưng không rõ ở cổng nào.');
+  process.exit(lock.busy ? 3 : 1); // 3: đã có daemon khác
+}
 const ROOT = realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'));
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.webm': 'video/webm', '.webmanifest': 'application/manifest+json' };
 const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024, MAX_CONNS = 64; // `MAX_CONNS`: kết nối cùng lúc ở một cửa từ xa, dư cho 5 thiết bị mỗi cái 6 kết nối; người lạ gõ cửa liên tục cũng không ăn hết tài nguyên của daemon
 /**
  * CSP của app: script chỉ từ chính daemon, không gửi được gì ra ngoài. Style viết thẳng còn nhiều nên phải cho 'unsafe-inline';
@@ -47,7 +55,7 @@ const MAX_BODY = 1024 * 1024, MAX_PAIR = 1024, MAX_CONNS = 64; // `MAX_CONNS`: k
  */
 const APP = {
   'Content-Security-Policy': ["default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", 'font-src https://fonts.gstatic.com',
-    "img-src 'self' data:", "connect-src 'self'", "media-src 'self' https://purrplecat-audio.pages.dev", "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
+    "img-src 'self' data:", "connect-src 'self'", "manifest-src 'self'", "media-src 'self' https://purrplecat-audio.pages.dev", "frame-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"].join('; '),
   'X-Frame-Options': 'DENY',
 };
 const FRAME = {
@@ -166,7 +174,8 @@ function msg(req, res, door, who) {
     if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
     m.by = page; // từ header, không tin trường cùng tên trong thân
     const link = m.t.startsWith('remote-'); // cầm được một thiết bị đã ghép thì không mở thêm được cửa hay ghép thêm được thiết bị. `notify`: thông báo hiện trên máy này, nên theo cài đặt của trang ở máy này
-    if ((link || m.t === 'notify') && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
+    if ((link || m.t === 'notify' || m.t === 'quit') && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
+    if (m.t === 'quit') { res.once('close', () => { if (!closing) shutdown(); }); return json(res, 200, { t: 'ok', req: m.req }); } // trả lời xong mới tắt. Đang tắt rồi thì thôi: lần thứ hai không được thoát ngang như tín hiệu thứ hai
     /** Tin về tài khoản, bản riêng và công tắc `auto` tới `accounts`; `notify` tới `news`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number, files?: any}>>|undefined} */
     const fns = link ? remote.handle : m.t === 'notify' ? news.handle : m.t.startsWith('acct-') || m.t.startsWith('own-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct);
     if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
@@ -292,6 +301,7 @@ function file(req, res, door, file) {
     /** @type {Record<string, string>} */
     const headers = { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(frame ? FRAME : APP) };
     if (file === path.join(ROOT, 'index.html')) headers['Set-Cookie'] = cookie(door, `dp=${door.token}`);
+    if (file === path.join(ROOT, 'src', 'sw.js')) headers['Service-Worker-Allowed'] = '/'; // nó nằm ở /src mà phải thấy việc mở trang `/`. Riêng file này
     res.writeHead(200, headers);
     res.end(data);
   });
@@ -311,7 +321,9 @@ let closing = false;
 async function shutdown() {
   if (closing) process.exit(1);
   closing = true;
+  pages.emit({ t: 'quitting' });
   pages.shut(); // trước hết: tin đang đọc dở cũng không giao thêm được việc
+  await new Promise((r) => setImmediate(r)); // `quitting` ra khỏi tiến trình rồi mới cắt kết nối: cắt trong cùng nhịp là mất nó
   server.close();
   remote.stop();
   news.stop();
@@ -326,6 +338,7 @@ for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, shutdown);
 
 server.on('error', (e) => quit(/** @type {any} */ (e).code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Chạy với --port <số khác>.` : String(e)));
 server.listen(PORT, '127.0.0.1', async () => {
+  publish({ port: PORT, version: JSON.parse(fs.readFileSync(path.join(HERE, 'package.json'), 'utf8')).version });
   sweep(); sweep(path.join(os.homedir(), '.deskpocket-wt'), '.git'); console.log(`DeskPocket: http://localhost:${PORT}`);
   // Hai cờ cho máy không có trình duyệt, cùng luật với `remote-set` và `remote-pair`
   await remote.start();

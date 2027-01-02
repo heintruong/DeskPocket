@@ -145,6 +145,8 @@ src/closed-view.js      xem một việc đã đóng, chỉ để đọc
 src/phone.js            chế độ điện thoại: mục lục của bàn thay cho canvas
 src/owns.js             mục Bản riêng trong Cài đặt: danh sách, xóa, dọn bản cũ
 src/remote.js           mục Kết nối trong Cài đặt: công tắc, mạng, mã QR, thiết bị, hướng dẫn
+src/install.js          mục Ứng dụng trong Cài đặt: cài thành ứng dụng (PWA)
+src/sw.js               service worker: trang "DeskPocket chưa chạy" khi mở bàn lúc daemon tắt
 src/card-view.js        nội dung card việc và ghi chú: hội thoại, xin quyền, khung gõ
 src/still.js            nút đang ngắm hay đang nhấn thì đứng yên lúc card đang dài ra theo chữ
 src/beside.js           card đi kèm: tài liệu, Thành quả, Tiến độ
@@ -205,6 +207,7 @@ daemon/store.js         kho: ghi nguyên tử file JSON trong ~/.deskpocket/
 daemon/pages.js         các trang đang mở bàn, tin nào tới trang nào
 daemon/notify.js        thông báo của hệ điều hành khi không còn trang nào mở
 daemon/watch.js         canh lượt treo và lượt chạy quá dài: đồng hồ và lời nhắc Claude
+daemon/lock.js          mỗi thư mục nhà một daemon: khóa, cổng đang chạy
 daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
 daemon/accounts.js      tài khoản: mỗi tab một instance Claude Code (~/.claude, ~/.claude-<tên>), một bộ session
@@ -213,6 +216,7 @@ extension/              tiện ích Chrome/Edge: chiếu tab mà công cụ khá
 assets/characters/      bộ nhân vật: pocket.js, office (dân văn phòng), workers (công nhân), index.js (đăng ký)
 assets/icon.svg         logo app (card thò khỏi túi jean, nền tím lavender)
 assets/icon.png         logo cho thông báo, 256×256, xuất từ icon.svg (macOS: đặt width và height 256 trong bản chép của SVG rồi `sips -s format png`)
+assets/app.webmanifest  khai báo ứng dụng (PWA), dùng icon-192.png, icon-512.png và icon-maskable.png, xuất từ icon.svg
 scripts/test.mjs        chạy hết các bài kiểm tra bên dưới và của daemon
 scripts/update.mjs      bản zip tự cập nhật từ GitHub Releases khi mở (docs/ARCHITECTURE.md mục 11)
 DeskPocket.cmd          bấm đúp trên Windows: cài nếu cần, chạy, mở trình duyệt (gọi scripts/start.mjs)
@@ -230,6 +234,7 @@ scripts/groups-test.mjs  kiểm tra id nào ở lại, id nào rời khung (src/
 scripts/find-test.mjs    kiểm tra khớp chữ khi tìm card, danh sách điện thoại (src/find.js)
 scripts/owns-test.mjs    kiểm tra lời của mục Bản riêng (src/owns.js)
 scripts/remote-test.mjs  kiểm tra phần thuần của mục Kết nối (src/remote.js)
+scripts/pwa-test.mjs    kiểm tra manifest, icon, service worker, cách cài (src/install.js, src/sw.js)
 scripts/ui-check.mjs     tùy chọn: lái Edge hoặc Chrome không giao diện qua tìm card, khung, sắp xếp lại bàn, phiên Claude Code, chế độ điện thoại, mục Kết nối, bấm nút lúc card đang nhận chữ
 scripts/browser.mjs     phần dùng chung của ui-check và perf-check: lấy `desk` ra để thử, đóng trình duyệt và dọn hồ sơ tạm
 scripts/browser-test.mjs  kiểm tra phần dọn đó (scripts/browser.mjs)

@@ -8,6 +8,7 @@ import { characterProblems } from './validate.js';
 import { permission, askPermission } from './notify.js';
 import { createRemotePage } from './remote.js';
 import { createOwnsPage } from './owns.js';
+import { install, onWay, way } from './install.js';
 import { phone } from './state.js';
 import { copy } from './ui.js';
 
@@ -26,12 +27,13 @@ const LIVE = { ok: 'Đã nối với tiện ích. Khi agent điều khiển mộ
 const clips = () => { const page = (/Edg\//.test(navigator.userAgent) ? 'edge' : 'chrome') + '://extensions', dir = hooks.ext?.();
   return `<div class="btns wrap"><button class="btn" data-clip="${page}">Sao chép ${page}</button>${dir ? `<button class="btn" data-clip="${esc(dir)}" title="${esc(dir)}">Sao chép đường dẫn thư mục extension</button>` : ''}</div>`; };
 let liveIs = null; // what probe said, null while it is asking
-const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', own: 'Bản riêng', browser: 'Trình duyệt', notify: 'Thông báo', link: 'Kết nối', chars: 'Nhân vật' };
+const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', own: 'Bản riêng', browser: 'Trình duyệt', notify: 'Thông báo', link: 'Kết nối', chars: 'Nhân vật', app: 'Ứng dụng' };
 // only the machine itself opens the door to others; a phone has no desk to watch a browser on, and no characters to dress
-const has = id => id === 'link' ? link?.side() === 'local' : !(phone.on && ['browser', 'chars'].includes(id));
+const has = id => id === 'link' ? link?.side() === 'local' : id === 'app' ? link?.side() === 'local' || !!globalThis.isSecureContext : !(phone.on && ['browser', 'chars'].includes(id));
 let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks, link, owns;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, usage, asking = false, busy = false;
+let sure = 0, calm = 0; // the button that turns DeskPocket off waits for its second click since `sure` (0: it does not) · ms timer that takes it back
 
 const SWITCH = { // the switches, by data-sw
   pin: on => set({ autoPin: on }), chars: on => set({ showChars: on }), notify: setNotify,
@@ -62,6 +64,8 @@ export function initPanel(h) {
     else if ('copy' in d) copied(JSON.stringify(roster()[sel], null, 2), 'Đã sao chép JSON nhân vật');
     else if (d.clip) copied(d.clip, 'Đã sao chép');
     else if ('import' in d) importChar();
+    else if ('install' in d) install().catch(e => hooks.toast(e.message));
+    else if ('quit' in d) quit(b);
   });
   el.addEventListener('input', e => {
     const t = e.target;
@@ -88,6 +92,7 @@ export function initPanel(h) {
     if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); togglePanel(false); }
   }, true);
   el.addEventListener('close', () => { if (!open() && el.contains(document.getElementById('toast'))) closed(); }); // the browser closed it by itself
+  onWay(() => { if (tab === 'app') render(); });
   globalThis.navigator?.permissions?.query({ name: 'notifications' }).then(s => { s.onchange = render; }, () => {}); // allowed or blocked in the browser itself: the switch follows
   // redrawn when a setting changed, here or in another tab (`remote`: always, your hand is not on it); not while you drag the volume or type a character's name, nor for what a widget stores, nor under the browser's question (notifyTip)
   onChange((_, patch, remote) => { if ('live' in patch && open() && tab === 'browser') askLive(); else if (remote || !('volume' in patch || 'characters' in patch || 'widgets' in patch || 'notifyTip' in patch)) render(); });
@@ -149,6 +154,15 @@ export async function setNotify(on, kinds) {
   if (on) await askPermission();
   render();
   return permission();
+}
+// Work that is running stops with it: then the button says how much, and asks for a second click. Like Gỡ in src/remote.js: a double click is not two
+const AGAIN = 300, CALM = 4000;
+function quit(b) {
+  const now = performance.now(), n = hooks.running();
+  if (n && !sure) { sure = now; clearTimeout(calm); calm = setTimeout(() => { sure = 0; if (tab === 'app') render(); }, CALM); return render(); }
+  if (n && now - sure < AGAIN) return;
+  clearTimeout(calm); sure = 0; b.disabled = true;
+  hooks.quit().then(() => togglePanel(false), e => { hooks.toast(e.message); render(); }); // the notice on the desk says that it is off
 }
 function askLive() {
   liveIs = null; render();
@@ -236,6 +250,12 @@ const PAGE = {
       + (why ? `<p class="hint" role="status">${why}</p>` : '')
       + (phone.on ? '<p class="hint">Trình duyệt trên điện thoại thường không cho trang web tự hiện thông báo.</p>' : '') // src/notify.js: tell()
       + (ok ? row('kinds', 'Báo khi', '', at => `<div class="kinds" role="group" ${at}>${[['need', 'Cần bạn'], ['error', 'Lỗi'], ['done', 'Xong']].map(([k, l]) => `<label class="tick"><input type="checkbox" data-kind="${k}"${kinds[k] ? ' checked' : ''}>${l}</label>`).join('')}</div>`) : '');
+  },
+  app: () => {
+    const w = way(), n = hooks.running();
+    return row('install', 'Cài thành ứng dụng', w.text, at => w.way === 'ask' ? `<button class="btn pri" ${at} data-install>Cài</button>` : '')
+      + (link.side() === 'remote' ? '' : row('quit', 'Tắt DeskPocket', sure && n ? `${n} việc đang chạy sẽ dừng, mở lại thì cho chạy tiếp được. Bấm lần nữa để tắt.` : 'Bàn được lưu lại. Đóng trang này thì DeskPocket vẫn chạy; nút này mới tắt hẳn.',
+        at => `<button class="btn${sure && n ? ' sure' : ''}" ${at} data-quit>${sure && n ? 'Bấm lần nữa' : 'Tắt'}</button>`));
   },
   chars: () => {
     const P = pack(), r = roster(), c = r[sel] || r[0];
