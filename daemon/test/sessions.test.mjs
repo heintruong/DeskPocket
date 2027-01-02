@@ -8,7 +8,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { copySkill } from '../skills.js';
-import { createSessions, cleanEnv, outsideCwd, secretRead, risky, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
+import { createSessions, cleanEnv, outsideCwd, secretRead, risks, risky, inAttached, withContext, optionsFor, probeAccount, askData } from '../sessions.js';
 import { secret } from '../paths.js';
 import { createApart } from '../apart.js';
 import { GUIDE } from '../guide.js';
@@ -854,6 +854,21 @@ test('risky: xóa dữ liệu hoặc đọc giá trị riêng tư, viết kiểu
   for (const c of yes) assert.equal(risky(c), true, c);
   for (const c of no) assert.equal(risky(c), false, String(c));
   const t = performance.now(); for (const c of ['1', ' ', 'git ', 'drop ', 'a\\', '`', '(', '.env', 'git reset ', 'git push ', 'format ', '-', '>&1']) risky(c.repeat(100_000 / c.length)); assert.ok(performance.now() - t < 5000, `${Math.round(performance.now() - t)} ms`);
+});
+
+test('risks: nói đúng lệnh gây ra gì, thứ tự cố định', () => {
+  for (const [codes, list] of [
+    [['delete'], ['rm -rf build', 'Remove-Item x', 'cmd /c del/s/q x', 'find . -name x -delete', 'r""m x', 'Remove`-Item x', 'truncate -s 0 a', 'truncate x/table -s 0', 'git rm x']],
+    [['delete', 'secret'], ['rm .env', 'cat .env; rm x']],
+    [['disk'], ['format D:', 'dd if=a of=b', 'mkfs.ext4 /dev/x', 'mkfs /dev/x', 'diskpart', 'Format-Volume D']],
+    [['git'], ['git reset --hard', 'git stash drop', 'git branch -D a', 'git clean -fd', 'git checkout -- a']],
+    [['push'], ['git push --force', 'git push origin :x', 'git push origin +main']],
+    [['push', 'git'], ['git clean -fd && git push -f']],
+    [['db'], ['psql -c "DROP TABLE x"', 'psql -c "TRUNCATE TABLE x"', 'DELETE FROM x']],
+    [['secret'], ['printenv', 'cat .env', 'echo $GITHUB_TOKEN', 'env', 'gci env:', 'cmdkey /list']],
+    [['disk', 'delete', 'db', 'push', 'git', 'secret'], ['cat .env; git reset --hard; git push -f; psql -c "drop table x"; rm x; format D:']],
+    [[], ['git commit -m "bỏ rm, sửa token"', 'docker run --rm x', 'npm run format', '', undefined, null]],
+  ]) for (const c of list) assert.deepEqual(risks(c), codes, String(c));
 });
 
 test('store: lệnh nhắc tới chỗ cất đăng nhập của Claude Code bị hook từ chối, kể cả khi mọi lệnh đã được cho phép', async () => {
