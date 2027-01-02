@@ -9,6 +9,7 @@ File này dành cho **mọi agent** làm việc trên repo: Claude Code, Codex, 
 - Thế mạnh cạnh tranh của sản phẩm là **giao diện**: đẹp, dễ thương nhưng chuyên nghiệp, tạo hứng thú làm việc. Thay đổi về giao diện phải giữ được chất lượng đó, theo [docs/DESIGN.md](docs/DESIGN.md) (tinh thần thiết kế, bố cục, thành phần, chữ, chuyển động, lời văn).
 - **Không cắt khả năng của agent.** Việc gì làm được trong Claude Code thì trong card cũng phải làm được; "dễ thương hơn" không phải lý do để bỏ. Công cụ bên ngoài (MCP như Jira, `bsk`…) chỉ cần dùng được bình thường qua **một cơ chế chung**: không viết tính năng hay luật riêng cho từng công cụ khi chủ dự án chưa yêu cầu (chốt 25/12). DeskPocket trung lập: không gắn cứng công cụ nào, vào dự án nào thì theo hướng dẫn và công cụ của dự án đó ([plan](docs/plans/2026-12-25-trung-lap.md)).
 - **Người dùng đầu tiên là đồng nghiệp làm việc trên Windows** ([plan](docs/plans/2026-12-24-mvp-dong-nghiep.md)). Mọi thay đổi phải chạy tốt trên cả Windows và macOS.
+- **Nghiên cứu đối thủ** nằm ở [docs/doi-thu/](docs/doi-thu/README.md): họ làm gì hay, mình lấy hay không và vì sao. Xem sản phẩm khác thì ghi vào đó; muốn làm tính năng nào thì vẫn phải có plan.
 - **Chưa có PRD cho business logic.** Đừng tự quyết các điểm ở mục 6.
 - `lucky-desk.html` ở thư mục gốc là bản prototype một file cũ, đã được thay bằng `index.html` + `src/`. Không sửa file đó.
 

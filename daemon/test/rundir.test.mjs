@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { runDir, startedAt, startedAtNow, sweep } from '../rundir.js';
+import { runDir, startedAt, startedAtNow, sweep, workDir } from '../rundir.js';
 
 const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'dp-rundir-')));
 process.env.TMPDIR = process.env.TEMP = process.env.TMP = path.join(base, 'tmp'); fs.mkdirSync(process.env.TMPDIR); // runDir chỉ ghi trong đây
@@ -51,6 +51,20 @@ test('runDir: bị dọn thì tạo lại đúng chỗ; chỗ cũ là symlink, c
   const c = runDir(); assert.notEqual(c, b); assert.equal(modeOf(c), 0o700);
   const m = foreign(t, c), d = runDir(); m.mock.restore();
   assert.notEqual(d, c); assert.equal(runDir(), d);
+});
+
+test('workDir: tạo khi chưa có, không đụng thứ đang có, không dùng được thì null', async () => {
+  const home = n => { const h = path.join(base, 'nha-' + n); fs.mkdirSync(h); return [h, path.join(h, 'DeskPocket')]; };
+  const [h1, d1] = home('moi'); assert.deepEqual(await Promise.all([workDir(h1), workDir(h1)]), [d1, d1], 'hai lần cùng lúc');
+  fs.writeFileSync(path.join(d1, 'bao cao.docx'), 'x'); assert.equal(await workDir(h1), d1);
+  assert.deepEqual([fs.readdirSync(h1), fs.readdirSync(d1), fs.readFileSync(path.join(d1, 'bao cao.docx'), 'utf8')], [['DeskPocket'], ['bao cao.docx'], 'x']);
+  const [h2, d2] = home('link'), out = path.join(base, 'noi khac'); fs.mkdirSync(out); fs.symlinkSync(out, d2, 'junction');
+  assert.equal(await workDir(h2), out, 'symlink: trả đường dẫn thật'); assert.deepEqual(fs.readdirSync(out), []);
+  const [h3, d3] = home('file'); fs.writeFileSync(d3, 'của tôi'); assert.equal(await workDir(h3), null); assert.equal(fs.readFileSync(d3, 'utf8'), 'của tôi');
+  const [h4, d4] = home('cut'); fs.symlinkSync(path.join(base, 'khong-co'), d4, 'junction'); assert.equal(await workDir(h4), null, 'symlink cụt'); assert.ok(!fs.existsSync(path.join(base, 'khong-co')));
+  assert.equal(await workDir(path.join(base, 'khong-co-nha')), null); assert.ok(!fs.existsSync(path.join(base, 'khong-co-nha')), 'không dựng cả thư mục nhà');
+  if (WIN || process.getuid() === 0) return; // Windows không có mode; root thì ghi được mọi chỗ
+  const [h5] = home('khoa'); fs.chmodSync(h5, 0o500); assert.equal(await workDir(h5), null); fs.chmodSync(h5, 0o700);
 });
 
 test('xóa thư mục tạm không đi theo junction (Windows) hay symlink tới skill của dự án', () => {

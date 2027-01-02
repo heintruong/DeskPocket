@@ -169,34 +169,47 @@ export function outsideCwd(tool, input, cwd) {
   return null;
 }
 
-const WIPES = ['rm', 'rmdir', 'unlink', 'shred', 'del', 'erase', 'rd', 'remove-item', 'ri', 'clear-content', 'clc', 'clear-recyclebin', 'rimraf', 'format-volume', 'mkfs', 'dd', 'diskpart', 'truncate', 'printenv', 'cmdkey'];
-/** `git` với các chữ đứng sau nó có bỏ việc đã làm không. Có tùy chọn đứng trước lệnh con (`-C "thư mục có cách"`) thì không biết chắc đâu là lệnh con: chữ nào cũng tính. @param {string[]} a */
+const WIPES = new Map(Object.entries({
+  disk: ['format-volume', 'mkfs', 'dd', 'diskpart'],
+  delete: ['rm', 'rmdir', 'unlink', 'shred', 'del', 'erase', 'rd', 'remove-item', 'ri', 'clear-content', 'clc', 'clear-recyclebin', 'rimraf', 'truncate'],
+  secret: ['printenv', 'cmdkey'],
+}).flatMap(([code, names]) => names.map((n) => [n, code])));
+/** `git` với các chữ đứng sau nó có bỏ việc đã làm không: `push` là mất ở máy chủ, `git` là mất ở máy này. Có tùy chọn đứng trước lệnh con (`-C "thư mục có cách"`) thì không biết chắc đâu là lệnh con: chữ nào cũng tính. @param {string[]} a @returns {string[]} */
 function gitWipes(a) {
   const is = (/** @type {string} */ n) => a[0]?.startsWith('-') ? a.includes(n) : a[0] === n;
   const force = (/** @type {string} */ x) => /^--force|^-[a-z]*f/.test(x);
-  return is('clean') || is('restore') || (is('reset') && a.includes('--hard')) || (is('checkout') && a.some((x) => x === '--' || x === '.' || force(x)))
+  const here = is('clean') || is('restore') || (is('reset') && a.includes('--hard')) || (is('checkout') && a.some((x) => x === '--' || x === '.' || force(x)))
     || (is('switch') && a.some((x) => x === '--discard-changes' || force(x))) || (is('stash') && a.some((x) => x === 'drop' || x === 'clear'))
-    || (is('branch') && (a.some((x) => /^-[a-z]*D/.test(x)) || (a.includes('--delete') && a.includes('--force'))))
-    || (is('push') && a.some((x) => force(x) || /^--delete|^-[a-z]*d|^[+:]/.test(x))); // `+nhánh` là ép đẩy, `:nhánh` là xóa nhánh trên máy chủ
+    || (is('branch') && (a.some((x) => /^-[a-z]*D/.test(x)) || (a.includes('--delete') && a.includes('--force'))));
+  const there = is('push') && a.some((x) => force(x) || /^--delete|^-[a-z]*d|^[+:]/.test(x)); // `+nhánh` là ép đẩy, `:nhánh` là xóa nhánh trên máy chủ
+  return [...(there ? ['push'] : []), ...(here ? ['git'] : [])];
 }
+const RISKS = ['disk', 'delete', 'db', 'push', 'git', 'secret']; // thứ tự trên thẻ: mất nhiều nhất đứng trước
 /**
- * Lệnh nguy hiểm: xóa dữ liệu hoặc đọc giá trị riêng tư (bảng "Lệnh nguy hiểm" cùng plan). Hỏi thừa thì tốn một lần bấm, có nút cho cả card.
+ * Lệnh nguy hiểm: xóa dữ liệu hoặc đọc giá trị riêng tư (bảng "Lệnh nguy hiểm" cùng plan). Trả các mã của `RISKS`, rỗng là lệnh thường. Hỏi thừa thì tốn một lần bấm, có nút cho cả card.
  * `format` chỉ tính khi có tên ổ đĩa (`npm run format` thì không); lời nhắn của `git commit` không tính.
- * ponytail: xét chữ của lệnh. Script tự xóa file, tên ghép trong biến, mẫu như `.e*` đều lọt; muốn chắc hơn thì phải phân tích cú pháp từng shell. @param {unknown} command
+ * ponytail: xét chữ của lệnh. Script tự xóa file, tên ghép trong biến, mẫu như `.e*` đều lọt; muốn chắc hơn thì phải phân tích cú pháp từng shell. @param {unknown} command @returns {string[]}
  */
-export function risky(command) {
+export function risks(command) {
   const s = String(command ?? '').replace(/[\\`]\r?\n/g, ' ').replace(/\d?>&\d/g, ' '), bare = unquote(s); // nối dòng; `2>&1` không ngăn hai lệnh
+  const found = new Set();
   // dấu ` là dấu thoát của PowerShell nhưng là chỗ bắt đầu một lệnh khác của Bash; bỏ \ vì `r\m` là `rm`
-  return [bare, bare.replaceAll('\\', ''), unquote(s.replaceAll('`', ';'))].some((text) => /\b(drop\s+(table|database)|truncate\s+table|delete\s+from)\b/i.test(text)
-    || text.split(/[;|&\r\n(){}<>]+/).some((part) => {
+  for (const text of [bare, bare.replaceAll('\\', ''), unquote(s.replaceAll('`', ';'))]) {
+    if (/\b(drop\s+(table|database)|truncate\s+table|delete\s+from)\b/i.test(text)) found.add('db');
+    for (const part of text.split(/[;|&\r\n(){}<>]+/)) {
       const w = part.split(/\s+/).filter(Boolean), names = w.map((x) => x.split(/[\\/]/).at(-1)?.toLowerCase().replace(/\.(exe|com)$/, '') ?? '');
-      if (names[0] === 'git' && names[1] === 'commit') return false;
+      if (names[0] === 'git' && names[1] === 'commit') continue;
+      names.forEach((n, i) => { const code = n.startsWith('mkfs.') ? 'disk' : WIPES.get(n); if (code) found.add(n === 'truncate' && w[i + 1]?.toLowerCase() === 'table' ? 'db' : code); });
       const git = names.indexOf('git'); // xét một lần mỗi mẩu: lệnh dài mấy cũng chỉ quét vài lượt
-      return names.some((n) => WIPES.includes(n) || n.startsWith('mkfs.')) || (git >= 0 && gitWipes(w.slice(git + 1)))
-        || (names.includes('format') && w.some((x) => /^[a-z]:$/i.test(x))) || (names.includes('find') && w.includes('-delete'))
-        || (w.length === 1 && names[0] === 'env') || w.some((x) => /^(rd|rmdir|del|erase)\//i.test(x) || /^(-\w+:)?env:[\\/]?\*?$/i.test(x) || x.split(/[=,@[\]]/).some(secret)); // `rd/s/q`: tùy chọn dính liền tên lệnh
-    }));
+      if (git >= 0) for (const code of gitWipes(w.slice(git + 1))) found.add(code);
+      if (names.includes('format') && w.some((x) => /^[a-z]:$/i.test(x))) found.add('disk');
+      if ((names.includes('find') && w.includes('-delete')) || w.some((x) => /^(rd|rmdir|del|erase)\//i.test(x))) found.add('delete'); // `rd/s/q`: tùy chọn dính liền tên lệnh
+      if ((w.length === 1 && names[0] === 'env') || w.some((x) => /^(-\w+:)?env:[\\/]?\*?$/i.test(x) || x.split(/[=,@[\]]/).some(secret))) found.add('secret');
+    }
+  }
+  return RISKS.filter((code) => found.has(code));
 }
+export const risky = (/** @type {unknown} */ command) => risks(command).length > 0;
 
 /** Mọi đường dẫn mà Read, Glob, Grep nhắc tới, theo mọi cách hiểu (`readings`); null: có cái không xét được. `pattern` của Grep là regex nên không tính. @param {string} tool @param {any} input @returns {string[]|null} */
 function readPaths(tool, input) {
