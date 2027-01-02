@@ -87,3 +87,8 @@ export const setRoster = r => set({ characters: { ...settings.characters, [pack(
 export const charAt = slot => { const r = roster(); return r[slot % r.length]; };
 
 export { styles, packs, PACKS };
+/** DeskPocket đang được gỡ: bỏ service worker (không còn bàn nào để nó chỉ đường), và cài đặt đã nhớ khi `all`. */
+export async function forget(all) {
+  try { if (all) localStorage.removeItem(KEY); } catch {}
+  try { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); } catch {}
+}

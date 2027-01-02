@@ -52,6 +52,10 @@ sudo systemctl reload apparmor
 2. Bấm chuột phải vào file zip, chọn **Extract All**.
 3. Mở thư mục vừa giải nén, bấm đúp **DeskPocket.cmd**. Windows có thể hỏi vì file tải từ mạng: chọn **Run**, hoặc **More info → Run anyway**.
 
+![Ba bước trên Windows: giải nén file zip, bấm đúp DeskPocket.cmd, chọn More info rồi Run anyway](images/cai-windows.svg)
+
+*Hình vẽ minh họa, cửa sổ trên máy bạn có thể hơi khác.*
+
 Cửa sổ đen hiện vài giây rồi trình duyệt tự mở http://localhost:5180. Từ đó DeskPocket chạy nền, đóng cửa sổ đen được. Lần đầu, trên bàn có dòng cho biết đang tải Claude Code tới đâu; tải xong là giao việc được.
 
 DeskPocket tự chép mình vào `%LOCALAPPDATA%\DeskPocket`, nên thư mục vừa giải nén để đâu cũng được. Những lần sau mở bằng **DeskPocket.cmd** trong `%LOCALAPPDATA%\DeskPocket` (dán đường dẫn đó vào thanh địa chỉ của Explorer), hoặc file cũ nếu bạn giữ cả thư mục vừa giải nén. Lỡ xóa thì tải lại, bàn vẫn còn.
@@ -59,7 +63,11 @@ DeskPocket tự chép mình vào `%LOCALAPPDATA%\DeskPocket`, nên thư mục v�
 ### macOS (chip Apple)
 
 1. Tải [DeskPocket-macos-arm64.zip](https://github.com/heintruong/DeskPocket/releases/latest/download/DeskPocket-macos-arm64.zip) và mở nó. Kéo **DeskPocket** vào **Applications**.
-2. Bấm đúp **DeskPocket**. Lần đầu macOS chặn vì file tải từ mạng: đóng hộp báo đó, mở **System Settings → Privacy & Security**, kéo xuống bấm **Open Anyway** rồi nhập mật khẩu máy. Nút này chỉ hiện trong khoảng một giờ sau khi bị chặn.
+2. Bấm đúp **DeskPocket**. Lần đầu macOS chặn vì file tải từ mạng: bấm **Done** (đừng bấm **Move to Trash**), mở **System Settings → Privacy & Security**, kéo xuống bấm **Open Anyway** rồi nhập mật khẩu máy. Nút này chỉ hiện trong khoảng một giờ sau khi bị chặn.
+
+![Ba bước trên macOS: kéo vào Applications, bấm Done khi bị chặn, bấm Open Anyway trong Privacy & Security](images/cai-macos.svg)
+
+*Hình vẽ minh họa, cửa sổ trên máy bạn có thể hơi khác.*
 
 Không có cửa sổ nào của riêng DeskPocket: vài giây sau trình duyệt tự mở http://localhost:5180, và app chạy nền từ đó. Bấm đúp lần nữa là mở lại trang. App tự chép mình vào `~/Library/Application Support/DeskPocket`.
 
@@ -78,6 +86,12 @@ Trình duyệt tự mở http://localhost:5180, DeskPocket chạy nền, đóng 
 Trên macOS lần đầu cũng phải qua **Open Anyway** như trên.
 
 Bản này chạy trong cửa sổ dòng lệnh: giữ cửa sổ đó mở khi làm việc. Mọi hệ điều hành dùng được bản này nếu đã có Node.js 24.
+
+### Cài thành ứng dụng
+
+DeskPocket đang mở trong Edge hoặc Chrome: bấm ⚙ → **Ứng dụng** → **Cài**. Từ đó nó có cửa sổ và biểu tượng riêng. Cũng ở đây có công tắc **Tự chạy khi đăng nhập máy**: bật cả hai thì mỗi ngày chỉ cần bấm biểu tượng.
+
+![Cài đặt, mục Ứng dụng: nút Cài, công tắc tự chạy, nút Tắt và nút Gỡ](images/cai-ung-dung.webp)
 
 ## 3. Dùng hằng ngày
 
@@ -178,9 +192,25 @@ Dùng Git thì `git pull` rồi bấm đúp **DeskPocket.cmd**: thư viện đ�
 
 ### Gỡ DeskPocket
 
-1. Cài đặt → Ứng dụng: tắt **Tự chạy khi đăng nhập máy** nếu đang bật, rồi bấm **Tắt**.
-2. Xóa chỗ cài ghi ở bảng trên, và trên macOS thì cả **DeskPocket** trong Applications (bản có cửa sổ dòng lệnh: xóa thư mục bạn đã giải nén).
-3. Bàn và hội thoại vẫn còn ở thư mục `.deskpocket` trong thư mục người dùng của bạn. Muốn bỏ hẳn thì xóa cả thư mục đó. Còn bản riêng thì xem mục 5 trước.
+**Bản chạy nền:** Cài đặt → Ứng dụng → **Gỡ…**. Mọi mục đều chọn sẵn để xóa; bỏ dấu chọn ở thứ muốn giữ, rồi giữ nút **Giữ để gỡ**.
+
+![Hộp Gỡ DeskPocket: ứng dụng, Claude Code đã tải, và bàn, mỗi mục một ô chọn](images/go.webp)
+
+- **Bàn, hội thoại và cài đặt:** xóa là mất hẳn. Giữ lại thì lần sau cài là thấy bàn cũ.
+- **Claude Code đã tải cho DeskPocket:** giữ lại thì lần sau cài không phải tải lần nữa.
+- **Bản riêng** (chỉ hiện khi có): phần đã làm được cất vào nhánh của repo trước khi xóa. Bản nào chưa xóa được thì DeskPocket chưa gỡ gì, và nói vì sao.
+
+Dự án của bạn, Claude Code ở terminal và đăng nhập của nó không bị đụng tới. Trang báo đang gỡ thì chờ khoảng nửa phút rồi hãy tắt máy.
+
+Vài thứ bạn tự bỏ, nếu có:
+
+- **Biểu tượng ứng dụng** đã cài từ trình duyệt: mở nó, bấm **⋯** ở góc cửa sổ, chọn **Uninstall DeskPocket** (Gỡ cài đặt).
+- **Tiện ích DeskPocket:** mở `chrome://extensions` (Edge: `edge://extensions`), bấm **Remove**.
+- File zip và thư mục đã giải nén.
+
+Không mở được DeskPocket để bấm nút thì xóa tay: chỗ cài ở bảng trên, thư mục `.deskpocket` trong thư mục người dùng của bạn, và trên macOS thì cả **DeskPocket** trong Applications cùng file `~/Library/LaunchAgents/app.deskpocket.plist` nếu có. Còn thư mục `.deskpocket-wt` thì xem mục 5 trước khi xóa.
+
+**Bản có cửa sổ dòng lệnh:** đóng cửa sổ đó, xóa thư mục bạn đã giải nén. Bàn nằm ở `.deskpocket` trong thư mục người dùng, muốn bỏ hẳn thì xóa cả thư mục đó.
 
 ## 7. Khi gặp lỗi
 

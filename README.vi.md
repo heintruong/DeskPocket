@@ -147,6 +147,7 @@ src/search.js           ô tìm card
 src/closed-view.js      xem một việc đã đóng, chỉ để đọc
 src/phone.js            chế độ điện thoại: mục lục của bàn thay cho canvas
 src/owns.js             mục Bản riêng trong Cài đặt: danh sách, xóa, dọn bản cũ
+src/remove.js           hộp Gỡ DeskPocket trong Cài đặt
 src/remote.js           mục Kết nối trong Cài đặt: công tắc, mạng, mã QR, thiết bị, hướng dẫn
 src/install.js          mục Ứng dụng trong Cài đặt: cài thành ứng dụng (PWA)
 src/sw.js               service worker: trang "DeskPocket chưa chạy" khi mở bàn lúc daemon tắt
@@ -218,6 +219,7 @@ daemon/release-key.js   khóa công khai để kiểm chữ ký bản cập nh�
 daemon/download.js      tải một file ra đĩa, tính mã băm dọc đường
 daemon/unzip.js         lấy vài file đã biết tên ra khỏi một file zip
 daemon/autostart.js     tự chạy khi đăng nhập máy (Windows: khóa Run; macOS: LaunchAgents; Linux: autostart)
+daemon/remove.js        nút Gỡ DeskPocket: phần làm lúc daemon còn chạy
 daemon/sandbox.js       Linux: máy có chạy được sandbox của Claude Code không, để nhắc
 daemon/remote.js        Kết nối: dò mạng, công tắc, cổng từ xa, ghép và gỡ thiết bị
 daemon/limits.js        mức dùng gói: hỏi SDK, đổi ra dạng gửi cho trang (hàm thuần)
@@ -237,6 +239,7 @@ scripts/DeskPocket.sh   như trên cho Linux, và ở chỗ cài của macOS
 scripts/DeskPocket-macos.sh  chương trình chính của DeskPocket.app
 scripts/launch.mjs      bản kèm Node: cài vào chỗ cố định, mở bản đang dùng (file `current`)
 scripts/keeper.mjs      bản kèm Node: trông coi daemon chạy nền, ghi log, đổi bản khi cập nhật, quay về khi bản mới hỏng
+scripts/remove.mjs      bản kèm Node: xóa bản cài khỏi máy sau khi daemon thoát
 DeskPocket.command      như trên cho macOS (bấm đúp) và Linux (./DeskPocket.command)
 scripts/setup.mjs       kiểm Node, cài thư viện của daemon (không đụng tới Claude)
 scripts/fake-home.mjs   thư mục nhà giả cho bài kiểm tra daemon, để không đụng nhà thật

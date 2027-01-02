@@ -58,6 +58,20 @@ export function warning(r) {
 }
 export const DROPPED = ({ kept, also }) => `Đã xóa bản riêng. ${kept ? `Phần đã làm ở nhánh ${kept}` : 'Nhánh của nó đã gộp vào nhánh đang mở ở thư mục chính nên cũng được xóa'}${also ? `. Commit không còn ở nhánh nào thì giữ ở ${also}` : ''}`;
 
+/** Các sự kiện của một nút phải giữ mới làm, `done` khi giữ đủ: thả sớm thì lùi lại. Vẽ thẳng vào nút, vì lit không vẽ lại ở mỗi khung hình. */
+export function holder(done) {
+  let p = 0, on = false, was = 0, raf = 0, b = null;
+  const step = now => {
+    if (!b?.isConnected) { on = false; p = raf = 0; return; } // danh sách vẽ lại, nút này đã rời trang
+    const dt = Math.min(50, now - was); was = now; p = Math.max(0, Math.min(1, p + (on ? dt / HOLD : -dt / 260))); b.querySelector('i').style.width = p * 100 + '%';
+    if (p >= 1) { on = false; p = raf = 0; b.querySelector('i').style.width = 0; return done(); } // nút này có thể được giữ lần nữa
+    raf = on || p ? requestAnimationFrame(step) : 0;
+  };
+  const start = e => { b = e.currentTarget; if (on) return; on = true; was = performance.now(); raf ||= requestAnimationFrame(step); }, stop = () => { on = false; };
+  const key = e => e.key === ' ' || e.key === 'Enter';
+  return { down: e => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} start(e); }, stop, keydown: e => { if (key(e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) start(e); } }, keyup: e => { if (key(e)) stop(); } };
+}
+
 export function createOwnsPage({ owns, toast, far = () => false }) {
   const el = document.createElement('div'); el.className = 'owns';
   let rows = null, failed = null, ask = null, busy = null, no = null, fresh = 0;
@@ -82,21 +96,9 @@ export function createOwnsPage({ owns, toast, far = () => false }) {
   }
   const reveal = (r, old) => owns.reveal(r.own, old).catch(e => toast(e.message));
 
-  /** Nút giữ để xóa: thả sớm thì lùi lại. Vẽ thẳng vào nút, vì lit không vẽ lại ở mỗi khung hình. */
-  function hold(done) {
-    let p = 0, on = false, was = 0, raf = 0, b = null;
-    const step = now => {
-      if (!b?.isConnected) { on = false; p = raf = 0; return; } // danh sách vẽ lại, nút này đã rời trang
-      const dt = Math.min(50, now - was); was = now; p = Math.max(0, Math.min(1, p + (on ? dt / HOLD : -dt / 260))); b.querySelector('i').style.width = p * 100 + '%';
-      if (p >= 1) return done(); raf = on || p ? requestAnimationFrame(step) : 0;
-    };
-    const start = e => { b = e.currentTarget; if (on) return; on = true; was = performance.now(); raf ||= requestAnimationFrame(step); }, stop = () => { on = false; };
-    const key = e => e.key === ' ' || e.key === 'Enter';
-    return { down: e => { e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} start(e); }, stop, keydown: e => { if (key(e)) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) start(e); } }, keyup: e => { if (key(e)) stop(); } };
-  }
   let grip = null; // của câu đang hỏi: vẽ lại giữa lúc giữ thì vẫn là nó
   const question = (r, old, text) => {
-    if (grip?.of !== ask) grip = { of: ask, ...hold(() => drop(r, old)) };
+    if (grip?.of !== ask) grip = { of: ask, ...holder(() => drop(r, old)) };
     const g = grip;
     return html`<div class="ownq" role="group" aria-label=${old ? 'Xóa bản cũ' : 'Xóa bản riêng'}><p class="cq">${text}</p><div class="cb"><button class="btn" @click=${() => shut(r)}>Thôi</button>
       <button class="btn hold" data-hold @pointerdown=${g.down} @pointerup=${g.stop} @pointercancel=${g.stop} @lostpointercapture=${g.stop} @blur=${g.stop} @keydown=${g.keydown} @keyup=${g.keyup}><i></i><span>Giữ để xóa</span></button></div></div>`;

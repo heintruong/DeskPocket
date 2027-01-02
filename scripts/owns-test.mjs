@@ -5,6 +5,7 @@ const el = () => ({ classList: { add() {} }, append() {}, setAttribute() {} }); 
 globalThis.document = { documentElement: { style: { setProperty() {} }, dataset: {} }, createTreeWalker: () => ({}), createComment() {}, querySelector: el, createElement: el, createElementNS: el, addEventListener() {} };
 globalThis.location = { search: '' }; globalThis.addEventListener ??= () => {};
 const { DROPPED, facts, names, refused, warning } = await import('../src/owns.js');
+const { dropAll, losing } = await import('../src/remove.js');
 const { APART_CODES, BRING_CODES, OWN_CODES } = await import('../src/wire.js');
 
 const row = o => ({ own: 'viec-0a1b2c', repo: '/r', at: 0, state: 'ok', branch: 'deskpocket/viec', left: 0, nested: [], hidden: { files: [], more: 0 }, repos: { files: [], more: 0 }, cut: false, seen: '', desk: [], closed: 0, away: false, old: null, ...o });
@@ -31,4 +32,9 @@ assert.equal(said.size, OWN_CODES.length); assert.match(refused({ code: 'apart-n
 assert.equal(refused({ lost: true, message: 'Không gửi được' }), 'Không gửi được'); assert.match(refused({ code: 'apart-torn' }), /thử lại cũng vậy/); assert.doesNotMatch(refused({ code: 'apart-torn' }), /Hãy thử lại/);
 for (const code of ['apart-rest', 'apart-aside']) assert.doesNotMatch(refused({ code }), /còn nguyên/);
 
+// Gỡ DeskPocket (src/remove.js): nói trước thứ sẽ mất; xóa qua đúng `drop`, `clear`; bản bị từ chối được nêu tên và không chặn bản khác
+{ const old = { times: 2, size: 9 }, rows = [row({ own: 'a-000001', repo: '/r/a', seen: 's', hidden: { files: ['.env'], more: 0 }, old }), row({ own: 'b-000002', repo: '/r/b' }), row({ own: 'c-000003', repo: '/r/c', state: 'lost' }), row({ own: 'd-000004', repo: null, state: 'gone', old }), row({ own: 'e-000005', repo: '/r/e' })];
+  const say = losing(rows); assert.deepEqual(say.map(x => x.name), ['a', 'b', 'c', 'd', 'e']); assert.match(say[0].text, /mất hẳn: \.env\. Bản cũ .* 2 lần/); assert.equal(say[1].text, 'Không mất gì.'); assert.match(say[2].text, /ở lại/); assert.match(say[3].text, /^Bản cũ/);
+  const did = [], owns = { drop: async (own, seen) => { if (own.startsWith('b')) throw Object.assign(new Error(), { code: 'apart-running' }); did.push(['drop', own, seen]); }, clear: async (own, o) => { did.push(['clear', own, o.size]); } }, no = await dropAll(owns, rows);
+  assert.deepEqual(did, [['drop', 'a-000001', 's'], ['clear', 'a-000001', 9], ['clear', 'd-000004', 9], ['drop', 'e-000005', '']]); assert.equal(no.length, 1); assert.equal(no[0].name, 'b'); assert.match(no[0].text, /Còn việc đang làm/); }
 console.log('owns-test: ok');

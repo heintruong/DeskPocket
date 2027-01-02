@@ -34,7 +34,7 @@ ${Object.entries({ CFBundleName: 'DeskPocket', CFBundleDisplayName: 'DeskPocket'
 const icns = parts => { const all = parts.map(([type, png]) => { const h = Buffer.alloc(8); h.write(type, 'latin1'); h.writeUInt32BE(png.length + 8, 4); return Buffer.concat([h, png]); }), h = Buffer.alloc(8); h.write('icns', 'latin1'); h.writeUInt32BE(all.reduce((n, b) => n + b.length, 8), 4); return Buffer.concat([h, ...all]); };
 const EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // cây rỗng của git: `git archive` chỉ còn các file thêm vào
 /** Phần của repo nằm trong gói. Không có bài test, tài liệu, và file khởi động của các dạng khác. */
-export const INSIDE = ['index.html', 'src', 'assets', 'extension', 'daemon', 'scripts/start.mjs', 'scripts/keeper.mjs', 'scripts/launch.mjs', 'scripts/DeskPocket.cmd', 'scripts/DeskPocket.sh', ':!daemon/test'];
+export const INSIDE = ['index.html', 'src', 'assets', 'extension', 'daemon', 'scripts/start.mjs', 'scripts/keeper.mjs', 'scripts/launch.mjs', 'scripts/remove.mjs', 'scripts/DeskPocket.cmd', 'scripts/DeskPocket.sh', ':!daemon/test'];
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const run = (cmd, args, o = {}) => { const r = spawnSync(cmd, args, { cwd: root, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'inherit'], ...o }); if (r.status !== 0) throw new Error(`${cmd} ${args[0]}: ${r.error?.message ?? `mã ${r.status}`}`); return r.stdout; };

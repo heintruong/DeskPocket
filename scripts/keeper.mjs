@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { whatOf, wipe } from './remove.mjs';
 import { NODE, back, baseOf, currentOf, previousOf, prune, settle, versions } from './launch.mjs';
 
 const NEXT = 75; // daemon vừa cài xong bản mới: chạy bản mà `current` ghi
@@ -69,6 +70,7 @@ for (;;) {
   for (const end = Date.now() + FRESH; !ok && !over && Date.now() < end; ok || await wait(200)) ok = await healthy(c);
   if (!ok) c.kill('SIGKILL'); else settle(base);
   const code = await c.gone; note(`bản ${v} thoát với mã ${code}`);
+  const gone = whatOf(code); if (gone) { await wipe({ base, ...gone }); process.exit(0); } // người dùng bấm Gỡ. Từ đây không ghi log nữa: ghi là dựng lại thư mục vừa xóa
   flags = args.filter((a, n) => a !== '--pair' && a !== '--remote-https' && args[n - 1] !== '--remote-https'); // lời dặn cho đúng lần mở đầu: từ đó người dùng có thể đã đổi trong giao diện
   if (!ok && !FINE.includes(code)) { note(`bản ${v} không chạy được, quay về bản ${was}`); await back(base, was, v); bad = v; v = was; was = null; continue; }
   if (code !== NEXT) process.exit(code ?? 1);

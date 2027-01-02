@@ -22,6 +22,7 @@ import { WATCH } from './watch.js';
 import { createClaudeCode } from './claude-code.js';
 import { createUpdates } from './updates.js';
 import { createAutostart } from './autostart.js';
+import { createRemove } from './remove.js';
 import { checkSandbox } from './sandbox.js';
 import { KEY } from './release-key.js';
 import { baseOf } from '../scripts/launch.mjs';
@@ -111,6 +112,7 @@ const updates = createUpdates({
 const failed = flag('--update-failed');
 if (failed) updates.back(failed);
 const autostart = createAutostart({ base });
+const removal = createRemove({ base, autostart: autostart.autostart, leave: (o) => { if (!closing) shutdown(o); } });
 const sandbox = checkSandbox(); // hỏi một lần lúc mở: sửa máy xong thì mở lại DeskPocket
 const remote = createRemote({
   store: createStore(path.join(os.homedir(), '.deskpocket')), port: REMOTE_PORT, main: PORT, emit: pages.emit,
@@ -195,14 +197,14 @@ function msg(req, res, door, who) {
     if (error) return json(res, 400, { t: 'err', req: m?.req ?? null, message: error });
     m.by = page; // từ header, không tin trường cùng tên trong thân
     const link = m.t.startsWith('remote-'); // cầm được một thiết bị đã ghép thì không mở thêm được cửa hay ghép thêm được thiết bị. `notify`: thông báo hiện trên máy này, nên theo cài đặt của trang ở máy này
-    const app = m.t.startsWith('update-') ? updates.handle : m.t === 'autostart' ? autostart : m.t === 'agent-get' ? agent.handle : undefined; // cài, cập nhật, tự chạy: việc của chính máy này
+    const app = m.t.startsWith('update-') ? updates.handle : m.t === 'autostart' ? autostart : m.t.startsWith('remove') ? removal.handle : m.t === 'agent-get' ? agent.handle : undefined; // cài, cập nhật, tự chạy, gỡ: việc của chính máy này
     if ((link || app || m.t === 'notify' || m.t === 'quit') && door.side !== 'local') return json(res, 200, { t: 'err', req: m.req, message: 'remote-local', code: 'remote-local' });
     if (m.t === 'quit') { res.once('close', () => { if (!closing) shutdown(); }); return json(res, 200, { t: 'ok', req: m.req }); } // trả lời xong mới tắt. Đang tắt rồi thì thôi: lần thứ hai không được thoát ngang như tín hiệu thứ hai
     /** Tin về tài khoản, bản riêng và công tắc `auto` tới `accounts`; `notify` tới `news`; `files`, `dirs` chạy ở tab đầu danh sách; còn lại tới tài khoản của tin. @type {Record<string, (m: any) => Promise<{ok: boolean, message?: string, code?: string, id?: string, list?: any[], cards?: any[], url?: string, until?: number, files?: any, on?: boolean}>>|undefined} */
     const fns = link ? remote.handle : app ?? (m.t === 'notify' ? news.handle : m.t.startsWith('acct-') || m.t.startsWith('own-') || m.t === 'auto' ? accounts.handle : m.t === 'files' || m.t === 'dirs' ? accounts.first() : accounts.of(m.acct));
     if (!fns) return json(res, 200, { t: 'err', req: m.req, message: 'Tab này không còn.' });
     fns[m.t](m).then(
-      (r) => json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.cards ? { cards: r.cards } : {}), ...(r.url ? { url: r.url, until: r.until } : {}), ...(typeof r.on === 'boolean' ? { on: r.on } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}), ...(r.files ? { files: r.files } : {}) }),
+      (/** @type {any} */ r) => { if (r.last) res.once('close', r.last); json(res, 200, r.ok ? { t: 'ok', req: m.req, ...(r.id ? { id: r.id } : {}), ...(r.list ? { list: r.list } : {}), ...(r.cards ? { cards: r.cards } : {}), ...(r.url ? { url: r.url, until: r.until } : {}), ...(typeof r.on === 'boolean' ? { on: r.on } : {}) } : { t: 'err', req: m.req, message: r.message, ...(r.code ? { code: r.code } : {}), ...(r.files ? { files: r.files } : {}) }); },
       (e) => { console.error(e); json(res, 500, { t: 'err', req: m.req, message: 'Daemon gặp lỗi.' }); },
     );
   });
@@ -339,11 +341,11 @@ const serve = (door) => http.createServer((req, res) => {
 
 const server = serve(LOCAL);
 let closing = false;
-/** Tắt: dừng mọi lượt, ngừng nhận kết nối, chờ Claude Code thoát (tối đa 4 giây). Tín hiệu thứ hai thì thoát ngay. `next`: bản sắp mở, khi tắt để cập nhật · `after`: việc cuối cùng trước khi thoát với mã `code`. */
-async function shutdown({ code = 0, next = '', after = () => {} } = {}) {
+/** Tắt: dừng mọi lượt, ngừng nhận kết nối, chờ Claude Code thoát (tối đa 4 giây). Tín hiệu thứ hai thì thoát ngay. `next`: bản sắp mở, khi tắt để cập nhật · `removed`: đang gỡ khỏi máy, `left` là thứ không xóa được · `after`: việc cuối cùng trước khi thoát với mã `code`. */
+async function shutdown({ code = 0, next = '', removed = /** @type {{left: string[]}|null} */ (null), after = () => {} } = {}) {
   if (closing) process.exit(1);
   closing = true;
-  pages.emit({ t: 'quitting', ...(next && { next }) });
+  pages.emit({ t: 'quitting', ...(next && { next }), ...(removed && { removed }) });
   pages.shut(); // trước hết: tin đang đọc dở cũng không giao thêm được việc
   await new Promise((r) => setImmediate(r)); // `quitting` ra khỏi tiến trình rồi mới cắt kết nối: cắt trong cùng nhịp là mất nó
   server.close();

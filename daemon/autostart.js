@@ -52,6 +52,7 @@ export function createAutostart({ base, platform = process.platform, run = reg, 
         if ((await run(['add', RUN, '/v', NAME, '/t', 'REG_SZ', '/d', cmd, '/f'])).code !== 0) return no('start-fail');
         await run(['delete', OFF, '/v', NAME, '/f']); // từng bị tắt trong Task Manager: bạn vừa bật lại ở đây. Không có mục đó thì lệnh báo lỗi, và không sao
       } else if (on === false && (await run(['query', RUN, '/v', NAME])).code === 0 && (await run(['delete', RUN, '/v', NAME, '/f'])).code !== 0) return no('start-fail');
+      else if (on === false) await run(['delete', OFF, '/v', NAME, '/f']); // dấu của Task Manager: không để lại gì trong registry
       return { ok: true, on: await state() };
     },
   };

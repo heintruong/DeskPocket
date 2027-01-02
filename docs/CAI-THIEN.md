@@ -45,7 +45,7 @@ Những việc có thể làm để DeskPocket hữu ích và khác biệt hơn,
 | L2 | Đưa phiên đang chạy ở terminal lên bàn | Lớn | Giai đoạn 1 xong 30/12; giai đoạn 2 để sau |
 | L3 | Hiện mức dùng của từng tài khoản trên tab | Lớn | Xong 30/12 |
 | L4 | Lấp khoảng trống so với Claude Code | Lớn | Xong 30/12 (giai đoạn 1, 2, 3a và V10); luật cấm ở `settings.local.json` của dự án và `settings.json` của người dùng: gộp 30/12 (`0b5b281`, [plan](plans/2026-12-30-luat-cam-cai-dat-rieng.md)); hook cá nhân không làm |
-| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1, 2 (Windows) và 3 (Linux, macOS) đã viết, thử trên cả ba hệ điều hành, chưa gộp |
+| L5 | Cài đặt nhẹ hơn | Lớn | Đang làm: [plan](plans/2027-01-01-zip-kem-node-pwa.md), giai đoạn 1, 2 (Windows) và 3 (Linux, macOS) đã viết, thử trên cả ba hệ điều hành, chưa gộp. Kèm nút Gỡ DeskPocket ([plan](plans/2027-01-02-go-app.md)) và hướng dẫn cài có hình |
 | L6 | Giao diện tiếng Anh | Lớn | Chưa làm |
 | L7 | Chạy ngầm, biểu tượng khay, giữ máy thức, logo thông báo | Lớn | Chạy ngầm đã viết cùng L5 (không dùng khay, có nút Tắt, tự chạy khi đăng nhập máy); giữ máy thức và logo chưa làm |
 | L8 | Thông báo đẩy cho điện thoại | Lớn | Chưa làm; nền đã có từ L5 (service worker, manifest, icon PNG) |

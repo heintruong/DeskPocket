@@ -65,3 +65,11 @@ test('tắt: trả lời rồi mới tắt, mọi trang được báo trước k
   assert.match(JSON.stringify(p.msgs().find((m) => m.t === 'desk').view), /gõ ngay trước khi tắt/);
   await f.post(p.page, quit); assert.equal(await gone(f.c), 0); assert.ok(!fs.existsSync(path.join(own, 'daemon.json')));
 });
+
+test('gỡ: bản không phải bản cài thì từ chối và chạy tiếp; thiếu lời rõ ràng thì không đoán', async () => {
+  const d = await run(), p = await d.enter(), ask = async (m) => { const r = await d.post(p.page, { req: 1, ...m }); return [r.code, JSON.parse(r.text).code]; };
+  assert.deepEqual(await ask({ t: 'remove', claude: true, desk: true }), [200, 'remove-none']); assert.deepEqual(await ask({ t: 'remove-info' }), [200, 'remove-none']);
+  for (const m of [{}, { claude: true }, { claude: 1, desk: true }, { claude: true, desk: 'false' }, { claude: null, desk: true }]) assert.equal((await ask({ t: 'remove', ...m }))[0], 400, JSON.stringify(m));
+  assert.equal((await d.post(p.page, { t: 'remove', req: 1, claude: true, desk: true }, { origin: 'http://evil.com' })).code, 403);
+  assert.equal(d.c.exitCode, null); assert.ok(fs.existsSync(own)); d.c.kill('SIGKILL'); await gone(d.c);
+});

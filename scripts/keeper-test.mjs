@@ -58,6 +58,18 @@ const cases = {
   async 'bản mới đã chạy được thì thôi nhớ bản trước; cờ chỉ dành cho lần mở đầu không lặp lại'() {
     const t = await setup(), k = t.go('keeper.mjs', ['--pair', '--remote-https', 'https://x.ts.net']); await t.lives('0.5.0'); assert.ok(t.runs()[0].args.includes('--pair')); await use(t.base, '0.6.0'); t.tell(75); await t.lives('0.6.0');
     await t.until(() => !fs.existsSync(path.join(t.base, 'previous')), 'quên bản trước'); assert.deepEqual(t.runs()[1].args, ['--port', String(t.port)]); t.tell(0); await k; },
+  async 'mã 80–83: gỡ đúng phần được bảo, kể cả node đang chạy; file lạ và thứ nằm sau liên kết còn nguyên'() {
+    await Promise.all([[83, false, false], [82, true, false], [81, false, true], [80, true, true]].map(async ([code, claude, desk]) => {
+      const t = await setup(), dir = path.dirname(t.base), out = path.join(dir, 'ngoài'); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'quý.txt'), 'x');
+      fs.mkdirSync(path.join(t.base, 'claude', '1.0.0'), { recursive: true }); fs.writeFileSync(path.join(t.base, 'claude', '1.0.0', 'claude'), 'x'); fs.writeFileSync(t.file('desk-claude.json'), 'bàn');
+      fs.symlinkSync(out, path.join(t.base, 'versions', '0.5.0', 'lối ra'), 'junction'); fs.symlinkSync(out, t.file('lối ra'), 'junction'); fs.mkdirSync(path.join(t.home, '.deskpocket-wt'));
+      const mine = code === 83 ? [] : ['của tôi.txt']; for (const f of mine) fs.writeFileSync(path.join(t.base, f), 'x');
+      const k = t.go('keeper.mjs'); await t.lives('0.5.0'); t.tell(code); assert.equal((await k)[0], 0); const left = [...(claude ? ['claude'] : []), ...mine].sort(), now = () => { try { return fs.readdirSync(t.base).sort(); } catch { return []; } };
+      await t.until(() => now().join() === left.join() && (left.length || !fs.existsSync(t.base)), `mã ${code} gỡ xong, còn ${now()}`);
+      assert.equal(fs.existsSync(t.file('')), desk, 'bàn'); if (desk) assert.equal(t.read('desk-claude.json'), 'bàn'); if (claude) assert.ok(fs.existsSync(path.join(t.base, 'claude', '1.0.0', 'claude')));
+      assert.equal(fs.readFileSync(path.join(out, 'quý.txt'), 'utf8'), 'x'); assert.ok(!fs.existsSync(path.join(t.home, '.deskpocket-wt'))); })); },
+  async 'mã gỡ lúc bản mới chưa kịp trả lời: gỡ, không quay về bản cũ'() {
+    const t = await setup({ '0.6.0': '83' }); await use(t.base, '0.6.0'); assert.equal((await t.go('keeper.mjs'))[0], 0); await t.until(() => !fs.existsSync(t.base), 'gỡ xong'); assert.ok(!fs.existsSync(t.file(''))); },
   async 'mã khác: thoát theo, không tự chạy lại'() {
     for (const code of ['3', '1']) { const t = await setup({ '0.5.0': code }); assert.equal((await t.go('keeper.mjs'))[0], +code); assert.equal(t.runs().length, 1); }
     const t = await setup(), k = t.go('keeper.mjs'); await t.lives('0.5.0'); process.kill(t.runs()[0].pid, 'SIGKILL'); assert.equal((await k)[0], 1); assert.equal(t.runs().length, 1); },

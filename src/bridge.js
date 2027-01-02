@@ -7,6 +7,7 @@ import { WHY } from './release.js';
 
 const LOST = 'Mất kết nối với DeskPocket. Đang nối lại…';
 const FULL = `Đã đủ ${MAX_PAGES} nơi đang mở bàn này. Đóng bớt một nơi thì trang này tự vào.`, TABS = `Thiết bị này đang mở đủ ${MAX_TABS} trang DeskPocket. Đóng bớt một trang thì trang này tự vào.`;
+const GONE = left => `DeskPocket đang tự gỡ khỏi máy, xong trong khoảng nửa phút. Còn vài thứ bạn tự bỏ nếu có: ${left.length ? 'DeskPocket trong Applications (kéo vào Thùng rác), ' : ''}biểu tượng ứng dụng và tiện ích DeskPocket trong trình duyệt, file đã tải về.`;
 const QUIT = { local: 'DeskPocket đã tắt, bàn của bạn đã được lưu. Mở lại DeskPocket trên máy này để dùng tiếp.', remote: 'DeskPocket ở máy kia đã tắt. Mở lại nó ở máy đó để dùng tiếp.' };
 const ENDED = 'Card này không còn ở DeskPocket. Hãy tải lại trang.';
 // mã về card (CARD_CODES của src/wire.js) → lời cho người dùng
@@ -293,7 +294,7 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
-  quitting: m => lost(m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true),
+  quitting: m => lost(m.removed ? GONE(m.removed.left) : m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true),
   agent({ t, ...m }) { status({ agent: m }); },
   release({ t, ...m }) { onRelease(release = m.state === 'none' ? null : m); },
   owns: () => onOwns(),
@@ -477,6 +478,8 @@ export const backend = {
     onRelease(fn) { onRelease = fn; }, // fn(tin `release`, hoặc null khi không có gì để nói)
     get: () => post({ t: 'update-get' }), later: () => post({ t: 'update-later' }), go: now => post({ t: 'update-go', now }),
     agent: () => post({ t: 'agent-get' }),
+    removeInfo: async () => (await post({ t: 'remove-info' })).list[0], // {app, claude, desk}: byte, 0 là không có
+    async remove({ claude, desk }) { await Promise.all(trips); await post({ t: 'remove', claude, desk }); }, // true là bỏ cả thứ đó; mọi trang tự nói là đang gỡ
     autostart: on => post({ t: 'autostart', on }).then(m => m.on === true), // true, false để đổi, null chỉ hỏi → trạng thái thật của máy
   },
   reveal: (card, path) => to(card, { t: 'reveal', path }), // chỉ ra file trong trình quản lý file của máy

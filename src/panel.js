@@ -8,6 +8,7 @@ import { characterProblems } from './validate.js';
 import { permission, askPermission } from './notify.js';
 import { createRemotePage } from './remote.js';
 import { createOwnsPage } from './owns.js';
+import { createRemovePage } from './remove.js';
 import { install, onWay, way } from './install.js';
 import { BOX_GUIDE, boxOffer, offer } from './release.js';
 import { phone } from './state.js';
@@ -31,7 +32,7 @@ let liveIs = null; // what probe said, null while it is asking
 const PAGES = { acct: 'Tài khoản', look: 'Giao diện', perm: 'Quyền', own: 'Bản riêng', browser: 'Trình duyệt', notify: 'Thông báo', link: 'Kết nối', chars: 'Nhân vật', app: 'Ứng dụng' };
 // only the machine itself opens the door to others; a phone has no desk to watch a browser on, and no characters to dress
 const has = id => id === 'link' ? link?.side() === 'local' : id === 'app' ? link?.side() === 'local' || !!globalThis.isSecureContext : !(phone.on && ['browser', 'chars'].includes(id));
-let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks, link, owns;
+let el, pane, toggleBtn, tab = 'look', sel = 0, pose = 'idle', big, hooks, link, owns, gone;
 // the account page: the account it was drawn for · its HTML below the name field · asking before the tab is closed · a command is on its way
 let shown, rest, usage, asking = false, busy = false;
 let sure = 0, calm = 0; // the button that turns DeskPocket off waits for its second click since `sure` (0: it does not) · ms timer that takes it back
@@ -46,6 +47,7 @@ export function initPanel(h) {
   hooks = h; el = document.getElementById('panel'); toggleBtn = h.button;
   link = createRemotePage({ remote: h.remote, toast: h.toast, changed: s => { drawNav(); h.side?.(s); } });
   owns = createOwnsPage({ owns: h.owns, toast: h.toast, far: () => link.side() === 'remote' });
+  gone = createRemovePage({ app: h.app, owns: h.owns, toast: h.toast, running: h.running, done: () => togglePanel(false) }); // the notice on the desk says the rest
   el.innerHTML = `<div class="fh"><h2 id="pn-title">Cài đặt</h2><button class="ico" data-close aria-label="Đóng">✕</button></div>
     <nav class="pn-nav" aria-label="Mục cài đặt">${Object.entries(PAGES).map(([id, l]) => `<button class="pn-tab" data-tab="${id}">${l}</button>`).join('')}</nav>
     <div class="pn-body" role="region" tabindex="-1"></div>`;
@@ -219,7 +221,7 @@ function show(t) {
   tab = t; pane.setAttribute('aria-label', PAGES[t]);
   for (const b of el.querySelectorAll('[data-tab]')) b.dataset.tab === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   if (t === 'browser') askLive(); else render();
-  if (t === 'app') askBoot();
+  gone.leave(); if (t === 'app') askBoot();
   if (t === 'link') link.enter(); else if (t === 'own') owns.enter();
   pane.scrollTop = 0; el.querySelector('[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -229,8 +231,8 @@ const focusOn = (k, v) => (pane.querySelector(`[data-${k}=${JSON.stringify(v)}]`
 function render() {
   if (!open()) return;
   const was = pane.contains(document.activeElement) && document.activeElement;
-  if (tab === 'acct') renderAcct(); else if (tab === 'link' || tab === 'own') { const p = tab === 'link' ? link : owns; if (p.el.parentNode !== pane) pane.replaceChildren(p.el); p.draw(); } else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); }
-  if (was && !was.isConnected) focusOn(...Object.entries(was.dataset)[0] ?? ['none', '']);
+  if (tab === 'acct') renderAcct(); else if (tab === 'link' || tab === 'own') { const p = tab === 'link' ? link : owns; if (p.el.parentNode !== pane) pane.replaceChildren(p.el); p.draw(); } else { pane.innerHTML = PAGE[tab](); if (tab === 'chars') seatChars(); const at = pane.querySelector('[data-seat=gone]'); if (at) { at.replaceWith(gone.el); gone.draw(); } }
+  if (was?.isConnected) was.focus({ preventScroll: true }); else if (was) focusOn(...Object.entries(was.dataset)[0] ?? ['none', '']);
 }
 
 const choices = (k, map) => opt('auto', `Theo theme · ${map[theme().defaults[k]]?.label || map[theme().defaults[k]]?.name || theme().defaults[k]}`, settings[k])
@@ -275,7 +277,7 @@ const PAGE = {
       + (link.side() === 'remote' ? '' : row('quit', 'Tắt DeskPocket', sure && n ? `${n} việc đang chạy sẽ dừng, mở lại thì cho chạy tiếp được. Bấm lần nữa để tắt.` : 'Bàn được lưu lại. Đóng trang này thì DeskPocket vẫn chạy; nút này mới tắt hẳn.',
         at => `<button class="btn${sure && n ? ' sure' : ''}" ${at} data-quit>${sure && n ? 'Bấm lần nữa' : 'Tắt'}</button>`))
       + (link.side() !== 'remote' && boxOffer(hooks.app?.info()) ? row('box', 'Lớp bảo vệ của Claude', boxOffer(hooks.app.info()).text + ' Sửa xong thì mở lại DeskPocket.', at => `<a class="btn" ${at} href="${BOX_GUIDE}" target="_blank" rel="noopener">Xem cách sửa</a>`, true) : '')
-      + (canBoot() ? '<p class="hint foot">DeskPocket gặp lỗi thì xem <code>~/.deskpocket/daemon.log</code>.</p>' : '');
+      + (canBoot() ? '<div data-seat="gone"></div><p class="hint foot">DeskPocket gặp lỗi thì xem <code>~/.deskpocket/daemon.log</code>.</p>' : '');
   },
   chars: () => {
     const P = pack(), r = roster(), c = r[sel] || r[0];

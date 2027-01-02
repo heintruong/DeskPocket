@@ -13,7 +13,7 @@ export const MAX_DEVICES = 5, REMOTE_CODES = ['remote-bad', 'remote-plain', 'rem
 
 // Tải Claude Code hay bản mới (`agent`, `release`), đổi bản, tự chạy. `get-…`: mạng · máy chủ không có file đó · mã băm không khớp · không bung được · đĩa đầy · không ghi được.
 // `up-…`: app chưa có khóa để kiểm chữ ký · chữ ký thiếu hay sai · số bản trong gói khác · không có gì để cập nhật. `start-…`: bản này không tự chạy được · đường dẫn quá dài · hệ điều hành không cho ghi.
-export const GET_CODES = ['get-net', 'get-none', 'get-sum', 'get-unpack', 'get-full', 'get-disk', 'up-key', 'up-sig', 'up-version', 'up-none', 'start-none', 'start-long', 'start-fail'];
+export const GET_CODES = ['get-net', 'get-none', 'get-sum', 'get-unpack', 'get-full', 'get-disk', 'up-key', 'up-sig', 'up-version', 'up-none', 'start-none', 'start-long', 'start-fail', 'remove-none'];
 
 // UUID v4 cho mọi trang: `crypto.randomUUID` không có khi trang mở qua http ở địa chỉ khác localhost.
 export function uuid() {
@@ -58,6 +58,8 @@ export const FROM_UI = {
   // `agent-get`: thử tải lại Claude Code · `update-get`: tải bản mới mà tin `release` đang nói; không có việc chạy thì tải xong là đổi bản luôn · `update-later`: 24 giờ không nhắc bản đó
   // · `update-go`: đổi sang bản đã tải xong, `now` true là dừng việc đang chạy, false là chờ xong việc · `autostart`: `on` true, false, hay null là chỉ hỏi; `ok.on` là trạng thái thật của máy
   'agent-get': [], 'update-get': [], 'update-later': [], 'update-go': ['now'], autostart: ['on'],
+  // Gỡ khỏi máy, chỉ ở bản cài, cùng cổng như trên. `remove-info`: `ok.list` là [{app, claude, desk}] số byte · `remove`: `claude`, `desk` true là xóa cả Claude Code đã tải, cả ~/.deskpocket. Bản riêng thì trang xóa trước bằng `own-drop`, `own-clear`
+  'remove-info': [], remove: ['claude', 'desk'],
   'closed-texts': ['acct'], // chữ để tìm trong kho "Đã đóng", trang hỏi khi mở chỗ tìm; trả lời ở `ok.list`: [{id, texts: [string]}]
 };
 
@@ -84,7 +86,7 @@ export const FROM_DAEMON = {
   answered: ['card', 'ask', 'value', 'note'], // quyết định đã được trả lời; `note`: lời ghi do trang đó viết, có thể trống
   owns: [], // danh sách bản riêng vừa đổi: trang đang hiện nó thì hỏi lại
   locked: ['card', 'code'], // card từ nay chỉ để xem, vì bản riêng của nó vừa bị xóa; `code` như ở `restore`
-  quitting: [], // daemon đang tắt vì có người tắt nó (nút Tắt, Ctrl+C): kết nối sắp đóng, không phải mất mạng. `next` (tùy chọn): số bản sắp mở, khi nó tắt để cập nhật
+  quitting: [], // daemon đang tắt vì có người tắt nó (nút Tắt, Ctrl+C): kết nối sắp đóng, không phải mất mạng. `next` (tùy chọn): số bản sắp mở, khi nó tắt để cập nhật · `removed` (tùy chọn): {left: [đường dẫn]} khi nó đang được gỡ khỏi máy, `left` là DeskPocket.app không xóa được
   // Claude Code của bản cài, trong bản chụp và mỗi khi đổi; `state`: 'loading' (có `got`, `total` byte, `total` 0 là chưa biết) · 'failed' (`code` trong GET_CODES) · 'ok'. Bản khác có sẵn nó nên không gửi tin này
   agent: ['state'],
   // Bản mới. `state`: 'none' (thôi báo) · 'new' · 'loading' (`got`, `total`) · 'ready' (tải xong, đang có việc chạy) · 'waiting' (sẽ đổi khi xong việc) · 'failed' (`code`) · 'back' (bản đó không chạy được nên đã quay về). `version`: bản đang nói tới.
@@ -186,6 +188,7 @@ export function check(table, msg) {
   for (const f of table[msg.t]) if (msg[f] === undefined) return `Tin ${msg.t} thiếu trường ${f}`;
   if (table === FROM_UI && !Number.isInteger(msg.req)) return `Tin ${msg.t} thiếu trường req`;
   if (table === FROM_UI && msg.t === 'notify' && !goodNotify(msg)) return 'Tin notify sai dạng';
+  if (table === FROM_UI && msg.t === 'remove' && !(typeof msg.claude === 'boolean' && typeof msg.desk === 'boolean')) return 'Tin remove sai dạng'; // không đoán thứ bị xóa
   return null;
 }
 

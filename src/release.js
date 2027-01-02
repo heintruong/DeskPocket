@@ -15,6 +15,7 @@ export const WHY = {
   'start-none': 'Bản này chưa tự chạy khi đăng nhập được.',
   'start-long': 'Đường dẫn tới DeskPocket dài quá mức Windows cho phép ở mục tự chạy.',
   'start-fail': 'Máy không cho ghi mục tự chạy.',
+  'remove-none': 'Bản này không tự gỡ được.',
 };
 /** Phần đã tải, trống khi chưa biết cả file bao lớn. @param {{got?: number, total?: number}} m */
 const part = ({ got = 0, total = 0 }) => total ? ` ${Math.floor(got / total * 100)}%` : '';
