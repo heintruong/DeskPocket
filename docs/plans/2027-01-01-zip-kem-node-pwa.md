@@ -201,6 +201,9 @@ Daemon xem bản mới khi có trang nối vào, tối đa một lần mỗi 6 g
 | Gửi từ cổng từ xa | Từ chối `remote-local` |
 | Bản clone có `.git` | Không hỏi, như hôm nay |
 | Mở zip 0.5.0 khi máy đã cài 0.6.0 | Chạy 0.6.0, không hạ bản |
+| Mở zip 0.6.0 khi 0.5.0 đang chạy, không có việc (thêm 2/1/2027) | Tự chuyển sang 0.6.0. Mở gói là đã đồng ý nên không hỏi lại; không cần mạng hay khóa ký, như mở gói lúc DeskPocket đang tắt |
+| Như trên, mà có việc đang chạy | Hỏi "Cập nhật khi xong việc" hay "Dừng việc và cập nhật" |
+| Trang đang mở lúc đổi bản | Tự tải lại. Còn câu hỏi đang soạn, file đính kèm hay chữ chưa kịp lưu thì giữ nguyên, có nút **Tải lại trang** |
 
 Giữ hai bản gần nhất; bản cũ hơn xóa ở lần chạy sau, vì Windows không cho xóa Node đang chạy. Cập nhật có sửa `extension/` thì giao diện nhắc tải lại tiện ích, như lời báo lệch bản đang có.
 

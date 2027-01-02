@@ -172,6 +172,10 @@ Bàn của bạn nằm ở chỗ khác nên cập nhật không đụng tới.
 
 **Bản chạy nền:** có bản mới thì trên bàn hiện một dòng với **Cập nhật** và **Để sau** (im 24 giờ). Không bấm Cập nhật thì không tải gì. Còn việc đang chạy thì DeskPocket tải trước rồi hỏi: cập nhật khi xong việc, hay dừng việc và cập nhật. Bản mới không chạy được thì nó tự quay về bản trước và nói ra.
 
+**Cập nhật bằng gói tải về:** mở gói mới như lúc cài (mục 2), kể cả khi DeskPocket đang chạy. Nó tự chuyển sang bản mới; còn việc đang chạy thì nó hỏi trước. Từ 0.3.2 trở đi; đang dùng bản cũ hơn thì bấm **Tắt** ở Cài đặt → Ứng dụng trước, rồi mới mở gói.
+
+Trang đang mở tự tải lại sau khi cập nhật. Bạn đang soạn dở thì nó chờ bạn bấm **Tải lại trang**.
+
 DeskPocket kiểm chữ ký của file tải về; chữ ký sai thì không cài. Cập nhật xong mà có lời báo tiện ích trình duyệt khác bản thì tải lại tiện ích (mục 7).
 
 **Bản có cửa sổ dòng lệnh:** mỗi lần mở, cửa sổ đó hỏi khi có bản mới: bấm **Enter** để cập nhật, gõ **k** rồi Enter để để sau. DeskPocket đang mở sẵn thì tắt rồi mở lại mới thấy câu hỏi. Trang đang mở từ trước thì tải lại sau khi cập nhật. **Linux:** bản 0.5.0 trở về trước báo "Chưa cập nhật được" ở bước này, vì không mở được file zip; tải bản mới bằng tay một lần (mục 2), bàn vẫn còn.

@@ -369,7 +369,7 @@ Các tin `remote-…`, `quit`, `agent-get`, `update-…` và `autostart` chỉ n
 | `cfg {card, cfg, by?}` | Cấu hình của card vừa đổi: một trang gửi điều người dùng chọn, hoặc kế hoạch vừa được duyệt (không có `by`) |
 | `quitting` | Daemon đang tắt vì có người bấm Tắt hay vì tín hiệu, sau tin này là đứt kết nối: trang nói "đã tắt" thay cho "mất kết nối". Bị giết ngang thì không có tin này. Tắt để lên bản mới thì mang `next`, số bản sắp mở |
 | `agent {state, got?, total?, code?}` | Bản cài: Claude Code đang tải (`loading`), hỏng (`failed`), có rồi (`ok`). Bản clone và bản zip nhẹ không có tin này |
-| `release {state, move, version?, got?, total?, code?}` | Bản mới: `new`, `loading`, `ready` (tải xong, còn việc đang chạy), `waiting`, `failed`, `back` (bản đó không chạy được nên đã quay về), `none`. `move`: đang là bản zip nhẹ, đây là lời mời chuyển sang bản chạy nền |
+| `release {state, move, version?, got?, total?, code?}` | Bản mới: `new`, `loading`, `ready` (bản mới đã nằm trong máy, còn việc đang chạy: vừa tải xong, hoặc người dùng vừa mở gói mới), `waiting`, `failed`, `back` (bản đó không chạy được nên đã quay về), `none`. `move`: đang là bản zip nhẹ, đây là lời mời chuyển sang bản chạy nền |
 | `owns` | Danh sách bản riêng có thể đã đổi: trang đang hiện nó thì hỏi lại `own-list` |
 | `locked {card, code}` | Bản riêng của card vừa bị xóa, hay còn xóa dở: từ nay card chỉ để xem, như `code` của `restore` |
 | `gone {cards, by}` | Một trang đã đóng card: gỡ cả nhánh, gốc đứng đầu |

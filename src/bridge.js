@@ -129,12 +129,19 @@ function lost(note, action = null, quit = false) { // quit: có người tắt D
   if (had && !quit) desk?.lost(); // một lần cho cả sự kiện; các lần thử nối lại sau đó không tính
   opened();
 }
+let moving = false; // daemon vừa báo đang chuyển sang bản khác
+/** Trang này đã cũ so với daemon. Vừa đổi bản mà ở đây không còn gì chưa lưu (camera thì không kể) thì tự tải lại; còn thì để bạn bấm. */
+function old(note) {
+  const unsaved = () => desk?.unsaved?.() || [...shown].some(on => { const { cam, ...rest } = diffView(known.get(on), layoutOf(on)) ?? {}; return Object.keys(rest).length; });
+  lost(note, reload); if (moving && !unsaved()) reload.run();
+  moving = false;
+}
 const OUT = 'Thiết bị này đã được gỡ khỏi DeskPocket. Muốn vào lại thì thêm thiết bị trên máy rồi quét mã mới.';
 /** Bị từ chối (401). Ở thiết bị khác, một file tĩnh cho biết vì sao: đã gỡ thì cả nó cũng 401. Còn lại là daemon chạy lại nên token mới, cookie của trang này không dùng được nữa. */
 async function stale() {
   es?.close(); es = null;
   const out = remote?.side === 'remote' && (await fetch('/src/wire.js', { cache: 'no-store' }).catch(() => null))?.status === 401;
-  if (out) lost(OUT); else lost('DeskPocket vừa khởi động lại', reload);
+  if (out) lost(OUT); else old('DeskPocket vừa khởi động lại');
   return new Error(out ? OUT : 'DeskPocket vừa khởi động lại. Hãy tải lại trang.');
 }
 const send = (msg, more) => fetch('/msg', { method: 'POST', headers: { 'dp-page': page }, body: JSON.stringify(msg), ...more });
@@ -282,8 +289,8 @@ const tellAuto = () => post({ t: 'auto', ...auto }).then(() => { mine = false; }
 const tellNotify = () => post({ t: 'notify', ...note }).catch(() => {}); // ở thiết bị khác thì daemon từ chối: thông báo hiện trên máy đang chạy nó
 const ON = {
   welcome(m) {
-    if (m.version !== VERSION) { es.close(); es = null; return lost('DeskPocket đã có bản mới', reload); }
-    page = m.page;
+    if (m.version !== VERSION) { es.close(); es = null; return old('DeskPocket đã có bản mới'); }
+    page = m.page; moving = false;
     lists.clear(); // danh sách hỏi lúc chưa nối thì không về trang này
     status({ connected: true, action: null, ...(st.agent && { agent: null }) });
     setAccounts(m.accounts); ext = m.ext ?? null; app = m.app ?? null; onRelease(release = null); // còn bản mới để nói thì tin `release` tới ngay sau
@@ -294,7 +301,7 @@ const ON = {
   },
   accounts: m => setAccounts(m.list),
   remote({ t, ...r }) { onRemote(remote = r); },
-  quitting: m => lost(m.removed ? GONE(m.removed.left) : m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true),
+  quitting: m => { moving = !!m.next; lost(m.removed ? GONE(m.removed.left) : m.next ? `DeskPocket đang chuyển sang bản ${m.next}…${release?.move && app ? ` Thư mục cũ từ nay không dùng tới: ${app.root}. Có nạp tiện ích trình duyệt từ đó thì nạp lại trước khi xóa.` : ''}` : QUIT[remote?.side] ?? QUIT.local, null, true); },
   agent({ t, ...m }) { status({ agent: m }); },
   release({ t, ...m }) { onRelease(release = m.state === 'none' ? null : m); },
   owns: () => onOwns(),

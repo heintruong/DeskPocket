@@ -83,6 +83,14 @@ test('có việc đang chạy: tải trước rồi hỏi; khi xong việc, ho�
   const f = daemon(); assert.equal((await f.send('update-go', { now: true })).code, 'up-none', 'chưa tải gì');
 });
 
+test('người dùng mở gói mới hơn lúc bản này còn chạy: rảnh thì đổi luôn, có việc thì hỏi; không cần mạng hay khóa ký', async () => {
+  const placed = (v, o) => { const d = daemon('installed', { key: '', releases: 'http://127.0.0.1:1', ...o }); write(path.join(d.base, 'versions', v), { ...inside(v), [NODE]: 'node' }); write(d.base, { current: v, previous: '0.9.0' }); return d; };
+  const d = placed('0.10.0'); await Promise.all([d.up.check(), d.up.check()]); assert.deepEqual([d.left, d.said, currentOf(d.base)], [[75, '0.10.0'], [], '0.10.0'], 'hai trang cùng vào: đổi một lần'); assert.equal(fs.readFileSync(path.join(d.base, 'previous'), 'utf8'), '0.9.0', 'bản mới hỏng thì còn chỗ quay về');
+  const e = placed('0.10.0'); e.busy = true; await e.up.check(); await e.up.check(); assert.deepEqual([e.left, e.said], [[], [{ t: 'release', state: 'ready', move: false, version: '0.10.0' }]]); await e.send('update-go', { now: false }); assert.equal(e.last().state, 'waiting'); await e.up.check(); assert.equal(e.last().state, 'waiting'); e.busy = false; await e.until(() => e.left.length); assert.deepEqual(e.left, [75, '0.10.0']);
+  const b = placed('0.11.0'); b.up.back('0.10.0'); await b.up.check(); assert.deepEqual(b.left, [75, '0.11.0'], 'bản trước hỏng, mở bản mới hơn nữa');
+  for (const v of ['0.9.0', '0.8.0']) { const s = placed(v); await s.up.check(); assert.deepEqual([s.left, s.said], [[], []], v); }
+});
+
 test('bấm ở hai trang cùng lúc: một lần tải', async () => {
   serve('0.10.0', good); const d = daemon(); await d.up.check(); hits = []; assert.deepEqual(await Promise.all([d.send('update-get'), d.send('update-get')]), [{ ok: true }, { ok: true }]); await d.until(() => d.left.length);
   assert.equal(hits.filter((u) => u.endsWith('.zip')).length, 1); assert.deepEqual(d.left, [75, '0.10.0']);

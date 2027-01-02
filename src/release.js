@@ -26,7 +26,7 @@ export function offer(r) {
   switch (r?.state) {
     case 'new': return r.move ? { text: 'Có bản DeskPocket chạy nền, không cần giữ cửa sổ đen.', no: later, yes: ['get', 'Chuyển sang'] } : { text: `Có bản DeskPocket ${v}.`, no: later, yes: ['get', 'Cập nhật'] };
     case 'loading': return { text: `Đang tải DeskPocket ${v}…${part(r)}`, no: null, yes: null };
-    case 'ready': return { text: `Đã tải xong DeskPocket ${v}. Còn việc đang chạy.`, no: ['now', 'Dừng việc và cập nhật'], yes: ['wait', 'Cập nhật khi xong việc'] };
+    case 'ready': return { text: `DeskPocket ${v} đã sẵn sàng. Còn việc đang chạy.`, no: ['now', 'Dừng việc và cập nhật'], yes: ['wait', 'Cập nhật khi xong việc'] };
     case 'waiting': return { text: `Xong việc đang chạy thì DeskPocket lên bản ${v}.`, no: ['now', 'Dừng việc và cập nhật'], yes: null };
     case 'failed': return { text: `Chưa cập nhật được. ${WHY[r.code] ?? ''}`.trim(), no: later, yes: ['get', 'Thử lại'] };
     case 'back': return { text: `DeskPocket ${v} không chạy được trên máy này nên đã quay về bản trước.`, no: later, yes: ['get', 'Thử lại'] };

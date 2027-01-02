@@ -609,5 +609,14 @@ for (const [s, file, say, act] of [['remote', 401, /đã được gỡ/, null], 
   code = 401; fileCode = file; await assert.rejects(backend.ask('q', desk, {}), say); assert.match(st.note, say); assert.equal(st.action?.label ?? null, act, s + file);
 }
 
+// vừa đổi bản: trang tự tải lại một lần, trừ khi ở đây còn thứ chưa lưu. Tắt hay chết ngang thì không tự tải
+let loads = 0; globalThis.location = { reload: () => loads++ };
+for (const [name, quit, over, unsaved, want] of [['cùng giao thức', { next: '0.9.0' }, 'token', false, 1], ['khác giao thức', { next: '0.9.0' }, 'version', false, 1], ['đang viết dở', { next: '0.9.0' }, 'token', true, 0], ['bấm Tắt', {}, 'token', false, 0], ['chết ngang', null, 'token', false, 0]]) {
+  code = 200; loads = 0; const { backend } = await import(`../src/bridge.js?doi-${name}`); backend.onStatus(x => { st = x; }); desk.unsaved = () => unsaved; backend.open?.(desk);
+  welcome(); if (quit) got('quitting', quit);
+  if (over === 'version') got('welcome', { version: VERSION + 1, accounts: [] }); else { code = 401; es.readyState = 2; await es.onerror(); await tick(); }
+  assert.deepEqual([loads, st.action?.label], [want, 'Tải lại trang'], name);
+}
+
 console.log('bridge: ok');
 process.exit(0);

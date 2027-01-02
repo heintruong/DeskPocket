@@ -228,6 +228,7 @@ const desk={
   drawAgenda();relayout();
  },
  writing(on){const b=document.hasFocus()&&document.activeElement;if(!b?.matches?.('.prompt'))return null;const c=modal.contains(b)?mcard:cardOf(b);return c?.desk===on&&c.type==='work'?c.id:null}, // the card whose prompt box you are in
+ unsaved:()=>!!ctext.value.trim()||cbox.atts.length>0||[...cards.values()].some(c=>c.atts?.length)||[...document.querySelectorAll('.other-in,.pnote')].some(b=>b.value.trim()), // what a reload would lose
  clear(on,view){
   const box=document.activeElement?.matches?.('.prompt,.txt')?document.activeElement:null,k=box&&(modal.contains(box)?mcard:cardOf(box));
   const note=k?.type==='note'&&k.desk===on?[...cards.values()].filter(c=>c.type==='note'&&c.desk===on).indexOf(k):-1;
