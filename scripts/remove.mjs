@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import { sweep } from '../daemon/rundir.js';
 import { CMD, NODE } from './launch.mjs';
 
 const WIN = process.platform === 'win32', CODE = 80;
@@ -32,6 +34,7 @@ export async function wipe({ base, home = os.homedir(), claude, desk }) {
   await fs.promises.rmdir(path.join(home, '.deskpocket-wt')).catch(() => {}); // chỉ khi rỗng: bản riêng do daemon xóa từ trước, qua git
   for (const p of parts(base, claude)) await drop(p);
   await fs.promises.rmdir(base).catch(() => {});
+  sweep(); if (WIN) { await wait(2000); sweep(); } // thư mục tạm của daemon vừa thoát: không còn lần mở sau để dọn. Windows: Claude Code vừa bị dừng có thể còn giữ nó một lúc
   const left = WIN ? parts(base, claude).map(p => path.basename(p)) : []; if (!left.length) return;
   const at = n => `"!DP_GO!\\${n}"`, all = left.map(n => `rmdir /s /q ${at(n)} 2>nul & del /f /q ${at(n)} 2>nul`).join(' & '), done = left.map(n => `if not exist ${at(n)}`).join(' '); // tên chỉ từ `parts`, không có ký tự nào cmd hiểu khác; đường dẫn đi qua biến môi trường
   const c = spawn(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/v:on', '/c', `"set /p x=& for /l %i in (1,1,20) do @(${all} & ${done} (rmdir "!DP_GO!" 2>nul & exit) & ping -n 2 127.0.0.1 >nul)"`],

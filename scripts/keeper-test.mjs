@@ -26,7 +26,7 @@ async function setup(how = {}, more = {}) {
   const dir = path.join(tmp, String(++n)), home = path.join(dir, 'nhà'), own = path.join(home, '.deskpocket'), base = path.join(dir, 'chỗ cài'), port = await freePort(); fs.mkdirSync(own, { recursive: true }); fs.mkdirSync(path.join(home, 'tmp'));
   const write = (f, s) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, s); };
   for (const v of ['0.5.0', '0.6.0', '0.4.0']) { const at = path.join(base, 'versions', v); fs.mkdirSync(path.join(at, 'extension'), { recursive: true }); fs.cpSync(path.join(root, 'scripts'), path.join(at, 'scripts'), { recursive: true, filter: f => !/-(test|check)\.mjs$/.test(f) });
-    write(path.join(at, 'daemon/server.js'), SERVER); write(path.join(at, 'daemon/package.json'), JSON.stringify({ version: v, type: 'module' })); fs.linkSync(node, path.join(at, NODE)); }
+    write(path.join(at, 'daemon/server.js'), SERVER); for (const f of ['rundir.js', 'paths.js']) fs.copyFileSync(path.join(root, 'daemon', f), path.join(at, 'daemon', f)); write(path.join(at, 'daemon/package.json'), JSON.stringify({ version: v, type: 'module' })); fs.linkSync(node, path.join(at, NODE)); }
   await use(base, '0.5.0'); for (const [v, x] of Object.entries(how)) write(path.join(own, 'lam-' + v), x);
   const env = { ...envOf(home, path.join(home, 'tmp')), TERM: 'dumb', ...more }, file = f => path.join(own, f), read = f => { try { return fs.readFileSync(file(f), 'utf8'); } catch { return ''; } };
   const go = (f, args = []) => { const c = spawn(path.join(base, 'versions/0.5.0', NODE), [path.join(base, 'versions/0.5.0/scripts', f), ...args, '--port', String(port)], { env, stdio: ['ignore', 'pipe', 'pipe'] }); let out = ''; for (const s of [c.stdout, c.stderr]) s.on('data', d => { out += d; }); pids.add(c.pid); return new Promise(r => c.once('exit', code => setTimeout(() => r([code, out]), 50))); };
@@ -62,12 +62,12 @@ const cases = {
     await Promise.all([[83, false, false], [82, true, false], [81, false, true], [80, true, true]].map(async ([code, claude, desk]) => {
       const t = await setup(), dir = path.dirname(t.base), out = path.join(dir, 'ngoài'); fs.mkdirSync(out); fs.writeFileSync(path.join(out, 'quý.txt'), 'x');
       fs.mkdirSync(path.join(t.base, 'claude', '1.0.0'), { recursive: true }); fs.writeFileSync(path.join(t.base, 'claude', '1.0.0', 'claude'), 'x'); fs.writeFileSync(t.file('desk-claude.json'), 'bàn');
-      fs.symlinkSync(out, path.join(t.base, 'versions', '0.5.0', 'lối ra'), 'junction'); fs.symlinkSync(out, t.file('lối ra'), 'junction'); fs.mkdirSync(path.join(t.home, '.deskpocket-wt'));
+      fs.symlinkSync(out, path.join(t.base, 'versions', '0.5.0', 'lối ra'), 'junction'); fs.symlinkSync(out, t.file('lối ra'), 'junction'); fs.mkdirSync(path.join(t.home, '.deskpocket-wt')); fs.mkdirSync(path.join(t.home, 'tmp', 'dp-4194999-abcdef')); // của một daemon đã chết
       const mine = code === 83 ? [] : ['của tôi.txt']; for (const f of mine) fs.writeFileSync(path.join(t.base, f), 'x');
       const k = t.go('keeper.mjs'); await t.lives('0.5.0'); t.tell(code); assert.equal((await k)[0], 0); const left = [...(claude ? ['claude'] : []), ...mine].sort(), now = () => { try { return fs.readdirSync(t.base).sort(); } catch { return []; } };
       await t.until(() => now().join() === left.join() && (left.length || !fs.existsSync(t.base)), `mã ${code} gỡ xong, còn ${now()}`);
       assert.equal(fs.existsSync(t.file('')), desk, 'bàn'); if (desk) assert.equal(t.read('desk-claude.json'), 'bàn'); if (claude) assert.ok(fs.existsSync(path.join(t.base, 'claude', '1.0.0', 'claude')));
-      assert.equal(fs.readFileSync(path.join(out, 'quý.txt'), 'utf8'), 'x'); assert.ok(!fs.existsSync(path.join(t.home, '.deskpocket-wt'))); })); },
+      assert.equal(fs.readFileSync(path.join(out, 'quý.txt'), 'utf8'), 'x'); assert.ok(!fs.existsSync(path.join(t.home, '.deskpocket-wt'))); assert.ok(!fs.existsSync(path.join(t.home, 'tmp', 'dp-4194999-abcdef'))); })); },
   async 'mã gỡ lúc bản mới chưa kịp trả lời: gỡ, không quay về bản cũ'() {
     const t = await setup({ '0.6.0': '83' }); await use(t.base, '0.6.0'); assert.equal((await t.go('keeper.mjs'))[0], 0); await t.until(() => !fs.existsSync(t.base), 'gỡ xong'); assert.ok(!fs.existsSync(t.file(''))); },
   async 'mã khác: thoát theo, không tự chạy lại'() {
