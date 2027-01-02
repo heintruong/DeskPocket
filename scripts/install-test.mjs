@@ -57,6 +57,9 @@ try {
   { // file nhớ không xóa được (Windows: đang bị giữ; ở đây là một thư mục) thì vẫn đổi bản được
     const at = path.join(tmp, 'không xóa được'); await unpack(a, at); for (const f of ['bad', 'previous']) fs.mkdirSync(path.join(at, f), { recursive: true }); await use(at, '0.5.0'); settle(at); assert.equal(currentOf(at), '0.5.0'); }
 
+  { // file nhớ không xóa được (Windows: đang bị giữ; ở đây là một thư mục) thì vẫn đổi bản được
+    const at = path.join(tmp, 'không xóa được'); await unpack(a, at); for (const f of ['bad', 'previous']) fs.mkdirSync(path.join(at, f), { recursive: true }); await use(at, '0.5.0'); settle(at); assert.equal(currentOf(at), '0.5.0'); }
+
   // `current` hỏng, hay trỏ vào bản không còn: dùng bản mới nhất đang có
   for (const bad of ['', '..\\..\\x', '../../x', '9.9.9', '0.5']) { fs.writeFileSync(path.join(base, 'current'), bad); assert.equal(currentOf(base), '0.10.0', JSON.stringify(bad)); }
   fs.rmSync(path.join(base, 'current')); assert.equal(currentOf(base), '0.10.0');
