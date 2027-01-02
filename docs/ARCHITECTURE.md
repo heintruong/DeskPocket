@@ -718,7 +718,7 @@ Daemon cho Claude đọc, sửa file và chạy lệnh. Nó mở cổng trên lo
     - **Bản cập nhật tin vào chữ ký Ed25519, không vào HTTPS hay tài khoản GitHub.** Khóa công khai nằm trong `daemon/release-key.js`; trống thì mọi bản cập nhật bị từ chối (`up-key`). Chữ ký phủ tên gói, số bản và SHA-512 của file, nên gói cũ hay gói của hệ điều hành khác, dù ký thật, không thế chỗ được. Kiểm xong mới mở file zip. Không bao giờ hạ bản.
     - Người dùng bấm thì mới tải. Xem có bản mới chỉ là một yêu cầu tới `releases/latest`, khi có trang nối vào, tối đa một lần mỗi 6 giờ.
     - Claude Code tải từ `registry.npmjs.org`, đúng gói và SHA-512 mà `package-lock.json` của bản đó ghi: cùng mức tin với `npm install`. File nằm ở chỗ tạm cho tới khi mã băm đúng.
-    - Từ file zip chỉ lấy những file đã biết tên, ghi vào tên cố định: đường dẫn trong zip không bao giờ thành đường dẫn trên đĩa.
+    - Từ file zip chỉ lấy những file đã biết tên, ghi vào tên cố định: đường dẫn trong zip không bao giờ thành đường dẫn trên đĩa. Ngoại lệ là bản zip nhẹ trên Linux (`unzipAll`, không có chữ ký, như `tar` ở hệ điều hành khác): tên nào ra ngoài thư mục đích thì dừng trước khi ghi file nào.
     - Các tin này bị từ chối ở cổng từ xa (`remote-local`).
     - Kiểm: `daemon/test/updates.test.mjs`, `daemon/test/claude-code.test.mjs`, `scripts/install-test.mjs`, `daemon/test/remote.test.mjs`.
 
@@ -853,7 +853,7 @@ Chỗ cài (`baseDir` trong `scripts/launch.mjs`): `%LOCALAPPDATA%\DeskPocket`, 
 - **Cài và cập nhật là một:** bung vào thư mục tạm cạnh đó, đổi tên vào `versions/<bản>`, rồi mới ghi `current`. Đứt ở đâu thì bản cũ vẫn nguyên, và bấm lại là cài tiếp. Thiếu hay rỗng một file chính thì bản đó coi như chưa cài, mở lại gói là bung lại. Mở zip của bản cũ hơn thì vẫn chạy bản đang cài.
 - **Trông coi** mở daemon và đọc mã thoát của nó: 0 thì thoát theo; 75 (vừa cập nhật) thì đọc lại `current` và mở bản đó; 3 (đã có daemon khác), 4 (cổng bận) hay mã lạ thì ghi log rồi thoát, không tự chạy lại.
 - **Quay về:** mỗi lần đổi bản, bản đang dùng được ghi vào `previous`; bản mới trả lời được lần đầu thì file đó bị xóa. Còn `previous` mà bản mới thoát với mã lạ hay không trả lời trong 20 giây thì trông coi dùng lại bản trước, và giao diện nói ra. Vì nằm trên đĩa nên mất điện lúc đang thử, hay nâng bằng cách mở zip mới, cũng quay về được. Số bản hỏng nằm ở file `bad`: mở lại đúng zip đó thì chạy bản đang có, còn bấm **Thử lại** ở giao diện thì vẫn thử.
-- **`PATH` (macOS, Linux):** mở từ Finder hay lúc đăng nhập thì `PATH` chỉ còn thư mục của hệ thống. Trông coi hỏi shell đăng nhập của người dùng (`$SHELL -ilc /usr/bin/env`, tối đa 3 giây); không được thì thêm `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`. Mở từ terminal (có `TERM`) thì giữ nguyên. Node đi kèm không nằm trong `PATH` của Claude.
+- **`PATH` (macOS, Linux):** mở từ Finder hay lúc đăng nhập thì `PATH` chỉ còn thư mục của hệ thống. Trông coi hỏi shell đăng nhập của người dùng (`$SHELL -ilc '/usr/bin/printenv PATH'`, tối đa 3 giây); không được thì thêm `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`. Mở từ terminal (có `TERM`) thì giữ nguyên. Node đi kèm không nằm trong `PATH` của Claude.
 - Cờ `--pair`, `--remote-https` chỉ có tác dụng ở lần mở đầu, không lặp lại sau khi đổi bản.
 - Giữ hai bản gần nhất, dọn ở lần khởi động sau.
 - **Hợp đồng cho một vỏ desktop sau này:** đọc cổng ở `~/.deskpocket/daemon.json`, mở `http://localhost:<cổng>`, chưa chạy thì gọi `launch.mjs --no-open`.

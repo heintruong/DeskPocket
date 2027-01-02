@@ -62,9 +62,13 @@ test('người dùng tự tắt ở chỗ khác: nói là đang tắt, bật l�
 });
 test('đường dẫn có ký tự khó: plist và .desktop vẫn đúng; ký tự điều khiển thì từ chối; không ghi được thì nói', async () => {
   assert.ok(launchAgent('/U/a & <b>').includes('<string>/U/a &amp; &lt;b&gt;/node</string><string>/U/a &amp; &lt;b&gt;/launch.mjs</string><string>--no-open</string>'));
+  assert.match(launchAgent('/a'), /<key>RunAtLoad<\/key><true\/>\n  <key>AbandonProcessGroup<\/key><true\/>/, 'thiếu khóa sau thì launchd dọn luôn daemon khi launch.mjs thoát');
+  assert.equal(desktopEntry('/50% "x').split('\n')[4], 'Exec=/usr/bin/env "/50%% \\\\"x/node" "/50%% \\\\"x/launch.mjs" --no-open', 'qua env, `%` viết đôi'); // nguyên văn: hàm đọc ngược ở dưới coi `%` đơn cũng đúng
   // đọc ngược theo Desktop Entry Specification: chuỗi, rồi ngoặc kép, rồi %%
   const back = (/** @type {string} */ t) => [.../** @type {any} */ (t.match(/^Exec=(.*) --no-open$/m))[1].replace(/\\\\/g, '\\').matchAll(/"((?:\\.|[^"\\])*)"/g)].map((m) => m[1].replace(/\\(.)/g, '$1').replace(/%%/g, '%'));
   for (const d of ['/home/hà/x y', '/a & b', '/100%/%f', '/$HOME/`id`', '/a"b', '/a\\b', "/o'x;y"]) assert.deepEqual(back(desktopEntry(d)), [`${d}/node`, `${d}/launch.mjs`], d);
+  assert.equal((await files('linux', { base: '/a=b' }).a.autostart({ on: true })).code, 'start-none');
+  for (const os of ['linux', 'darwin']) { const m = files(os); await m.a.autostart({ on: true }); fs.writeFileSync(m.file, fs.readFileSync(m.file, 'utf8').replaceAll('/home/', '/cho-khac/')); assert.equal((await m.a.autostart({ on: null })).on, false, 'mục của chỗ cài khác'); }
   assert.equal((await files('linux', { base: '/a\nExec=rm' }).a.autostart({ on: true })).code, 'start-none'); assert.equal((await files('linux', { base: null }).a.autostart({ on: true })).code, 'start-none');
   const m = files('linux'); fs.writeFileSync(path.join(m.home, '.config'), 'là file'); assert.equal((await m.a.autostart({ on: true })).code, 'start-fail');
   const c = files('linux', { config: path.join(os.homedir(), 'cấu hình') }); await c.a.autostart({ on: true }); assert.ok(fs.existsSync(c.file), 'theo XDG_CONFIG_HOME');

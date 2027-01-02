@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { createUpdates, signed } from '../updates.js';
+import { createUpdates, inside as placeIn, signed } from '../updates.js';
 import { KEY } from '../release-key.js';
 import { APP, CMD, NODE, currentOf, versions } from '../../scripts/launch.mjs';
 import { GET_CODES } from '../../src/wire.js';
@@ -48,6 +48,10 @@ function daemon(kind = 'installed', o = {}) {
   d.clean = () => { assert.deepEqual(versions(base), kind === 'installed' ? ['0.9.0'] : []); assert.equal(currentOf(base), kind === 'installed' ? '0.9.0' : null); if (fs.existsSync(base)) assert.ok(!fs.readdirSync(base).some((f) => f.startsWith('.tai-')), 'không để lại phần tải'); };
   return d;
 }
+
+test('chỗ của gói trong zip: đúng nơi scripts/pack.mjs đặt', () => {
+  assert.deepEqual(['DeskPocket-windows-x64.zip', 'DeskPocket-macos-arm64.zip', 'DeskPocket-linux-x64.zip'].map(placeIn), ['DeskPocket/', 'DeskPocket.app/Contents/Resources/', 'DeskPocket/']);
+});
 
 test('xem bản mới: chỉ nói khi mới hơn, tối đa 6 giờ một lần, không tự tải gì', async () => {
   for (const t of [undefined, 'v0.9.0', 'v0.8.9', 'v1.0.0-beta', 'ban-thu']) { serve('0.10.0', good); tag = t; const d = daemon(); await d.up.check(); assert.deepEqual(d.said, [], String(t)); assert.equal(d.up.view(), null); }

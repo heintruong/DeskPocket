@@ -27,6 +27,7 @@ const plist = v => `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 ${Object.entries({ CFBundleName: 'DeskPocket', CFBundleDisplayName: 'DeskPocket', CFBundleIdentifier: 'app.deskpocket', CFBundleExecutable: 'DeskPocket', CFBundleIconFile: 'icon', CFBundlePackageType: 'APPL', CFBundleInfoDictionaryVersion: '6.0', CFBundleShortVersionString: v, CFBundleVersion: v, LSMinimumSystemVersion: '13.5' }).map(([k, x]) => `  <key>${k}</key><string>${x}</string>`).join('\n')}
   <key>LSUIElement</key><true/>
+  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
 </dict></plist>
 `;
 /** File .icns từ các PNG: mỗi ảnh một khối `tên 4 chữ + cỡ + PNG`. */

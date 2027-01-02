@@ -160,7 +160,7 @@ Bàn của bạn nằm ở chỗ khác nên cập nhật không đụng tới.
 
 DeskPocket kiểm chữ ký của file tải về; chữ ký sai thì không cài. Cập nhật xong mà có lời báo tiện ích trình duyệt khác bản thì tải lại tiện ích (mục 7).
 
-**Bản có cửa sổ dòng lệnh:** mỗi lần mở, cửa sổ đó hỏi khi có bản mới: bấm **Enter** để cập nhật, gõ **k** rồi Enter để để sau. DeskPocket đang mở sẵn thì tắt rồi mở lại mới thấy câu hỏi. Trang đang mở từ trước thì tải lại sau khi cập nhật.
+**Bản có cửa sổ dòng lệnh:** mỗi lần mở, cửa sổ đó hỏi khi có bản mới: bấm **Enter** để cập nhật, gõ **k** rồi Enter để để sau. DeskPocket đang mở sẵn thì tắt rồi mở lại mới thấy câu hỏi. Trang đang mở từ trước thì tải lại sau khi cập nhật. **Linux:** bản 0.5.0 trở về trước báo "Chưa cập nhật được" ở bước này, vì không mở được file zip; tải bản mới bằng tay một lần (mục 2), bàn vẫn còn.
 
 **Chuyển sang bản không cần cửa sổ đen:** trên bàn có lời mời chuyển (Windows từ bản 0.5.0; macOS chip Apple và Linux x64 từ bản 0.6.0). Đồng ý thì DeskPocket tự tải, cài vào chỗ cố định, tắt bản cũ rồi mở lại từ đó. Bàn giữ nguyên. Thư mục DeskPocket cũ bạn tự xóa được; đã nạp tiện ích trình duyệt từ thư mục đó thì nạp lại từ thư mục `extension` ở chỗ cài trước khi xóa. Từ đó mở DeskPocket bằng file ở chỗ cài.
 
@@ -195,7 +195,7 @@ Bản chạy nền ghi lỗi vào `.deskpocket\daemon.log` trong thư mục ngư
 | `Chưa cập nhật được` | DeskPocket vẫn chạy bản đang có, lần mở sau sẽ hỏi lại. Lặp lại mãi thì tải zip ở mục 2 và giải nén ra thư mục mới |
 | "Tiện ích DeskPocket khác bản với app" | Mở `chrome://extensions`, bấm nút tải lại ở tiện ích DeskPocket, rồi tải lại trang |
 | "Chưa tải được Claude Code" | Xem lại mạng rồi bấm **Thử lại** trên bàn. Mạng công ty chặn `registry.npmjs.org` thì nhờ IT mở |
-| "Chưa cập nhật được" trên bàn | Dòng đó nói lý do. DeskPocket vẫn chạy bản đang có; bấm **Thử lại**, hoặc tải zip ở mục 2 và bấm **DeskPocket.cmd** trong đó |
+| "Chưa cập nhật được" trên bàn | Dòng đó nói lý do. DeskPocket vẫn chạy bản đang có; bấm **Thử lại**, hoặc tải zip ở mục 2 và mở từ đó. Cửa sổ nói bản đó "đã không chạy được trên máy này" mà bạn vẫn muốn thử lại thì xóa file `bad` ở chỗ cài (mục 6) rồi mở lại |
 | `Chưa cài được thư viện` | Xem lại mạng, bấm lại **DeskPocket.cmd** |
 | "DeskPocket thiếu bản Claude Code đi kèm" | Chỉ ở bản có cửa sổ dòng lệnh: lúc cài bị thiếu file. Tắt DeskPocket, xóa thư mục `daemon/node_modules`, rồi bấm lại **DeskPocket.cmd** |
 | "Chưa nối được máy chủ MCP: …" | Chạy `claude mcp list` xem máy chủ đó báo lỗi gì, sửa xong thì hỏi lại |

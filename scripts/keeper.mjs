@@ -1,6 +1,6 @@
 // Trông coi: chạy nền, không cửa sổ, mở daemon của bản cài, ghi log, và đổi bản khi daemon vừa cập nhật. Chỉ dùng cho bản cài ở chỗ cố định (scripts/launch.mjs); scripts/start.mjs gọi nó.
 // Không biết gì về trình duyệt. Bảng mã thoát của daemon: docs/plans/2027-01-01-zip-kem-node-pwa.md phần E.
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,15 +30,16 @@ async function userPath() {
   const now = process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin';
   if (process.platform === 'win32' || process.env.TERM) return process.env.PATH;
   const said = await new Promise(r => {
-    const c = execFile(process.env.SHELL || os.userInfo().shell || '/bin/sh', ['-ilc', '/usr/bin/env'], { cwd: os.homedir(), timeout: 3000, killSignal: 'SIGKILL' }, (e, out) => r(out ?? '')); // -i: nhiều người đặt PATH ở .zshrc, .bashrc
-    c.stdin?.on('error', () => {}).end();
+    const c = spawn(process.env.SHELL || os.userInfo().shell || '/bin/sh', ['-ilc', '/usr/bin/printenv PATH'], { cwd: os.homedir(), detached: true, stdio: ['ignore', 'pipe', 'ignore'] }); let out = ''; // -i: nhiều người đặt PATH ở .zshrc, .bashrc · detached: nhóm riêng, để dừng được cả lệnh mà cấu hình của shell đang chờ
+    const end = (ok, ms = 0) => { clearTimeout(late); setTimeout(() => { c.stdout.destroy(); r(ok ? out : ''); }, ms); }, late = setTimeout(() => { try { process.kill(-c.pid, 'SIGKILL'); } catch {} end(false); }, 3000);
+    c.stdout.setEncoding('utf8').on('data', d => { out += d; }); c.once('error', () => end(false)).once('exit', code => end(code === 0, 50)); // không chờ stdout đóng: cấu hình có thể để lại một tiến trình nền giữ nó
   });
-  const theirs = said.match(/^PATH=(\/.*)$/m)?.[1];
+  const theirs = said.match(/^\/.*$/gm)?.at(-1); // dòng cuối: cấu hình có thể in gì đó trước
   if (!theirs) note('không hỏi được PATH của shell đăng nhập, dùng các chỗ hay gặp');
   return [...new Set((theirs ? `${theirs}:${now}` : `${now}:/opt/homebrew/bin:/usr/local/bin:${os.homedir()}/.local/bin`).split(':'))].join(':');
 }
 
-let child = null;
+let child = null, stop = false; // stop: bị bảo dừng khi chưa mở daemon
 /** Mở daemon của bản `v` → tiến trình, `gone`: mã thoát (null khi bị giết). */
 function open(v, flags) {
   const at = path.join(base, 'versions', v), fd = openLog();
@@ -54,12 +55,13 @@ async function healthy(c) {
     return pid === c.pid && (await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(2000) })).ok;
   } catch { return false; }
 }
-for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => child?.kill('SIGTERM')); // daemon tắt gọn rồi trông coi thoát theo
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { stop = true; child?.kill('SIGTERM'); }); // daemon tắt gọn rồi trông coi thoát theo
 
 /** Thoát mà không phải lỗi của bản đó: người dùng tắt · đã có daemon khác · cổng bận. */
 const FINE = [0, 3, 4];
 let v = currentOf(base), was = previousOf(base), bad = null, flags = args; // was: bản để quay về khi `v` chưa lần nào chạy được · bad: bản vừa không chạy được, để daemon nói ra
 const PATH = await userPath(), env = PATH ? { ...process.env, PATH } : process.env;
+if (stop) process.exit(0);
 prune(base, [v, was ?? versions(base).find(x => x !== v)]); // giữ bản đang dùng và một bản để quay về
 for (;;) {
   note(`mở bản ${v}`);

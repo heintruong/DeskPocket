@@ -76,7 +76,8 @@ export async function use(base, v) {
   catch (e) { if (!fs.existsSync(node)) throw e; } // Node cũ đang chạy nên chưa thay được: nó vẫn chạy được file khởi động
   const ext = path.join(base, 'extension'); fs.mkdirSync(ext, { recursive: true }); // chép đè, không xóa trước: trình duyệt đang nạp tiện ích từ đây
   fs.cpSync(path.join(at, 'extension'), ext, { recursive: true });
-  await put(path.join(base, 'current'), v); fs.rmSync(path.join(base, 'bad'), { force: true });
+  await put(path.join(base, 'current'), v);
+  try { fs.rmSync(path.join(base, 'bad'), { force: true }); } catch {} // đã đổi bản xong: file này đang bị giữ thì thôi
 }
 /** Bản `bad` không chạy được: dùng lại bản `v`. `bad` bị đánh dấu là chưa cài, để lần thử sau bung lại từ gói thay vì mở đúng thư mục hỏng đó, và ghi vào `bad` để mở lại đúng zip đó không thử lại mỗi lần; "Thử lại" ở giao diện thì vẫn thử. */
 export async function back(base, v, bad) { await use(base, v); settle(base); await put(path.join(base, 'bad'), bad); fs.rmSync(path.join(base, 'versions', bad, 'scripts', 'start.mjs'), { force: true }); }

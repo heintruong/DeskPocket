@@ -63,16 +63,17 @@ const LINUX = { off: async (text) => /^(Hidden\s*=\s*true|X-GNOME-Autostart-enab
 const mac = (ctl) => { const who = `gui/${process.getuid?.() ?? 0}`; return { off: async () => new RegExp(`"${LABEL.replace('.', '\\.')}" => (disabled|true)`).test((await ctl(['print-disabled', who])).out), allow: () => ctl(['enable', `${who}/${LABEL}`]) }; };
 /** Tự chạy bằng một file ở chỗ của hệ điều hành (macOS, Linux). @param {string|null} base @param {string} file @param {(base: string) => string} text @param {Elsewhere} elsewhere */
 function fileEntry(base, file, text, elsewhere) {
+  const mine = (/** @type {string} */ now) => now.includes(/** @type {string} */ (text(/** @type {string} */ (base)).split('\n').find((l) => l.includes('launch.mjs')))); // mục của một chỗ cài khác thì không phải DeskPocket này tự chạy
   const no = (/** @type {string} */ code) => ({ ok: false, message: code, code }), read = () => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
   return {
     /** @param {any} m */
     async autostart({ on }) {
-      if (!base || /[\x00-\x1f]/.test(base)) return no('start-none'); // ký tự điều khiển trong đường dẫn: không mục nào ghi được đúng
+      if (!base || /[\x00-\x1f=]/.test(base)) return no('start-none'); // ký tự điều khiển: không mục nào ghi được đúng. Dấu `=`: `env` tưởng là gán biến
       try {
         if (on === true) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text(base)); await elsewhere.allow(); }
         else if (on === false) fs.rmSync(file, { force: true });
       } catch (e) { console.error('Chưa ghi được mục tự chạy:', /** @type {any} */ (e).code); return no('start-fail'); }
-      const now = read(); return { ok: true, on: now !== null && !await elsewhere.off(now) };
+      const now = read(); return { ok: true, on: now !== null && mine(now) && !await elsewhere.off(now) };
     },
   };
 }

@@ -54,6 +54,9 @@ try {
     const half = path.join(tmp, 'cài dở'); await unpack(pack('0.5.0', { real: true }), half); fs.copyFileSync(path.join(a, 'launch.mjs'), path.join(half, 'launch.mjs')); const r = spawnSync(process.execPath, [path.join(half, 'launch.mjs')], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr); assert.equal(read(half, 'current'), '0.5.0'); assert.equal(baseOf(path.join(half, 'versions', '0.5.0')), half); fs.rmSync(half, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); }
 
+  { // file nhớ không xóa được (Windows: đang bị giữ; ở đây là một thư mục) thì vẫn đổi bản được
+    const at = path.join(tmp, 'không xóa được'); await unpack(a, at); for (const f of ['bad', 'previous']) fs.mkdirSync(path.join(at, f), { recursive: true }); await use(at, '0.5.0'); settle(at); assert.equal(currentOf(at), '0.5.0'); }
+
   // `current` hỏng, hay trỏ vào bản không còn: dùng bản mới nhất đang có
   for (const bad of ['', '..\\..\\x', '../../x', '9.9.9', '0.5']) { fs.writeFileSync(path.join(base, 'current'), bad); assert.equal(currentOf(base), '0.10.0', JSON.stringify(bad)); }
   fs.rmSync(path.join(base, 'current')); assert.equal(currentOf(base), '0.10.0');
@@ -82,6 +85,7 @@ try {
     if (!WIN) { // file để bấm: trong thư mục giải nén (mất quyền chạy của Node vẫn mở được), ở chỗ cài, qua đường dẫn có dấu cách, và khi chỉ kéo riêng nó ra
       const sh = (f, args = []) => { const r = spawnSync('sh', [f, ...args], { cwd: os.homedir(), encoding: 'utf8', env, input: '' }); return [r.status, `${r.stdout}${r.stderr}`]; }, d = pack('0.12.0', { real: true }); fs.rmSync(path.join(d, NODE)); fs.copyFileSync(process.execPath, path.join(d, NODE)); fs.chmodSync(path.join(d, NODE), 0o644);
       assert.deepEqual(said(sh(path.join(d, START), ['a b', '$x']))[1], ['a b', '$x']); assert.ok(fs.statSync(path.join(at, CMD)).mode & 0o100); const r = spawnSync(path.join(at, CMD), ['c'], { encoding: 'utf8', env, input: '' }); assert.deepEqual(said([r.status, `${r.stdout}${r.stderr}`]).slice(0, 2), ['0.12.0', ['c']]); assert.equal(said(sh(path.join(at, CMD), ['hỏng']), 7)[0], '0.12.0', 'mã thoát đi ra ngoài');
+      const link = path.join(tmp, 'lối tắt'); fs.symlinkSync(path.join(at, CMD), link); { const r = spawnSync(link, ['d'], { encoding: 'utf8', env: { ...env, CDPATH: '/' }, input: '' }); assert.deepEqual(said([r.status, `${r.stdout}${r.stderr}`])[1], ['d'], 'qua symlink'); }
       const alone = path.join(tmp, 'một mình.sh'); fs.copyFileSync(path.join(d, START), alone); const [c, t] = sh(alone); assert.equal(c, 1); assert.match(t, /Chưa giải nén/); }
     if (WIN) {
       const cmd = (dir, args) => { const r = spawnSync(process.env.ComSpec, ['/d', '/c', `.\\${CMD}`, ...args], { cwd: dir, encoding: 'utf8', env, input: '' }); return [r.status, `${r.stdout}${r.stderr}`]; };
